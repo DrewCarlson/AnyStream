@@ -529,6 +529,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../8-moving-from-radarr/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Moving from Radarr, Sonarr and Prowlarr
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../3-clients-and-mobile/" class="md-nav__link">
         
   
@@ -591,6 +618,114 @@
     
   
     Connecting qBittorrent
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../4-connecting-sabnzbd/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Connecting SABnzbd
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../4-searching-for-releases/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Searching for Releases
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../4-automatic-downloads/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Automatic Downloads
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../4-importing-downloads/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Importing Downloads
   
 
     
@@ -823,10 +958,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#downloads" class="md-nav__link">
+  <a href="#saved-on-devices" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Downloads
+        Saved on devices
       
     </span>
   </a>
@@ -900,10 +1035,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#torrents" class="md-nav__link">
+  <a href="#server-downloads" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Torrents
+        Server downloads
       
     </span>
   </a>
@@ -960,10 +1095,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_14" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_19" >
         
           
-          <label class="md-nav__link" for="__nav_14" id="__nav_14_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_19" id="__nav_19_label" tabindex="0">
             
   
   
@@ -981,8 +1116,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_14_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_14">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_19_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_19">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1035,6 +1170,34 @@
     
   
     Database
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../development/server-settings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Server Settings
   
 
     
@@ -1139,14 +1302,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../development/downloads/" class="md-nav__link">
+      <a href="../development/saved/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Downloads
+    Saved on a Device
   
 
     
@@ -1601,10 +1764,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#downloads" class="md-nav__link">
+  <a href="#saved-on-devices" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Downloads
+        Saved on devices
       
     </span>
   </a>
@@ -1678,10 +1841,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#torrents" class="md-nav__link">
+  <a href="#server-downloads" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Torrents
+        Server downloads
       
     </span>
   </a>
@@ -2268,7 +2431,7 @@
 </tr>
 <tr>
 <td><code>DELETE /api/stream/stop/{id}</code></td>
-<td>Stop playback.<br>Parameters:<br><code>delete</code> (boolean): Also delete the transcoded files, true by default</td>
+<td>Stop playback.<br>Parameters:<br><code>delete</code> (boolean): Also delete the transcoded files, true by default<br><code>message</code> (string): Shown to the user, only from administrators</td>
 </tr>
 <tr>
 <td><code>GET /api/track-preferences</code></td>
@@ -2295,6 +2458,34 @@
 <td>The user's watch and listening statistics.<br>Response: <code>PersonalStats</code><br>Parameters:<br><code>zone</code> (string): The time zone of the user, such as Europe/Berlin<br><code>from</code> (string): The first day, such as 2026-01-01<br><code>to</code> (string): The last day</td>
 </tr>
 <tr>
+<td><code>GET /api/statistics/options</code></td>
+<td>What the statistics of the user can be filtered by.<br>Response: <code>StatsOptions</code><br>Parameters:<br><code>zone</code> (string): The time zone in which days begin, such as Europe/Berlin</td>
+</tr>
+<tr>
+<td><code>GET /api/statistics/overview</code></td>
+<td>Statistics of the user for any time.<br>Response: <code>StatsOverview</code><br>Parameters:<br><code>zone</code> (string): The time zone in which days begin, such as Europe/Berlin<br><code>from</code> (string): The first day, such as 2026-01-01<br><code>to</code> (string): The last day<br><code>kind</code> (string): SHOWS, MOVIES, MUSIC, or AUDIOBOOKS<br><code>library</code> (string): Limit to a library<br><code>device</code> (string): The name of a device<br><code>genre</code> (string): The name of a genre<br><code>weekday</code> (integer): From 1 for Monday to 7, together with hour<br><code>hour</code> (integer): From 0 to 23<br><code>hours</code> (integer): The number of hours from there on<br><code>method</code> (string): DIRECT, STREAM, or TRANSCODE<br><code>reason</code> (string): Why it was transcoded: VIDEO, AUDIO, SUBTITLES, BANDWIDTH, QUALITY, FORMAT, or PLAYER<br><code>remote</code> (boolean): Whether it was played outside the home network<br><code>measure</code> (string): What lists are sorted by: TIME, PLAYS, or TITLES<br><code>unit</code> (string): The length of the parts: DAY, WEEK, MONTH, or QUARTER<br><code>compare</code> (boolean): Whether to add the time before</td>
+</tr>
+<tr>
+<td><code>GET /api/statistics/titles</code></td>
+<td>The titles that the user played.<br>Response: <code>StatsTitles</code><br>Parameters:<br><code>zone</code> (string): The time zone in which days begin, such as Europe/Berlin<br><code>from</code> (string): The first day, such as 2026-01-01<br><code>to</code> (string): The last day<br><code>kind</code> (string): SHOWS, MOVIES, MUSIC, or AUDIOBOOKS<br><code>library</code> (string): Limit to a library<br><code>device</code> (string): The name of a device<br><code>genre</code> (string): The name of a genre<br><code>weekday</code> (integer): From 1 for Monday to 7, together with hour<br><code>hour</code> (integer): From 0 to 23<br><code>hours</code> (integer): The number of hours from there on<br><code>method</code> (string): DIRECT, STREAM, or TRANSCODE<br><code>reason</code> (string): Why it was transcoded: VIDEO, AUDIO, SUBTITLES, BANDWIDTH, QUALITY, FORMAT, or PLAYER<br><code>remote</code> (boolean): Whether it was played outside the home network<br><code>measure</code> (string): What lists are sorted by: TIME, PLAYS, or TITLES<br><code>sort</code> (string): MOST, LATEST, AGAIN, or UNFINISHED<br><code>cursor</code> (string): The cursor from the last response, to load the next page</td>
+</tr>
+<tr>
+<td><code>GET /api/statistics/titles/{metadataId}</code></td>
+<td>Statistics of the user about one title.<br>Response: <code>StatsTitle</code><br>Parameters:<br><code>zone</code> (string): The time zone in which days begin, such as Europe/Berlin<br><code>from</code> (string): The first day, such as 2026-01-01<br><code>to</code> (string): The last day<br><code>kind</code> (string): SHOWS, MOVIES, MUSIC, or AUDIOBOOKS<br><code>library</code> (string): Limit to a library<br><code>device</code> (string): The name of a device<br><code>genre</code> (string): The name of a genre<br><code>weekday</code> (integer): From 1 for Monday to 7, together with hour<br><code>hour</code> (integer): From 0 to 23<br><code>hours</code> (integer): The number of hours from there on<br><code>method</code> (string): DIRECT, STREAM, or TRANSCODE<br><code>reason</code> (string): Why it was transcoded: VIDEO, AUDIO, SUBTITLES, BANDWIDTH, QUALITY, FORMAT, or PLAYER<br><code>remote</code> (boolean): Whether it was played outside the home network<br><code>unit</code> (string): The length of the parts: DAY, WEEK, MONTH, or QUARTER</td>
+</tr>
+<tr>
+<td><code>GET /api/statistics/plays</code></td>
+<td>What the user played, latest first.<br>Response: <code>StatsPlays</code><br>Parameters:<br><code>zone</code> (string): The time zone in which days begin, such as Europe/Berlin<br><code>from</code> (string): The first day, such as 2026-01-01<br><code>to</code> (string): The last day<br><code>kind</code> (string): SHOWS, MOVIES, MUSIC, or AUDIOBOOKS<br><code>library</code> (string): Limit to a library<br><code>device</code> (string): The name of a device<br><code>genre</code> (string): The name of a genre<br><code>weekday</code> (integer): From 1 for Monday to 7, together with hour<br><code>hour</code> (integer): From 0 to 23<br><code>hours</code> (integer): The number of hours from there on<br><code>method</code> (string): DIRECT, STREAM, or TRANSCODE<br><code>reason</code> (string): Why it was transcoded: VIDEO, AUDIO, SUBTITLES, BANDWIDTH, QUALITY, FORMAT, or PLAYER<br><code>remote</code> (boolean): Whether it was played outside the home network<br><code>title</code> (string): Limit to a title<br><code>cursor</code> (string): The cursor from the last response, to load the next page</td>
+</tr>
+<tr>
+<td><code>GET /api/statistics/review</code></td>
+<td>The year of the user.<br>Response: <code>StatsReview</code><br>Parameters:<br><code>zone</code> (string): The time zone in which days begin, such as Europe/Berlin<br><code>year</code> (integer): The current one by default</td>
+</tr>
+<tr>
+<td><code>DELETE /api/statistics/plays/{id}</code></td>
+<td>Delete one entry from the statistics and the watch history.</td>
+</tr>
+<tr>
 <td><code>GET /api/cinema</code></td>
 <td>Whether trailers are played before movies.<br>Response: <code>CinemaMode</code></td>
 </tr>
@@ -2308,7 +2499,7 @@
 </tr>
 </tbody>
 </table>
-<h2 id="downloads">Downloads</h2>
+<h2 id="saved-on-devices">Saved on devices</h2>
 <table>
 <thead>
 <tr>
@@ -2319,15 +2510,15 @@
 <tbody>
 <tr>
 <td><code>POST /api/downloads/check</code></td>
-<td>Whether downloaded files are still allowed and up to date.<br>Send: <code>DownloadChecksRequest</code><br>Response: <code>List&lt;DownloadCheck&gt;</code></td>
+<td>Whether files saved on a device are still allowed and up to date.<br>Send: <code>DownloadChecksRequest</code><br>Response: <code>List&lt;DownloadCheck&gt;</code></td>
 </tr>
 <tr>
 <td><code>GET /api/downloads/shows/{showId}</code></td>
-<td>The next episodes of a show to download.<br>Response: <code>NextDownloads</code><br>Parameters:<br><code>user</code> (string): The ID of the user<br><code>count</code> (integer): How many episodes</td>
+<td>The next episodes of a show to save on a device.<br>Response: <code>NextDownloads</code><br>Parameters:<br><code>user</code> (string): The ID of the user<br><code>count</code> (integer): How many episodes</td>
 </tr>
 <tr>
 <td><code>POST /api/downloads/{mediaLinkId}</code></td>
-<td>Details for downloading a file, or for having it transcoded first.<br>Send: <code>DownloadInfoRequest</code><br>Response: <code>DownloadInfo</code></td>
+<td>Details for saving a file on a device, or for having it transcoded first.<br>Send: <code>DownloadInfoRequest</code><br>Response: <code>DownloadInfo</code></td>
 </tr>
 <tr>
 <td><code>GET /api/downloads/{mediaLinkId}/file</code></td>
@@ -2335,11 +2526,11 @@
 </tr>
 <tr>
 <td><code>GET /api/downloads/{mediaLinkId}/extras</code></td>
-<td>Chapters, skippable parts, subtitles and seek pictures of a file that was downloaded before.<br>Response: <code>DownloadExtras</code></td>
+<td>Chapters, skippable parts, subtitles and seek pictures of a file that was saved before.<br>Response: <code>DownloadExtras</code></td>
 </tr>
 <tr>
 <td><code>PUT /api/downloads/{mediaLinkId}/tracks</code></td>
-<td>Remember the audio and subtitles that were chosen for a download.<br>Send: <code>DownloadTracksRequest</code></td>
+<td>Remember the audio and subtitles that were chosen for a saved file.<br>Send: <code>DownloadTracksRequest</code></td>
 </tr>
 <tr>
 <td><code>GET /api/downloads/{mediaLinkId}/subtitles/{trackId}</code></td>
@@ -2347,11 +2538,11 @@
 </tr>
 <tr>
 <td><code>GET /api/downloads/{mediaLinkId}/orders/{orderId}</code></td>
-<td>The progress of transcoding a download.<br>Response: <code>DownloadConversion</code></td>
+<td>The progress of transcoding a file for a device.<br>Response: <code>DownloadConversion</code></td>
 </tr>
 <tr>
 <td><code>DELETE /api/downloads/{mediaLinkId}/orders/{orderId}</code></td>
-<td>Cancel or delete a transcoded download.</td>
+<td>Cancel or delete a file transcoded for a device.</td>
 </tr>
 </tbody>
 </table>
@@ -2518,7 +2709,7 @@
 </tr>
 <tr>
 <td><code>DELETE /api/storage/downloads</code></td>
-<td>Delete transcoded downloads.</td>
+<td>Delete the files transcoded for devices.</td>
 </tr>
 <tr>
 <td><code>DELETE /api/storage/previews</code></td>
@@ -2912,8 +3103,24 @@
 </thead>
 <tbody>
 <tr>
+<td><code>GET /api/settings/pages</code></td>
+<td>The settings that you can see, with their pages, texts, and limits.<br>Response: <code>SettingPages</code></td>
+</tr>
+<tr>
+<td><code>GET /api/settings/values</code></td>
+<td>The values of the settings that you can see.<br>Response: <code>SettingValues</code></td>
+</tr>
+<tr>
+<td><code>PUT /api/settings/values</code></td>
+<td>Change settings, either all of them or none.<br>Send: <code>SettingChanges</code><br>Response: <code>SettingValues</code></td>
+</tr>
+<tr>
+<td><code>POST /api/settings/actions/{id}</code></td>
+<td>Test the connection to a service, also with values that aren't saved.<br>Send: <code>SettingActionRequest</code><br>Response: <code>SettingActionResult</code></td>
+</tr>
+<tr>
 <td><code>GET /api/settings</code></td>
-<td>The settings of the server.<br>Response: <code>List&lt;SettingView&gt;</code><br>Parameters:<br><code>tier</code> (string): Limit to this tier</td>
+<td>The settings of the server as they are stored, for older apps.<br>Response: <code>List&lt;SettingView&gt;</code><br>Parameters:<br><code>tier</code> (string): Limit to this tier</td>
 </tr>
 <tr>
 <td><code>GET /api/settings/{key}</code></td>
@@ -2934,6 +3141,46 @@
 <tr>
 <td><code>GET /api/admin/playback-sessions</code></td>
 <td>What is now playing, and who is watching.<br>Response: <code>PlaybackSessions</code></td>
+</tr>
+<tr>
+<td><code>GET /api/admin/playback-sessions/{id}/graph</code></td>
+<td>The bandwidth and transcoding speed of a stream in the last ten minutes.<br>Response: <code>SessionGraph</code></td>
+</tr>
+<tr>
+<td><code>POST /api/admin/playback-sessions/{id}/command</code></td>
+<td>Pause or resume a stream, or show a message on its device.<br>Send: <code>SessionCommand</code></td>
+</tr>
+<tr>
+<td><code>GET /api/admin/statistics/options</code></td>
+<td>What the statistics of all users can be filtered by.<br>Response: <code>StatsOptions</code><br>Parameters:<br><code>zone</code> (string): The time zone in which days begin, such as Europe/Berlin</td>
+</tr>
+<tr>
+<td><code>GET /api/admin/statistics/overview</code></td>
+<td>Statistics of all users for any time.<br>Response: <code>StatsOverview</code><br>Parameters:<br><code>zone</code> (string): The time zone in which days begin, such as Europe/Berlin<br><code>from</code> (string): The first day, such as 2026-01-01<br><code>to</code> (string): The last day<br><code>user</code> (string): Limit to a user<br><code>kind</code> (string): SHOWS or MOVIES<br><code>library</code> (string): Limit to a library<br><code>device</code> (string): The name of a device<br><code>genre</code> (string): The name of a genre<br><code>weekday</code> (integer): From 1 for Monday to 7, together with hour<br><code>hour</code> (integer): From 0 to 23<br><code>hours</code> (integer): The number of hours from there on<br><code>method</code> (string): DIRECT, STREAM, or TRANSCODE<br><code>reason</code> (string): Why it was transcoded: VIDEO, AUDIO, SUBTITLES, BANDWIDTH, QUALITY, FORMAT, or PLAYER<br><code>remote</code> (boolean): Whether it was played outside the home network<br><code>measure</code> (string): What lists are sorted by: TIME, PLAYS, or TITLES<br><code>unit</code> (string): The length of the parts: DAY, WEEK, MONTH, or QUARTER<br><code>compare</code> (boolean): Whether to add the time before</td>
+</tr>
+<tr>
+<td><code>GET /api/admin/statistics/titles</code></td>
+<td>The titles that all users played.<br>Response: <code>StatsTitles</code><br>Parameters:<br><code>zone</code> (string): The time zone in which days begin, such as Europe/Berlin<br><code>from</code> (string): The first day, such as 2026-01-01<br><code>to</code> (string): The last day<br><code>user</code> (string): Limit to a user<br><code>kind</code> (string): SHOWS or MOVIES<br><code>library</code> (string): Limit to a library<br><code>device</code> (string): The name of a device<br><code>genre</code> (string): The name of a genre<br><code>weekday</code> (integer): From 1 for Monday to 7, together with hour<br><code>hour</code> (integer): From 0 to 23<br><code>hours</code> (integer): The number of hours from there on<br><code>method</code> (string): DIRECT, STREAM, or TRANSCODE<br><code>reason</code> (string): Why it was transcoded: VIDEO, AUDIO, SUBTITLES, BANDWIDTH, QUALITY, FORMAT, or PLAYER<br><code>remote</code> (boolean): Whether it was played outside the home network<br><code>measure</code> (string): What lists are sorted by: TIME, PLAYS, or TITLES<br><code>sort</code> (string): MOST, LATEST, AGAIN, or UNFINISHED<br><code>cursor</code> (string): The cursor from the last response, to load the next page</td>
+</tr>
+<tr>
+<td><code>GET /api/admin/statistics/titles/{metadataId}</code></td>
+<td>Statistics of all users about one title.<br>Response: <code>StatsTitle</code><br>Parameters:<br><code>zone</code> (string): The time zone in which days begin, such as Europe/Berlin<br><code>from</code> (string): The first day, such as 2026-01-01<br><code>to</code> (string): The last day<br><code>user</code> (string): Limit to a user<br><code>kind</code> (string): SHOWS or MOVIES<br><code>library</code> (string): Limit to a library<br><code>device</code> (string): The name of a device<br><code>genre</code> (string): The name of a genre<br><code>weekday</code> (integer): From 1 for Monday to 7, together with hour<br><code>hour</code> (integer): From 0 to 23<br><code>hours</code> (integer): The number of hours from there on<br><code>method</code> (string): DIRECT, STREAM, or TRANSCODE<br><code>reason</code> (string): Why it was transcoded: VIDEO, AUDIO, SUBTITLES, BANDWIDTH, QUALITY, FORMAT, or PLAYER<br><code>remote</code> (boolean): Whether it was played outside the home network<br><code>unit</code> (string): The length of the parts: DAY, WEEK, MONTH, or QUARTER</td>
+</tr>
+<tr>
+<td><code>GET /api/admin/statistics/plays</code></td>
+<td>What all users played, latest first.<br>Response: <code>StatsPlays</code><br>Parameters:<br><code>zone</code> (string): The time zone in which days begin, such as Europe/Berlin<br><code>from</code> (string): The first day, such as 2026-01-01<br><code>to</code> (string): The last day<br><code>user</code> (string): Limit to a user<br><code>kind</code> (string): SHOWS or MOVIES<br><code>library</code> (string): Limit to a library<br><code>device</code> (string): The name of a device<br><code>genre</code> (string): The name of a genre<br><code>weekday</code> (integer): From 1 for Monday to 7, together with hour<br><code>hour</code> (integer): From 0 to 23<br><code>hours</code> (integer): The number of hours from there on<br><code>method</code> (string): DIRECT, STREAM, or TRANSCODE<br><code>reason</code> (string): Why it was transcoded: VIDEO, AUDIO, SUBTITLES, BANDWIDTH, QUALITY, FORMAT, or PLAYER<br><code>remote</code> (boolean): Whether it was played outside the home network<br><code>title</code> (string): Limit to a title<br><code>cursor</code> (string): The cursor from the last response, to load the next page</td>
+</tr>
+<tr>
+<td><code>GET /api/admin/statistics/people</code></td>
+<td>How much each user watches.<br>Response: <code>StatsPeople</code><br>Parameters:<br><code>zone</code> (string): The time zone in which days begin, such as Europe/Berlin<br><code>from</code> (string): The first day, such as 2026-01-01<br><code>to</code> (string): The last day<br><code>user</code> (string): Limit to a user<br><code>kind</code> (string): SHOWS or MOVIES<br><code>library</code> (string): Limit to a library<br><code>device</code> (string): The name of a device<br><code>genre</code> (string): The name of a genre<br><code>weekday</code> (integer): From 1 for Monday to 7, together with hour<br><code>hour</code> (integer): From 0 to 23<br><code>hours</code> (integer): The number of hours from there on<br><code>method</code> (string): DIRECT, STREAM, or TRANSCODE<br><code>reason</code> (string): Why it was transcoded: VIDEO, AUDIO, SUBTITLES, BANDWIDTH, QUALITY, FORMAT, or PLAYER<br><code>remote</code> (boolean): Whether it was played outside the home network<br><code>measure</code> (string): What lists are sorted by: TIME, PLAYS, or TITLES</td>
+</tr>
+<tr>
+<td><code>GET /api/admin/statistics/playback</code></td>
+<td>How titles were played, and the most streams at the same time.<br>Response: <code>StatsPlayback</code><br>Parameters:<br><code>zone</code> (string): The time zone in which days begin, such as Europe/Berlin<br><code>from</code> (string): The first day, such as 2026-01-01<br><code>to</code> (string): The last day<br><code>user</code> (string): Limit to a user<br><code>kind</code> (string): SHOWS or MOVIES<br><code>library</code> (string): Limit to a library<br><code>device</code> (string): The name of a device<br><code>genre</code> (string): The name of a genre<br><code>weekday</code> (integer): From 1 for Monday to 7, together with hour<br><code>hour</code> (integer): From 0 to 23<br><code>hours</code> (integer): The number of hours from there on<br><code>method</code> (string): DIRECT, STREAM, or TRANSCODE<br><code>reason</code> (string): Why it was transcoded: VIDEO, AUDIO, SUBTITLES, BANDWIDTH, QUALITY, FORMAT, or PLAYER<br><code>remote</code> (boolean): Whether it was played outside the home network<br><code>measure</code> (string): What lists are sorted by: TIME, PLAYS, or TITLES<br><code>unit</code> (string): The length of the parts: DAY, WEEK, MONTH, or QUARTER</td>
+</tr>
+<tr>
+<td><code>GET /api/admin/statistics/libraries</code></td>
+<td>How much each library is used, and what was never watched.<br>Response: <code>StatsLibraries</code><br>Parameters:<br><code>zone</code> (string): The time zone in which days begin, such as Europe/Berlin<br><code>from</code> (string): The first day, such as 2026-01-01<br><code>to</code> (string): The last day<br><code>user</code> (string): Limit to a user<br><code>kind</code> (string): SHOWS or MOVIES<br><code>library</code> (string): Limit to a library<br><code>device</code> (string): The name of a device<br><code>genre</code> (string): The name of a genre<br><code>weekday</code> (integer): From 1 for Monday to 7, together with hour<br><code>hour</code> (integer): From 0 to 23<br><code>hours</code> (integer): The number of hours from there on<br><code>method</code> (string): DIRECT, STREAM, or TRANSCODE<br><code>reason</code> (string): Why it was transcoded: VIDEO, AUDIO, SUBTITLES, BANDWIDTH, QUALITY, FORMAT, or PLAYER<br><code>remote</code> (boolean): Whether it was played outside the home network<br><code>cursor</code> (string): The cursor from the last response, to load more titles that were never watched</td>
 </tr>
 <tr>
 <td><code>GET /api/admin/playback-stats</code></td>
@@ -2997,7 +3244,7 @@
 </tr>
 <tr>
 <td><code>PUT /api/admin/webhooks/{id}</code></td>
-<td>Change a webhook.<br>Send: <code>WebhookBody</code></td>
+<td>Change a webhook. Without events it keeps those that it has.<br>Send: <code>WebhookBody</code></td>
 </tr>
 <tr>
 <td><code>DELETE /api/admin/webhooks/{id}</code></td>
@@ -3035,9 +3282,61 @@
 <td><code>POST /api/admin/import/connect</code></td>
 <td>List what can be imported from another server.<br>Send: <code>ImportSource</code><br>Response: <code>ImportServer</code></td>
 </tr>
+<tr>
+<td><code>GET /api/admin/program-imports</code></td>
+<td>The programs that movies, shows or sites were imported from, and the progress of the import.<br>Response: <code>ProgramSourcesResponse</code></td>
+</tr>
+<tr>
+<td><code>POST /api/admin/program-imports/connect</code></td>
+<td>Connect to Radarr, Sonarr or Prowlarr and list what can be imported. The API key is only kept in memory.<br>Send: <code>ConnectProgramBody</code><br>Response: <code>ProgramConnectionInfo</code></td>
+</tr>
+<tr>
+<td><code>DELETE /api/admin/program-imports/connections/{connectionId}</code></td>
+<td>Forget the API key of a connection.</td>
+</tr>
+<tr>
+<td><code>GET /api/admin/program-imports/preview</code></td>
+<td>The progress and result of the preview, or status 204 without one.<br>Response: <code>ProgramPreview</code></td>
+</tr>
+<tr>
+<td><code>POST /api/admin/program-imports/preview</code></td>
+<td>Read everything and compare it, without changing anything.<br>Send: <code>PreviewProgramBody</code></td>
+</tr>
+<tr>
+<td><code>GET /api/admin/program-imports/preview/titles</code></td>
+<td>The titles of the preview, 100 at a time.<br>Response: <code>ProgramPreviewPage</code><br>Parameters:<br><code>group</code> (string): Only titles of this group, like <code>NEW</code> or <code>CHANGED</code><br><code>query</code> (string): Only those with this in their title<br><code>cursor</code> (string): <code>nextCursor</code> of the page before</td>
+</tr>
+<tr>
+<td><code>POST /api/admin/program-imports/preview/import</code></td>
+<td>Import what is selected in the preview.<br>Send: <code>ImportProgramBody</code></td>
+</tr>
+<tr>
+<td><code>DELETE /api/admin/program-imports/run</code></td>
+<td>Cancel the preview or the import.</td>
+</tr>
+<tr>
+<td><code>GET /api/admin/program-imports/{sourceId}/problems</code></td>
+<td>What couldn't be imported.<br>Response: <code>ProgramProblemsResponse</code></td>
+</tr>
+<tr>
+<td><code>GET /api/admin/program-imports/{sourceId}/handover</code></td>
+<td>What it means when the server downloads the movies or shows of a program from now on.<br>Response: <code>ProgramHandoverInfo</code></td>
+</tr>
+<tr>
+<td><code>POST /api/admin/program-imports/{sourceId}/handover</code></td>
+<td>Let the server download the movies or shows of a program from now on.<br>Send: <code>HandOverBody</code></td>
+</tr>
+<tr>
+<td><code>DELETE /api/admin/program-imports/{sourceId}/handover</code></td>
+<td>Let the program take care of its movies or shows again.</td>
+</tr>
+<tr>
+<td><code>DELETE /api/admin/program-imports/{sourceId}</code></td>
+<td>Forget a program that doesn't take care of movies or shows anymore.</td>
+</tr>
 </tbody>
 </table>
-<h2 id="torrents">Torrents</h2>
+<h2 id="server-downloads">Server downloads</h2>
 <table>
 <thead>
 <tr>
@@ -3047,32 +3346,264 @@
 </thead>
 <tbody>
 <tr>
-<td><code>GET /api/torrents</code></td>
-<td>All torrents in qBittorrent.<br>Response: <code>List&lt;Torrent&gt;</code></td>
+<td><code>GET /api/client-downloads</code></td>
+<td>All downloads in the download clients of the server, also those that others added there.<br>Response: <code>ClientDownloadsResponse</code></td>
 </tr>
 <tr>
-<td><code>POST /api/torrents</code></td>
-<td>Add a torrent with a magnet link. It's saved in qBittorrent's default folder.<br>Send: <code>AddTorrentBody</code></td>
+<td><code>POST /api/client-downloads</code></td>
+<td>Download a magnet link, a torrent file, or an NZB file without a title. It's never imported or removed automatically.<br>Send: <code>AddClientDownloadBody</code><br>Response: <code>AddClientDownloadResponse</code></td>
 </tr>
 <tr>
-<td><code>GET /api/torrents/global</code></td>
-<td>The speed of qBittorrent.<br>Response: <code>GlobalTransferInfo</code></td>
+<td><code>GET /api/client-downloads/{clientId}/{id}/files</code></td>
+<td>The files of a download.<br>Response: <code>ClientDownloadFilesResponse</code></td>
 </tr>
 <tr>
-<td><code>GET /api/torrents/{hash}/files</code></td>
-<td>The files of a torrent.<br>Response: <code>List&lt;TorrentFile&gt;</code></td>
+<td><code>POST /api/client-downloads/{clientId}/{id}/pause</code></td>
+<td>Pause a download.</td>
 </tr>
 <tr>
-<td><code>POST /api/torrents/{hash}/pause</code></td>
-<td>Pause a torrent.</td>
+<td><code>POST /api/client-downloads/{clientId}/{id}/resume</code></td>
+<td>Resume a download.</td>
 </tr>
 <tr>
-<td><code>POST /api/torrents/{hash}/resume</code></td>
-<td>Resume a torrent.</td>
+<td><code>DELETE /api/client-downloads/{clientId}/{id}</code></td>
+<td>Remove a download from its client.<br>Parameters:<br><code>withFiles</code> (boolean): Also delete its files, false by default</td>
 </tr>
 <tr>
-<td><code>DELETE /api/torrents/{hash}</code></td>
-<td>Delete a torrent.<br>Parameters:<br><code>deleteFiles</code> (boolean): Also delete its files, false by default</td>
+<td><code>POST /api/client-downloads/{clientId}/{id}/import</code></td>
+<td>Import a download that is already in a client for a movie, show, season, or episodes.<br>Send: <code>AcquisitionTarget</code><br>Response: <code>AcquisitionInfo</code></td>
+</tr>
+<tr>
+<td><code>GET /api/acquisitions</code></td>
+<td>The downloads that the server takes care of.<br>Response: <code>AcquisitionsResponse</code><br>Parameters:<br><code>state</code> (string): Only these states, separated by commas. All that aren't finished by default</td>
+</tr>
+<tr>
+<td><code>POST /api/acquisitions</code></td>
+<td>Download a magnet link, a torrent file, or an NZB file for a movie, show, season, or episodes.<br>Send: <code>AddAcquisitionBody</code><br>Response: <code>AcquisitionInfo</code></td>
+</tr>
+<tr>
+<td><code>GET /api/acquisitions/libraries</code></td>
+<td>The libraries that downloads can be imported into.<br>Response: <code>DownloadLibrariesResponse</code></td>
+</tr>
+<tr>
+<td><code>GET /api/acquisitions/history</code></td>
+<td>What was downloaded and imported, the newest first.<br>Response: <code>AcquisitionHistoryResponse</code><br>Parameters:<br><code>metadataId</code> (string): Only for this movie, show, season, or episode<br><code>cursor</code> (string): <code>nextCursor</code> of the previous page</td>
+</tr>
+<tr>
+<td><code>GET /api/acquisitions/recycled</code></td>
+<td>Replaced files that can be restored.<br>Response: <code>RecycledFilesResponse</code></td>
+</tr>
+<tr>
+<td><code>POST /api/acquisitions/recycled/{id}/restore</code></td>
+<td>Restore a replaced file. The file that took its place moves to the recycle bin.</td>
+</tr>
+<tr>
+<td><code>GET /api/acquisitions/{id}</code></td>
+<td>A download with its files and history.<br>Response: <code>AcquisitionDetails</code></td>
+</tr>
+<tr>
+<td><code>DELETE /api/acquisitions/{id}</code></td>
+<td>Remove a download. What was imported stays in the library.<br>Parameters:<br><code>withFiles</code> (boolean): Also delete the downloaded files, false by default<br><code>block</code> (boolean): Don't download this release again, false by default</td>
+</tr>
+<tr>
+<td><code>POST /api/acquisitions/{id}/pause</code></td>
+<td>Pause a download.</td>
+</tr>
+<tr>
+<td><code>POST /api/acquisitions/{id}/resume</code></td>
+<td>Resume a download.</td>
+</tr>
+<tr>
+<td><code>POST /api/acquisitions/{id}/retry</code></td>
+<td>Try the last step of a download that needs attention again.<br>Parameters:<br><code>replace</code> (boolean): Move a file that is in the way to the recycle bin, false by default</td>
+</tr>
+<tr>
+<td><code>GET /api/acquisitions/{id}/files</code></td>
+<td>The files of a download, and the episodes they can be assigned to.<br>Response: <code>AcquisitionFilesResponse</code></td>
+</tr>
+<tr>
+<td><code>PUT /api/acquisitions/{id}/files</code></td>
+<td>Choose the movie or episodes of files.<br>Send: <code>AssignFilesBody</code><br>Response: <code>AcquisitionFilesResponse</code></td>
+</tr>
+<tr>
+<td><code>GET /api/blocked-releases</code></td>
+<td>Releases that aren't downloaded again.<br>Response: <code>BlockedReleasesResponse</code><br>Parameters:<br><code>cursor</code> (string): <code>nextCursor</code> of the previous page</td>
+</tr>
+<tr>
+<td><code>DELETE /api/blocked-releases/{id}</code></td>
+<td>Allow a blocked release again.</td>
+</tr>
+<tr>
+<td><code>GET /api/wanted/lookup</code></td>
+<td>Search the metadata provider for movies or shows. Not available with an age limit.<br>Response: <code>WantedLookupResponse</code><br>Parameters:<br><code>query</code> (string): The title, required<br><code>kind</code> (string): <code>MOVIE</code> or <code>TV</code>, required</td>
+</tr>
+<tr>
+<td><code>GET /api/wanted/lookup/{remoteId}</code></td>
+<td>The page of a movie or show that the server may not have yet. Not available with an age limit.<br>Response: <code>MediaLookupResponse</code></td>
+</tr>
+<tr>
+<td><code>GET /api/wanted</code></td>
+<td>The movies and shows that the server looks for or could replace, 100 at a time, with counts for each state.<br>Response: <code>WantedListResponse</code><br>Parameters:<br><code>state</code> (string): Only movies in this state, and shows with such episodes, like <code>MISSING</code> or <code>SUGGESTED</code><br><code>kind</code> (string): Only <code>MOVIE</code> or <code>TV</code><br><code>cursor</code> (string): <code>nextCursor</code> of the previous page</td>
+</tr>
+<tr>
+<td><code>POST /api/wanted</code></td>
+<td>Add a movie or show without files, or another library for one that was added before. Answers 409 with a new <code>MonitoringPreview</code> when <code>expected</code> is outdated.<br>Send: <code>AddWantedBody</code><br>Response: <code>WantedTitleInfo</code></td>
+</tr>
+<tr>
+<td><code>POST /api/wanted/preview</code></td>
+<td>How much would be downloaded after adding a movie or show like this, without adding it.<br>Send: <code>AddWantedBody</code><br>Response: <code>MonitoringPreview</code></td>
+</tr>
+<tr>
+<td><code>GET /api/wanted/{metadataId}</code></td>
+<td>The libraries and settings of a movie or show for downloads.<br>Response: <code>WantedTitleInfo</code></td>
+</tr>
+<tr>
+<td><code>PUT /api/wanted/{metadataId}</code></td>
+<td>Replace the libraries and settings of a movie or show for downloads. Answers 409 with a new <code>MonitoringPreview</code> when <code>expected</code> is outdated.<br>Send: <code>UpdateWantedBody</code><br>Response: <code>WantedTitleInfo</code></td>
+</tr>
+<tr>
+<td><code>POST /api/wanted/{metadataId}/preview</code></td>
+<td>How much would be downloaded after such a change of a movie or show, without changing anything.<br>Send: <code>UpdateWantedBody</code><br>Response: <code>MonitoringPreview</code></td>
+</tr>
+<tr>
+<td><code>GET /api/wanted/{metadataId}/episodes</code></td>
+<td>The episodes of a wanted show with their states, 500 at a time.<br>Response: <code>WantedEpisodesResponse</code><br>Parameters:<br><code>versionId</code> (string): The version of the show, the first one without it<br><code>state</code> (string): Only episodes in this state, like <code>MISSING</code> or <code>SUGGESTED</code><br><code>season</code> (integer): Only episodes of this season, 0 for specials<br><code>cursor</code> (string): <code>nextCursor</code> of the previous page</td>
+</tr>
+<tr>
+<td><code>PUT /api/wanted/{metadataId}/episodes</code></td>
+<td>Choose whether seasons and episodes of a show are monitored, or let them follow its rule again. Answers 409 with a new <code>MonitoringPreview</code> when <code>expected</code> is outdated.<br>Send: <code>UpdateEpisodesBody</code></td>
+</tr>
+<tr>
+<td><code>POST /api/wanted/{metadataId}/episodes/preview</code></td>
+<td>How many episodes would be downloaded after such a change, without changing anything.<br>Send: <code>UpdateEpisodesBody</code><br>Response: <code>MonitoringPreview</code></td>
+</tr>
+<tr>
+<td><code>PUT /api/wanted/{metadataId}/name</code></td>
+<td>Say whether there is another show with the same name, so that releases have to tell them apart.<br>Send: <code>UpdateNamesakeBody</code></td>
+</tr>
+<tr>
+<td><code>DELETE /api/wanted/{metadataId}</code></td>
+<td>Stop downloading for a movie or show. Its files stay.</td>
+</tr>
+<tr>
+<td><code>PUT /api/wanted/{metadataId}/file</code></td>
+<td>Choose the file that belongs to a version of a movie or episode. It isn't replaced automatically then. Answers 409 with a <code>ChooseFileConflict</code> when other episodes would lose their file.<br>Send: <code>ChooseFileBody</code></td>
+</tr>
+<tr>
+<td><code>PUT /api/wanted/monitoring</code></td>
+<td>Change whether movies and shows are monitored, their quality, the rule of shows, or when movies count as available. Answers 409 with a new <code>MonitoringPreview</code> when <code>expected</code> is outdated.<br>Send: <code>UpdateMonitoringBody</code></td>
+</tr>
+<tr>
+<td><code>POST /api/wanted/monitoring/preview</code></td>
+<td>How many movies and episodes would be missing or could get a better file after such a change, without changing anything.<br>Send: <code>UpdateMonitoringBody</code><br>Response: <code>MonitoringPreview</code></td>
+</tr>
+<tr>
+<td><code>POST /api/wanted/search</code></td>
+<td>Search movies, episodes, seasons or shows now and download the best releases, 100 at most. Returns at once, with those that were left out.<br>Send: <code>SearchWantedBody</code><br>Response: <code>SearchNowResponse</code></td>
+</tr>
+<tr>
+<td><code>POST /api/wanted/suggestions/{searchId}</code></td>
+<td>Download a suggested release.<br>Response: <code>AcquisitionInfo</code></td>
+</tr>
+<tr>
+<td><code>DELETE /api/wanted/suggestions/{searchId}</code></td>
+<td>Don't download a suggested release for its movie or episodes. The next one is suggested instead.</td>
+</tr>
+<tr>
+<td><code>GET /api/automation</code></td>
+<td>Whether movies and episodes are downloaded automatically, what stops it, and what happened in the last 24 hours.<br>Response: <code>AutomationInfo</code></td>
+</tr>
+<tr>
+<td><code>PUT /api/automation</code></td>
+<td>Turn automatic downloads on or off, or only suggest releases.<br>Send: <code>UpdateAutomationBody</code><br>Response: <code>AutomationInfo</code></td>
+</tr>
+<tr>
+<td><code>GET /api/automation/preview</code></td>
+<td>How much would be downloaded when automatic downloads are turned on.<br>Response: <code>AutomationPreview</code></td>
+</tr>
+<tr>
+<td><code>POST /api/automation/pause</code></td>
+<td>Start no automatic downloads until a time, or until somebody resumes them.<br>Send: <code>PauseAutomationBody</code><br>Response: <code>AutomationInfo</code></td>
+</tr>
+<tr>
+<td><code>POST /api/automation/resume</code></td>
+<td>Resume automatic downloads, also after they stopped because of several failures.<br>Response: <code>AutomationInfo</code></td>
+</tr>
+<tr>
+<td><code>GET /api/releases/providers</code></td>
+<td>The sites that can be searched for releases.<br>Response: <code>SearchableProvidersResponse</code></td>
+</tr>
+<tr>
+<td><code>POST /api/releases/searches</code></td>
+<td>Search releases of a movie, show, season, or episodes, or any that have a text. Returns at once, the results follow.<br>Send: <code>SearchReleasesBody</code><br>Response: <code>ReleaseSearchInfo</code></td>
+</tr>
+<tr>
+<td><code>GET /api/releases/searches/{id}</code></td>
+<td>The results of a search so far, and what speaks against each of them. They are kept for 30 minutes.<br>Response: <code>ReleaseSearchInfo</code></td>
+</tr>
+<tr>
+<td><code>DELETE /api/releases/searches/{id}</code></td>
+<td>Stop a search and forget its results.</td>
+</tr>
+<tr>
+<td><code>POST /api/releases/searches/{id}/download</code></td>
+<td>Download a result of a search. Without a title, it's never imported.<br>Send: <code>DownloadReleaseBody</code><br>Response: <code>AcquisitionInfo</code></td>
+</tr>
+<tr>
+<td><code>GET /api/quality-profiles</code></td>
+<td>The qualities that can be chosen for the downloads of a movie or show.<br>Response: <code>QualityProfilesResponse</code></td>
+</tr>
+<tr>
+<td><code>PUT /api/quality-profiles/{id}/default</code></td>
+<td>Use a quality for all titles that are added without choosing one.</td>
+</tr>
+<tr>
+<td><code>GET /api/library-imports</code></td>
+<td>How imported files are named in each library.<br>Response: <code>LibraryImportsResponse</code></td>
+</tr>
+<tr>
+<td><code>PUT /api/library-imports/{libraryId}</code></td>
+<td>Set how imported files are named in a library. Answers 400 with a <code>FileNamePreviewResponse</code> when a pattern isn't valid.<br>Send: <code>LibraryImportSettings</code><br>Response: <code>LibraryImportInfo</code></td>
+</tr>
+<tr>
+<td><code>DELETE /api/library-imports/{libraryId}</code></td>
+<td>Stop importing downloads into a library.</td>
+</tr>
+<tr>
+<td><code>POST /api/library-imports/preview</code></td>
+<td>Preview names without saving them.<br>Send: <code>FileNamePreviewBody</code><br>Response: <code>FileNamePreviewResponse</code></td>
+</tr>
+<tr>
+<td><code>GET /api/release-providers</code></td>
+<td>All sites that the server can search for releases, with their settings and state, but without their keys.<br>Response: <code>ReleaseProvidersResponse</code></td>
+</tr>
+<tr>
+<td><code>PUT /api/release-providers/{id}</code></td>
+<td>Change the settings of a site. Without a key, the current one is kept, unless the address changes.<br>Send: <code>ReleaseProviderBody</code><br>Response: <code>ReleaseProviderInfo</code></td>
+</tr>
+<tr>
+<td><code>POST /api/release-providers/{id}/check</code></td>
+<td>Test the settings of a site with a small search, without saving them.<br>Send: <code>ReleaseProviderBody</code><br>Response: <code>ReleaseProviderCheck</code></td>
+</tr>
+<tr>
+<td><code>GET /api/download-clients</code></td>
+<td>The download clients in the settings, without their passwords and keys.<br>Response: <code>DownloadClientsResponse</code></td>
+</tr>
+<tr>
+<td><code>POST /api/download-clients</code></td>
+<td>Add a download client. If it's on, others for the same protocol are turned off.<br>Send: <code>DownloadClientBody</code><br>Response: <code>DownloadClientInfo</code></td>
+</tr>
+<tr>
+<td><code>PUT /api/download-clients/{id}</code></td>
+<td>Change a download client. Without a secret, the current one is kept, unless the type or address of the client changes.<br>Send: <code>DownloadClientBody</code><br>Response: <code>DownloadClientInfo</code></td>
+</tr>
+<tr>
+<td><code>DELETE /api/download-clients/{id}</code></td>
+<td>Delete a download client from the settings. Its downloads aren't changed.</td>
+</tr>
+<tr>
+<td><code>POST /api/download-clients/check</code></td>
+<td>Test the settings of a download client and its folders without saving them.<br>Send: <code>DownloadClientBody</code><br>Response: <code>DownloadClientCheck</code></td>
 </tr>
 </tbody>
 </table>

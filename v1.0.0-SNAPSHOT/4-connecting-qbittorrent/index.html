@@ -16,7 +16,7 @@
         <link rel="prev" href="../3-music-apps/">
       
       
-        <link rel="next" href="../5-oidc-authentication/">
+        <link rel="next" href="../4-connecting-sabnzbd/">
       
       
         
@@ -529,6 +529,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../8-moving-from-radarr/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Moving from Radarr, Sonarr and Prowlarr
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../3-clients-and-mobile/" class="md-nav__link">
         
   
@@ -643,17 +670,6 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#configuration" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Configuration
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
   <a href="#setting-up-qbittorrent" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -704,6 +720,95 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#connecting-it" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Connecting It
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Connecting It">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#seeding" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Seeding
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#dont-seed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Don't Seed
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Don&#39;t Seed">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#refused-torrents" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Refused Torrents
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#login" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Login
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#environment-variables-and-config-file" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Environment Variables and Config File
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#folders" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Folders
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#using-qbittorrent-in-anystream" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -725,10 +830,129 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#troubleshooting" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Troubleshooting
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
       
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../4-connecting-sabnzbd/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Connecting SABnzbd
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../4-searching-for-releases/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Searching for Releases
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../4-automatic-downloads/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Automatic Downloads
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../4-importing-downloads/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Importing Downloads
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -856,10 +1080,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_14" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_19" >
         
           
-          <label class="md-nav__link" for="__nav_14" id="__nav_14_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_19" id="__nav_19_label" tabindex="0">
             
   
   
@@ -877,8 +1101,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_14_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_14">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_19_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_19">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -931,6 +1155,34 @@
     
   
     Database
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../development/server-settings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Server Settings
   
 
     
@@ -1035,14 +1287,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../development/downloads/" class="md-nav__link">
+      <a href="../development/saved/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Downloads
+    Saved on a Device
   
 
     
@@ -1398,17 +1650,6 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#configuration" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Configuration
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
   <a href="#setting-up-qbittorrent" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1459,6 +1700,95 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#connecting-it" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Connecting It
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Connecting It">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#seeding" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Seeding
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#dont-seed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Don't Seed
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Don&#39;t Seed">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#refused-torrents" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Refused Torrents
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#login" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Login
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#environment-variables-and-config-file" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Environment Variables and Config File
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#folders" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Folders
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#using-qbittorrent-in-anystream" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1474,6 +1804,17 @@
     <span class="md-ellipsis">
       
         Adding Downloads to Your Library
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#troubleshooting" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Troubleshooting
       
     </span>
   </a>
@@ -1507,7 +1848,8 @@
 
 <h1 id="connecting-qbittorrent">Connecting qBittorrent</h1>
 <p><em><a href="https://www.qbittorrent.org/">qBittorrent</a> is a free and reliable P2P BitTorrent client.</em></p>
-<p>AnyStream can show and manage your qBittorrent downloads. It requires qBittorrent 5.0 or newer.</p>
+<p>AnyStream can show and manage your qBittorrent downloads. It requires qBittorrent 5.0 or newer. For Usenet, see
+<a href="../4-connecting-sabnzbd/">Connecting SABnzbd</a>. You can use both at the same time.</p>
 <details class="warning" open="open">
 <summary>Warning</summary>
 <p>You assume all responsibility and risk when using qBittorrent. The
@@ -1515,49 +1857,6 @@
 configured qBittorrent and network firewalls correctly. <strong>It is recommended to use a VPN service like
 <a href="https://airvpn.org/">AirVPN</a> or <a href="https://mullvad.net/">Mullvad</a> with qBittorrent.</strong></p>
 </details>
-<h2 id="configuration">Configuration</h2>
-<p>qBittorrent integration is configured using three settings that point to the qBittorrent Web API:</p>
-<table>
-<thead>
-<tr>
-<th>Setting</th>
-<th>Environment Variable</th>
-<th>Description</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>URL</td>
-<td><code>QBT_URL</code></td>
-<td>The qBittorrent Web API URL (e.g. <code>http://localhost:9090</code>).</td>
-</tr>
-<tr>
-<td>Username</td>
-<td><code>QBT_USER</code></td>
-<td>The qBittorrent Web UI username.</td>
-</tr>
-<tr>
-<td>Password</td>
-<td><code>QBT_PASSWORD</code></td>
-<td>The qBittorrent Web UI password.</td>
-</tr>
-</tbody>
-</table>
-<p>These can also be set in the config file:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nt">qbittorrent</span><span class="p">:</span>
-<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="w">  </span><span class="nt">url</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">http://localhost:9090</span>
-<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="w">  </span><span class="nt">user</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">admin</span>
-<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="w">  </span><span class="nt">password</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">adminadmin</span>
-</code></pre></div>
-<p>Restart AnyStream after changing these settings. The <strong>Downloads</strong> page of the web client shows a message if:</p>
-<ul>
-<li><strong>No torrent client is set up</strong>. The configuration has no URL.</li>
-<li><strong>Couldn't connect to qBittorrent</strong>. AnyStream must be able to open the URL. If both run in Docker, use
-  <code>http://qbittorrent:9090</code> instead of <code>http://localhost:9090</code>.</li>
-<li><strong>qBittorrent rejected the login</strong>. The username or password is wrong. After several failed logins, qBittorrent blocks
-  the server for a while. Restart qBittorrent to unblock it. Select <strong>Try again</strong> after you fix the login.</li>
-<li><strong>qBittorrent sent an unexpected response</strong>. It's older than 5.0, or another program uses the URL.</li>
-</ul>
 <h2 id="setting-up-qbittorrent">Setting Up qBittorrent</h2>
 <h3 id="with-docker">With Docker</h3>
 <p>The easiest way to run qBittorrent alongside AnyStream is with Docker Compose.
@@ -1567,35 +1866,202 @@ See <a href="../installation/docker/">Installation &gt; Docker</a> for a complet
 <li><a href="https://www.qbittorrent.org/download">Download and install qBittorrent</a> on your system.</li>
 <li>Enable the Web UI in qBittorrent: Tools &gt; Preferences &gt; Web UI.</li>
 <li>Set a port for the Web UI (e.g. <code>9090</code>) and note the username and password.</li>
-<li>Configure AnyStream with the qBittorrent connection settings as shown above.</li>
 </ol>
 <h3 id="vpn-configuration">VPN Configuration</h3>
 <p>It is strongly recommended to run qBittorrent through a VPN. If you are using Docker, the
 <a href="https://github.com/DrewCarlson/docker-qbittorrentvpn">drewcarlson/docker-qbittorrentvpn</a> image includes
 built-in VPN support.</p>
+<h2 id="connecting-it">Connecting It</h2>
+<p>This requires the <strong>Configure the server</strong> permission.</p>
+<ol>
+<li>Open <strong>Settings &gt; Downloads</strong> and choose <strong>Add download client</strong>.</li>
+<li>Choose <strong>qBittorrent</strong> and enter the address of its Web UI, such as <code>http://localhost:9090</code>. If both run in Docker, use
+   the name of the container, like <code>http://qbittorrent:9090</code>.</li>
+<li>Enter the username and password of the Web UI. With qBittorrent 5.2 or later, you can use an API key instead.</li>
+<li>Choose how long torrents <a href="#seeding">keep seeding</a>, then choose <strong>Add download client</strong>. AnyStream checks the
+   connection first.</li>
+</ol>
+<p>To change something later, open the client in <strong>Settings &gt; Downloads</strong>. <strong>Test connection</strong> checks it again. These settings are
+under <strong>Advanced</strong>:</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Category</td>
+<td>Torrents you add in AnyStream get this category in qBittorrent. The default is <code>anystream</code>.</td>
+</tr>
+<tr>
+<td>Download folder</td>
+<td>Where these torrents are saved, as a path in qBittorrent. Leave it empty to use the category's folder.</td>
+</tr>
+<tr>
+<td>Time limits</td>
+<td>How long AnyStream waits for the file details, the start, and progress before it gives up on a download.</td>
+</tr>
+<tr>
+<td>Path mapping</td>
+<td>Where AnyStream finds a folder of qBittorrent. See <a href="#folders">Folders</a>.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="seeding">Seeding</h3>
+<p>Torrents that AnyStream has added to your library keep seeding until they reach their goal. AnyStream then removes them from
+qBittorrent together with the files in the download folder. The files in your library stay. Torrents that were only partly added, or
+whose files other torrents use, <a href="../4-importing-downloads/#after-the-import">keep their files</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>After the download</td>
+<td><strong>Seed</strong>, or <a href="#dont-seed"><strong>Don't seed</strong></a>.</td>
+</tr>
+<tr>
+<td>Stop seeding at a ratio of</td>
+<td>How much is uploaded, compared with the size. <code>1</code> is as much as was downloaded.</td>
+</tr>
+<tr>
+<td>Stop seeding after</td>
+<td>The number of days. Reaching either the ratio or the time is enough.</td>
+</tr>
+<tr>
+<td>Remove finished downloads</td>
+<td>Turn it off to keep all torrents until you remove them yourself.</td>
+</tr>
+</tbody>
+</table>
+<p>If both are set to <strong>No limit</strong>, the goal is a ratio of 1 or 7 days. This only applies to public trackers. Torrents of private
+trackers stay until you remove them, because removing them too early could cost you your account there.</p>
+<p>qBittorrent may update the seeding time of a torrent that nobody loads only now and then, so it can stay a little longer than the days
+that you set.</p>
+<p>AnyStream never removes torrents that you added in qBittorrent, or in AnyStream without a title. The seeding limits of qBittorrent apply
+to all torrents as well. Set them to stop torrents, not to remove them.</p>
+<h3 id="dont-seed">Don't Seed</h3>
+<p>If you choose <strong>Don't seed</strong> under <strong>After the download</strong>, AnyStream stops a torrent as soon as it's complete, adds its files to your
+library, and removes it from qBittorrent together with the downloaded files. You can also choose this for a single torrent, under
+<strong>More options</strong> when you add it.</p>
+<p>After an import, a torrent is only removed when all of its videos and subtitles are in your library, and AnyStream has looked again
+that these files are there with the right size. Otherwise, it stays in qBittorrent and doesn't seed:</p>
+<ul>
+<li>When the import waits for something or needs your attention, for example because a disk is full or a folder can't be written to</li>
+<li>When only a part of it could be added to your library. The queue shows this under <strong>Not seeding</strong>, and you decide when to remove it.
+  Samples, extras, and other files that are never added don't count. Neither do episodes that your library has in the same or a better
+  quality.</li>
+<li>When its file isn't in your library anymore</li>
+<li>When <strong>Remove finished downloads</strong> is off</li>
+</ul>
+<p>If another torrent in qBittorrent uses the same files, or if AnyStream can't tell, the torrent is removed and the files stay.</p>
+<p><strong>Also for private trackers</strong> is off. Most of them require seeding, so this can cost you your account there. While it's off, torrents
+of private trackers seed as usual and stay until you remove them. The same goes for torrents as long as qBittorrent doesn't tell whether
+they are private.</p>
+<p>A change of these settings also applies to torrents that are loading or seeding. AnyStream stops or starts each torrent only once, so you
+can still start one yourself in qBittorrent. Torrents that you added in qBittorrent, or in AnyStream without a title, are never stopped
+or removed.</p>
+<h4 id="refused-torrents">Refused Torrents</h4>
+<p>AnyStream refuses a torrent if its files aren't what they should be, such as a program, a sample, a broken video, or the wrong
+quality or language. With <strong>Don't seed</strong>, a refused torrent of a public tracker is removed from qBittorrent <strong>together with its
+downloaded files</strong>, and the next release is tried if there is one. It stays until you remove it:</p>
+<ul>
+<li>When it's from a private tracker, its site requires seeding, or qBittorrent doesn't tell whether it's private</li>
+<li>When any of its files has already been added to your library</li>
+<li>When a file in your library is one of its files or could be, for example a hard link, a download folder inside a library folder, or
+  while a disk of a library is disconnected</li>
+<li>When some of its files may have been in the download folder before, for example from an earlier torrent whose files you kept, or
+  when AnyStream couldn't see that folder before the start, which includes a folder that the first download creates</li>
+<li>When you added it in qBittorrent, or downloaded it without a title at first</li>
+<li>When <strong>Remove finished downloads</strong> is off</li>
+</ul>
+<p>A torrent that is refused before anything of it was downloaded is removed without deleting files, as none of them are from it.</p>
+<p>If a refused torrent stays before it's complete, AnyStream stops it once, so that it doesn't download the rest. You can start it again in
+qBittorrent. A complete one keeps seeding. A torrent that you downloaded without a title at first isn't stopped.</p>
+<p>The queue shows why it stays. If AnyStream asks you what to do, nothing is removed until you decide.</p>
+<h3 id="login">Login</h3>
+<p>AnyStream stores the password or API key encrypted and never shows it again. If you change the address to another
+server, enter it again. The key is <code>scrobbling.key</code> in the <a href="../installation/configure-server/">data folder</a> and isn't
+part of <a href="../7-maintenance/">backups</a>. If you restore a backup on another server, you also have to enter it again.</p>
+<h3 id="environment-variables-and-config-file">Environment Variables and Config File</h3>
+<p>You can also set the first connection up before the server starts:</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Environment Variable</th>
+<th>YAML key</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>URL</td>
+<td><code>QBT_URL</code></td>
+<td><code>qbittorrent.url</code></td>
+</tr>
+<tr>
+<td>Username</td>
+<td><code>QBT_USER</code></td>
+<td><code>qbittorrent.user</code></td>
+</tr>
+<tr>
+<td>Password</td>
+<td><code>QBT_PASSWORD</code></td>
+<td><code>qbittorrent.password</code></td>
+</tr>
+</tbody>
+</table>
+<p>AnyStream copies these to its settings <strong>once</strong>, unless a qBittorrent is already set up there. Later changes to them have no
+effect, so use <strong>Settings &gt; Downloads</strong> instead. You can then remove them from your configuration.</p>
+<h2 id="folders">Folders</h2>
+<p>AnyStream has to find the files that qBittorrent downloads. This works without any further settings if a folder has the same
+path in both. With Docker, use one parent folder for downloads and media and mount it into AnyStream as a whole, as in the
+<a href="../installation/docker/#one-folder-for-downloads-and-media">example</a>.</p>
+<p>If the paths are different, add a <strong>path mapping</strong>. For example, if qBittorrent saves to <code>/downloads</code> and AnyStream finds the same
+folder at <code>/mnt/disk/downloads</code>, enter these two paths. The longest matching path is used. Windows paths like <code>D:\Downloads</code>
+also work.</p>
+<p>Don't save downloads inside a library folder, or unfinished files appear in your library.</p>
+<p>| After the download        | <strong>Seed</strong>, or <a href="#dont-seed"><strong>Don't seed</strong></a>.                                               |
+| Stop seeding at a ratio of | How much is uploaded, compared with the size. <code>1</code> is as much as was downloaded.         |
+| Stop seeding after        | The number of days. Reaching either the ratio or the time is enough.                     |</p>
 <h2 id="using-qbittorrent-in-anystream">Using qBittorrent in AnyStream</h2>
 <p>Once connected, users with the <strong>Manage downloads</strong> permission can:</p>
 <ul>
 <li>View all torrents with their progress and speed, and the files of each one</li>
-<li>Add torrents with a magnet link</li>
+<li>Add torrents with a magnet link, a torrent file, or the public address of one</li>
 <li>Pause and resume torrents</li>
 <li>Remove torrents. Their downloaded files stay on the server, unless you select <strong>Also delete the files from disk</strong></li>
 </ul>
-<p>Torrent management is under <strong>Downloads</strong> in the menu of the web client.</p>
+<p>All of this is under <strong>Downloads &gt; All downloads</strong> in the menu of the web client. Users who can only see some libraries or have an age
+limit don't have access to it, even with the permission, because AnyStream can't tell what a torrent contains. They can still add
+downloads for titles they have access to, and see these in the <strong>Queue</strong>.</p>
 <h2 id="adding-downloads-to-your-library">Adding Downloads to Your Library</h2>
-<p>AnyStream doesn't choose a folder, so new torrents use qBittorrent's default folder and settings. Finished downloads
-appear in your library if they're in one of <a href="../2-library-management/">its folders</a>, which AnyStream watches and scans.</p>
-<ol>
-<li>Give AnyStream and qBittorrent access to the same media folder. With Docker, mount it into both containers, as
-   in the <a href="../installation/docker/">example</a>, where it's <code>/app/media</code> for AnyStream and <code>/content</code> for qBittorrent.</li>
-<li>In qBittorrent, open Tools &gt; Preferences &gt; Downloads and set the <strong>Default Save Path</strong> to a folder outside of your
-   libraries, or enable <strong>Keep incomplete torrents in</strong> with such a folder. Otherwise, AnyStream could add unfinished files.</li>
-<li>Send finished downloads to a library folder. Create a category for each library, with the library's folder as its save
-   path, and set <strong>Default Torrent Management Mode</strong> to <strong>Automatic</strong>. Then choose a category for
-   each download in qBittorrent. You can also move the files yourself.</li>
-</ol>
-<p>Name your files as described in <a href="../2-library-management/">Library Management</a> so AnyStream can recognize them. If you move a
-file outside of qBittorrent, qBittorrent can't seed the torrent anymore.</p>
+<p>Add a torrent for a movie or show, and AnyStream names the files and adds them to your library when it's finished. See
+<a href="../4-importing-downloads/">Importing Downloads</a>.</p>
+<h2 id="troubleshooting">Troubleshooting</h2>
+<p>The <strong>Downloads</strong> page, <strong>Test</strong> in the settings, and <a href="../7-maintenance/#health">Health</a> show these problems:</p>
+<ul>
+<li><strong>Couldn't connect to qBittorrent</strong>. AnyStream must be able to open the address. If both run in Docker, use
+  <code>http://qbittorrent:9090</code> instead of <code>http://localhost:9090</code>.</li>
+<li><strong>qBittorrent rejected the login</strong>. The username or password is wrong. AnyStream doesn't try again until you change the settings,
+  click <strong>Test</strong>, or restart the server, because qBittorrent blocks the server after several failed logins. Restart qBittorrent to
+  unblock it.</li>
+<li><strong>This version of qBittorrent is too old</strong>. AnyStream requires qBittorrent 5.0 or newer.</li>
+<li><strong>qBittorrent sent an unexpected response</strong>. Another program uses the address.</li>
+<li><strong>The client reports an error for a finished torrent</strong>. This can happen when qBittorrent is restarted while it moves the files to
+  another disk. Click <strong>Try again</strong> in the queue, and qBittorrent checks the files and continues.</li>
+<li><strong>A finished torrent stays in the folder for incomplete ones</strong>. qBittorrent doesn't always finish a move that a restart has
+  interrupted. The files are complete. If the queue says that the folder wasn't found, add a <strong>path mapping</strong> for that folder as well and
+  click <strong>Try again</strong>. To avoid this, keep both folders on the same disk. qBittorrent can leave an unfinished copy in
+  the other folder, which you can delete.</li>
+<li><strong>qBittorrent removes finished downloads by itself</strong>. Change what happens at the seeding limits under Tools &gt; Preferences &gt;
+  BitTorrent to stop torrents instead of removing them.</li>
+</ul>
 
 
 

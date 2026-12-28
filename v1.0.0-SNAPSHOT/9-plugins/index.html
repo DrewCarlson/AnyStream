@@ -529,6 +529,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../8-moving-from-radarr/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Moving from Radarr, Sonarr and Prowlarr
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../3-clients-and-mobile/" class="md-nav__link">
         
   
@@ -591,6 +618,114 @@
     
   
     Connecting qBittorrent
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../4-connecting-sabnzbd/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Connecting SABnzbd
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../4-searching-for-releases/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Searching for Releases
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../4-automatic-downloads/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Automatic Downloads
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../4-importing-downloads/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Importing Downloads
   
 
     
@@ -828,10 +963,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_14" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_19" >
         
           
-          <label class="md-nav__link" for="__nav_14" id="__nav_14_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_19" id="__nav_19_label" tabindex="0">
             
   
   
@@ -849,8 +984,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_14_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_14">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_19_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_19">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -903,6 +1038,34 @@
     
   
     Database
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../development/server-settings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Server Settings
   
 
     
@@ -1007,14 +1170,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../development/downloads/" class="md-nav__link">
+      <a href="../development/saved/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Downloads
+    Saved on a Device
   
 
     
@@ -1468,21 +1631,21 @@ mistakes in a plugin, but not from a malicious plugin.</p>
 <p>The server never downloads plugins, and you can't upload them in the web client. You need access to the server's files to add one:</p>
 <ol>
 <li>Copy the plugin's <code>.jar</code> file to the <code>plugins</code> folder in the data folder. With <a href="../installation/docker/">Docker</a>, this is
-   <code>/app/storage/plugins</code> in the container. The server creates the folder when it starts, and <strong>Settings &gt; Integrations</strong> shows
-   its path.</li>
-<li>Open <strong>Settings &gt; Integrations</strong> as an administrator and click <strong>Check for plugins</strong> under <strong>Plugins</strong>.</li>
-<li>Fill in the plugin's settings, if it has any.</li>
-<li>Click <strong>Turn on</strong> and confirm. The plugin doesn't run until you do this.</li>
+   <code>/app/storage/plugins</code> in the container. The server creates the folder when it starts.</li>
+<li>Open <strong>Settings &gt; Integrations</strong> as an administrator and choose <strong>Look for new plugins</strong> under <strong>Plugins</strong>. The path
+   of the folder is shown there, too.</li>
+<li>Open the plugin and fill in its settings, if it has any.</li>
+<li>Choose <strong>Turn on</strong> and confirm. The plugin doesn't run until you do this.</li>
 </ol>
-<p>The server asks plugins that find metadata about new files. For existing files without a title, use "Retry processing" on their
-page in the activity view, or choose a title with "Fix match".</p>
+<p>The server asks plugins that find metadata about new files. For existing files without a title, open them in
+<strong>Settings &gt; Overview &gt; Files</strong> in the web client and choose <strong>Retry processing</strong>, or choose a title yourself.</p>
 <p>The plugin keeps running after you restart the server. Make sure only you can write to the <code>plugins</code> folder. If a file has the ID
 of a plugin that's turned on, it replaces that plugin and runs without asking.</p>
 <p>Only administrators can see and manage plugins. The "Configure the server" permission isn't enough, and
 <a href="../8-api-and-webhooks/#api-keys">API keys</a> can't manage plugins either.</p>
 <h2 id="update-or-remove-a-plugin">Update or Remove a Plugin</h2>
 <ul>
-<li>To update a plugin, replace its file and click <strong>Check for plugins</strong>. The new version starts with the same settings.
+<li>To update a plugin, replace its file and choose <strong>Look for new plugins</strong>. The new version starts with the same settings.
   Keep only one file for each plugin.</li>
 <li>To pause a plugin, click <strong>Turn off</strong>. Its settings are kept.</li>
 <li>To remove a plugin, turn it off and delete its file. Its own files are in the <code>plugins/data</code> folder, in a folder with its ID.

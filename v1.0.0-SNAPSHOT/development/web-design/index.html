@@ -529,6 +529,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../../8-moving-from-radarr/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Moving from Radarr, Sonarr and Prowlarr
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../3-clients-and-mobile/" class="md-nav__link">
         
   
@@ -591,6 +618,114 @@
     
   
     Connecting qBittorrent
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../4-connecting-sabnzbd/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Connecting SABnzbd
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../4-searching-for-releases/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Searching for Releases
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../4-automatic-downloads/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Automatic Downloads
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../4-importing-downloads/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Importing Downloads
   
 
     
@@ -728,10 +863,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_14" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_19" checked>
         
           
-          <label class="md-nav__link" for="__nav_14" id="__nav_14_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_19" id="__nav_19_label" tabindex="0">
             
   
   
@@ -749,8 +884,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_14_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_14">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_19_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_19">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -803,6 +938,34 @@
     
   
     Database
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../server-settings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Server Settings
   
 
     
@@ -907,14 +1070,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../downloads/" class="md-nav__link">
+      <a href="../saved/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Downloads
+    Saved on a Device
   
 
     
@@ -1486,10 +1649,10 @@ so a component doesn't need a rule for it.</p>
 </code></pre></div>
 <p><code>PageHeader</code> brings its own margins and is the only <code>h1</code> of a page. A section with a <code>url</code> shows a chevron on hover and
 focus and leads to the full list. <code>goBack(router)</code> is what the back button does.</p>
-<p>Every page has a heading, if possible while it still loads. It is the title of the browser tab, unless something plays, and gets the
-focus when the page is opened, so that screen readers say where you are. In the settings it is the first <code>h2</code>. That is done
-once for all pages in <code>PageNavigation.kt</code>, where the "Skip to content" link is too. A field with <code>autoFocus()</code> keeps the focus.
-Media that plays sets <code>BrowserTitle.playing</code>, nothing else changes the title of the document.</p>
+<p>Every page has a heading, if possible while it still loads. It is the title of the browser tab, unless something plays,
+and gets the focus when the page is opened, so that screen readers say where you are. That is done once for all pages in
+<code>PageNavigation.kt</code>, where the "Skip to content" link is too. A field with <code>autoFocus()</code> keeps the focus. Media that
+plays sets <code>BrowserTitle.playing</code>, nothing else changes the title of the document.</p>
 <p><strong>Buttons and menus</strong></p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="n">IconButton</span><span class="p">(</span><span class="n">icon</span><span class="p">,</span><span class="w"> </span><span class="n">label</span><span class="p">,</span><span class="w"> </span><span class="n">isActive</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span><span class="w"> </span><span class="n">isEnabled</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="n">tooltipPlacement</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"top"</span><span class="p">,</span><span class="w"> </span><span class="n">attrs</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{})</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">event</span><span class="w"> </span><span class="o">-&gt;</span><span class="w"> </span><span class="err">…</span><span class="w"> </span><span class="p">}</span>
 <a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="n">OverflowMenu</span><span class="p">(</span><span class="n">groups</span><span class="p">:</span><span class="w"> </span><span class="n">List</span><span class="o">&lt;</span><span class="n">List</span><span class="o">&lt;</span><span class="n">ContextMenuItem</span><span class="o">&gt;&gt;</span><span class="p">,</span><span class="w"> </span><span class="n">label</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"More"</span><span class="p">,</span><span class="w"> </span><span class="n">icon</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"bi-three-dots"</span><span class="p">)</span>
@@ -1542,41 +1705,59 @@ collections and belongs into an <code>as-poster-grid</code> or a <code>MediaShel
 <p>Fields are a label with <code>as-dialog-field</code> around a <code>form-control</code> or <code>form-select</code>, choices are buttons with
 <code>as-playlist-choice</code>. The buttons are in <code>as-dialog-actions</code> at the end, first "Cancel" or "Close", then the primary one.
 They stay in sight when the content scrolls.</p>
+<p><strong>Menu</strong></p>
+<p><code>MenuPane</code> has the main menu and the menu of the settings, which slides in when the settings are open. From 992 px on
+(<code>WIDE_MENU</code>), the menu is beside the page. In narrower windows a button at the top opens the main menu, and the list of
+settings is a page. The web client has no bar at the bottom.</p>
 <p><strong>Settings</strong></p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="n">SettingsSection</span><span class="p">(</span><span class="n">title</span><span class="p">:</span><span class="w"> </span><span class="kt">String</span><span class="p">,</span><span class="w"> </span><span class="n">subtitle</span><span class="p">:</span><span class="w"> </span><span class="kt">String?</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span><span class="w"> </span><span class="n">actions</span><span class="p">:</span><span class="w"> </span><span class="p">(</span><span class="nd">@Composable</span><span class="w"> </span><span class="p">()</span><span class="w"> </span><span class="o">-&gt;</span><span class="w"> </span><span class="kt">Unit</span><span class="p">)</span><span class="o">?</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">null</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="err">…</span><span class="w"> </span><span class="p">}</span>
-<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="n">SettingsGroup</span><span class="p">(</span><span class="n">title</span><span class="p">:</span><span class="w"> </span><span class="kt">String</span><span class="p">,</span><span class="w"> </span><span class="n">hint</span><span class="p">:</span><span class="w"> </span><span class="kt">String?</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">null</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="err">…</span><span class="w"> </span><span class="p">}</span>
-<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="n">SettingsLink</span><span class="p">(</span><span class="n">label</span><span class="p">:</span><span class="w"> </span><span class="kt">String</span><span class="p">,</span><span class="w"> </span><span class="n">url</span><span class="p">:</span><span class="w"> </span><span class="kt">String</span><span class="p">,</span><span class="w"> </span><span class="n">hint</span><span class="p">:</span><span class="w"> </span><span class="kt">String?</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">null</span><span class="p">)</span>
-<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a><span class="n">SettingRow</span><span class="p">(</span><span class="n">label</span><span class="p">:</span><span class="w"> </span><span class="kt">String</span><span class="p">,</span><span class="w"> </span><span class="n">hint</span><span class="p">:</span><span class="w"> </span><span class="kt">String?</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span><span class="w"> </span><span class="n">isField</span><span class="p">:</span><span class="w"> </span><span class="kt">Boolean</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">true</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">control</span><span class="p">()</span><span class="w"> </span><span class="p">}</span>
-<a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a><span class="n">SettingsToggleRow</span><span class="p">(</span><span class="n">label</span><span class="p">,</span><span class="w"> </span><span class="n">description</span><span class="p">:</span><span class="w"> </span><span class="kt">String?</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span><span class="w"> </span><span class="n">checked</span><span class="p">,</span><span class="w"> </span><span class="n">isEnabled</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="n">onCheckedChange</span><span class="p">)</span>
-<a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a><span class="n">SelectRow</span><span class="p">(</span><span class="n">label</span><span class="p">,</span><span class="w"> </span><span class="n">description</span><span class="p">:</span><span class="w"> </span><span class="kt">String?</span><span class="p">,</span><span class="w"> </span><span class="n">options</span><span class="p">,</span><span class="w"> </span><span class="n">selected</span><span class="p">,</span><span class="w"> </span><span class="n">isEnabled</span><span class="p">,</span><span class="w"> </span><span class="n">onSelect</span><span class="p">)</span>
+<p>The pages, texts and limits come from the server, see <a href="../server-settings/">Server Settings</a>. <code>SettingsScreen</code> shows each
+of them with the same components from <code>anystream.components.settings</code>, so a new setting needs nothing here.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="n">SettingsPageView</span><span class="p">(</span><span class="n">page</span><span class="p">,</span><span class="w"> </span><span class="n">model</span><span class="p">,</span><span class="w"> </span><span class="n">place</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">slot</span><span class="w"> </span><span class="o">-&gt;</span><span class="w"> </span><span class="err">…</span><span class="w"> </span><span class="p">}</span><span class="w">     </span><span class="c1">// a page, place is the setting to scroll to</span>
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="n">SettingRowView</span><span class="p">(</span><span class="n">row</span><span class="p">,</span><span class="w"> </span><span class="n">isInForm</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span><span class="w"> </span><span class="n">onOpen</span><span class="p">)</span><span class="w">          </span><span class="c1">// one setting with its control</span>
+<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="n">FormDialog</span><span class="p">(</span><span class="n">title</span><span class="p">,</span><span class="w"> </span><span class="n">form</span><span class="p">,</span><span class="w"> </span><span class="n">onClose</span><span class="p">,</span><span class="w"> </span><span class="n">actions</span><span class="p">)</span><span class="w">              </span><span class="c1">// fields that are saved together</span>
+<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a><span class="n">ValueDialog</span><span class="p">(</span><span class="n">row</span><span class="p">,</span><span class="w"> </span><span class="n">onClose</span><span class="p">)</span><span class="w">                              </span><span class="c1">// one value that needs more room</span>
+<a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a><span class="n">ThingList</span><span class="p">(</span><span class="n">model</span><span class="p">,</span><span class="w"> </span><span class="n">onOpen</span><span class="p">)</span><span class="w">                               </span><span class="c1">// users, libraries, webhooks …</span>
+<a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a><span class="n">ThingDialog</span><span class="p">(</span><span class="n">model</span><span class="p">,</span><span class="w"> </span><span class="n">onClose</span><span class="p">)</span><span class="w">                            </span><span class="c1">// the open one, a new one and its questions</span>
+<a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a><span class="n">FolderBrowser</span><span class="p">(</span><span class="n">state</span><span class="p">)</span><span class="w">                                   </span><span class="c1">// a folder of the server</span>
+</code></pre></div>
+<p>What only the web client can draw, like the rows of the home screen, is in <code>SettingsSlot(name)</code>. For these parts,
+<code>anystream.screens.settings</code> has:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="n">SettingsGroup</span><span class="p">(</span><span class="n">title</span><span class="p">:</span><span class="w"> </span><span class="kt">String</span><span class="p">,</span><span class="w"> </span><span class="n">hint</span><span class="p">:</span><span class="w"> </span><span class="kt">String?</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">null</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="err">…</span><span class="w"> </span><span class="p">}</span>
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="n">SettingRow</span><span class="p">(</span><span class="n">label</span><span class="p">:</span><span class="w"> </span><span class="kt">String</span><span class="p">,</span><span class="w"> </span><span class="n">hint</span><span class="p">:</span><span class="w"> </span><span class="kt">String?</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span><span class="w"> </span><span class="n">isField</span><span class="p">:</span><span class="w"> </span><span class="kt">Boolean</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">true</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">control</span><span class="p">()</span><span class="w"> </span><span class="p">}</span>
+<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="n">SettingsToggleRow</span><span class="p">(</span><span class="n">label</span><span class="p">,</span><span class="w"> </span><span class="n">description</span><span class="p">:</span><span class="w"> </span><span class="kt">String?</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span><span class="w"> </span><span class="n">checked</span><span class="p">,</span><span class="w"> </span><span class="n">isEnabled</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="n">onCheckedChange</span><span class="p">)</span>
+<a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a><span class="n">SelectRow</span><span class="p">(</span><span class="n">label</span><span class="p">,</span><span class="w"> </span><span class="n">description</span><span class="p">:</span><span class="w"> </span><span class="kt">String?</span><span class="p">,</span><span class="w"> </span><span class="n">options</span><span class="p">,</span><span class="w"> </span><span class="n">selected</span><span class="p">,</span><span class="w"> </span><span class="n">isEnabled</span><span class="p">,</span><span class="w"> </span><span class="n">onSelect</span><span class="p">)</span>
 </code></pre></div>
 <p>A group says once what its rows have in common ("On this device"). A row is the label of its control, so pressing the text
-works too. Set <code>isField = false</code> for buttons, links and more than one control.</p>
-<p>The pages are listed in <code>SETTINGS_GROUPS</code>, with the topics that the search finds. <code>rememberServerSettings</code> and
-<code>ServerSettingsGroup</code> show settings that the server stores by their keys, new ones also appear in "All server settings".</p>
+works too. Set <code>isField = false</code> for buttons, links and more than one control. <code>SettingsHeading(title, note, actions)</code> is the
+heading of a page, and <code>OverviewPageFrame(page, note, actions)</code> also has the way back to the overview.</p>
+<p>Addresses are only made in <code>Addresses.kt</code>, for example with <code>settingsAddress(page, place)</code>, <code>thingAddress(kind, id)</code>,
+<code>overviewAddress(page)</code> and <code>filesAddress(query)</code>. When one changes, add the old one to <code>OldAddresses.kt</code>, which
+redirects it, and to <code>AddressesTest</code>.</p>
 <p><strong>Activity</strong></p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="n">ActivityMenuRow</span><span class="p">(</span><span class="n">snapshot</span><span class="p">:</span><span class="w"> </span><span class="n">ActivitySnapshot</span><span class="p">,</span><span class="w"> </span><span class="n">isExpanded</span><span class="p">:</span><span class="w"> </span><span class="kt">Boolean</span><span class="p">)</span>
-<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="n">ActivityPanel</span><span class="p">(</span><span class="n">snapshot</span><span class="p">:</span><span class="w"> </span><span class="n">ActivitySnapshot</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">givesFocusBack</span><span class="w"> </span><span class="o">-&gt;</span><span class="w"> </span><span class="err">…</span><span class="w"> </span><span class="p">}</span>
-<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="n">ActivityTaskList</span><span class="p">(</span><span class="n">tasks</span><span class="p">:</span><span class="w"> </span><span class="n">List</span><span class="o">&lt;</span><span class="n">ActivityTask</span><span class="o">&gt;</span><span class="p">,</span><span class="w"> </span><span class="n">label</span><span class="p">:</span><span class="w"> </span><span class="kt">String</span><span class="p">)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="n">ActivityMenuRow</span><span class="p">(</span><span class="n">snapshot</span><span class="p">:</span><span class="w"> </span><span class="n">ActivitySnapshot</span><span class="p">,</span><span class="w"> </span><span class="n">isExpanded</span><span class="p">:</span><span class="w"> </span><span class="kt">Boolean</span><span class="p">)</span>
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="n">ActivityPanel</span><span class="p">(</span><span class="n">snapshot</span><span class="p">:</span><span class="w"> </span><span class="n">ActivitySnapshot</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">givesFocusBack</span><span class="w"> </span><span class="o">-&gt;</span><span class="w"> </span><span class="err">…</span><span class="w"> </span><span class="p">}</span>
+<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="n">ActivityCard</span><span class="p">()</span>
+<a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="n">ActivityTaskList</span><span class="p">(</span><span class="n">tasks</span><span class="p">:</span><span class="w"> </span><span class="n">List</span><span class="o">&lt;</span><span class="n">ActivityTask</span><span class="o">&gt;</span><span class="p">,</span><span class="w"> </span><span class="n">label</span><span class="p">:</span><span class="w"> </span><span class="kt">String</span><span class="p">)</span>
 </code></pre></div>
-<p>The row above "Settings" in the menu is the only place outside of the settings that shows what the server does. It has the
-same height whatever it says, and is only there while something runs or waits, or until the page was opened after new
-problems. <code>rememberActivitySnapshot()</code> has the current state, which the server keeps steady, so components only draw it.</p>
+<p><code>ActivityCard</code> is part of the overview. The row at the bottom of the menu is the only place outside of the settings that
+shows what the server does. It has the same height whatever it says, and is only there while something runs or waits, or
+until the page was opened after new problems. <code>rememberActivitySnapshot()</code> has the current state, which the server keeps
+steady, so components only draw it.</p>
 <ul>
-<li>Everything that starts or shows work of the server leads to <code>ACTIVITY_PAGE</code>, which is <code>/settings/activity</code>.</li>
+<li>Everything that starts or shows work of the server leads to <code>ACTIVITY_PAGE</code>, which is <code>/settings/overview/activity</code>.</li>
 <li>Numbers that change by themselves are never part of the name of a button or in a live region, as screen readers would
   read each change.</li>
 </ul>
 <p><strong>States</strong></p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="n">EmptyState</span><span class="p">(</span><span class="n">icon</span><span class="p">:</span><span class="w"> </span><span class="kt">String</span><span class="p">,</span><span class="w"> </span><span class="n">title</span><span class="p">:</span><span class="w"> </span><span class="kt">String</span><span class="p">,</span><span class="w"> </span><span class="n">body</span><span class="p">:</span><span class="w"> </span><span class="kt">String?</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span><span class="w"> </span><span class="n">action</span><span class="p">:</span><span class="w"> </span><span class="n">EmptyAction?</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">null</span><span class="p">)</span>
-<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="n">ErrorState</span><span class="p">(</span><span class="n">title</span><span class="p">:</span><span class="w"> </span><span class="kt">String</span><span class="p">,</span><span class="w"> </span><span class="n">body</span><span class="p">:</span><span class="w"> </span><span class="kt">String?</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"Check your connection and try again."</span><span class="p">,</span><span class="w"> </span><span class="n">onRetry</span><span class="p">:</span><span class="w"> </span><span class="p">(()</span><span class="w"> </span><span class="o">-&gt;</span><span class="w"> </span><span class="kt">Unit</span><span class="p">)</span><span class="o">?</span><span class="p">)</span>
-<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="n">ErrorBar</span><span class="p">(</span><span class="n">message</span><span class="p">:</span><span class="w"> </span><span class="kt">String</span><span class="p">,</span><span class="w"> </span><span class="n">onRetry</span><span class="p">:</span><span class="w"> </span><span class="p">()</span><span class="w"> </span><span class="o">-&gt;</span><span class="w"> </span><span class="kt">Unit</span><span class="p">)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="n">EmptyState</span><span class="p">(</span><span class="n">icon</span><span class="p">:</span><span class="w"> </span><span class="kt">String</span><span class="p">,</span><span class="w"> </span><span class="n">title</span><span class="p">:</span><span class="w"> </span><span class="kt">String</span><span class="p">,</span><span class="w"> </span><span class="n">body</span><span class="p">:</span><span class="w"> </span><span class="kt">String?</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span><span class="w"> </span><span class="n">action</span><span class="p">:</span><span class="w"> </span><span class="n">EmptyAction?</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">null</span><span class="p">)</span>
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="n">ErrorState</span><span class="p">(</span><span class="n">title</span><span class="p">:</span><span class="w"> </span><span class="kt">String</span><span class="p">,</span><span class="w"> </span><span class="n">body</span><span class="p">:</span><span class="w"> </span><span class="kt">String?</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"Check your connection and try again."</span><span class="p">,</span><span class="w"> </span><span class="n">onRetry</span><span class="p">:</span><span class="w"> </span><span class="p">(()</span><span class="w"> </span><span class="o">-&gt;</span><span class="w"> </span><span class="kt">Unit</span><span class="p">)</span><span class="o">?</span><span class="p">)</span>
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="n">ErrorBar</span><span class="p">(</span><span class="n">message</span><span class="p">:</span><span class="w"> </span><span class="kt">String</span><span class="p">,</span><span class="w"> </span><span class="n">onRetry</span><span class="p">:</span><span class="w"> </span><span class="p">()</span><span class="w"> </span><span class="o">-&gt;</span><span class="w"> </span><span class="kt">Unit</span><span class="p">)</span>
 </code></pre></div>
 <p><code>ErrorBar</code> is for a list of which a part is missing. Only offer an action that the user has the permission for.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="n">MediaShelfSkeleton</span><span class="p">(</span><span class="n">isWide</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span><span class="w"> </span><span class="n">isSquare</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">false</span><span class="p">)</span>
-<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="n">PosterGridSkeleton</span><span class="p">(</span><span class="n">count</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="m">12</span><span class="p">,</span><span class="w"> </span><span class="n">isWide</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span><span class="w"> </span><span class="n">isSquare</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">false</span><span class="p">)</span>
-<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="n">PosterCardSkeleton</span><span class="p">(</span><span class="n">isWide</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span><span class="w"> </span><span class="n">isSquare</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">false</span><span class="p">)</span>
-<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="n">TextSkeleton</span><span class="p">(</span><span class="n">lines</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="m">3</span><span class="p">)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="n">MediaShelfSkeleton</span><span class="p">(</span><span class="n">isWide</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span><span class="w"> </span><span class="n">isSquare</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">false</span><span class="p">)</span>
+<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="n">PosterGridSkeleton</span><span class="p">(</span><span class="n">count</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="m">12</span><span class="p">,</span><span class="w"> </span><span class="n">isWide</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span><span class="w"> </span><span class="n">isSquare</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">false</span><span class="p">)</span>
+<a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a><span class="n">PosterCardSkeleton</span><span class="p">(</span><span class="n">isWide</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span><span class="w"> </span><span class="n">isSquare</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">false</span><span class="p">)</span>
+<a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a><span class="n">TextSkeleton</span><span class="p">(</span><span class="n">lines</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="m">3</span><span class="p">)</span>
 </code></pre></div>
 <p>Skeletons have the size of what replaces them and are hidden from screen readers. Put them into an element with
 <code>role="status"</code> and an <code>aria-label</code> such as "Loading".</p>

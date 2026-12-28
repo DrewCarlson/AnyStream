@@ -13,7 +13,7 @@
         <link rel="canonical" href="https://docs.anystream.dev/v1.0.0-SNAPSHOT/5-oidc-authentication/">
       
       
-        <link rel="prev" href="../4-connecting-qbittorrent/">
+        <link rel="prev" href="../4-importing-downloads/">
       
       
         <link rel="next" href="../8-api-and-webhooks/">
@@ -529,6 +529,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../8-moving-from-radarr/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Moving from Radarr, Sonarr and Prowlarr
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../3-clients-and-mobile/" class="md-nav__link">
         
   
@@ -591,6 +618,114 @@
     
   
     Connecting qBittorrent
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../4-connecting-sabnzbd/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Connecting SABnzbd
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../4-searching-for-releases/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Searching for Releases
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../4-automatic-downloads/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Automatic Downloads
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../4-importing-downloads/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Importing Downloads
   
 
     
@@ -890,10 +1025,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_14" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_19" >
         
           
-          <label class="md-nav__link" for="__nav_14" id="__nav_14_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_19" id="__nav_19_label" tabindex="0">
             
   
   
@@ -911,8 +1046,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_14_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_14">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_19_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_19">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -965,6 +1100,34 @@
     
   
     Database
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../development/server-settings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Server Settings
   
 
     
@@ -1069,14 +1232,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../development/downloads/" class="md-nav__link">
+      <a href="../development/saved/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Downloads
+    Saved on a Device
   
 
     
@@ -1689,7 +1852,8 @@ standard username/password login.</p>
   password. Set <code>link_by_username</code> to <code>true</code> to link such accounts on their first OIDC login instead. Only do this if
   users cannot choose their own username at the provider, otherwise they could take over someone else's account.
   Linked accounts use the permissions of their groups when they log in with the provider, and their stored permissions when
-  they log in with their password. If an administrator saves permissions in AnyStream, those are used for both.</li>
+  they log in with their password. If an administrator saves permissions in AnyStream, those are used for both. To keep the
+  ones that are shown, choose <strong>Always use these permissions</strong> on the page of the user.</li>
 </ul>
 <p>AnyStream doesn't ask for a <a href="../3-clients-and-mobile/#two-step-login">two-step login</a> code after a login with the provider. Use
 your provider's second factor instead. Linked accounts can use two-step login when they sign in with their password.</p>
@@ -1704,7 +1868,7 @@ newer apps. The server remembers how each login started, and never accepts a cod
 <p>AnyStream also uses PKCE with the <code>S256</code> method for its own requests to the provider. You don't need to configure anything in
 AnyStream, and you can require PKCE for the client in your provider.</p>
 <h2 id="troubleshooting">Troubleshooting</h2>
-<p>If a login fails, the app shows the reason. The server log in <strong>Settings &gt; Maintenance</strong> has more details.</p>
+<p>If a login fails, the app shows the reason. The server log in <strong>Settings &gt; Overview &gt; Health and log</strong> has more details.</p>
 <table>
 <thead>
 <tr>

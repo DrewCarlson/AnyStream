@@ -13,7 +13,7 @@
         <link rel="canonical" href="https://docs.anystream.dev/v1.0.0-SNAPSHOT/development/plugins/">
       
       
-        <link rel="prev" href="../downloads/">
+        <link rel="prev" href="../saved/">
       
       
         <link rel="next" href="../subtitles-in-streams/">
@@ -529,6 +529,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../../8-moving-from-radarr/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Moving from Radarr, Sonarr and Prowlarr
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../3-clients-and-mobile/" class="md-nav__link">
         
   
@@ -591,6 +618,114 @@
     
   
     Connecting qBittorrent
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../4-connecting-sabnzbd/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Connecting SABnzbd
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../4-searching-for-releases/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Searching for Releases
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../4-automatic-downloads/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Automatic Downloads
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../4-importing-downloads/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Importing Downloads
   
 
     
@@ -728,10 +863,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_14" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_19" checked>
         
           
-          <label class="md-nav__link" for="__nav_14" id="__nav_14_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_19" id="__nav_19_label" tabindex="0">
             
   
   
@@ -749,8 +884,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_14_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_14">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_19_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_19">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -803,6 +938,34 @@
     
   
     Database
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../server-settings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Server Settings
   
 
     
@@ -907,14 +1070,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../downloads/" class="md-nav__link">
+      <a href="../saved/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Downloads
+    Saved on a Device
   
 
     
@@ -1612,7 +1775,7 @@ server stops the plugin and starts a new instance.</p>
 <li><strong><code>SubtitleProvider</code></strong> finds subtitles in the SubRip format. Its results are next to those of OpenSubtitles.com, which
   isn't needed then. The <a href="../../6-streaming/#find-subtitles-online">automatic downloads</a> use it as well.</li>
 <li><strong><code>Notifier</code></strong> gets the events of <a href="../../8-api-and-webhooks/#webhooks">webhooks</a>, one after the other.</li>
-<li><strong><code>ScheduledTask</code></strong> is regular work. It is listed in <strong>Settings &gt; Maintenance</strong>, where it can also be started.</li>
+<li><strong><code>ScheduledTask</code></strong> is regular work. It is listed in <strong>Settings &gt; Overview &gt; Activity</strong>, where it can also be started.</li>
 </ul>
 <h2 id="rules">Rules</h2>
 <p><strong>Threads.</strong> Each plugin has 8 threads. Do blocking work in <code>withContext(Dispatchers.IO)</code>. Start work that runs all the

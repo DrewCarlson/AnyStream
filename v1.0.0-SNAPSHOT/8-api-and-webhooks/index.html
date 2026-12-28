@@ -529,6 +529,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../8-moving-from-radarr/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Moving from Radarr, Sonarr and Prowlarr
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../3-clients-and-mobile/" class="md-nav__link">
         
   
@@ -591,6 +618,114 @@
     
   
     Connecting qBittorrent
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../4-connecting-sabnzbd/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Connecting SABnzbd
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../4-searching-for-releases/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Searching for Releases
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../4-automatic-downloads/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Automatic Downloads
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../4-importing-downloads/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Importing Downloads
   
 
     
@@ -862,10 +997,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_14" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_19" >
         
           
-          <label class="md-nav__link" for="__nav_14" id="__nav_14_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_19" id="__nav_19_label" tabindex="0">
             
   
   
@@ -883,8 +1018,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_14_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_14">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_19_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_19">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -937,6 +1072,34 @@
     
   
     Database
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../development/server-settings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Server Settings
   
 
     
@@ -1041,14 +1204,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../development/downloads/" class="md-nav__link">
+      <a href="../development/saved/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Downloads
+    Saved on a Device
   
 
     
@@ -1522,12 +1685,11 @@
 <h2 id="api-keys">API Keys</h2>
 <p>An API key lets a script or home automation system use the server on your behalf, without your password.</p>
 <ol>
-<li>In the web client, open <strong>Settings &gt; Account</strong> and click <strong>Create a key</strong> under <strong>API keys</strong>.</li>
+<li>Open <strong>Settings &gt; Account</strong> and choose <strong>Create API key</strong>.</li>
 <li>Name the key after the program that will use it. Choose whether it's read-only and when it expires.</li>
 <li>Copy the key. You can't see it again, because the server only stores a hash of it.</li>
 </ol>
-<p>The list shows when each key was last used. <strong>Revoke</strong> disables a key immediately. The apps also show the list in
-<strong>Profile &gt; Account</strong> once you have a key.</p>
+<p>The list shows when each key was last used. <strong>Revoke API key</strong> in its menu disables a key immediately.</p>
 <p>Send the key as a bearer token, or in the <code>as-api-key</code> header if a proxy in front of the server uses the bearer token itself.
 This request returns your home screen:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>curl<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer ask_0123…"</span><span class="w"> </span>https://media.example.com/api/home
@@ -1538,9 +1700,10 @@ This request returns your home screen:</p>
   working if the user who manages the profile can no longer watch.</li>
 <li>You can't create a key after switching to an <a href="../3-clients-and-mobile/#household-profiles">added account</a> with its PIN.</li>
 <li>A read-only key gets status 403 for any request that would change something, including starting a scan.</li>
-<li>API keys can't create or revoke keys, manage users, invites, profiles, or devices, switch profiles, download for offline use,
-  change passwords or two-step login, connect Trakt, Last.fm, or ListenBrainz, approve a new device, import from another
-  server, change server settings, or manage backups, webhooks, and plugins. These actions require a signed-in device.</li>
+<li>API keys can't create or revoke keys, manage users, invites, profiles, or devices, switch profiles, save titles for
+  offline use, change passwords or two-step login, connect Trakt, Last.fm, or ListenBrainz, approve a new device, import
+  from another server, change server settings, or manage backups, webhooks, and plugins. These actions require a
+  signed-in device.</li>
 <li>API keys don't work with WebSockets, so they can't be used to play media or receive live notifications. Use webhooks for
   notifications. <a href="../3-music-apps/">Music apps</a> are the exception. They can play and download music with a key.</li>
 <li><a href="../3-clients-and-mobile/#reading-apps">Reading apps</a> use a key as the password for the book catalog.</li>
@@ -1552,7 +1715,7 @@ This request returns your home screen:</p>
 </ul>
 <h3 id="all-requests">All Requests</h3>
 <p>The <a href="../10-api-reference/">API reference</a> lists all requests. Your server describes its own version of the API at
-<code>/api/openapi.json</code>, which is also linked under the API keys in the settings.</p>
+<code>/api/openapi.json</code>. The web client links to it in <strong>Settings &gt; Account</strong>, below your API keys.</p>
 <h3 id="changing-multiple-titles">Changing Multiple Titles</h3>
 <p><code>POST /api/media/bulk</code> applies an action to up to 500 titles:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>curl<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer ask_0123…"</span><span class="w"> </span>-H<span class="w"> </span><span class="s2">"Content-Type: application/json"</span><span class="w"> </span><span class="se">\</span>
@@ -1614,6 +1777,26 @@ can add webhooks in <strong>Settings &gt; Integrations</strong>.</p>
 <td><code>job.failed</code></td>
 <td>A scan, backup, or other job fails. A repeated failure of the same task is only sent after the task has succeeded in between.</td>
 </tr>
+<tr>
+<td><code>download.started</code></td>
+<td>A download is added.</td>
+</tr>
+<tr>
+<td><code>download.imported</code></td>
+<td>The files of a download are in the library.</td>
+</tr>
+<tr>
+<td><code>download.needs_attention</code></td>
+<td>A download can't continue without someone's help.</td>
+</tr>
+<tr>
+<td><code>download.failed</code></td>
+<td>A download fails for good.</td>
+</tr>
+<tr>
+<td><code>releases.suggested</code></td>
+<td>Releases were found for wanted movies and wait for someone to choose. Sent once a day at most.</td>
+</tr>
 </tbody>
 </table>
 <p>Webhooks aren't sent for music or for extras such as trailers.</p>
@@ -1673,7 +1856,7 @@ scan. A scan that takes longer than 15 minutes sends several messages.</p>
 </tr>
 <tr>
 <td><code>title</code></td>
-<td>The title being played. <code>type</code> is <code>MOVIE</code> or <code>TV_EPISODE</code>. Movies don't have the last three fields.</td>
+<td>The title being played. <code>type</code> is <code>MOVIE</code> or <code>TV_EPISODE</code>. For downloads, it can also be <code>TV_SHOW</code>. Movies don't have the last three fields.</td>
 </tr>
 <tr>
 <td><code>titles</code></td>
@@ -1687,14 +1870,19 @@ scan. A scan that takes longer than 15 minutes sends several messages.</p>
 <td><code>jobs</code></td>
 <td>Failed jobs with their <code>kind</code>, <code>name</code>, <code>library</code>, and <code>problem</code>. Contains up to 50 jobs, and <code>count</code> is the total.</td>
 </tr>
+<tr>
+<td><code>download</code></td>
+<td>The <code>id</code> and <code>name</code> of a download, its <code>library</code>, and the <code>reason</code> if it failed or needs attention, such as <code>NO_VIDEO</code>. The movie or show is in <code>title</code>.</td>
+</tr>
 </tbody>
 </table>
 <p>Fields without a value are left out.</p>
 <div class="admonition warning">
 <p class="admonition-title">Warning</p>
 <p>Webhooks receive the names of users, what they play, and the names of all titles, including titles that some users can't
-access. The <code>name</code> and <code>problem</code> of a job can contain paths on the server. Nothing else is sent. Messages never contain
-passwords, network addresses, or sessions.</p>
+access. The <code>name</code> and <code>problem</code> of a job can contain paths on the server. The <code>name</code> of a
+download is the name of its release. Nothing else is sent. Messages never contain passwords, network addresses, links of
+downloads, or sessions.</p>
 </div>
 <h3 id="check-the-signature">Check the Signature</h3>
 <p>When you add a webhook, its secret is shown once. The receiver can use it to verify that a message is from your server:</p>
@@ -1717,8 +1905,8 @@ passwords, network addresses, or sessions.</p>
 <p>Any status from 200 to 299 within 10 seconds counts as a success. The server never reads or shows the content of the response.
 If delivery fails, the server tries again after 5 seconds and once more after 30 seconds. Later messages to the same address wait,
 so they arrive in order. Redirects aren't followed, so enter the final address.</p>
-<p><strong>Settings &gt; Integrations</strong> shows the last result, and <strong>Test</strong> sends a message right away. The server turns a webhook off after
-10 undelivered messages in a row. <strong>Turn on</strong> starts it again.</p>
+<p><strong>Settings &gt; Integrations</strong> shows the last result, and <strong>Send a test</strong> sends a message right away. The server turns a
+webhook off after 10 undelivered messages in a row. <strong>Turn on</strong> starts it again.</p>
 <p>Events that happen while the server is stopped aren't sent later. Messages that are still waiting when the server stops are lost.</p>
 <p>Addresses must start with <code>http://</code> or <code>https://</code>, and can be in your own network. That's why only users who can configure the
 server can add webhooks.</p>

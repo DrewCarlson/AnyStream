@@ -683,6 +683,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../../8-moving-from-radarr/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Moving from Radarr, Sonarr and Prowlarr
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../3-clients-and-mobile/" class="md-nav__link">
         
   
@@ -745,6 +772,114 @@
     
   
     Connecting qBittorrent
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../4-connecting-sabnzbd/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Connecting SABnzbd
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../4-searching-for-releases/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Searching for Releases
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../4-automatic-downloads/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Automatic Downloads
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../4-importing-downloads/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Importing Downloads
   
 
     
@@ -880,10 +1015,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_14" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_19" >
         
           
-          <label class="md-nav__link" for="__nav_14" id="__nav_14_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_19" id="__nav_19_label" tabindex="0">
             
   
   
@@ -901,8 +1036,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_14_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_14">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_19_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_19">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -955,6 +1090,34 @@
     
   
     Database
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../development/server-settings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Server Settings
   
 
     
@@ -1059,14 +1222,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../../development/downloads/" class="md-nav__link">
+      <a href="../../development/saved/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Downloads
+    Saved on a Device
   
 
     
@@ -1682,7 +1845,9 @@ the config file. Environment variables correspond to these YAML keys:</p>
 </tr>
 </tbody>
 </table>
-<p>The qBittorrent variables only work together, and only if the file has no <code>qbittorrent</code> section.</p>
+<p>The qBittorrent variables only work together, and only if the file has no <code>qbittorrent</code> section. AnyStream copies them to its
+settings once. After that, change them under <strong>Settings &gt; Downloads</strong>. See
+<a href="../../4-connecting-qbittorrent/">Connecting qBittorrent</a>.</p>
 <p>Files created by older versions contain <code>base_url</code>, <code>web</code>, <code>paths</code>, <code>database_url</code>, and <code>qbittorrent</code>, and some also
 <code>port</code> and <code>host</code>. Remove anything you want to set with environment variables.</p>
 <h2 id="importing-media">Importing Media</h2>
@@ -1691,23 +1856,23 @@ the config file. Environment variables correspond to these YAML keys:</p>
 <a href="../../2-library-management/#file-and-directory-naming">File and Directory Naming</a>.</p>
 <ol>
 <li>Open <strong>Settings &gt; Libraries</strong>.</li>
-<li>Click the folder icon ("Manage folders") of the library.</li>
-<li>Click <strong>Add folder</strong>.</li>
-<li>Select or enter the folder path and click <strong>Add this folder</strong>. With Docker, this is the path inside the container, such as
+<li>Open the library.</li>
+<li>Choose <strong>Add folder</strong>.</li>
+<li>Select or enter the folder path and choose <strong>Use this folder</strong>. With Docker, this is the path inside the container, such as
    <code>/app/media/Movies</code>.</li>
 </ol>
 <p>AnyStream then scans your files and downloads their metadata. Titles appear on the home screen as they're added.</p>
 <h3 id="pre-configuring-library-directories">Pre-configuring Library Directories</h3>
 <p>You can also set library folders in the config file, which is useful for Docker deployments where you know the paths in
 advance. See the <code>libraries</code> section in the example above.</p>
-<p>These folders are added when the server starts if their library doesn't contain them yet. If you remove one in the web client,
+<p>These folders are added when the server starts if their library doesn't contain them yet. If you remove one in the settings,
 it's added again the next time the server starts, unless you also remove it from the file.</p>
 <h2 id="inviting-users">Inviting Users</h2>
 <p>Create a link that lets one person create an account with the permissions you choose:</p>
 <ol>
-<li>Open <strong>Settings &gt; Users</strong> and click <strong>Invite someone</strong>.</li>
-<li>Select the new user's permissions, then click <strong>Create invite</strong>.</li>
-<li>Click <strong>Copy link</strong> and send the link to the person. It works once and expires after 7 days.</li>
+<li>Open <strong>Settings &gt; Users</strong> and choose <strong>Invite someone</strong>.</li>
+<li>Choose the new user's permissions, libraries, and age limit, then choose <strong>Create invite</strong>.</li>
+<li>Copy or share the link. It works once and expires after 7 days.</li>
 </ol>
 <p>Invites created before expiration was added stay valid until they're used or deleted. The update deletes invites for new
 administrators if their creator is no longer an administrator, or was only one through the groups of an OIDC provider.</p>
@@ -1722,7 +1887,7 @@ administrators if their creator is no longer an administrator, or was only one t
 <tbody>
 <tr>
 <td>Administrator</td>
-<td>Everything below, manage users, and create and restore backups.</td>
+<td>Everything below, manage users, see their statistics, and create and restore backups.</td>
 </tr>
 <tr>
 <td>Watch</td>
@@ -1734,11 +1899,11 @@ administrators if their creator is no longer an administrator, or was only one t
 </tr>
 <tr>
 <td>Manage downloads</td>
-<td>View, add, pause, resume, and remove torrents in qBittorrent, including their files.</td>
+<td>View, add, pause, resume, and remove downloads in qBittorrent and SABnzbd, including their files.</td>
 </tr>
 <tr>
 <td>Configure the server</td>
-<td>Access server settings, active streams, statistics of all users, health, tasks, and logs.</td>
+<td>Access server settings and download clients, active streams, health, tasks, and logs.</td>
 </tr>
 </tbody>
 </table>
@@ -1812,7 +1977,7 @@ computer that sends addresses, by its full IPv6 address, and no longer applies o
 <h2 id="finding-the-server-in-the-local-network">Finding the Server in the Local Network</h2>
 <p>The server announces itself with mDNS (DNS-SD with the service type <code>_anystream._tcp</code>), so the Android, Android TV, iOS,
 and desktop apps can <a href="../../3-clients-and-mobile/#finding-your-server">list it</a> and you don't have to enter its address.</p>
-<p>In <strong>Settings &gt; Network and access</strong> in the web client, you can change the <strong>Server name</strong> or turn off <strong>Local network
+<p>In <strong>Settings &gt; Network</strong>, you can change the <strong>Server name</strong> or turn off <strong>Local network
 discovery</strong>. Changes take effect after a few seconds.</p>
 <p>Everyone on the network can read the announcement. It contains the server's name, port, and version, a random number that changes
 each time the server starts, and <code>BASE_URL</code> if you've set it. The apps try <code>BASE_URL</code> first and then the local addresses.</p>
@@ -1841,7 +2006,7 @@ Nginx needs:</p>
 <a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="k">proxy_set_header</span><span class="w"> </span><span class="s">Upgrade</span><span class="w"> </span><span class="nv">$http_upgrade</span><span class="p">;</span>
 <a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="k">proxy_set_header</span><span class="w"> </span><span class="s">Connection</span><span class="w"> </span><span class="nv">$connection_upgrade</span><span class="p">;</span>
 <a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a><span class="k">proxy_read_timeout</span><span class="w"> </span><span class="s">1h</span><span class="p">;</span>
-<a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a><span class="k">client_max_body_size</span><span class="w"> </span><span class="mi">25m</span><span class="p">;</span>
+<a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a><span class="k">client_max_body_size</span><span class="w"> </span><span class="mi">45m</span><span class="p">;</span>
 </code></pre></div>
 <p>and in the <code>http</code> block:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="k">map</span><span class="w"> </span><span class="nv">$http_upgrade</span><span class="w"> </span><span class="nv">$connection_upgrade</span><span class="w"> </span><span class="p">{</span>
@@ -1850,7 +2015,8 @@ Nginx needs:</p>
 <a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="p">}</span>
 </code></pre></div>
 <p>Every proxy has to forward WebSockets. Otherwise, media doesn't play and pairing codes don't appear. Caddy and Traefik do this by
-default. The body size allows you to upload <a href="../../2-library-management/#editing-titles">your own artwork</a> up to 20 MB.</p>
+default. The body size allows you to upload <a href="../../2-library-management/#editing-titles">your own artwork</a> up to 20 MB, and
+NZB files up to 32 MB.</p>
 <p><code>$remote_addr</code> replaces any address sent by the visitor. Only use <code>$proxy_add_x_forwarded_for</code> instead if there's
 another proxy in front of Nginx.</p>
 <p>AnyStream only accepts these headers from trusted proxies. By default, these are all private addresses, which covers a
