@@ -26,6 +26,8 @@ import anystream.models.AcquisitionReason
 import anystream.models.AcquisitionStart
 import anystream.models.AcquisitionState
 import anystream.models.AcquisitionWaitingReason
+import anystream.models.ChosenBy
+import anystream.models.ChosenBySerializer
 import anystream.models.CopyStep
 import anystream.models.DownloadClientId
 import anystream.models.DownloadProtocol
@@ -38,6 +40,7 @@ import anystream.models.OtherReleaseState
 import anystream.models.ProviderProblem
 import anystream.models.ProviderProblemSerializer
 import anystream.models.RecycledFileId
+import anystream.models.Refusal
 import anystream.models.TolerantEnumSerializer
 import anystream.models.WantedVersionId
 import dev.drewhamilton.poko.Poko
@@ -113,6 +116,8 @@ class AcquisitionInfo(
     val episodes: List<AcquisitionEpisode> = emptyList(),
     val libraryId: LibraryId? = null,
     val libraryName: String? = null,
+    /** The wanted version that it's for, which can have been removed since. */
+    val versionId: WantedVersionId? = null,
     /** Only when the title is wanted in several versions. */
     val versionLabel: String? = null,
     @Serializable(AcquisitionStateSerializer::class)
@@ -172,6 +177,8 @@ class AcquisitionInfo(
     val isSuperseded: Boolean = false,
     @Serializable(AcquisitionStartSerializer::class)
     val startedBy: AcquisitionStart? = null,
+    @Serializable(ChosenBySerializer::class)
+    val chosenBy: ChosenBy? = null,
     /** The download that failed or has no sources, and that this one is tried instead of. */
     val previousId: AcquisitionId? = null,
     val canPause: Boolean = false,
@@ -318,6 +325,9 @@ class AcquisitionEvent(
     val kind: AcquisitionEventKind?,
     /** The download may be gone. */
     val acquisitionId: AcquisitionId? = null,
+    /** How it was found, only when it was started. */
+    @Serializable(AcquisitionStartSerializer::class)
+    val startedBy: AcquisitionStart? = null,
     /** The movie or the show. */
     val metadataId: MetadataId? = null,
     val title: String? = null,
@@ -463,6 +473,8 @@ class AcquisitionError(
     val clientProblem: ClientDownloadsProblem? = null,
     @Serializable(ProviderProblemSerializer::class)
     val providerProblem: ProviderProblem? = null,
+    /** What speaks most against the release that was suggested. */
+    val refusal: Refusal? = null,
 )
 
 /** What everybody who can see a title is told about its download. */

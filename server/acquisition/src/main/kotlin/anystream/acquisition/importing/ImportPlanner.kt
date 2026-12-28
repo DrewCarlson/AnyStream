@@ -45,7 +45,7 @@ import kotlinx.serialization.SerializationException
 import kotlin.time.Clock
 
 /** What the scanner of the library adds. Others would never appear. */
-private val VIDEO_EXTENSIONS =
+internal val VIDEO_EXTENSIONS =
     setOf("webm", "mpg", "mpeg", "mov", "mkv", "avi", "mp4", "mts", "m2ts", "ts", "wmv", "m4v")
 private val SUBTITLE_EXTENSIONS = setOf("srt", "vtt", "ass", "ssa", "sub")
 

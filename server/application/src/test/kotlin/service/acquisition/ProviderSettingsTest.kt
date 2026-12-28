@@ -18,6 +18,7 @@
 package anystream.service.acquisition
 
 import anystream.acquisition.SecretStore
+import anystream.acquisition.automation.ClockCheck
 import anystream.acquisition.provider.BuiltInReleaseProviders
 import anystream.acquisition.provider.DownloadSource
 import anystream.acquisition.provider.StoredReleaseProviders
@@ -70,7 +71,7 @@ class ProviderSettingsTest :
                 urls += request.url
                 respond(if (request.url.parameters["apikey"] == KEY) NO_RESULTS else REFUSED)
             }
-            val factory = BuiltInReleaseProviders(engine, files = { DownloadSource.ofNzbFile(byteArrayOf()) }, hosts = { false })
+            val factory = BuiltInReleaseProviders(engine, { DownloadSource.ofNzbFile(byteArrayOf()) }, { false }, ClockCheck(Clock.System))
             val dao = ReleaseProviderDao(db)
             val providers = StoredReleaseProviders(dao, factory, ProviderSecrets, hidden::add, Clock.System)
             return ProviderSettings(dao, factory, providers, ProviderSecrets, hidden::add)

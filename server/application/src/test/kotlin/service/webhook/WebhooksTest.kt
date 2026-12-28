@@ -20,17 +20,28 @@ package anystream.service.webhook
 import anystream.acquisition.AcquisitionChange
 import anystream.acquisition.AcquisitionStates
 import anystream.commands.JobId
+import anystream.db.ACQUISITION_TIME
 import anystream.db.AcquisitionDao
+import anystream.db.ImportSourceDao
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.NamedTitlesDao
 import anystream.db.SessionsDao
+import anystream.db.StoredReleaseDao
 import anystream.db.TestLibrary
 import anystream.db.UserDao
+import anystream.db.WantedItemDao
+import anystream.db.WantedTitleDao
 import anystream.db.WebhookDao
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.db.createAcquisition
+import anystream.db.createImportSource
+import anystream.db.createReleaseSearch
+import anystream.db.createReleaseSearchResult
+import anystream.db.createWantedItem
+import anystream.db.createWantedTitle
+import anystream.db.createWantedVersion
 import anystream.json
 import anystream.library.jobs.JobDao
 import anystream.library.jobs.JobTrigger
@@ -41,6 +52,7 @@ import anystream.library.jobs.SqliteJobDao
 import anystream.models.AcquisitionReason
 import anystream.models.AcquisitionState
 import anystream.models.DirectoryId
+import anystream.models.ImportSourceId
 import anystream.models.LibraryId
 import anystream.models.LifecycleState
 import anystream.models.MediaKind
@@ -49,6 +61,8 @@ import anystream.models.MetadataId
 import anystream.models.PlaybackSessionId
 import anystream.models.PlaybackState
 import anystream.models.PlaybackStateId
+import anystream.models.ReleaseSearchId
+import anystream.models.StoredSearchPurpose
 import anystream.models.api.ServerTask
 import anystream.models.api.WebhookBody
 import anystream.models.api.WebhookEvent
@@ -90,8 +104,10 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 private const val SECRET_URL = "http://home.test/hook?token=private"
 
@@ -278,6 +294,7 @@ class WebhooksTest :
                 serverTasks = serverTasks,
                 acquisitionStates = AcquisitionStates(AcquisitionDao(db), Clock.System),
                 libraryDao = LibraryDao(db),
+                storedReleaseDao = StoredReleaseDao(db),
             )
         }
 
@@ -445,6 +462,44 @@ class WebhooksTest :
             // Within the time that a file needs to be stored.
             events.sendAddedTitles(now - 5.seconds, now) shouldBe now - 5.seconds
             events.sendAddedTitles(now + 30.days, now) shouldBe now
+        }
+
+        test("new suggestions are sent together, without those of other programs") {
+            wantedByPlugins = setOf(WebhookEvent.RELEASES_SUGGESTED)
+            val now = ACQUISITION_TIME
+            val source = createImportSource()
+            ImportSourceDao(db).save(source)
+
+            suspend fun suggest(
+                id: String,
+                foundAt: Instant,
+                purpose: StoredSearchPurpose = StoredSearchPurpose.SUGGESTED,
+                managedBy: ImportSourceId? = null,
+            ) {
+                val movie = library.addMovie(id, hasFile = false)
+                val version = createWantedVersion(movie, library.libraryId(MediaKind.MOVIE)).copy(managedBy = managedBy)
+                WantedTitleDao(db).add(createWantedTitle(movie), version)
+                val item = createWantedItem(version)
+                WantedItemDao(db).save(listOf(item))
+                val search = createReleaseSearch(ReleaseSearchId("search-$id"), version).copy(purpose = purpose, foundAt = foundAt)
+                StoredReleaseDao(db).save(item, search, listOf(createReleaseSearchResult(search.id, 1)))
+            }
+            val events = createEvents()
+            events.sendSuggestions(now - 1.days, now) shouldBe now - 1.days
+            suggest("before", now - 2.days)
+            suggest("first", now - 2.hours)
+            suggest("second", now - 1.hours)
+            suggest("waiting", now - 1.hours, StoredSearchPurpose.WAITING)
+            suggest("managed", now - 1.hours, managedBy = source.id)
+
+            events.sendSuggestions(now - 1.days, now) shouldBe now
+            val message = sentToPlugins.single()
+            message.event shouldBe "releases.suggested"
+            message.count shouldBe 2
+            message.titles?.map { it.id }?.toSet() shouldBe setOf("first", "second")
+            events.sendSuggestions(now, now + 1.days) shouldBe now
+            events.sendSuggestions(now + 700.days, now) shouldBe now
+            sentToPlugins shouldHaveSize 1
         }
 
         test("failures from before and repeated ones are not sent") {

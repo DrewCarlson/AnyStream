@@ -27,7 +27,9 @@ import anystream.models.MetadataId
 import anystream.models.ProviderProblem
 import anystream.models.QualityProfileId
 import anystream.models.RecycledFileId
+import anystream.models.Refusal
 import anystream.models.ReleaseSearchId
+import anystream.models.WantedState
 import anystream.models.api.AcquisitionDetails
 import anystream.models.api.AcquisitionError
 import anystream.models.api.AcquisitionFilesResponse
@@ -40,6 +42,7 @@ import anystream.models.api.AddAcquisitionBody
 import anystream.models.api.AddWantedBody
 import anystream.models.api.AssignFilesBody
 import anystream.models.api.BlockedReleasesResponse
+import anystream.models.api.ChooseFileBody
 import anystream.models.api.ClientDownloadsProblem
 import anystream.models.api.DownloadLibrariesResponse
 import anystream.models.api.DownloadLibrary
@@ -50,16 +53,21 @@ import anystream.models.api.FileNamePreviewResponse
 import anystream.models.api.LibraryImportSettings
 import anystream.models.api.LibraryImportsResponse
 import anystream.models.api.MediaLookupResponse
+import anystream.models.api.MonitoringPreview
 import anystream.models.api.Notification
 import anystream.models.api.QualityProfileInfo
 import anystream.models.api.QualityProfilesResponse
 import anystream.models.api.RecycledFileInfo
 import anystream.models.api.RecycledFilesResponse
 import anystream.models.api.ReleaseSearchInfo
+import anystream.models.api.SearchNowResponse
 import anystream.models.api.SearchReleasesBody
+import anystream.models.api.SearchWantedBody
 import anystream.models.api.SearchableProvider
 import anystream.models.api.SearchableProvidersResponse
+import anystream.models.api.UpdateMonitoringBody
 import anystream.models.api.UpdateWantedBody
+import anystream.models.api.WantedListResponse
 import anystream.models.api.WantedLookupResponse
 import anystream.models.api.WantedLookupResult
 import anystream.models.api.WantedTitleInfo
@@ -93,6 +101,8 @@ class AcquisitionsException(
     val clientProblem: ClientDownloadsProblem? = null,
     /** Set when a site that was searched is the reason. */
     val providerProblem: ProviderProblem? = null,
+    /** Set when something speaks against a release that was suggested. */
+    val refusal: Refusal? = null,
 ) : Exception("Download: ${clientProblem ?: providerProblem ?: problem}")
 
 /**
@@ -114,19 +124,19 @@ class AcquisitionsApiClient(
     suspend fun getQueue(states: Set<AcquisitionState>? = null): AcquisitionsResponse =
         core.http
             .get(ACQUISITIONS) { states?.let { parameter("state", it.joinToString(",") { state -> state.name }) } }
-            .checked()
+            .checkAcquisition()
             .body()
 
     suspend fun getDetails(id: AcquisitionId): AcquisitionDetails =
         core.http
             .get("$ACQUISITIONS/$id")
-            .checked()
+            .checkAcquisition()
             .body()
 
     suspend fun add(body: AddAcquisitionBody): AcquisitionInfo =
         core.http
             .post(ACQUISITIONS) { jsonBody(body) }
-            .checked()
+            .checkAcquisition()
             .body()
 
     /** Imports a download that is in a client already. The client chooses its [id], so it can have any character. */
@@ -137,15 +147,15 @@ class AcquisitionsApiClient(
     ): AcquisitionInfo =
         core.http
             .post("/api/client-downloads/$clientId/${id.encodeURLPathPart()}/import") { jsonBody(target) }
-            .checked()
+            .checkAcquisition()
             .body()
 
     suspend fun pause(id: AcquisitionId) {
-        core.http.post("$ACQUISITIONS/$id/pause").checked()
+        core.http.post("$ACQUISITIONS/$id/pause").checkAcquisition()
     }
 
     suspend fun resume(id: AcquisitionId) {
-        core.http.post("$ACQUISITIONS/$id/resume").checked()
+        core.http.post("$ACQUISITIONS/$id/resume").checkAcquisition()
     }
 
     /** @param replacesFile whether a file that is in the way moves into the recycle bin. */
@@ -153,7 +163,7 @@ class AcquisitionsApiClient(
         id: AcquisitionId,
         replacesFile: Boolean = false,
     ) {
-        core.http.post("$ACQUISITIONS/$id/retry") { parameter("replace", replacesFile) }.checked()
+        core.http.post("$ACQUISITIONS/$id/retry") { parameter("replace", replacesFile) }.checkAcquisition()
     }
 
     /**
@@ -169,13 +179,13 @@ class AcquisitionsApiClient(
             .delete("$ACQUISITIONS/$id") {
                 parameter("withFiles", withFiles)
                 parameter("block", block)
-            }.checked()
+            }.checkAcquisition()
     }
 
     suspend fun getFiles(id: AcquisitionId): AcquisitionFilesResponse =
         core.http
             .get("$ACQUISITIONS/$id/files")
-            .checked()
+            .checkAcquisition()
             .body()
 
     suspend fun assignFiles(
@@ -184,14 +194,14 @@ class AcquisitionsApiClient(
     ): AcquisitionFilesResponse =
         core.http
             .put("$ACQUISITIONS/$id/files") { jsonBody(AssignFilesBody(files)) }
-            .checked()
+            .checkAcquisition()
             .body()
 
     /** Those that the user can choose for a download. */
     suspend fun getLibraries(): List<DownloadLibrary> =
         core.http
             .get("$ACQUISITIONS/libraries")
-            .checked()
+            .checkAcquisition()
             .body<DownloadLibrariesResponse>()
             .libraries
 
@@ -207,36 +217,36 @@ class AcquisitionsApiClient(
             .get("$ACQUISITIONS/history") {
                 parameter("metadataId", metadataId?.value)
                 parameter("cursor", cursor)
-            }.checked()
+            }.checkAcquisition()
             .body()
 
     /** Files that were replaced and can still be restored. */
     suspend fun getRecycled(): List<RecycledFileInfo> =
         core.http
             .get("$ACQUISITIONS/recycled")
-            .checked()
+            .checkAcquisition()
             .body<RecycledFilesResponse>()
             .files
 
     suspend fun restore(id: RecycledFileId) {
-        core.http.post("$ACQUISITIONS/recycled/$id/restore").checked()
+        core.http.post("$ACQUISITIONS/recycled/$id/restore").checkAcquisition()
     }
 
     suspend fun getBlocked(cursor: String? = null): BlockedReleasesResponse =
         core.http
             .get(BLOCKED) { parameter("cursor", cursor) }
-            .checked()
+            .checkAcquisition()
             .body()
 
     suspend fun unblock(id: Int) {
-        core.http.delete("$BLOCKED/$id").checked()
+        core.http.delete("$BLOCKED/$id").checkAcquisition()
     }
 
     /** The sites that can be searched. */
     suspend fun getSearchableProviders(): List<SearchableProvider> =
         core.http
             .get("$RELEASES/providers")
-            .checked()
+            .checkAcquisition()
             .body<SearchableProvidersResponse>()
             .providers
 
@@ -244,19 +254,19 @@ class AcquisitionsApiClient(
     suspend fun startSearch(body: SearchReleasesBody): ReleaseSearchInfo =
         core.http
             .post(SEARCHES) { jsonBody(body) }
-            .checked()
+            .checkAcquisition()
             .body()
 
     /** With all results until now. */
     suspend fun getSearch(id: ReleaseSearchId): ReleaseSearchInfo =
         core.http
             .get("$SEARCHES/$id")
-            .checked()
+            .checkAcquisition()
             .body()
 
     /** Stops it and forgets its results. */
     suspend fun cancelSearch(id: ReleaseSearchId) {
-        core.http.delete("$SEARCHES/$id").checked()
+        core.http.delete("$SEARCHES/$id").checkAcquisition()
     }
 
     suspend fun downloadRelease(
@@ -265,19 +275,19 @@ class AcquisitionsApiClient(
     ): AcquisitionInfo =
         core.http
             .post("$SEARCHES/$id/download") { jsonBody(body) }
-            .checked()
+            .checkAcquisition()
             .body()
 
     suspend fun getQualityProfiles(): List<QualityProfileInfo> =
         core.http
             .get("/api/quality-profiles")
-            .checked()
+            .checkAcquisition()
             .body<QualityProfilesResponse>()
             .profiles
 
     /** New versions of titles get it, unless another one is chosen. */
     suspend fun setDefaultQualityProfile(id: QualityProfileId) {
-        core.http.put("/api/quality-profiles/$id/default").checked()
+        core.http.put("/api/quality-profiles/$id/default").checkAcquisition()
     }
 
     /** Searches the metadata provider, also for titles that the server doesn't have. */
@@ -289,7 +299,7 @@ class AcquisitionsApiClient(
             .get("$WANTED/lookup") {
                 parameter("query", query)
                 parameter("kind", kind.name)
-            }.checked()
+            }.checkAcquisition()
             .body<WantedLookupResponse>()
             .results
 
@@ -300,19 +310,19 @@ class AcquisitionsApiClient(
     suspend fun getTitlePage(remoteId: String): MediaLookupResponse =
         core.http
             .get("$WANTED/lookup/${remoteId.encodeURLPathPart()}")
-            .checked()
+            .checkAcquisition()
             .body()
 
     /** Null when the title isn't wanted. */
     suspend fun getWanted(metadataId: MetadataId): WantedTitleInfo? {
         val response = core.http.get("$WANTED/$metadataId")
-        return if (response.status == HttpStatusCode.NotFound) null else response.checked().body<WantedTitleInfo>()
+        return if (response.status == HttpStatusCode.NotFound) null else response.checkAcquisition().body<WantedTitleInfo>()
     }
 
     suspend fun addWanted(body: AddWantedBody): WantedTitleInfo =
         core.http
             .post(WANTED) { jsonBody(body) }
-            .checked()
+            .checkAcquisition()
             .body()
 
     suspend fun updateWanted(
@@ -321,18 +331,73 @@ class AcquisitionsApiClient(
     ): WantedTitleInfo =
         core.http
             .put("$WANTED/$metadataId") { jsonBody(body) }
-            .checked()
+            .checkAcquisition()
             .body()
 
     /** Its files and downloads stay. */
     suspend fun removeWanted(metadataId: MetadataId) {
-        core.http.delete("$WANTED/$metadataId").checked()
+        core.http.delete("$WANTED/$metadataId").checkAcquisition()
+    }
+
+    /**
+     * Movies that the server looks for or has found.
+     *
+     * @param state null for all.
+     * @param cursor from the page before.
+     */
+    suspend fun getWantedList(
+        state: WantedState? = null,
+        cursor: String? = null,
+    ): WantedListResponse =
+        core.http
+            .get(WANTED) {
+                parameter("state", state?.name)
+                parameter("cursor", cursor)
+            }.checkAcquisition()
+            .body()
+
+    /** Changes many movies at once. */
+    suspend fun updateMonitoring(body: UpdateMonitoringBody) {
+        core.http.put("$WANTED/monitoring") { jsonBody(body) }.checkAcquisition()
+    }
+
+    /** What [updateMonitoring] would mean. */
+    suspend fun previewMonitoring(body: UpdateMonitoringBody): MonitoringPreview =
+        core.http
+            .post("$WANTED/monitoring/preview") { jsonBody(body) }
+            .checkAcquisition()
+            .body()
+
+    /** Returns at once, the server searches in the background and downloads what it finds. */
+    suspend fun searchWanted(body: SearchWantedBody): SearchNowResponse =
+        core.http
+            .post("$WANTED/search") { jsonBody(body) }
+            .checkAcquisition()
+            .body()
+
+    /** Which of several files belongs to a version. */
+    suspend fun chooseFile(
+        metadataId: MetadataId,
+        body: ChooseFileBody,
+    ) {
+        core.http.put("$WANTED/$metadataId/file") { jsonBody(body) }.checkAcquisition()
+    }
+
+    suspend fun downloadSuggestion(id: ReleaseSearchId): AcquisitionInfo =
+        core.http
+            .post("$WANTED/suggestions/$id")
+            .checkAcquisition()
+            .body()
+
+    /** The release isn't suggested or downloaded for the title again. The next one can be suggested then. */
+    suspend fun rejectSuggestion(id: ReleaseSearchId) {
+        core.http.delete("$WANTED/suggestions/$id").checkAcquisition()
     }
 
     suspend fun getLibraryImports(): LibraryImportsResponse =
         core.http
             .get(IMPORTS)
-            .checked()
+            .checkAcquisition()
             .body()
 
     /** Null when it was saved, else why not. */
@@ -342,38 +407,20 @@ class AcquisitionsApiClient(
     ): FileNamePreviewResponse? {
         val response = core.http.put("$IMPORTS/$id") { jsonBody(settings) }
         if (response.status == HttpStatusCode.BadRequest) return response.body<FileNamePreviewResponse>()
-        response.checked()
+        response.checkAcquisition()
         return null
     }
 
     /** Nothing is imported into the library anymore. */
     suspend fun deleteLibraryImport(id: LibraryId) {
-        core.http.delete("$IMPORTS/$id").checked()
+        core.http.delete("$IMPORTS/$id").checkAcquisition()
     }
 
     suspend fun previewNames(body: FileNamePreviewBody): FileNamePreviewResponse =
         core.http
             .post("$IMPORTS/preview") { jsonBody(body) }
-            .checked()
+            .checkAcquisition()
             .body()
-
-    private inline fun <reified T : Any> HttpRequestBuilder.jsonBody(body: T) {
-        contentType(ContentType.Application.Json)
-        setBody(body)
-    }
-
-    private suspend fun HttpResponse.checked(): HttpResponse {
-        if (status.isSuccess()) return this
-        val answer = bodyAsText()
-        val error = try {
-            json.decodeFromString<AcquisitionError>(answer)
-        } catch (_: SerializationException) {
-            null
-        }
-        if (error != null) throw AcquisitionsException(error.problem, error.clientProblem, error.providerProblem)
-        orThrow()
-        return this
-    }
 
     private companion object {
         const val ACQUISITIONS = "/api/acquisitions"
@@ -383,4 +430,23 @@ class AcquisitionsApiClient(
         const val WANTED = "/api/wanted"
         const val IMPORTS = "/api/library-imports"
     }
+}
+
+internal inline fun <reified T : Any> HttpRequestBuilder.jsonBody(body: T) {
+    contentType(ContentType.Application.Json)
+    setBody(body)
+}
+
+/** Throws an [AcquisitionsException] when the server knows why something isn't possible. */
+internal suspend fun HttpResponse.checkAcquisition(): HttpResponse {
+    if (status.isSuccess()) return this
+    val answer = bodyAsText()
+    val error = try {
+        json.decodeFromString<AcquisitionError>(answer)
+    } catch (_: SerializationException) {
+        null
+    }
+    if (error != null) throw AcquisitionsException(error.problem, error.clientProblem, error.providerProblem, error.refusal)
+    orThrow()
+    return this
 }

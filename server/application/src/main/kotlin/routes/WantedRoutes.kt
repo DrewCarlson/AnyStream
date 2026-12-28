@@ -18,20 +18,29 @@
 package anystream.routes
 
 import anystream.acquisition.AcquisitionException
+import anystream.acquisition.tracking.Requester
+import anystream.acquisition.wanted.WantedDownloads
 import anystream.db.UserAccessDao
 import anystream.di.ServerScope
 import anystream.models.MediaKind
 import anystream.models.MetadataId
 import anystream.models.Permission
+import anystream.models.ReleaseSearchId
+import anystream.models.WantedState
 import anystream.models.api.AcquisitionProblem
 import anystream.models.api.AddWantedBody
+import anystream.models.api.ChooseFileBody
+import anystream.models.api.SearchWantedBody
+import anystream.models.api.UpdateMonitoringBody
 import anystream.models.api.UpdateWantedBody
+import anystream.service.acquisition.WantedLists
 import anystream.service.acquisition.WantedTitles
 import anystream.util.contentAccess
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.ktor.http.HttpStatusCode.Companion.Accepted
 import io.ktor.http.HttpStatusCode.Companion.Forbidden
 import io.ktor.http.HttpStatusCode.Companion.NoContent
 import io.ktor.http.HttpStatusCode.Companion.UnprocessableEntity
@@ -56,6 +65,8 @@ import org.drewcarlson.ktor.permissions.withPermission
 @Inject
 class WantedRoutes(
     private val titles: WantedTitles,
+    private val lists: WantedLists,
+    private val downloads: WantedDownloads,
     private val userAccessDao: UserAccessDao,
 ) : RoutingController {
     override fun init(parent: Route) {
@@ -67,6 +78,33 @@ class WantedRoutes(
                     post {
                         val body = receiveAcquisitionBody<AddWantedBody>() ?: return@post
                         answerAcquisition { titles.add(body, access(), currentUserId()) }
+                    }
+                    get { getList() }
+                    route("/monitoring") {
+                        put {
+                            val body = receiveAcquisitionBody<UpdateMonitoringBody>() ?: return@put
+                            answerAcquisition {
+                                lists.changeMonitoring(body, requester())
+                                NoContent
+                            }
+                        }
+                        post("/preview") {
+                            val body = receiveAcquisitionBody<UpdateMonitoringBody>() ?: return@post
+                            answerAcquisition { lists.previewMonitoring(body, requester()) }
+                        }
+                    }
+                    post("/search") {
+                        val body = receiveAcquisitionBody<SearchWantedBody>() ?: return@post
+                        answerAcquisition(Accepted) { lists.search(body, requester()) }
+                    }
+                    route("/suggestions/{searchId}") {
+                        post { answerAcquisition { downloads.accept(searchId(), requester()) } }
+                        delete {
+                            answerAcquisition {
+                                downloads.reject(searchId(), requester())
+                                NoContent
+                            }
+                        }
                     }
                     route("/{metadataId}") {
                         get { answerAcquisition { titles.find(metadataId(), access()) } }
@@ -80,6 +118,13 @@ class WantedRoutes(
                                 NoContent
                             }
                         }
+                        put("/file") {
+                            val body = receiveAcquisitionBody<ChooseFileBody>() ?: return@put
+                            answerAcquisition {
+                                lists.chooseFile(metadataId(), body, access())
+                                NoContent
+                            }
+                        }
                     }
                 }
             }
@@ -87,6 +132,18 @@ class WantedRoutes(
     }
 
     private fun RoutingContext.metadataId() = MetadataId(call.parameters.getOrFail("metadataId"))
+
+    private fun RoutingContext.searchId() = ReleaseSearchId(call.parameters.getOrFail("searchId"))
+
+    private suspend fun RoutingContext.requester() = Requester(currentUserId(), access())
+
+    private suspend fun RoutingContext.getList() {
+        val parameters = call.request.queryParameters
+        val name = parameters["state"]
+        val state = WantedState.entries.find { it.name == name }
+        if (name != null && state == null) return call.respond(UnprocessableEntity)
+        answerAcquisition { lists.find(access(), state, parameters["cursor"]) }
+    }
 
     private suspend fun RoutingContext.access() = contentAccess(userAccessDao)
 

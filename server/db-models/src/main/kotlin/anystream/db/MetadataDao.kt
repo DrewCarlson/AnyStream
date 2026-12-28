@@ -256,18 +256,24 @@ class MetadataDao(
     }
 
     /** The [title] with the name and release date of its provider, which files are called after, however a user edited them. */
-    suspend fun findAsProvided(title: Metadata): Metadata {
-        val values = db
-            .select(METADATA_FIELD_SOURCE.FIELD_NAME, METADATA_FIELD_SOURCE.PROVIDER_VALUE)
+    suspend fun findAsProvided(title: Metadata): Metadata = findAsProvided(listOf(title)).single()
+
+    /** The same for many titles, in their order. */
+    suspend fun findAsProvided(titles: Collection<Metadata>): List<Metadata> {
+        val valuesByTitle = db
+            .select(METADATA_FIELD_SOURCE.METADATA_ID, METADATA_FIELD_SOURCE.FIELD_NAME, METADATA_FIELD_SOURCE.PROVIDER_VALUE)
             .from(METADATA_FIELD_SOURCE)
-            .where(METADATA_FIELD_SOURCE.METADATA_ID.eq(title.id), METADATA_FIELD_SOURCE.LOCKED.isTrue)
+            .where(METADATA_FIELD_SOURCE.METADATA_ID.`in`(titles.map { it.id }), METADATA_FIELD_SOURCE.LOCKED.isTrue)
             .fetchAsync()
             .await()
-            .associate { (name, value) -> name to value }
-        return title.copy(
-            title = values["title"] ?: title.title,
-            firstAvailableAt = values["release_date"]?.let(Instant::parse) ?: title.firstAvailableAt,
-        )
+            .groupBy({ it.value1() }, { it.value2() to it.value3() })
+        return titles.map { title ->
+            val values = valuesByTitle[title.id]?.toMap() ?: return@map title
+            title.copy(
+                title = values["title"] ?: title.title,
+                firstAvailableAt = values["release_date"]?.let(Instant::parse) ?: title.firstAvailableAt,
+            )
+        }
     }
 
     /** Null for titles that the user can't see. */

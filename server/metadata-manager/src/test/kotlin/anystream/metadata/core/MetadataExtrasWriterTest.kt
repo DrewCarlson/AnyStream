@@ -19,6 +19,7 @@ package anystream.metadata.core
 
 import anystream.commands.WorkerOutcome
 import anystream.db.TagsDao
+import anystream.db.TitleReleaseDateDao
 import anystream.db.TitleSearchDao
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
@@ -34,16 +35,21 @@ import anystream.metadata.core.api.ProviderCollection
 import anystream.metadata.core.api.ProviderId
 import anystream.metadata.core.api.ProviderRating
 import anystream.metadata.core.api.ProviderRecord
+import anystream.metadata.core.api.ProviderReleaseDate
+import anystream.models.ReleaseDateType
 import anystream.models.RemoteId
 import anystream.models.ShowStatus
+import anystream.models.TitleReleaseDateRow
 import anystream.models.TitleSearchInfoRow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
+import kotlinx.datetime.LocalDate
 
 class MetadataExtrasWriterTest :
     FunSpec({
@@ -110,10 +116,32 @@ class MetadataExtrasWriterTest :
             val names = listOf("Film 1", "Der Film", " Le Film ", "Der Film", "").map { ProviderAlias(it, "de") }
             val id = write(movie().copy(imdbId = "tt0000001", originalLanguage = "de", aliases = names))
             dao.findAliases(id).map { it.title } shouldBe listOf("Der Film", "Le Film")
-            dao.findInfo(id) shouldBe TitleSearchInfoRow(id, "tt0000001", null, "de")
+            dao.findInfo(id)?.copy(datesLoadedAt = null) shouldBe TitleSearchInfoRow(id, "tt0000001", null, "de")
 
             write(movie().copy(aliases = listOf(ProviderAlias("El Film"))))
             dao.findAliases(id).map { it.title } shouldBe listOf("El Film")
+        }
+
+        test("the release dates of a movie are replaced with each refresh") {
+            val dao = TitleReleaseDateDao(db)
+            val dates = listOf(
+                ProviderReleaseDate(ReleaseDateType.CINEMA, LocalDate(2026, 3, 1)),
+                ProviderReleaseDate(ReleaseDateType.DIGITAL, LocalDate(2026, 6, 1), "us"),
+            )
+            val id = write(movie().copy(releaseDates = dates))
+
+            suspend fun find() = dao.findAll(listOf(id))[id].orEmpty().sortedBy { it.type }
+            find() shouldBe listOf(
+                TitleReleaseDateRow(id, ReleaseDateType.CINEMA, "", LocalDate(2026, 3, 1)),
+                TitleReleaseDateRow(id, ReleaseDateType.DIGITAL, "US", LocalDate(2026, 6, 1)),
+            )
+            TitleSearchDao(db).findInfo(id)?.datesLoadedAt.shouldNotBeNull()
+
+            write(movie().copy(releaseDate = null, year = 2026))
+            find() shouldBe listOf(TitleReleaseDateRow(id, ReleaseDateType.OTHER, "", LocalDate(2026, 12, 31)))
+            write(movie().copy(releaseDate = null, year = null))
+            find() shouldBe emptyList()
+            TitleSearchDao(db).findInfo(id)?.datesLoadedAt.shouldNotBeNull()
         }
 
         test("invalid trailers and ratings are ignored") {

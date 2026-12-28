@@ -25,6 +25,7 @@ import anystream.db.copyDatabase
 import anystream.db.deleteDatabase
 import anystream.db.hasPendingMigrations
 import anystream.db.mergeDatabaseLog
+import anystream.db.pauseDownloads
 import anystream.db.withSuffix
 import anystream.di.ServerScope
 import anystream.models.api.BackupReason
@@ -168,6 +169,8 @@ class DatabaseBackups(
         lastRestore = try {
             // Checked again, as a user can have put it there, and updated in case the server was.
             copyAndUpdateDatabase(prepared, unfinished)
+            // Before it's used, so that nothing starts when the server is stopped in between.
+            pauseDownloads(unfinished, Clock.System.now())
             replaceDatabase()
             runCatching { deleteDatabase(prepared) }.onFailure {
                 logger.error("Delete {}, or the backup is restored again with the next start", prepared, it)

@@ -26,14 +26,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
 import anystream.client.api.CachedRequest
+import anystream.components.media.count
 import anystream.models.CollectionType
 import anystream.models.MetadataId
 import anystream.models.Permission
 import anystream.models.api.BulkAction
 import anystream.models.api.CollectionBody
+import anystream.models.api.UpdateMonitoringBody
 import anystream.presentation.collection.sizeLabel
+import anystream.presentation.server.acquisitionExplanation
 import anystream.screens.ListName
 import anystream.screens.ListPicker
+import anystream.screens.MonitorDialog
 import anystream.screens.PLAYLIST_ICON
 import anystream.screens.detail
 import anystream.state.BulkChanges
@@ -42,6 +46,7 @@ import anystream.state.WatchStates
 import anystream.state.WatchWording
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.Span
@@ -51,6 +56,7 @@ import org.jetbrains.compose.web.dom.Text
  * What can be done with the selected titles, nothing without a selection.
  *
  * @param loaded the titles of the list that are known, of [total].
+ * @param hasMovies whether all of them are movies, which the server can look for.
  */
 @Composable
 internal fun SelectionBar(
@@ -58,6 +64,7 @@ internal fun SelectionBar(
     loaded: List<MetadataId>,
     total: Int,
     states: WatchStates,
+    hasMovies: Boolean = false,
 ) {
     if (!selection.isActive) return
     val client = LocalAnyStreamClient.current
@@ -66,6 +73,7 @@ internal fun SelectionBar(
     val changes = remember(client, toaster) { BulkChanges(MainScope(), client.bulk::change, toaster) }
     val permissions by client.user.permissions.collectAsState(client.user.userPermissions())
     var picker by remember { mutableStateOf<BulkAction?>(null) }
+    var isMonitoring by remember { mutableStateOf(false) }
     EscapeEffect(inFront = ".as-music-panel") { selection.clear() }
 
     fun setWatched(isWatched: Boolean) {
@@ -109,6 +117,25 @@ internal fun SelectionBar(
         },
     ).takeIf { Permission.check(Permission.ManageCollection, permissions.orEmpty()) }.orEmpty()
 
+    fun stopMonitoring() {
+        val ids = selection.ids.toList()
+        selection.clear()
+        MainScope().launch {
+            try {
+                client.acquisitions.updateMonitoring(UpdateMonitoringBody(ids, isMonitored = false))
+                toaster.show("Stopped monitoring ${count(ids.size, "movie")}", ToastLevel.Success)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                toaster.show("Couldn't stop monitoring ${count(ids.size, "movie")}", ToastLevel.Error, e.acquisitionExplanation())
+            }
+        }
+    }
+    val monitoringItems = listOf(
+        ContextMenuItem.action("Monitor", icon = "bi-eye") { isMonitoring = true },
+        ContextMenuItem.action("Stop monitoring", icon = "bi-eye-slash") { stopMonitoring() },
+    ).takeIf { hasMovies && Permission.check(Permission.ManageTorrents, permissions.orEmpty()) }.orEmpty()
+
     Div({
         classes("as-selection-bar")
         attr("role", "toolbar")
@@ -134,8 +161,20 @@ internal fun SelectionBar(
                 }
                 IconButton(PLAYLIST_ICON, "Add to playlist") { picker = BulkAction.ADD_TO_PLAYLIST }
             }
-            OverflowMenu(listOf(titleItems, libraryItems))
+            OverflowMenu(listOf(titleItems, monitoringItems, libraryItems))
         }
+    }
+    if (isMonitoring) {
+        val ids = remember { selection.ids.toList() }
+        MonitorDialog(
+            ids = ids,
+            onDone = {
+                isMonitoring = false
+                selection.clear()
+                toaster.show("Monitoring ${count(ids.size, "movie")}", ToastLevel.Success)
+            },
+            onClose = { isMonitoring = false },
+        )
     }
     when (picker) {
         BulkAction.ADD_TO_PLAYLIST -> TargetPicker(

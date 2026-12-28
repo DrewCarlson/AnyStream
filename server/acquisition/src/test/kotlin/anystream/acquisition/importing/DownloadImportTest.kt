@@ -17,12 +17,21 @@
  */
 package anystream.acquisition.importing
 
+import anystream.acquisition.decision.Preference
+import anystream.acquisition.decision.PreferenceCondition
+import anystream.acquisition.decision.PreferenceEffect
 import anystream.acquisition.download.ClientFile
+import anystream.acquisition.wanted.toProfile
+import anystream.acquisition.wanted.toRow
 import anystream.db.EpisodePlace
+import anystream.db.ImportSourceDao
+import anystream.db.QualityProfileDao
 import anystream.db.ShowOrder
 import anystream.db.bindFileSystem
 import anystream.db.bindTestDatabase
+import anystream.db.createImportSource
 import anystream.db.createTestDatabase
+import anystream.db.createWantedItem
 import anystream.media.file.MovieFileNameParser
 import anystream.media.file.ParsedFileNameResult
 import anystream.media.file.TvFileNameParser
@@ -36,13 +45,16 @@ import anystream.models.AcquisitionRow
 import anystream.models.AcquisitionStart
 import anystream.models.AcquisitionState
 import anystream.models.AcquisitionWaitingReason
+import anystream.models.ChosenBy
 import anystream.models.ContentAccess
 import anystream.models.FileTransfer
 import anystream.models.ImportStep
 import anystream.models.LibraryImportRow
 import anystream.models.LifecycleState
 import anystream.models.MetadataId
+import anystream.models.WantedFileState
 import anystream.models.WantedVersionId
+import anystream.models.WantedVersionRow
 import com.google.common.jimfs.Configuration
 import com.google.common.jimfs.Jimfs
 import io.kotest.assertions.withClue
@@ -221,6 +233,132 @@ class DownloadImportTest :
             }
         }
 
+        context("files that only a person may replace") {
+            suspend fun ImportFixture.addWanted(change: (WantedVersionRow) -> WantedVersionRow = { it }): WantedVersionRow =
+                addVersion("movie", change = change).also { wantedItems.save(listOf(createWantedItem(it))) }
+
+            suspend fun ImportFixture.shouldKeepFile(
+                version: WantedVersionRow,
+                chosenBy: ChosenBy,
+            ) {
+                val id = addMovieDownload {
+                    it.copy(startedBy = AcquisitionStart.PLANNED_SEARCH, versionId = version.id, chosenBy = chosenBy)
+                }
+                run(id) shouldBe ImportProgress.FINISHED
+                markOf(MOVIE_PATH) shouldBe "old"
+                filesIn("/movies") shouldHaveSize 1
+                recycledFiles().shouldBeEmpty()
+            }
+
+            for (chosenBy in listOf(ChosenBy.SERVER, ChosenBy.SEARCH_NOW)) {
+                test("one that nobody has imported, for $chosenBy") {
+                    with(create()) {
+                        val version = addWanted()
+                        addPresent(MOVIE_PATH, ids("movie"))
+                        shouldKeepFile(version, chosenBy)
+                    }
+                }
+
+                test("a restored one that belongs to no version, for $chosenBy") {
+                    with(create()) {
+                        val version = addWanted()
+                        val release = releaseOf(null, "Quiet.River.2024.720p.WEB-DL.x264-GROUP", tier = 2)
+                        addPresent(MOVIE_PATH, ids("movie"), release = release)
+                        shouldKeepFile(version, chosenBy)
+                    }
+                }
+
+                test("one that is better than the measured file, for $chosenBy") {
+                    with(create()) {
+                        val version = addWanted()
+                        val release = releaseOf(version.id, "Quiet.River.2024.1080p.WEB-DL.x264-GROUP", tier = 0)
+                        addPresent(MOVIE_PATH, ids("movie"), createVideo(mark = "old"), release)
+                        shouldKeepFile(version, chosenBy)
+                    }
+                }
+
+                test("one that somebody wants to keep since the download has started, for $chosenBy") {
+                    with(create()) {
+                        val version = addWanted()
+                        wantedItems.update(version.id, version.metadataId) { it.copy(keepsFile = true) }
+                        val release = releaseOf(version.id, "Quiet.River.2024.720p.WEB-DL.x264-GROUP", tier = 2)
+                        addPresent(MOVIE_PATH, ids("movie"), release = release)
+                        shouldKeepFile(version, chosenBy)
+                    }
+                }
+
+                for (height in listOf(null, 2160)) {
+                    test("one whose name has no resolution, measured as $height, for $chosenBy") {
+                        with(create()) {
+                            val version = addWanted()
+                            val release = releaseOf(version.id, "Quiet.River.2024.WEB-DL.x264-GROUP")
+                            val link = addPresent(MOVIE_PATH, ids("movie"), release = release)
+                            if (height != null) links.insertStreamDetails(listOf(createStream(link, height)))
+                            shouldKeepFile(version, chosenBy)
+                        }
+                    }
+                }
+
+                test("one of another edition that only the library knows, for $chosenBy") {
+                    with(create()) {
+                        val version = addWanted()
+                        val release = releaseOf(version.id, "Quiet.River.2024.720p.WEB-DL.x264-GROUP", tier = 2)
+                        addPresent(MOVIE_PATH, ids("movie"), release = release)
+                        db.execute("UPDATE media_link SET edition = 'Extended'")
+                        shouldKeepFile(version, chosenBy)
+                    }
+                }
+            }
+
+            for (chosenBy in listOf(ChosenBy.SERVER, ChosenBy.SEARCH_NOW)) {
+                test("a movie whose file was deleted during the download only comes back when a person wants that, for $chosenBy") {
+                    with(create()) {
+                        val version = addWanted()
+                        for (state in listOf(WantedFileState.GONE, WantedFileState.BELOW_TARGET, WantedFileState.UNKNOWN_SOURCE)) {
+                            wantedItems.save(listOf(createWantedItem(version).copy(fileState = state)))
+                            val id = addMovieDownload(id = state.name) {
+                                it.copy(startedBy = AcquisitionStart.PLANNED_SEARCH, versionId = version.id, chosenBy = chosenBy)
+                            }
+                            run(id)
+                            shouldNeedAttention(id, AcquisitionReason.FILE_DELETED)
+                            filesIn("/movies").shouldBeEmpty()
+                            dao.update(id) { it.copy(state = AcquisitionState.CANCELLED) }
+                        }
+                        wantedItems.save(listOf(createWantedItem(version)))
+                        val id = addMovieDownload {
+                            it.copy(startedBy = AcquisitionStart.PLANNED_SEARCH, versionId = version.id, chosenBy = chosenBy)
+                        }
+                        run(id) shouldBe ImportProgress.FINISHED
+                        filesIn("/movies") shouldHaveSize 1
+                    }
+                }
+            }
+
+            test("a person gets the release that was chosen, also when the file was deleted") {
+                with(create()) {
+                    val version = addWanted()
+                    wantedItems.save(listOf(createWantedItem(version).copy(fileState = WantedFileState.GONE)))
+                    val id = addMovieDownload { it.copy(versionId = version.id, chosenBy = ChosenBy.PERSON) }
+                    run(id) shouldBe ImportProgress.FINISHED
+                    filesIn("/movies") shouldHaveSize 1
+                }
+            }
+
+            test("nothing is written once another program takes care of the movie") {
+                with(create()) {
+                    val source = createImportSource()
+                    ImportSourceDao(db).save(source)
+                    val version = addWanted { it.copy(managedBy = source.id) }
+                    val id = addMovieDownload {
+                        it.copy(startedBy = AcquisitionStart.FEED, versionId = version.id, chosenBy = ChosenBy.SERVER)
+                    }
+                    run(id)
+                    shouldNeedAttention(id, AcquisitionReason.MANAGED_ELSEWHERE)
+                    filesIn("/movies").shouldBeEmpty()
+                }
+            }
+        }
+
         context("downloads that the server has chosen") {
             fun automatic(version: WantedVersionId) =
                 { row: AcquisitionRow ->
@@ -247,6 +385,26 @@ class DownloadImportTest :
                     shouldNeedAttention(id, AcquisitionReason.FILE_EXISTS)
                     markOf(MOVIE_PATH) shouldBe "old"
                     recycledFiles().shouldBeEmpty()
+                }
+            }
+
+            test("don't replace a file only because the points of the profile have changed") {
+                with(create()) {
+                    val version = addVersion("movie")
+                    val profiles = QualityProfileDao(db)
+                    val preference = Preference(
+                        conditions = listOf(PreferenceCondition.OfGroup("GROUP")),
+                        effect = PreferenceEffect.PREFER,
+                        points = 100,
+                    )
+                    val profile = profiles.find(version.qualityProfileId).shouldNotBeNull().toProfile()
+                    profiles.save(profile.copy(targetPoints = 500, preferences = listOf(preference)).toRow())
+                    val name = "Quiet.River.2024.1080p.WEB-DL.x264-GROUP"
+                    addPresent(MOVIE_PATH, ids("movie"), release = releaseOf(version.id, name, tier = 0).copy(points = 0))
+                    val id = addMovieDownload(change = { automatic(version.id)(it).copy(points = 100) })
+                    run(id) shouldBe ImportProgress.FINISHED
+                    markOf(MOVIE_PATH) shouldBe "old"
+                    dao.findItems(id).single().state shouldBe AcquisitionItemState.SKIPPED
                 }
             }
 

@@ -137,6 +137,9 @@ button.as-setting-row, a.as-setting-row, label.as-setting-row { flex-wrap: nowra
   &:has(input:focus-visible) { outline: 2px solid var(--as-color-focus); outline-offset: 3px; }
 }
 
+// Without it, one that isn't ticked can hardly be seen on a dialog.
+.form-check-input[type="checkbox"]:not(:checked, :focus, :disabled) { border-color: var(--as-color-text-secondary); }
+
 .as-checks { display: grid; }
 .as-check {
   display: flex;
@@ -268,6 +271,8 @@ button.as-setting-row, a.as-setting-row, label.as-setting-row { flex-wrap: nowra
     .as-form[hidden] { display: none; }
     .as-form-header { padding-top: max(var(--as-space-24), env(safe-area-inset-top)); }
     .as-form-footer { padding-bottom: max(var(--as-space-16), env(safe-area-inset-bottom)); }
+    // A question that is asked inside of it stays small.
+    .is-small .as-form { height: auto; max-height: calc(100dvh - 50px); }
   }
   .as-check { min-height: 44px; }
   .as-form .as-setting-control { font-size: 16px; }

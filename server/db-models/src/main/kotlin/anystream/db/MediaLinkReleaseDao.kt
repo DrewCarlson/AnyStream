@@ -22,6 +22,7 @@ import anystream.db.tables.references.DIRECTORY
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.MEDIA_LINK_EPISODE
 import anystream.db.tables.references.MEDIA_LINK_RELEASE
+import anystream.db.tables.references.STREAM_ENCODING
 import anystream.db.util.awaitInto
 import anystream.di.ServerScope
 import anystream.models.Descriptor
@@ -30,9 +31,12 @@ import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.MediaLinkReleaseRow
 import anystream.models.MetadataId
+import anystream.models.StreamEncoding
+import anystream.models.StreamEncodingType
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.reactive.awaitFirstOrNull
+import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.impl.DSL.select
 
@@ -43,6 +47,8 @@ class ReplaceableFile(
     val titleIds: Set<MetadataId>,
     /** Null when it wasn't imported by the server. */
     val release: MediaLinkReleaseRow?,
+    /** What was measured in it, empty as long as it wasn't processed. */
+    val streams: List<StreamEncoding> = emptyList(),
 )
 
 /** From which releases files are. Files are added by [MediaLinkDao.registerFile], and forgotten by [MediaLinkDao.replaceFile]. */
@@ -72,18 +78,7 @@ class MediaLinkReleaseDao(
         libraryId: LibraryId,
         titleIds: Collection<MetadataId>,
     ): List<ReplaceableFile> {
-        val withEpisode = select(MEDIA_LINK_EPISODE.MEDIA_LINK_ID)
-            .from(MEDIA_LINK_EPISODE)
-            .where(MEDIA_LINK_EPISODE.METADATA_ID.`in`(titleIds))
-        val links = db
-            .selectFrom(MEDIA_LINK)
-            .where(
-                MEDIA_LINK.METADATA_ID.`in`(titleIds).or(MEDIA_LINK.ID.`in`(withEpisode)),
-                MEDIA_LINK.DESCRIPTOR.eq(Descriptor.VIDEO),
-                MEDIA_LINK.EXTRA_TYPE.isNull,
-                MEDIA_LINK.MISSING_SINCE.isNull,
-                MEDIA_LINK.DIRECTORY_ID.`in`(select(DIRECTORY.ID).from(DIRECTORY).where(DIRECTORY.LIBRARY_ID.eq(libraryId))),
-            ).awaitInto<MediaLink>()
+        val links = db.selectFrom(MEDIA_LINK).where(isVideo(libraryId, titleIds), MEDIA_LINK.MISSING_SINCE.isNull).awaitInto<MediaLink>()
         val ids = links.map { it.id }
         val releases = findAll(ids).associateBy { it.mediaLinkId }
         val others = db
@@ -92,7 +87,40 @@ class MediaLinkReleaseDao(
             .where(MEDIA_LINK_EPISODE.MEDIA_LINK_ID.`in`(ids))
             .awaitInto<EpisodeOfFile>()
             .groupBy({ it.mediaLinkId }, { it.metadataId })
-        return links.map { ReplaceableFile(it, setOfNotNull(it.metadataId) + others[it.id].orEmpty(), releases[it.id]) }
+        val streams = db
+            .selectFrom(STREAM_ENCODING)
+            .where(STREAM_ENCODING.MEDIA_LINK_ID.`in`(ids), STREAM_ENCODING.TYPE.eq(StreamEncodingType.VIDEO))
+            .awaitInto<StreamEncoding>()
+            .groupBy { it.mediaLinkId }
+        return links.map { link ->
+            ReplaceableFile(
+                link = link,
+                titleIds = setOfNotNull(link.metadataId) + others[link.id].orEmpty(),
+                release = releases[link.id],
+                streams = streams[link.id].orEmpty(),
+            )
+        }
+    }
+
+    /** The same for videos that weren't there anymore at the last scan. */
+    suspend fun findMissingVideos(
+        libraryId: LibraryId,
+        titleIds: Collection<MetadataId>,
+    ): List<MediaLink> = db.selectFrom(MEDIA_LINK).where(isVideo(libraryId, titleIds), MEDIA_LINK.MISSING_SINCE.isNotNull).awaitInto()
+
+    private fun isVideo(
+        libraryId: LibraryId,
+        titleIds: Collection<MetadataId>,
+    ): Condition {
+        val withEpisode = select(MEDIA_LINK_EPISODE.MEDIA_LINK_ID)
+            .from(MEDIA_LINK_EPISODE)
+            .where(MEDIA_LINK_EPISODE.METADATA_ID.`in`(titleIds))
+        return MEDIA_LINK.METADATA_ID
+            .`in`(titleIds)
+            .or(MEDIA_LINK.ID.`in`(withEpisode))
+            .and(MEDIA_LINK.DESCRIPTOR.eq(Descriptor.VIDEO))
+            .and(MEDIA_LINK.EXTRA_TYPE.isNull)
+            .and(MEDIA_LINK.DIRECTORY_ID.`in`(select(DIRECTORY.ID).from(DIRECTORY).where(DIRECTORY.LIBRARY_ID.eq(libraryId))))
     }
 
     private class EpisodeOfFile(

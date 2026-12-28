@@ -22,7 +22,7 @@ import anystream.acquisition.release.QualityModifier
 import anystream.acquisition.release.ReleaseSource
 
 /** Like `1080p WEB-DL`, the same in all languages. Null when nothing is known. */
-internal fun Quality.toText(): String? =
+fun Quality.toText(): String? =
     listOfNotNull(
         resolution?.let { "${it.height}p" },
         source?.toText(),

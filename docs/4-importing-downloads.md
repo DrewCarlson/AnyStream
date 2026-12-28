@@ -53,6 +53,8 @@ the queue lists what didn't work, with the reason and what comes next.
 | The client saved the file directly in the library        | Move it to another folder in the client, then click **Try again**.                                                   |
 | The video has another quality or language                | **Import anyway** adds it as it is. **Remove** takes the download off the list.                                      |
 | The video has no sound, or is much shorter than the title | **Import anyway** adds it as it is, for example a silent movie. **Remove** takes the download off the list.        |
+| The file in your library was deleted during the download | **Import anyway** gets the movie back. **Remove** ends the download.                                                 |
+| A backup was restored before the download started        | **Try again** starts it. **Remove** takes it off the list.                                                           |
 | The copy isn't the same as the downloaded file           | Nothing was replaced or removed. Check the disks and the memory of the server, then click **Try again**.             |
 | The video couldn't be checked                            | Check that FFmpeg works and the disk can be read, then click **Try again**. Nothing was removed.                     |
 | Anything else, such as a folder AnyStream can't write to | Solve the problem, then click **Try again**.                                                                         |

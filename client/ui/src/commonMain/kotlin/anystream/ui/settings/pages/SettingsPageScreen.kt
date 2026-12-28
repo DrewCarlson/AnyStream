@@ -313,7 +313,7 @@ private fun List<SettingGroupModel>.toCards(): List<GroupCard> {
 }
 
 /** The overview and the statistics are screens of their own. */
-private val OWN_SLOTS = setOf("home.rows", "help", "import", "transcoding.cards")
+private val OWN_SLOTS = setOf("home.rows", "help", "import", "transcoding.cards", "downloads.automatic", "program-imports")
 
 /** Without anything in it a group would only be a title. */
 private fun SettingGroupModel.isShown(
@@ -423,6 +423,8 @@ private fun SlotContent(
         "help" -> HelpRows(slots, onOpen)
         "import" -> ImportRow(slots, isFirst)
         "transcoding.cards" -> slots.hardware?.let { HardwareRows(it) }
+        "downloads.automatic" -> AutomationRow(slots, isFirst)
+        "program-imports" -> ProgramImportRow(slots, isFirst)
     }
 }
 
@@ -451,10 +453,35 @@ private fun ImportRow(
     isFirst: Boolean,
 ) = WebRow(
     title = "Import from another server",
-    address = slots.serverUrl.orEmpty().trimEnd('/') + "/settings/backups#import",
+    address = slots.webAddress("/settings/backups#import"),
     detail = "Watch history, ratings and playlists",
     isFirst = isFirst,
 )
+
+/** Turning them on shows what it means first, which only the web client can do for now. */
+@Composable
+private fun AutomationRow(
+    slots: SettingsSlots,
+    isFirst: Boolean,
+) = WebRow(
+    title = "Set up automatic downloads",
+    address = slots.webAddress("/settings/downloads#downloads.automatic"),
+    detail = "Finds releases for monitored movies",
+    isFirst = isFirst,
+)
+
+@Composable
+private fun ProgramImportRow(
+    slots: SettingsSlots,
+    isFirst: Boolean,
+) = WebRow(
+    title = "Import from Radarr or Prowlarr",
+    address = slots.webAddress("/settings/backups#program-imports"),
+    detail = "Movies, quality profiles and sites",
+    isFirst = isFirst,
+)
+
+private fun SettingsSlots.webAddress(path: String): String = serverUrl.orEmpty().trimEnd('/') + path
 
 /** What happened last on this page, with a way to undo it. */
 @Composable

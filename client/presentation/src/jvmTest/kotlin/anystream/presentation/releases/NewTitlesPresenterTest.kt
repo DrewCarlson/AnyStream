@@ -20,20 +20,26 @@ package anystream.presentation.releases
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import anystream.models.AutomationMode
 import anystream.models.LibraryId
 import anystream.models.MediaKind
 import anystream.models.MetadataId
 import anystream.models.MonitoringRule
 import anystream.models.QualityProfileId
+import anystream.models.RefusalReason
 import anystream.models.WantedVersionId
 import anystream.models.api.AcquisitionError
 import anystream.models.api.AcquisitionProblem
 import anystream.models.api.AddWantedBody
+import anystream.models.api.AutomationInfo
 import anystream.models.api.DownloadLibrariesResponse
 import anystream.models.api.DownloadLibrary
+import anystream.models.api.LeftOutItem
 import anystream.models.api.QualityProfileInfo
 import anystream.models.api.QualityProfilesResponse
+import anystream.models.api.SearchNowResponse
 import anystream.models.api.UpdateWantedBody
+import anystream.models.api.WantedKey
 import anystream.models.api.WantedLookupResponse
 import anystream.models.api.WantedLookupResult
 import anystream.models.api.WantedTitleInfo
@@ -52,6 +58,7 @@ import io.kotest.matchers.shouldBe
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.flow.StateFlow
+import kotlin.time.Instant
 
 private const val LOOKUP = "/api/wanted/lookup"
 private const val LIBRARIES = "/api/acquisitions/libraries"
@@ -124,16 +131,16 @@ class NewTitlesPresenterTest :
         fun FakeServer.showForm(
             form: VersionForm,
             onSaved: (WantedTitleInfo) -> Unit = {},
+            onNotSearched: (String) -> Unit = {},
             block: suspend (StateFlow<Any>) -> Unit,
         ) {
             val presenter = VersionFormPresenter(client())
-            present({ presenter.model(VersionFormProps(form, onSaved)) }, block)
+            present({ presenter.model(VersionFormProps(form, onNotSearched, onSaved)) }, block)
         }
 
         val wanted = WantedTitleInfo(
             metadataId = MetadataId("m"),
-            isMonitored = true,
-            versions = listOf(WantedVersion(WantedVersionId("v"), movies.id, folder = "Varnholm (2020)")),
+            versions = listOf(WantedVersion(WantedVersionId("v"), movies.id, folder = "Varnholm (2020)", isMonitored = true)),
         )
 
         test("a field with one possible value isn't shown") {
@@ -152,8 +159,74 @@ class NewTitlesPresenterTest :
             }
             val body = server.sent<AddWantedBody>(HttpMethod.Post, "/api/wanted").single()
             body.remoteId shouldBe "wire:movie:77"
-            body.version shouldBe WantedVersion(libraryId = movies.id, qualityProfileId = hd.id)
+            body.version shouldBe WantedVersion(libraryId = movies.id, qualityProfileId = hd.id, isMonitored = true)
             body.rule.shouldBeNull()
+        }
+
+        test("a movie can be added without monitoring or searching for it") {
+            val server = server(movies, shows)
+            server.answer(PROFILES, QualityProfilesResponse(listOf(hd)))
+            server.answer("/api/wanted", wanted)
+            server.answer("/api/wanted/search", SearchNowResponse())
+            val saved = mutableListOf<WantedTitleInfo>()
+
+            fun add(change: suspend (StateFlow<Any>) -> Unit) =
+                server.showForm(VersionForm.NewTitle(MediaKind.MOVIE, "wire:movie:77"), { saved += it }) { models ->
+                    val count = saved.size
+                    change(models)
+                    models.awaitModel<VersionFormModel> { it.canSave }.onSave()
+                    models.awaitModel<VersionFormModel> { saved.size > count && !it.isSaving }
+                }
+            add { models ->
+                val form = models.awaitModel<VersionFormModel> { it.canSave }
+                form.monitor.shouldNotBeNull().onChange(false)
+                form.searchNow.shouldNotBeNull().onChange(false)
+                models.awaitModel<VersionFormModel> { it.monitor?.isOn == false && it.searchNow?.isOn == false }
+            }
+            server.count(HttpMethod.Post, "/api/wanted/search") shouldBe 0
+            add { }
+            server.count(HttpMethod.Post, "/api/wanted/search") shouldBe 1
+            server.sent<AddWantedBody>(HttpMethod.Post, "/api/wanted").map { it.version.isMonitored } shouldBe listOf(false, true)
+        }
+
+        test("a new movie that isn't searched says why") {
+            val server = server(movies)
+            server.answer(PROFILES, QualityProfilesResponse(listOf(hd)))
+            server.answer("/api/wanted", wanted)
+            val told = mutableListOf<String>()
+
+            fun add() =
+                server.showForm(VersionForm.NewTitle(MediaKind.MOVIE, "wire:movie:77"), onNotSearched = { told += it }) { models ->
+                    val count = told.size
+                    models.awaitModel<VersionFormModel> { it.canSave }.onSave()
+                    models.awaitModel<VersionFormModel> { told.size > count && !it.isSaving }
+                }
+            val key = WantedKey(WantedVersionId("v"), MetadataId("m"))
+            val date = Instant.parse("2090-06-16T00:00:00Z")
+            val leftOut = LeftOutItem(key, "Varnholm", RefusalReason.NOT_AVAILABLE_YET, date)
+            server.answer("/api/wanted/search", SearchNowResponse(listOf(leftOut)))
+            add()
+            server.statuses["/api/wanted/search"] = HttpStatusCode.InternalServerError
+            add()
+            told shouldBe listOf(
+                "Added, but not searched: Expected around June 2090",
+                "Added, but the search couldn't start",
+            )
+        }
+
+        test("nothing is searched while no site is on") {
+            val server = server(movies)
+            server.answer(PROFILES, QualityProfilesResponse(listOf(hd)))
+            server.answer("/api/wanted", wanted)
+            server.answer("/api/automation", AutomationInfo(AutomationMode.SUGGEST, hasProviders = false))
+            var isSaved = false
+            server.showForm(VersionForm.NewTitle(MediaKind.MOVIE, "wire:movie:77"), { isSaved = true }) { models ->
+                val form = models.awaitModel<VersionFormModel> { it.canSave }
+                form.searchNow.shouldBeNull()
+                form.onSave()
+                models.awaitModel<VersionFormModel> { isSaved && !it.isSaving }
+            }
+            server.count(HttpMethod.Post, "/api/wanted/search") shouldBe 0
         }
 
         test("a show is added with a choice of episodes") {
@@ -189,8 +262,30 @@ class NewTitlesPresenterTest :
                 models.awaitModel<VersionFormModel> { !it.isSaving && server.count(HttpMethod.Put, "/api/wanted/m") == 1 }
             }
             val body = server.sent<UpdateWantedBody>(HttpMethod.Put, "/api/wanted/m").single()
-            body.isMonitored shouldBe true
-            body.versions shouldBe wanted.versions + WantedVersion(libraryId = movies.id, qualityProfileId = uhd.id, label = "2160p")
+            body.versions shouldBe wanted.versions +
+                WantedVersion(libraryId = movies.id, qualityProfileId = uhd.id, label = "2160p", isMonitored = true)
+        }
+
+        test("a version stays monitored when it's changed") {
+            val server = server(movies)
+            server.answer(PROFILES, QualityProfilesResponse(listOf(hd, uhd)))
+            server.answer("/api/wanted/m", wanted)
+            server.showForm(VersionForm.Change(MediaKind.MOVIE, wanted, wanted.versions.single())) { models ->
+                models
+                    .awaitModel<VersionFormModel> { it.canSave }
+                    .quality
+                    ?.onSelect
+                    ?.invoke(uhd.id)
+                models.awaitModel<VersionFormModel> { it.quality?.selected == uhd.id }.onSave()
+                models.awaitModel<VersionFormModel> { !it.isSaving && server.count(HttpMethod.Put, "/api/wanted/m") == 1 }
+            }
+            val version = server
+                .sent<UpdateWantedBody>(HttpMethod.Put, "/api/wanted/m")
+                .single()
+                .versions
+                .single()
+            version.qualityProfileId shouldBe uhd.id
+            version.isMonitored shouldBe true
         }
 
         test("a kind without a library can't be added") {

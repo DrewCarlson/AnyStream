@@ -33,6 +33,7 @@ import anystream.models.AcquisitionState
 import anystream.models.ReleaseSearchId
 import anystream.models.ReleaseSearchResultRow
 import anystream.models.ReleaseSearchRow
+import anystream.models.StoredSearchPurpose
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.reactive.awaitFirstOrNull
@@ -59,13 +60,16 @@ class ReleaseSearchDao(
      * Has to be saved before the first download of the search, which refers to it.
      *
      * @param results those that can be tried, the best one first.
+     * @param replaced the suggestion or the waiting releases that it was chosen from. They are gone from their title with it.
      */
     suspend fun save(
         search: ReleaseSearchRow,
         results: List<ReleaseSearchResultRow>,
+        replaced: ReleaseSearchId? = null,
     ) {
         db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()
+            if (replaced != null) tx.deleteFrom(RELEASE_SEARCH).where(RELEASE_SEARCH.ID.eq(replaced)).awaitFirstOrNull()
             tx.insertInto(RELEASE_SEARCH).set(ReleaseSearchRecord(search)).awaitFirstOrNull()
             results.forEach { tx.insertInto(RELEASE_SEARCH_RESULT).set(ReleaseSearchResultRecord(it)).awaitFirstOrNull() }
         }
@@ -172,7 +176,10 @@ class ReleaseSearchDao(
         }
     }
 
-    /** Removes those whose last download needs no other release, and those from [before] that have none at all. */
+    /**
+     * Removes those whose last download needs no other release, and those from [before] that have none at all. Suggestions and
+     * releases that wait never have one, and stay.
+     */
     suspend fun deleteEnded(before: Instant) {
         val isEnded = RELEASE_SEARCH.ID.`in`(
             select(ACQUISITION.SEARCH_ID)
@@ -182,7 +189,7 @@ class ReleaseSearchDao(
         val isUnused = RELEASE_SEARCH.SEARCHED_AT
             .lt(before)
             .and(notExists(selectOne().from(ACQUISITION).where(ACQUISITION.SEARCH_ID.eq(RELEASE_SEARCH.ID))))
-        db.deleteFrom(RELEASE_SEARCH).where(isEnded.or(isUnused)).awaitFirstOrNull()
+        db.deleteFrom(RELEASE_SEARCH).where(RELEASE_SEARCH.PURPOSE.eq(StoredSearchPurpose.USED), isEnded.or(isUnused)).awaitFirstOrNull()
     }
 }
 

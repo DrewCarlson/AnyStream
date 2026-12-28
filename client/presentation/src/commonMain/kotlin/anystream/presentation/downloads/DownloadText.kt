@@ -148,5 +148,7 @@ fun formatBytes(bytes: Long): String {
     val megabytes = (bytes / 1e6).roundToInt()
     if (megabytes < 1000) return "$megabytes MB"
     val tenths = (megabytes / 1e2).roundToInt()
-    return "${tenths / 10}.${tenths % 10} GB"
+    if (tenths < 10_000) return "${tenths / 10}.${tenths % 10} GB"
+    val tenthsOfTerabytes = (bytes / 1e11).roundToInt()
+    return "${tenthsOfTerabytes / 10}.${tenthsOfTerabytes % 10} TB"
 }

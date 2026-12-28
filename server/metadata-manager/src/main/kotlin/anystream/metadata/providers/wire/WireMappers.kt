@@ -27,8 +27,10 @@ import anystream.metadata.core.api.ProviderOrderEpisode
 import anystream.metadata.core.api.ProviderOrders
 import anystream.metadata.core.api.ProviderRating
 import anystream.metadata.core.api.ProviderRecord
+import anystream.metadata.core.api.ProviderReleaseDate
 import anystream.models.ImageType
 import anystream.models.MediaKind
+import anystream.models.ReleaseDateType
 import anystream.models.RemoteId
 import anystream.models.api.DEFAULT_EPISODE_ORDER
 import anystream.models.api.EpisodeOrderKind
@@ -100,6 +102,7 @@ internal object WireMappers {
             tagline = tagline,
             runtime = runtime,
             releaseDate = findReleaseDate(),
+            releaseDates = findReleaseDates(),
             certification = certifications.findPreferred()?.certification,
             certificationCountry = certifications.findPreferred()?.country,
             tmdbId = tmdbId,
@@ -240,11 +243,28 @@ internal object WireMappers {
 
     /** The premiere can be that of a restored version, long after the first release. */
     private fun WireMovie.findReleaseDate(): Instant? {
-        val date = listOfNotNull(premiere, theatricalRelease, digitalRelease, physicalRelease).minOrNull()
-        val year = year
-        // Festivals and local releases can be around the turn of the year.
-        val isRerelease = date != null && year != null && date.toLocalDateTime(TimeZone.UTC).year > year + 1
-        return if (isRerelease) LocalDate(year, 1, 1).atStartOfDayIn(TimeZone.UTC) else date
+        val year = year?.takeIf { isRerelease() } ?: return findFirstDate()
+        return LocalDate(year, 1, 1).atStartOfDayIn(TimeZone.UTC)
+    }
+
+    private fun WireMovie.findFirstDate(): Instant? =
+        listOfNotNull(premiere, theatricalRelease, digitalRelease, physicalRelease).minOrNull()
+
+    /** Festivals and local releases can be around the turn of the year, so those a year later still count as the first ones. */
+    private fun WireMovie.isRerelease(): Boolean {
+        val year = year ?: return false
+        return findFirstDate()?.let { it.toLocalDateTime(TimeZone.UTC).year > year + 1 } == true
+    }
+
+    /** The provider doesn't say in which countries. */
+    private fun WireMovie.findReleaseDates(): List<ProviderReleaseDate> {
+        val home = listOf(ReleaseDateType.DIGITAL to digitalRelease, ReleaseDateType.DISC to physicalRelease)
+        val public = listOf(ReleaseDateType.PREMIERE to premiere, ReleaseDateType.CINEMA to theatricalRelease)
+        // An old movie that comes back into cinemas could be found long before.
+        val ofYear = year?.takeIf { isRerelease() }?.let { ProviderReleaseDate(ReleaseDateType.OTHER, LocalDate(it, 12, 31)) }
+        return (if (ofYear == null) public + home else home)
+            .mapNotNull { (type, time) -> time?.let { ProviderReleaseDate(type, it.toLocalDateTime(TimeZone.UTC).date) } }
+            .plus(listOfNotNull(ofYear))
     }
 
     // ---- Remote id helpers --------------------------------------------------

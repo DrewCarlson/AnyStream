@@ -17,22 +17,27 @@
  */
 package anystream.acquisition.importing
 
-import anystream.acquisition.decision.PresentFile
 import anystream.acquisition.decision.QualityProfile
 import anystream.acquisition.decision.Replacement
+import anystream.acquisition.decision.countPoints
 import anystream.acquisition.decision.refusalsFor
+import anystream.acquisition.decision.toLanguage
+import anystream.acquisition.decision.toPresentFile
 import anystream.acquisition.files.FileNameValues
 import anystream.db.AcquisitionDao
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MediaLinkReleaseDao
 import anystream.db.ReplaceableFile
+import anystream.db.TitleSearchDao
+import anystream.db.WantedItemDao
 import anystream.db.WantedTitleDao
 import anystream.di.ServerScope
 import anystream.media.file.ParsedFileNameResult
 import anystream.media.file.TvFileNameParser
 import anystream.models.AcquisitionFileRow
 import anystream.models.AcquisitionRow
+import anystream.models.ChosenBy
 import anystream.models.LibraryId
 import anystream.models.LibraryImportRow
 import anystream.models.MediaKind
@@ -40,6 +45,8 @@ import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.MediaLinkReleaseRow
 import anystream.models.MetadataId
+import anystream.models.WantedFileState
+import anystream.models.WantedVersionId
 import anystream.models.WantedVersionRow
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -88,6 +95,12 @@ enum class ImportObstacle {
 
     /** The present file is as good, so the new one isn't needed. */
     AS_GOOD,
+
+    /** Another program takes care of the title by now, so nobody has asked for the file. */
+    MANAGED_ELSEWHERE,
+
+    /** Somebody has deleted the file since the download was started, so the movie must not come back by itself. */
+    FILE_DELETED,
 }
 
 /** What a video brings, to decide about the files that are there. */
@@ -103,6 +116,9 @@ class NewVideo(
     val replacesFile: Boolean,
 )
 
+/** Those where nothing can have been deleted, or nobody knows it. */
+private val STATES_WITHOUT_FILE = setOf(WantedFileState.NONE, WantedFileState.UNCLEAR)
+
 /** Finds the paths of new files and the files that they replace. Nothing is written. */
 @SingleIn(ServerScope::class)
 @Inject
@@ -110,8 +126,10 @@ class ImportTargets(
     private val acquisitionDao: AcquisitionDao,
     private val libraryDao: LibraryDao,
     private val wantedTitleDao: WantedTitleDao,
+    private val wantedItemDao: WantedItemDao,
     private val mediaLinkDao: MediaLinkDao,
     private val releaseDao: MediaLinkReleaseDao,
+    private val searchDao: TitleSearchDao,
     private val downloadFiles: DownloadFiles,
     private val operations: FileOperations,
     private val fs: FileSystem,
@@ -251,27 +269,37 @@ class ImportTargets(
         path: Path,
         profile: QualityProfile?,
     ): ImportTarget {
-        val others = wantedTitleDao
-            .find(title.id)
-            ?.versions
-            .orEmpty()
+        val versions = wantedTitleDao.find(title.id)?.versions.orEmpty()
+        val isUnasked = acquisition.chosenBy == ChosenBy.SERVER && !video.replacesFile
+        if (isUnasked && versions.find { it.id == acquisition.versionId }?.managedBy != null) {
+            return ImportTarget(path, null, emptyList(), ImportObstacle.MANAGED_ELSEWHERE)
+        }
+        val others = versions
             .map { it.id }
             .filter { it != acquisition.versionId }
             .toSet()
+        val videos = releaseDao.findVideos(libraryId, video.file.metadataIds)
+        if (!video.replacesFile && acquisition.isFileDeleted(videos, video.file.metadataIds, others)) {
+            return ImportTarget(path, null, emptyList(), ImportObstacle.FILE_DELETED)
+        }
         // The client can save into a folder of the library.
         val ownFiles = downloadFiles.find(acquisition)
-        val candidates = releaseDao
-            .findVideos(libraryId, video.file.metadataIds)
+        val candidates = videos
             // Another version of the title is only replaced by itself, and files of this download not at all.
             .filter { it.release?.acquisitionId != acquisition.id && it.release?.versionId !in others }
             .filterNot { file -> file.path?.let { downloadFiles.isOneOf(ownFiles, it) } == true }
+        if (!video.replacesFile && acquisition.hasToLeave(candidates, video.file.metadataIds)) {
+            return ImportTarget(path, null, emptyList(), ImportObstacle.AS_GOOD)
+        }
         val covered = candidates.filter { video.broughtItems.containsAll(it.titleIds) }
         val replaced = if (acquisition.keepsOthers) {
             emptyList()
         } else {
             val (agreed, others) = covered.partition { acquisition.isChosenInsteadOf(it) }
             val bound = others.filter { it.release?.versionId != null && it.release?.versionId == acquisition.versionId }
-            if (bound.any { !it.isWorseThan(video, profile) }) return ImportTarget(path, null, emptyList(), ImportObstacle.AS_GOOD)
+            val language = toLanguage(searchDao.findInfo(title.id)?.originalLanguage)
+            val isAsGood = bound.any { !it.isWorseThan(video, profile, language) }
+            if (isAsGood) return ImportTarget(path, null, emptyList(), ImportObstacle.AS_GOOD)
             agreed + bound
         }
 
@@ -309,6 +337,33 @@ class ImportTargets(
         }
     }
 
+    /** Not when a person has chosen the release. Whoever searches again for a deleted movie counts as never having had it. */
+    private suspend fun AcquisitionRow.isFileDeleted(
+        files: List<ReplaceableFile>,
+        items: List<MetadataId>,
+        otherVersions: Set<WantedVersionId>,
+    ): Boolean {
+        val version = versionId
+        if (version == null || chosenBy == null || chosenBy == ChosenBy.PERSON) return false
+        val hadFile = wantedItemDao.findAll(items).any { it.versionId == version && it.fileState !in STATES_WITHOUT_FILE }
+        val paths = files.filter { it.release?.versionId !in otherVersions }.mapNotNull { it.path }
+        return hadFile && runInterruptible(Dispatchers.IO) { paths.none { it.exists() } }
+    }
+
+    /**
+     * Whether one of the [files] may only be replaced by a person: it can have come since the release was chosen, or was restored
+     * from the recycle bin meanwhile.
+     */
+    private suspend fun AcquisitionRow.hasToLeave(
+        files: List<ReplaceableFile>,
+        items: List<MetadataId>,
+    ): Boolean {
+        if (files.isEmpty() || keepsOthers || chosenBy == null || chosenBy == ChosenBy.PERSON) return false
+        if (files.any { it.release?.versionId == null || it.release?.versionId != versionId }) return true
+        val version = versionId ?: return false
+        return wantedItemDao.findAll(items).any { it.versionId == version && it.keepsFile }
+    }
+
     /** Whether a person wants this download instead of the file. Nobody has decided about one that came later. */
     private suspend fun AcquisitionRow.isChosenInsteadOf(file: ReplaceableFile): Boolean {
         if (!isChosenByPerson) return false
@@ -321,25 +376,18 @@ class ImportTargets(
     private fun ReplaceableFile.isWorseThan(
         video: NewVideo,
         profile: QualityProfile?,
+        originalLanguage: String?,
     ): Boolean {
         if (profile == null) return false
+        val name = video.release.release?.let(::decodeRelease) ?: return false
         val new = Replacement(
-            release = video.release.release?.let(::decodeRelease) ?: return false,
+            release = name,
             tier = video.release.tier,
-            points = video.release.points ?: 0,
+            // Like those of the present file, as the profile can have changed since the download was chosen.
+            points = profile.countPoints(name, video.file.sizeBytes, originalLanguage),
             items = video.broughtItems,
         )
-        val name = release?.release?.let(::decodeRelease)
-        val present = PresentFile(
-            id = link.id,
-            items = titleIds,
-            isBound = true,
-            release = name,
-            // The profile can have changed since the import.
-            tier = if (name == null) release?.tier else profile.tierOf(name.quality),
-            points = release?.points ?: 0,
-            importedAt = release?.importedAt,
-        )
+        val present = toPresentFile(release?.versionId, profile, originalLanguage)
         return present.refusalsFor(new, profile, clock.now()).isEmpty()
     }
 
@@ -373,7 +421,7 @@ class ImportTargets(
 private fun Path.upTo(root: Path): Sequence<Path> = generateSequence(this) { it.parent }.takeWhile { it != root }
 
 /** Null when the [path] leads out of this folder. */
-private fun Path.resolveBelow(path: String): Path? = resolve(path).normalize().takeIf { it != this && it.startsWith(this) }
+internal fun Path.resolveBelow(path: String): Path? = resolve(path).normalize().takeIf { it != this && it.startsWith(this) }
 
 internal suspend fun isSameFile(
     first: Path,

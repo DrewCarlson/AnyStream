@@ -67,6 +67,11 @@ class MovieResponse(
     val collections: List<MediaCollection>? = null,
     /** What is downloaded for it at the moment, null when there is nothing and for older servers. */
     val acquisition: TitleAcquisition? = null,
+    /**
+     * Whether the server looks for it. Null when it isn't wanted and for older servers. Users who can't manage downloads only
+     * get the state and the date.
+     */
+    val wanted: WantedStatus? = null,
 ) : MediaLookupResponse {
     override val title: String = movie.title
 }

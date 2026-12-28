@@ -44,6 +44,9 @@ enum class WebhookEvent(
     DOWNLOAD_IMPORTED("download.imported"),
     DOWNLOAD_FAILED("download.failed"),
     DOWNLOAD_NEEDS_ATTENTION("download.needs_attention"),
+
+    /** Releases were found that a person has to choose from. */
+    RELEASES_SUGGESTED("releases.suggested"),
 }
 
 internal object WebhookEventSerializer : TolerantEnumSerializer<WebhookEvent>(WebhookEvent.entries)

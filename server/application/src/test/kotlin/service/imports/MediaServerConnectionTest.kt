@@ -23,12 +23,14 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.ktor.client.HttpClient
+import io.ktor.client.engine.cio.CIO
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.http.HttpStatusCode
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.JsonElement
 import java.io.IOException
+import java.nio.channels.UnresolvedAddressException
 import java.security.cert.CertificateException
 
 class MediaServerConnectionTest :
@@ -69,8 +71,19 @@ class MediaServerConnectionTest :
             }
             val offline = HttpClient(MockEngine { throw IOException("Connection refused") }).forImports()
             MediaServerConnection(offline, "remote.test", emptyMap()).fail().message shouldContain "Couldn't reach"
+            val unknown = HttpClient(MockEngine { throw UnresolvedAddressException() }).forImports()
+            MediaServerConnection(unknown, "remote.test", emptyMap()).fail().message shouldContain "Couldn't reach"
             val untrusted = HttpClient(MockEngine { throw CertificateException("Unknown") }).forImports()
             MediaServerConnection(untrusted, "https://remote.test", emptyMap()).fail().message shouldContain "certificate"
+        }
+
+        test("https:// to a server that doesn't use it is explained") {
+            HttpClient(CIO).use { http ->
+                withPlainServer { port ->
+                    MediaServerConnection(http.forImports(), "https://127.0.0.1:$port", emptyMap()).fail().message shouldContain
+                        "starts with http:// or https://"
+                }
+            }
         }
 
         test("addresses need no protocol, and can't contain anything else") {

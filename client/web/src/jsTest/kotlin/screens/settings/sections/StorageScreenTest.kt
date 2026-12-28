@@ -32,6 +32,8 @@ import anystream.models.MediaLinkId
 import anystream.models.MediaLinkType
 import anystream.models.MetadataId
 import anystream.models.Permission
+import anystream.models.WantedState
+import anystream.models.WantedVersionId
 import anystream.models.api.StorageDisk
 import anystream.models.api.StorageFile
 import anystream.models.api.StorageFiles
@@ -46,19 +48,25 @@ import anystream.models.api.StorageTitles
 import anystream.models.api.StorageVersion
 import anystream.models.api.StorageVersions
 import anystream.models.api.StorageVersionsResponse
+import anystream.models.api.WantedStatus
+import anystream.models.api.WantedTitleInfo
+import anystream.models.api.WantedVersion
 import anystream.screens.settings.library.StorageScreen
 import anystream.waitUntil
 import kotlinx.browser.document
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.TestResult
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import org.jetbrains.compose.web.renderComposable
+import org.w3c.dom.HTMLButtonElement
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlin.time.Instant
 
 private const val PATH = "/api/storage"
@@ -169,6 +177,8 @@ class StorageScreenTest {
             assertEquals(StorageRemovalBody(EPISODES), body)
             waitUntil { "selected" !in text() }
             assertFalse("selected" in text())
+            waitUntil { document.activeElement?.tagName == "UL" }
+            assertEquals("UL", document.activeElement?.tagName)
         }
 
     @Test
@@ -186,6 +196,58 @@ class StorageScreenTest {
             waitUntil { "Deleted 3 videos" in document.body!!.textContent.orEmpty() }
             val body = json.decodeFromString<StorageRemovalBody>(server.changes.last())
             assertEquals(StorageRemovalBody(EPISODES, deleteFiles = true), body)
+        }
+
+    @Test
+    fun deletedMoviesAreNoLongerMonitored() =
+        check {
+            server.session.writePermissions(setOf(Permission.ConfigureSystem, Permission.ManageTorrents))
+            server.results["$PATH/remove"] = json.encodeToString(StorageRemovalResponse(1))
+            val version = WantedVersion(
+                id = WantedVersionId("v"),
+                libraryId = LibraryId("movies"),
+                isMonitored = true,
+                status = WantedStatus(WantedState.COMPLETE),
+            )
+            server.bodies["/api/wanted/movie"] = json.encodeToString(WantedTitleInfo(MetadataId("movie"), versions = listOf(version)))
+            click("Select Small movie")
+            waitUntil { "1 selected" in text() }
+            click("Remove from library")
+            waitUntil { root.all("dialog input").isNotEmpty() }
+            assertFalse("Stop monitoring" in text())
+            root.all("dialog input").first().click()
+            waitUntil { "Stop monitoring" in text() }
+            click("Delete files")
+            waitUntil { "POST $PATH/remove" in server.requests }
+            val order = server.requests.filter { "/monitoring" in it || it == "POST $PATH/remove" }
+            assertEquals(2, order.size, order.toString())
+            assertContains(order.first(), "/api/wanted/monitoring")
+        }
+
+    @Test
+    fun filesAreOnlyDeletedOnceItIsKnownWhatIsMonitored() =
+        check {
+            server.session.writePermissions(setOf(Permission.ConfigureSystem, Permission.ManageTorrents))
+            server.results["$PATH/remove"] = json.encodeToString(StorageRemovalResponse(1))
+            server.results["/api/wanted/monitoring"] = ""
+            val answer = CompletableDeferred<Unit>()
+            server.beforeAnswer = { if (it == "/api/wanted/movie") answer.await() }
+            click("Select Small movie")
+            waitUntil { "1 selected" in text() }
+            click("Remove from library")
+            waitUntil { root.all("dialog input").isNotEmpty() }
+            root.all("dialog input").first().click()
+            waitUntil { "Checking what is monitored" in text() }
+            val delete = root.all("dialog button").single { it.textContent == "Delete files" }.unsafeCast<HTMLButtonElement>()
+            assertTrue(delete.disabled)
+            // Nobody knows it then, so it can still be stopped.
+            answer.complete(Unit)
+            waitUntil { !delete.disabled }
+            assertContains(text(), "Couldn't check")
+            assertContains(text(), "Stop monitoring")
+            delete.click()
+            waitUntil { "POST $PATH/remove" in server.requests }
+            assertTrue(server.requests.any { it.endsWith("/api/wanted/monitoring") })
         }
 
     @Test

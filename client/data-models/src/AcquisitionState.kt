@@ -118,6 +118,18 @@ enum class AcquisitionReason {
 
     /** A person decided it. */
     BY_USER,
+
+    /** Another program had blocked it. */
+    BLOCKED_BEFORE,
+
+    /** Another program takes care of the title by now. */
+    MANAGED_ELSEWHERE,
+
+    /** Somebody has deleted the file that it should replace. */
+    FILE_DELETED,
+
+    /** A backup of the server was restored before the download was in the client, a person decides whether it's still wanted. */
+    BACKUP_RESTORED,
     ;
 
     /** Whether the release is to blame, so that it's blocked and the next one is tried. */
@@ -158,6 +170,10 @@ enum class AcquisitionReason {
             EXTRA,
             NOT_SUPPORTED,
             BY_USER,
+            BLOCKED_BEFORE,
+            MANAGED_ELSEWHERE,
+            FILE_DELETED,
+            BACKUP_RESTORED,
             -> false
         }
 }

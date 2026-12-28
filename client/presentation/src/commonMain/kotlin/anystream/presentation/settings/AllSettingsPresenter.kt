@@ -63,6 +63,8 @@ private val SCREENS = listOf(
     "statistics",
     "transcoding.cards",
     "import",
+    "downloads.automatic",
+    "program-imports",
 )
 
 /**

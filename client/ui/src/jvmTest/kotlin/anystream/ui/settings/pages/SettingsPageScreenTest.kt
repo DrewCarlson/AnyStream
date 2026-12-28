@@ -362,4 +362,20 @@ class SettingsPageScreenTest :
                 screen.names shouldContain "http://192.168.1.10:8888/settings/backups#import"
             }
         }
+
+        test("automatic downloads and the import of movies are links to the web client") {
+            val slots = SettingsSlots(serverUrl = "http://192.168.1.10:8888")
+            val links = listOf(
+                Triple("downloads", "downloads.automatic", "Set up automatic downloads"),
+                Triple("backups", "program-imports", "Import from Radarr or Prowlarr"),
+            )
+            links.forEach { (id, group, title) ->
+                val shown = settings(server = listOf(page(id, "Page", screenGroup(group, "Group"))))
+                open(shown, id, slots = slots, isTelevision = true).use { screen ->
+                    screen.focused shouldBe title
+                    screen.press(Key.DirectionCenter)
+                    screen.names shouldContain "http://192.168.1.10:8888/settings/$id#$group"
+                }
+            }
+        }
     })

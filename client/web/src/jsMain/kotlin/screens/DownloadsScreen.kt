@@ -35,13 +35,20 @@ import anystream.components.ErrorBar
 import anystream.components.ErrorState
 import anystream.components.IconButton
 import anystream.components.LocalToaster
+import anystream.components.OverflowMenu
 import anystream.components.PageHeader
 import anystream.components.ToastLevel
 import anystream.components.Toaster
+import anystream.components.focusPage
+import anystream.components.settings.focusInPlace
+import anystream.components.settings.hasLostFocus
 import anystream.models.AcquisitionState
 import anystream.models.Permission
+import anystream.models.WantedState
 import anystream.models.api.AcquisitionInfo
 import anystream.models.api.ClientStatus
+import anystream.presentation.releases.AutomationPresenter
+import anystream.presentation.releases.AutomationProps
 import anystream.presentation.releases.DownloadSetupPresenter
 import anystream.presentation.releases.DownloadSetupProps
 import anystream.presentation.releases.ManualSearchSession
@@ -57,6 +64,7 @@ import anystream.screens.settings.sections.rememberLoaded
 import anystream.screens.settings.settingsAddress
 import app.softwork.routingcompose.Router
 import io.ktor.http.HttpStatusCode
+import kotlinx.browser.document
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
@@ -64,6 +72,8 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.Nav
 import org.jetbrains.compose.web.dom.Text
+import org.w3c.dom.HTMLElement
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -72,6 +82,10 @@ internal val DOWNLOADS_REFRESH_INTERVAL = 3.seconds
 /** Changes of the queue are told, only its progress has to be asked for. */
 private val HIDDEN_QUEUE_INTERVAL = 1.minutes
 
+private val FOCUS_WAIT = 50.milliseconds
+private const val PAUSE_MENU = "Automatic downloads"
+private const val PAUSE_CONTROLS = ".as-automation-notice button, [aria-label='$PAUSE_MENU']"
+
 internal val DOWNLOAD_SETTINGS_PAGE = settingsAddress("downloads")
 
 enum class DownloadsTab(
@@ -79,6 +93,7 @@ enum class DownloadsTab(
     val path: String,
 ) {
     QUEUE("Queue", "/downloads"),
+    WANTED("Wanted", "/downloads/wanted"),
     SEARCH("Search", "/downloads/search"),
     HISTORY("History", "/downloads/history"),
     ALL("All downloads", "/downloads/all"),
@@ -89,7 +104,7 @@ enum class DownloadsTab(
     }
 }
 
-/** What is downloaded for the libraries, what happened to it, and everything else that the download clients have. */
+/** What is downloaded for the libraries, what the server looks for, what happened to it, and everything else that the download clients have. */
 @Composable
 fun DownloadsScreen(tab: DownloadsTab = DownloadsTab.QUEUE) {
     val client = LocalAnyStreamClient.current
@@ -138,9 +153,24 @@ fun DownloadsScreen(tab: DownloadsTab = DownloadsTab.QUEUE) {
     val search = remember(client) { ManualSearchSession() }
     val setup = remember(client) { DownloadSetupPresenter(client) }.model(DownloadSetupProps(isEnabled = canConfigure))
     val hasSites = rememberLoaded { client.acquisitions.getSearchableProviders() }.value.isNullOrEmpty().not()
+    val automation = remember(client) { AutomationPresenter(client) }.model(AutomationProps())
+    LaunchedEffect(automation.error) { automation.error?.let { toaster.show(it, ToastLevel.Error) } }
+    var wasSaving by remember { mutableStateOf(false) }
+    LaunchedEffect(automation.isSaving) {
+        if (wasSaving && !automation.isSaving) {
+            // The menu gives the focus to its button first, which is gone when there is nothing to pause any more.
+            delay(FOCUS_WAIT)
+            if (hasLostFocus) (document.querySelector(PAUSE_CONTROLS) as? HTMLElement)?.focusInPlace() ?: focusPage()
+        }
+        wasSaving = automation.isSaving
+    }
+    var hasWanted by remember(client) { mutableStateOf(false) }
+    LaunchedEffect(client, tab) { hasWanted = client.hasWantedMovies() ?: hasWanted }
     val tabs = DownloadsTab.entries.filter {
         when (it) {
             DownloadsTab.QUEUE -> true
+
+            DownloadsTab.WANTED -> tab == it || hasWanted
 
             DownloadsTab.SEARCH -> hasClients && if (tab == it) seesAll != false else seesAll == true && hasSites
 
@@ -158,6 +188,7 @@ fun DownloadsScreen(tab: DownloadsTab = DownloadsTab.QUEUE) {
                 if (canConfigure && hasClients) {
                     IconButton("bi-gear", "Download settings", tooltipPlacement = "bottom") { router.navigate(DOWNLOAD_SETTINGS_PAGE) }
                 }
+                if (hasWanted) OverflowMenu(listOf(automation.menuItems()), label = PAUSE_MENU)
             },
         )
         Div({ classes("as-downloads") }) {
@@ -165,7 +196,7 @@ fun DownloadsScreen(tab: DownloadsTab = DownloadsTab.QUEUE) {
                 if (queue.hasFailed) ErrorState("Couldn't load your downloads", onRetry = refresh) else LoadingText()
                 return@Div
             }
-            if (!hasClients && loaded.acquisitions.isEmpty() && tab != DownloadsTab.HISTORY) {
+            if (!hasClients && loaded.acquisitions.isEmpty() && tab != DownloadsTab.HISTORY && tab != DownloadsTab.WANTED && !hasWanted) {
                 if (canConfigure) {
                     DownloadSetup(setup)
                 } else {
@@ -188,7 +219,16 @@ fun DownloadsScreen(tab: DownloadsTab = DownloadsTab.QUEUE) {
             }
             if (tab == DownloadsTab.QUEUE && setup.isIncomplete) DownloadSetup(setup)
             when (tab) {
+                DownloadsTab.WANTED -> {
+                    AutomationNotices(automation)
+                    // Nothing can be downloaded without it, whatever is suggested below.
+                    ClientFailures(clients, reader, canConfigure, refresh)
+                    WantedTab(canConfigure, onAdded = refresh)
+                }
+
                 DownloadsTab.QUEUE -> {
+                    // What can be ended here, everything else is on the page for it.
+                    if (hasWanted) AutomationNotices(automation, automation.notices.filter { it.resumeLabel != null })
                     DownloadQueue(
                         response = loaded,
                         hasSites = hasSites,
@@ -275,6 +315,17 @@ private suspend fun AnyStreamClient.seesAllDownloads(): Boolean =
         e.response?.status != HttpStatusCode.Forbidden
     } catch (_: Throwable) {
         true
+    }
+
+/** Whether there is anything to show in the tab for it. Null when nobody knows, older servers have no such list. */
+private suspend fun AnyStreamClient.hasWantedMovies(): Boolean? =
+    try {
+        // The counts are the same for each state, and this one mostly has few titles.
+        acquisitions.getWantedList(WantedState.FILE_GONE).counts.any { it.count > 0 && it.state != WantedState.NOT_MONITORED }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Throwable) {
+        null
     }
 
 /** Whether nothing works until somebody changes something. Clients block the server when it repeats a wrong login. */

@@ -23,12 +23,16 @@ import anystream.FakeRouter
 import anystream.FakeServer
 import anystream.all
 import anystream.client.json
+import anystream.models.AutomationMode
 import anystream.models.MetadataId
 import anystream.models.Permission
 import anystream.models.UserMediaState
+import anystream.models.api.AutomationInfo
 import anystream.models.api.BulkAction
 import anystream.models.api.BulkActionBody
 import anystream.models.api.BulkActionResponse
+import anystream.models.api.MonitoringPreview
+import anystream.models.api.UpdateMonitoringBody
 import anystream.settle
 import anystream.state.Selection
 import anystream.state.WatchStates
@@ -47,6 +51,7 @@ import org.w3c.dom.events.MouseEvent
 import org.w3c.dom.events.MouseEventInit
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -65,7 +70,7 @@ class SelectionBarTest {
         root.remove()
     }
 
-    private suspend fun render() {
+    private suspend fun render(hasMovies: Boolean = false) {
         composition = renderComposable(root) {
             FakeApp(server.client, FakeRouter()) {
                 ids.forEach { id ->
@@ -73,7 +78,7 @@ class SelectionBarTest {
                         Button({ classes("play") }) { Text(id.value) }
                     }
                 }
-                SelectionBar(selection, ids, total = 10, states)
+                SelectionBar(selection, ids, total = 10, states, hasMovies)
             }
         }
         settle()
@@ -92,6 +97,33 @@ class SelectionBarTest {
         waitUntil { root.all("[role=menuitem]").isNotEmpty() }
         root.all("[role=menuitem]").single { it.textContent == label }.click()
     }
+
+    @Test
+    fun severalMoviesAreMonitoredAfterAQuestion() =
+        runTest {
+            server.session.writePermissions(setOf(Permission.ManageTorrents))
+            server.bodies["/api/automation"] = json.encodeToString(AutomationInfo(AutomationMode.ON))
+            server.results["/api/wanted/monitoring/preview"] =
+                json.encodeToString(MonitoringPreview(missingCount = 2, upgradeCount = 1, missingBytes = 16_500_000_000))
+            server.results["/api/wanted/monitoring"] = ""
+            selection.selectAll(ids.take(3))
+            render(hasMovies = true)
+            chooseMore("Monitor")
+            waitUntil { "are missing" in root.textContent.orEmpty() }
+            val dialog = root.all("dialog").single()
+            assertContains(dialog.textContent.orEmpty(), "Monitor 3 movies?")
+            assertContains(dialog.textContent.orEmpty(), "2 are missing, about 16.5 GB.")
+            assertContains(dialog.textContent.orEmpty(), "1 could get a better file.")
+            waitUntil { "as soon as they are found" in dialog.textContent.orEmpty() }
+            assertContains(dialog.textContent.orEmpty(), "Good releases are downloaded as soon as they are found")
+            assertFalse(selection.ids.isEmpty())
+            root.all("dialog button").single { it.textContent == "Monitor" }.click()
+            waitUntil { selection.ids.isEmpty() }
+            val body = json.decodeFromString<UpdateMonitoringBody>(server.changes.last())
+            assertEquals(ids.take(3), body.metadataIds)
+            assertEquals(true, body.isMonitored)
+            assertTrue(root.all("dialog").isEmpty())
+        }
 
     private fun bar() = root.querySelector(".as-selection-bar")
 

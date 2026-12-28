@@ -1,0 +1,165 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.acquisition.automation
+
+import anystream.acquisition.TestClock
+import anystream.acquisition.provider.DownloadSource
+import anystream.acquisition.provider.ReleaseCategory
+import anystream.acquisition.provider.ReleaseMatch
+import anystream.acquisition.provider.ReleaseProtocol
+import anystream.acquisition.provider.ReleaseProvider
+import anystream.acquisition.provider.ReleaseProviderAbilities
+import anystream.acquisition.provider.ReleaseProviderConfig
+import anystream.acquisition.provider.ReleaseProviderDescription
+import anystream.acquisition.provider.ReleaseProviderException
+import anystream.acquisition.provider.ReleaseProviderFactory
+import anystream.acquisition.provider.ReleaseProviderProblem
+import anystream.acquisition.provider.ReleaseQuery
+import anystream.acquisition.release.searchText
+import anystream.acquisition.search.match
+import anystream.acquisition.tracking.magnet
+import anystream.models.DownloadProtocol
+import anystream.models.ReleaseProviderId
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.time.Duration
+import kotlin.time.Instant
+
+internal enum class SiteRequestKind { SEARCH, LATEST, OPEN }
+
+internal class SiteRequest(
+    val at: Instant,
+    val kind: SiteRequestKind,
+    /** What was searched, or the page of the newest releases. */
+    val text: String,
+)
+
+/** A site on which releases appear at their time. */
+internal class TimelineSite(
+    override val id: String,
+    private val clock: TestClock,
+    private val hasLatest: Boolean = true,
+    private val pageSize: Int = 100,
+) : ReleaseProvider {
+    private class Entry(
+        val at: Instant,
+        val match: ReleaseMatch,
+    )
+
+    private val entries = CopyOnWriteArrayList<Entry>()
+    val requests = CopyOnWriteArrayList<SiteRequest>()
+
+    /** Null when it answers. */
+    var problem: ReleaseProviderProblem? = null
+
+    /** Runs before each answer. */
+    var beforeAnswer: suspend (SiteRequest) -> Unit = {}
+
+    override val name = "Site $id"
+    override val protocol = ReleaseProtocol.TORRENT
+    override val abilities = ReleaseProviderAbilities().apply {
+        categories = setOf(ReleaseCategory.MOVIES)
+        secondsBetweenRequests = 0
+        if (this@TimelineSite.hasLatest) enableLatest()
+    }
+
+    /** @param number of its hash, null for one without. */
+    fun publish(
+        title: String,
+        number: Int?,
+        at: Instant = clock.now(),
+        change: ReleaseMatch.() -> Unit = {},
+    ) {
+        entries += Entry(at, match(title, number, id = "$id-$title") { publishedAt = at }.apply(change))
+    }
+
+    /** Releases of other movies, one after the other from now on. */
+    fun publishOthers(
+        count: Int,
+        every: Duration,
+    ) = repeat(count) { publish("Other.Movie.$it.2020.1080p.WEB-DL.x264-GROUP", null, clock.now() + every * it) }
+
+    fun remove(title: String) {
+        entries.removeIf { it.match.title == title }
+    }
+
+    fun findRequests(kind: SiteRequestKind): List<Instant> = requests.filter { it.kind == kind }.map { it.at }
+
+    private suspend fun answer(
+        kind: SiteRequestKind,
+        text: String,
+    ) {
+        val request = SiteRequest(clock.now(), kind, text)
+        requests += request
+        beforeAnswer(request)
+        problem?.let { throw ReleaseProviderException(it, "$name doesn't work") }
+    }
+
+    private fun findPublished(): List<ReleaseMatch> {
+        val now = clock.now()
+        return entries.filter { it.at <= now }.sortedByDescending { it.at }.map { it.match }
+    }
+
+    override suspend fun search(query: ReleaseQuery): List<ReleaseMatch> {
+        val text = searchText(query.text.orEmpty())
+        answer(SiteRequestKind.SEARCH, text)
+        return findPublished().filter { searchText(it.title).startsWith(text) }
+    }
+
+    override suspend fun findLatest(
+        category: ReleaseCategory,
+        page: Int,
+    ): List<ReleaseMatch> {
+        answer(SiteRequestKind.LATEST, "$page")
+        return findPublished().drop((page - 1) * pageSize).take(pageSize)
+    }
+
+    override suspend fun open(release: ReleaseMatch): DownloadSource {
+        answer(SiteRequestKind.OPEN, release.title)
+        return magnet(checkNotNull(release.infoHash), release.title)
+    }
+}
+
+/** Used below the real limits and pauses. */
+internal class TimelineSites(
+    private val clock: TestClock,
+) : ReleaseProviderFactory {
+    private val sites = LinkedHashMap<ReleaseProviderId, TimelineSite>()
+
+    fun add(
+        id: String,
+        hasLatest: Boolean,
+        pageSize: Int,
+    ): TimelineSite = TimelineSite(id, clock, hasLatest, pageSize).also { sites[ReleaseProviderId(id)] = it }
+
+    override val descriptions: List<ReleaseProviderDescription>
+        get() = sites.values.map {
+            ReleaseProviderDescription(
+                id = ReleaseProviderId(it.id),
+                name = it.name,
+                protocol = DownloadProtocol.TORRENT,
+                addresses = listOf("https://${it.id}.test"),
+                needsKey = false,
+                abilities = it.abilities,
+            )
+        }
+
+    override fun create(
+        id: ReleaseProviderId,
+        config: ReleaseProviderConfig,
+    ): ReleaseProvider = sites.getValue(id)
+}

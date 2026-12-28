@@ -34,15 +34,19 @@ import anystream.db.bindTestDatabase
 import anystream.db.createAcquisition
 import anystream.db.createWantedTitle
 import anystream.db.createWantedVersion
+import anystream.db.replaceReleaseDates
 import anystream.models.AcquisitionReason
 import anystream.models.AcquisitionState
 import anystream.models.MediaKind
 import anystream.models.MetadataId
 import anystream.models.ProviderProblem
 import anystream.models.RefusalReason
+import anystream.models.ReleaseDateType
 import anystream.models.ReleaseNumbering
 import anystream.models.ReleaseProviderId
+import anystream.models.RequestPurpose
 import anystream.models.SearchCategory
+import anystream.models.TitleReleaseDateRow
 import anystream.models.api.AcquisitionProblem
 import anystream.models.api.SearchedProviderState
 import io.kotest.assertions.throwables.shouldThrow
@@ -120,6 +124,10 @@ class ReleaseSearchTest :
                 searchAll(movie)
                 site.texts shouldContainExactly listOf("quiet river 2024", "tihi reka 2024", "rio tranquilo 2024", "der stille fluss 2024")
 
+                site.queries.clear()
+                searchAll(ReleaseSearchRequest(targetOf("movie"), usesOtherNames = false))
+                site.texts shouldContainExactly listOf("quiet river 2024")
+
                 // Releases with one of them are the same movie.
                 site.has(match("Rio.Tranquilo.2024.1080p.WEB-DL.x264-GROUP", 1))
                 searchAll(movie)
@@ -175,6 +183,15 @@ class ReleaseSearchTest :
                     .single()
                     .isAccepted
                     .shouldBeTrue()
+            }
+        }
+
+        test("sites know whether a person waits for it") {
+            setUp().run {
+                addMovie()
+                searchAll(movie)
+                searchAll(ReleaseSearchRequest(targetOf("movie"), purpose = RequestPurpose.PLANNED))
+                sites.purposes shouldContainExactly listOf(RequestPurpose.PERSON, RequestPurpose.PLANNED)
             }
         }
 
@@ -466,6 +483,19 @@ class ReleaseSearchTest :
                 addNames("remake", "Quiet River")
                 db.execute("UPDATE metadata SET first_available_at = '2025-06-01T00:00:00Z' WHERE id = 'remake'")
                 searchAll(movie).releases.filter { it.isAccepted }.map { it.key } shouldNotContain hash(2025)
+            }
+        }
+
+        test("a movie is searched with every year in which it has appeared") {
+            setUp().run {
+                addMovie()
+                val dates = listOf("2024-12-20", "2025-02-01", "2025-06-01", "2031-01-01").map {
+                    TitleReleaseDateRow(MetadataId("movie"), ReleaseDateType.CINEMA, it, LocalDate.parse(it))
+                }
+                db.replaceReleaseDates(MetadataId("movie"), dates)
+                val site = sites.add(FakeSite("site"))
+                searchAll(movie)
+                site.texts shouldContainExactly listOf("quiet river 2024", "quiet river 2025")
             }
         }
 

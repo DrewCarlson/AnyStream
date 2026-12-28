@@ -50,14 +50,21 @@ private val AUDIO_CODECS = mapOf(
     "vorbis" to "Vorbis",
 )
 
-internal val MeasuredFile.videos: List<StreamEncoding> get() = streams.filter { it.type == StreamEncodingType.VIDEO }
+internal val MeasuredFile.videos: List<StreamEncoding> get() = streams.videos
 internal val MeasuredFile.sounds: List<StreamEncoding> get() = streams.filter { it.type == StreamEncodingType.AUDIO }
 
-/** Of the largest picture, as a cover can be a video stream too. */
-internal val MeasuredFile.mainVideo: StreamEncoding? get() = videos.maxByOrNull { (it.width ?: 0).toLong() * (it.height ?: 0) }
+internal val MeasuredFile.mainVideo: StreamEncoding? get() = streams.mainVideo
 
 /** Null when the size of the picture isn't known. */
-internal val MeasuredFile.resolution: Resolution?
+internal val MeasuredFile.resolution: Resolution? get() = streams.resolution
+
+private val List<StreamEncoding>.videos: List<StreamEncoding> get() = filter { it.type == StreamEncodingType.VIDEO }
+
+/** Of the largest picture, as a cover can be a video stream too. */
+private val List<StreamEncoding>.mainVideo: StreamEncoding? get() = videos.maxByOrNull { (it.width ?: 0).toLong() * (it.height ?: 0) }
+
+/** See [MeasuredFile.resolution]. */
+internal val List<StreamEncoding>.resolution: Resolution?
     get() {
         val width = mainVideo?.width?.takeIf { it > 0 } ?: return null
         val height = mainVideo?.height?.takeIf { it > 0 } ?: return null
@@ -70,8 +77,11 @@ internal val MeasuredFile.resolution: Resolution?
     }
 
 /** What was measured counts, whatever the name says. The cut picture of a DVD doesn't tell its kind. */
-internal fun Quality.measuredBy(file: MeasuredFile): Quality {
-    val measured = file.resolution ?: return this
+internal fun Quality.measuredBy(file: MeasuredFile): Quality = withMeasured(file.resolution)
+
+/** @param measured null when nobody knows it. */
+internal fun Quality.withMeasured(measured: Resolution?): Quality {
+    if (measured == null) return this
     return if (measured.isSd && resolution?.isSd == true) this else copy(resolution = measured)
 }
 

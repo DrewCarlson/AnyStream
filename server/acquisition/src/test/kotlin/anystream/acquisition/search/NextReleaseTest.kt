@@ -33,12 +33,14 @@ import anystream.models.AcquisitionKeptReason
 import anystream.models.AcquisitionReason
 import anystream.models.AcquisitionStart
 import anystream.models.AcquisitionState
+import anystream.models.ChosenBy
 import anystream.models.ContentAccess
 import anystream.models.DownloadClientId
 import anystream.models.DownloadClientType
 import anystream.models.MetadataId
 import anystream.models.OtherReleaseState
 import anystream.models.ReleaseSearchId
+import anystream.models.StartObstacle
 import anystream.models.UserId
 import anystream.models.api.SearchReleasesBody
 import io.kotest.assertions.nondeterministic.eventually
@@ -50,6 +52,7 @@ import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeInstanceOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.SupervisorJob
@@ -566,6 +569,81 @@ class NextReleaseRoundsTest :
                     eventually(10.seconds) { findNext(first)?.infoHash shouldBe hash(2) }
                 } finally {
                     scope.cancel()
+                }
+            }
+        }
+
+        context("after a download that nobody has asked for") {
+            suspend fun SearchFixture.startAutomatic(site: FakeSite = FakeSite("site")): AcquisitionId {
+                setUp()
+                tracking.addWantedMovie()
+                sites.add(site).has(*matches(3).toTypedArray())
+                val releases = searchAll(ReleaseSearchRequest(targetOf("movie"), chosenBy = ChosenBy.SERVER)).releases
+                val request = StartRequest(
+                    release = releases.first(),
+                    others = releases.drop(1),
+                    target = targetOf("movie"),
+                    chosenBy = ChosenBy.SERVER,
+                    start = AcquisitionStart.PLANNED_SEARCH,
+                    userId = null,
+                    storedSearchId = null,
+                    searchedAt = clock.now(),
+                )
+                return starter.start(request).shouldBeInstanceOf<StartResult.Started>().id
+            }
+
+            test("the next one isn't asked for by anybody either") {
+                SearchFixture(db).run {
+                    val first = startAutomatic()
+                    fail(first)
+                    next.run()
+                    val second = findNext(first).shouldNotBeNull()
+                    second.infoHash shouldBe hash(2)
+                    second.chosenBy shouldBe ChosenBy.SERVER
+                }
+            }
+
+            test("nothing is searched again, and people aren't told") {
+                SearchFixture(db).run {
+                    val site = FakeSite("site")
+                    val first = startAutomatic(site)
+                    val search = tracking.row(first).searchId.shouldNotBeNull()
+                    val count = site.queries.size
+                    clock.advance(25.hours)
+                    fail(first)
+                    next.run()
+                    site.queries.size shouldBe count
+                    findNext(first).shouldBeNull()
+                    searchDao.find(search).shouldBeNull()
+                }
+            }
+
+            for (obstacle in listOf(StartObstacle.OFF, StartObstacle.SUGGESTS_ONLY, StartObstacle.NOT_MONITORED)) {
+                test("nothing else is tried with $obstacle") {
+                    SearchFixture(db).run {
+                        val first = startAutomatic()
+                        val search = tracking.row(first).searchId.shouldNotBeNull()
+                        fail(first)
+                        gate.obstacle = obstacle
+                        next.run()
+                        findNext(first).shouldBeNull()
+                        searchDao.find(search).shouldBeNull()
+                    }
+                }
+            }
+
+            test("a pause is waited for") {
+                SearchFixture(db).run {
+                    val site = FakeSite("site")
+                    val first = startAutomatic(site)
+                    fail(first)
+                    gate.obstacle = StartObstacle.PAUSED
+                    next.run()
+                    findNext(first).shouldBeNull()
+                    site.opened.size shouldBe 1
+                    gate.obstacle = null
+                    next.run()
+                    findNext(first)?.infoHash shouldBe hash(2)
                 }
             }
         }

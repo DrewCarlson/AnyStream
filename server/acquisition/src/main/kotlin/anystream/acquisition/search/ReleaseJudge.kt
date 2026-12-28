@@ -26,6 +26,7 @@ import anystream.acquisition.decision.ReleaseDecision
 import anystream.acquisition.decision.ReleaseRanking
 import anystream.acquisition.decision.ReleaseRules
 import anystream.acquisition.decision.WantedRelease
+import anystream.acquisition.decision.areAllPassing
 import anystream.acquisition.importing.ImportTitle
 import anystream.acquisition.provider.ReleaseMatch
 import anystream.acquisition.release.EpisodeChoice
@@ -42,7 +43,9 @@ import anystream.acquisition.tracking.UNNAMED_RELEASE
 import anystream.acquisition.tracking.cleanReleaseTitle
 import anystream.db.findBlocking
 import anystream.models.AcquisitionReason
+import anystream.models.AcquisitionRow
 import anystream.models.BlockedReleaseRow
+import anystream.models.ChosenBy
 import anystream.models.DownloadProtocol
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
@@ -81,6 +84,9 @@ class SearchedRelease(
 ) {
     val isAccepted: Boolean get() = refusals.isEmpty()
 
+    /** Whether it's wanted, although something else can have to happen first. */
+    val isGood: Boolean get() = refusals.areAllPassing()
+
     /** Why nobody can download it. */
     val finalRefusals: List<Refusal> get() = refusals.filter { it.reason?.canBeIgnored == false }
 }
@@ -99,6 +105,8 @@ internal class SearchedTitle(
     val numbers: EpisodeNumbers?,
     /** Names of releases in the library, in lower case. */
     val importedReleases: Set<String>,
+    /** The downloads whose releases don't come again by themselves. */
+    val earlierDownloads: List<AcquisitionRow>,
     val numbering: ReleaseNumbering?,
     val searchNames: SearchNames,
 ) {
@@ -145,6 +153,8 @@ internal class SearchNames(
     /** Those that are tried after it, the best one first. */
     val others: List<String>,
     val year: Int?,
+    /** Others in which the movie has appeared somewhere. */
+    val otherYears: Set<Int>,
     val imdbId: String?,
     val tmdbId: Int?,
     val tvdbId: Int?,
@@ -195,12 +205,25 @@ internal class ReleaseJudge(
         val byIds = locations.mapNotNull { it.match.findIdMatch(searchNames) }
         return when {
             byName == TitleMatch.OTHER_TITLE || byName == TitleMatch.OTHER_YEAR -> byName
+
             false in byIds -> if (wanted.isShow) TitleMatch.UNCERTAIN else TitleMatch.OTHER_TITLE
+
             true in byIds -> TitleMatch.EXACT
+
             hasCountries && name.year == null && !matcher.hasCountry(name) -> TitleMatch.UNCERTAIN
+
+            // Movies with the same title are common, and nobody looks at the release before it's downloaded.
+            byName == TitleMatch.EXACT && !wanted.isShow && !isOfPerson && !hasSameYear(name) -> TitleMatch.UNCERTAIN
+
             else -> byName
         }
     }
+
+    private val isOfPerson: Boolean get() = state.chosenBy == ChosenBy.PERSON
+
+    /** Another year can also mean another movie, which must never replace a file. */
+    private fun SearchedTitle.hasSameYear(name: ReleaseName): Boolean =
+        name.year != null && (name.year == searchNames.year || (files.isEmpty() && name.year in searchNames.otherYears))
 
     /** @param locations of the same release, at least one. */
     fun judge(locations: List<LocatedRelease>): SearchedRelease {
@@ -236,6 +259,7 @@ internal class ReleaseJudge(
             provider = first.rules.copy(isPaused = false),
             isBlocked = blocking != null && !blocking.isDangerous,
             isImported = title.lowercase() in subject.importedReleases,
+            wasDownloaded = subject.earlierDownloads.any { download -> sorted.any { download.isOf(it) } },
             hasDangerousFile = blocking?.isDangerous == true || sorted.any { isNameOfProgram(it.match.title) },
         )
         val decision = ReleaseRules.decide(
@@ -281,6 +305,15 @@ internal class ReleaseJudge(
     }
 
     private val BlockedReleaseRow.isDangerous: Boolean get() = reason == AcquisitionReason.DANGEROUS_FILE
+}
+
+/** Whether it was the same release. Other sites can have it with another hash. */
+private fun AcquisitionRow.isOf(release: LocatedRelease): Boolean {
+    val match = release.match
+    val title = cleanReleaseTitle(match.title)
+    return (infoHash != null && infoHash.equals(match.infoHash, ignoreCase = true)) ||
+        (providerId == release.providerId && releaseKey == match.id) ||
+        (releaseTitle != UNNAMED_RELEASE && releaseTitle.equals(title, ignoreCase = true))
 }
 
 /** The same for a torrent on every site. */

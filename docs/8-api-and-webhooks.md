@@ -82,6 +82,7 @@ can add webhooks in **Settings > Integrations**.
 | `download.imported`   | The files of a download are in the library.                                                                     |
 | `download.needs_attention` | A download can't continue without someone's help.                                                          |
 | `download.failed`     | A download fails for good.                                                                                      |
+| `releases.suggested`  | Releases were found for wanted movies and wait for someone to choose. Sent once a day at most.                   |
 
 Webhooks aren't sent for music or for extras such as trailers.
 

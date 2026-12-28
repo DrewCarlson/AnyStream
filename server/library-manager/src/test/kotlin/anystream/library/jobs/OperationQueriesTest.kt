@@ -22,6 +22,7 @@ import anystream.commands.LibraryCommand
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
+import anystream.db.WantedTitleDao
 import anystream.db.bindFileSystem
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
@@ -58,7 +59,7 @@ class OperationQueriesTest :
             CommandCoordinator(
                 jobDao = SqliteJobDao(db),
                 policyResolver = NoOpPolicyResolver(),
-                scopeResolver = DaoJobScopeResolver(libraryDao, mediaLinkDao, metadataDao),
+                scopeResolver = DaoJobScopeResolver(libraryDao, mediaLinkDao, metadataDao, WantedTitleDao(db)),
             )
 
         suspend fun seedLibraryAndRoot(): Pair<anystream.models.LibraryId, String> {

@@ -28,6 +28,7 @@ import anystream.json
 import anystream.models.ProviderProblem
 import anystream.models.ReleaseProviderId
 import anystream.models.ReleaseProviderRow
+import anystream.models.RequestPurpose
 import anystream.models.api.ReleaseProviderCheck
 import anystream.models.api.ReleaseProviderStatus
 import dev.zacsweers.metro.ContributesBinding
@@ -50,6 +51,15 @@ import kotlin.time.Instant
 private val LIMIT_TIME = 24.hours
 private val TEST_CATEGORIES = listOf(ReleaseCategory.MOVIES, ReleaseCategory.SHOWS) + ReleaseCategory.entries
 private const val TEST_TEXT = "1080p"
+private val PLANNED_TIME = 1.hours
+
+/** Within [PLANNED_TIME]. */
+private const val MAX_PLANNED_REQUESTS = 60
+
+/** Of a limit that somebody has set, so that enough is left for people. */
+private const val FEED_PERCENT = 40
+private const val BACKGROUND_PERCENT = 70
+private val BACKGROUND_PURPOSES = setOf(RequestPurpose.FEED, RequestPurpose.PLANNED)
 
 /** A site that somebody has turned on. */
 class EnabledReleaseProvider(
@@ -72,11 +82,18 @@ class EnabledReleaseProvider(
 
 /** The sites that can be searched, with their limits and the state of their last requests. */
 interface ReleaseProviders {
-    /** Also those that are paused, which throw at once when they are asked. */
-    suspend fun findEnabled(): List<EnabledReleaseProvider>
+    /**
+     * Also those that are paused, which throw at once when they are asked.
+     *
+     * @param purpose of the requests that follow. Those of people can use more of the limits.
+     */
+    suspend fun findEnabled(purpose: RequestPurpose = RequestPurpose.PERSON): List<EnabledReleaseProvider>
 
     /** Null when it's off or unknown, so nothing is loaded from it anymore. */
-    suspend fun find(id: ReleaseProviderId): EnabledReleaseProvider?
+    suspend fun find(
+        id: ReleaseProviderId,
+        purpose: RequestPurpose = RequestPurpose.PERSON,
+    ): EnabledReleaseProvider?
 }
 
 @SingleIn(ServerScope::class)
@@ -99,19 +116,22 @@ class StoredReleaseProviders(
     /** How often the settings of a site were saved, so that answers to a request with older ones don't count anymore. */
     private val versions = ConcurrentHashMap<ReleaseProviderId, Int>()
 
-    override suspend fun findEnabled(): List<EnabledReleaseProvider> {
+    override suspend fun findEnabled(purpose: RequestPurpose): List<EnabledReleaseProvider> {
         // Before the settings are read, which can be saved meanwhile.
         val present = versions.toMap()
         return dao
             .findAll()
             .filter { it.isEnabled }
             .sortedBy { it.priority }
-            .mapNotNull { connect(it, present[it.id] ?: 0) }
+            .mapNotNull { connect(it, present[it.id] ?: 0, purpose) }
     }
 
-    override suspend fun find(id: ReleaseProviderId): EnabledReleaseProvider? {
+    override suspend fun find(
+        id: ReleaseProviderId,
+        purpose: RequestPurpose,
+    ): EnabledReleaseProvider? {
         val version = versions[id] ?: 0
-        return dao.find(id)?.takeIf { it.isEnabled }?.let { connect(it, version) }
+        return dao.find(id)?.takeIf { it.isEnabled }?.let { connect(it, version, purpose) }
     }
 
     /** Has to be called when settings were saved. It's asked again at once, also after a refused login. */
@@ -127,7 +147,7 @@ class StoredReleaseProviders(
         val now = clock.now()
         val row = dao.find(id)
         val status = dao.findStatus(id)
-        val pause = row?.let { findPause(it, isKeyMissing = isKeyMissing(it), isDownload = false) }
+        val pause = row?.let { findPause(it, isKeyMissing(it), isDownload = false, RequestPurpose.PERSON) }
         val problem = pause?.problem ?: status?.problem
         return ReleaseProviderStatus(
             problem = problem,
@@ -151,8 +171,9 @@ class StoredReleaseProviders(
         val provider = factory.create(row.id, config)
         val results = try {
             gates.pass(config.host, provider.spacing) {
-                countRequest(row.id, isDownload = false)
-                val counter = RequestCounter(throwIfLimited = {}, count = { countRequest(row.id, isDownload = false) })
+                countRequest(row.id, isDownload = false, RequestPurpose.PERSON)
+                val counter =
+                    RequestCounter(throwIfLimited = {}, count = { countRequest(row.id, isDownload = false, RequestPurpose.PERSON) })
                 withContext(counter) { withKnownErrors(provider) { provider.findSome() } }
             }
         } catch (e: ReleaseProviderException) {
@@ -165,25 +186,26 @@ class StoredReleaseProviders(
     }
 
     private suspend fun ReleaseProvider.findSome(): List<ReleaseMatch> {
+        TEST_CATEGORIES.find { it in abilities.latestCategories }?.let { return findLatest(it, page = 1) }
         val category = TEST_CATEGORIES.first { it in abilities.categories }
-        if (abilities.hasLatest) return findLatest(category, page = 1)
         return search(ReleaseQuery(category).apply { text = TEST_TEXT })
     }
 
     private suspend fun connect(
         row: ReleaseProviderRow,
         version: Int,
+        purpose: RequestPurpose,
     ): EnabledReleaseProvider? {
         // One that a newer server knew.
         val site = findSite(row.id) ?: return null
         val key = readKey(row)
         val isKeyMissing = site.needsKey && key == null
-        val pause = findPause(row, isKeyMissing, isDownload = false)
+        val pause = findPause(row, isKeyMissing, isDownload = false, purpose)
         val config = row.toConfig(site, key)
         val provider = factory.create(row.id, config)
         return EnabledReleaseProvider(
             id = row.id,
-            provider = GuardedProvider(provider, SiteGuard(row, version, provider, config.host, isKeyMissing)),
+            provider = GuardedProvider(provider, SiteGuard(row, version, provider, config.host, isKeyMissing, purpose)),
             rules = ProviderRules(
                 priority = row.priority,
                 minimumSeeders = row.minimumSeeders,
@@ -204,6 +226,7 @@ class StoredReleaseProviders(
         private val provider: ReleaseProvider,
         private val host: String,
         private val isKeyMissing: Boolean,
+        private val purpose: RequestPurpose,
     ) : GuardedProvider.Guard {
         override suspend fun <T> ask(
             isDownload: Boolean,
@@ -211,9 +234,9 @@ class StoredReleaseProviders(
         ): T {
             throwIfPaused(isDownload)
             // The one before can have failed as well.
-            return gates.pass(host, provider.spacing, check = { throwIfPaused(isDownload) }) {
-                countRequest(row.id, isDownload)
-                val counter = RequestCounter({ throwIfPaused(isDownload) }, { countRequest(row.id, isDownload) })
+            return gates.pass(host, provider.spacing, purpose in BACKGROUND_PURPOSES, check = { throwIfPaused(isDownload) }) {
+                countRequest(row.id, isDownload, purpose)
+                val counter = RequestCounter({ throwIfPaused(isDownload) }, { countRequest(row.id, isDownload, purpose) })
                 try {
                     withContext(counter) { withKnownErrors(provider, request) }.also { rememberSuccess(row.id, version) }
                 } catch (e: ReleaseProviderException) {
@@ -226,7 +249,7 @@ class StoredReleaseProviders(
         }
 
         private suspend fun throwIfPaused(isDownload: Boolean) {
-            val pause = findPause(row, isKeyMissing, isDownload) ?: return
+            val pause = findPause(row, isKeyMissing, isDownload, purpose) ?: return
             val problem = pause.problem.toProvider()
             throw ReleaseProviderException(
                 problem,
@@ -250,22 +273,47 @@ class StoredReleaseProviders(
         row: ReleaseProviderRow,
         isKeyMissing: Boolean,
         isDownload: Boolean,
+        purpose: RequestPurpose,
     ): ProviderPause? {
         if (isKeyMissing) return ProviderPause(ProviderProblem.LOGIN_REFUSED, until = null)
         val now = clock.now()
         dao.findStatus(row.id)?.findPause(now)?.let { return it }
-        val limit = (if (isDownload) row.downloadLimit else row.searchLimit) ?: return null
-        val oldest = dao.findRequestTime(row.id, isDownload, since = now - LIMIT_TIME, position = limit) ?: return null
-        return ProviderPause(ProviderProblem.LIMIT_REACHED, until = oldest + LIMIT_TIME)
+        val until = row.findLimits(isDownload, purpose).mapNotNull { limit ->
+            if (limit.count == 0) return@mapNotNull now + limit.time
+            dao.findRequestTime(row.id, isDownload, since = now - limit.time, position = limit.count, limit.purposes)?.plus(limit.time)
+        }
+        return until.maxOrNull()?.let { ProviderPause(ProviderProblem.LIMIT_REACHED, it) }
     }
+
+    private class RequestLimit(
+        val count: Int,
+        val time: Duration = LIMIT_TIME,
+        /** Only counts these. */
+        val purposes: Set<RequestPurpose> = RequestPurpose.entries.toSet(),
+    )
+
+    private fun ReleaseProviderRow.findLimits(
+        isDownload: Boolean,
+        purpose: RequestPurpose,
+    ): List<RequestLimit> =
+        buildList {
+            if (purpose == RequestPurpose.PLANNED && !isDownload) add(RequestLimit(MAX_PLANNED_REQUESTS, PLANNED_TIME, setOf(purpose)))
+            val limit = (if (isDownload) downloadLimit else searchLimit) ?: return@buildList
+            add(RequestLimit(limit))
+            if (purpose in BACKGROUND_PURPOSES) add(RequestLimit(limit.percent(BACKGROUND_PERCENT), purposes = BACKGROUND_PURPOSES))
+            if (purpose == RequestPurpose.FEED && !isDownload) {
+                add(RequestLimit(limit.percent(FEED_PERCENT), purposes = setOf(purpose)))
+            }
+        }
 
     private suspend fun countRequest(
         id: ReleaseProviderId,
         isDownload: Boolean,
+        purpose: RequestPurpose,
     ) {
         val now = clock.now()
         dao.deleteRequests(before = now - LIMIT_TIME)
-        dao.addRequest(id, isDownload, now)
+        dao.addRequest(id, isDownload, now, purpose)
     }
 
     /** So that nothing unexpected of one site ends a whole search. */
@@ -326,6 +374,8 @@ class StoredReleaseProviders(
         return others.isNotEmpty() && others.all { problems[it] == ProviderProblem.UNREACHABLE }
     }
 }
+
+private fun Int.percent(share: Int): Int = (toLong() * share / 100).toInt()
 
 private val ReleaseProvider.spacing: Duration get() = abilities.secondsBetweenRequests.seconds
 

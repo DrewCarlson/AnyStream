@@ -21,6 +21,7 @@ import anystream.acquisition.release.Quality
 import anystream.acquisition.release.QualityModifier
 import anystream.acquisition.release.ReleaseEpisodes
 import anystream.acquisition.release.ReleaseName
+import anystream.acquisition.release.ReleaseSource
 import anystream.models.MetadataId
 import anystream.models.Refusal
 import anystream.models.RefusalReason
@@ -48,10 +49,11 @@ fun PresentFile.isCoveredBy(broughtItems: Set<MetadataId>): Boolean = broughtIte
 /** Whether a file isn't replaced by better ones anymore, only by corrections. */
 fun QualityProfile.isTargetReached(
     tier: Int?,
-    points: Int,
+    points: Int?,
 ): Boolean {
     val target = targetTier ?: return false
-    return tier != null && (tier < target || (tier == target && points >= (targetPoints ?: Int.MIN_VALUE)))
+    val hasPoints = points == null || targetPoints == null || points >= targetPoints
+    return tier != null && (tier < target || (tier == target && hasPoints))
 }
 
 /** Every reason to keep the file, empty when the [replacement] may take its place. */
@@ -69,7 +71,7 @@ fun PresentFile.refusalsFor(
         if (present != null && present.edition.comparable() != replacement.release.edition.comparable()) {
             add(Refusal(RefusalReason.FILE_HAS_OTHER_EDITION, replacement.release.edition, present.edition))
         }
-        if (tier == null && present?.quality?.source == null) {
+        if (present == null || !present.quality.isKnown) {
             add(Refusal(RefusalReason.FILE_SOURCE_UNKNOWN))
             return@buildList
         }
@@ -83,16 +85,23 @@ fun PresentFile.refusalsFor(
             Correction.NO -> Unit
         }
         val isTargetReached = profile.isTargetReached(tier, points)
-        if (isTargetReached) add(Refusal(RefusalReason.TARGET_REACHED, expected = present?.quality?.toText()))
+        if (isTargetReached) add(Refusal(RefusalReason.TARGET_REACHED, expected = present.quality.toText()))
         if (!isImprovedBy(replacement)) {
             // The reason that it's another group says more.
             if (none { it.reason == RefusalReason.CORRECTION_OF_OTHER_GROUP }) {
-                add(Refusal(RefusalReason.FILE_AS_GOOD, replacement.release.quality.toText(), present?.quality?.toText()))
+                add(Refusal(RefusalReason.FILE_AS_GOOD, replacement.release.quality.toText(), present.quality.toText()))
             }
         } else if (!isTargetReached) {
             removeAll { it.reason == RefusalReason.CORRECTION_OF_OTHER_GROUP }
         }
     }
+
+/** Discs of that time and films of a screen all have about the same picture. */
+private val SOURCES_WITHOUT_RESOLUTION = setOf(ReleaseSource.DVD, ReleaseSource.REGIONAL)
+
+/** Whether enough is known about a file to say that another one is better. */
+internal val Quality.isKnown: Boolean
+    get() = source != null && (resolution != null || source.isPreRelease || source in SOURCES_WITHOUT_RESOLUTION)
 
 private fun PresentFile.correctionOfOtherGroup(replacement: Replacement): Refusal =
     Refusal(RefusalReason.CORRECTION_OF_OTHER_GROUP, replacement.release.group, release?.group)
@@ -101,7 +110,7 @@ private fun PresentFile.isImprovedBy(replacement: Replacement): Boolean {
     val newTier = replacement.tier ?: return false
     // The profile has no place for the present file, so the qualities themselves are compared.
     val oldTier = tier ?: return release != null && compareQualities(replacement.release.quality, release.quality) > 0
-    return isBetter(newTier, replacement.points, oldTier, points)
+    return if (points == null) newTier < oldTier else isBetter(newTier, replacement.points, oldTier, points)
 }
 
 /** Whether a release is better than another one by enough to download it as well. */
@@ -136,7 +145,7 @@ private fun PresentFile.findCorrection(
     val isCorrection = new.revision > present.revision &&
         new.quality == present.quality &&
         tier != null &&
-        replacement.points >= points &&
+        (points == null || replacement.points >= points) &&
         importedAt != null &&
         now - importedAt <= CORRECTION_TIME
     return when {

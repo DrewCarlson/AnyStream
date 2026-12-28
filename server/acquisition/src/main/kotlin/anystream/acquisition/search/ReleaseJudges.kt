@@ -21,21 +21,24 @@ import anystream.acquisition.AcquisitionException
 import anystream.acquisition.decision.ActiveDownload
 import anystream.acquisition.decision.AudioLanguage
 import anystream.acquisition.decision.DecisionState
-import anystream.acquisition.decision.PreferenceSubject
+import anystream.acquisition.decision.LibraryState
 import anystream.acquisition.decision.PresentFile
 import anystream.acquisition.decision.QualityProfile
+import anystream.acquisition.decision.SpaceCheck
+import anystream.acquisition.decision.SpaceSnapshot
 import anystream.acquisition.decision.WantedItemState
 import anystream.acquisition.decision.WantedRelease
-import anystream.acquisition.decision.checkPreferences
+import anystream.acquisition.decision.countPoints
+import anystream.acquisition.decision.toLanguage
+import anystream.acquisition.decision.toPresentFile
 import anystream.acquisition.download.ConnectedDownloadClient
 import anystream.acquisition.download.DownloadClientException
 import anystream.acquisition.download.DownloadClients
 import anystream.acquisition.importing.FREE_BYTES_KEPT
-import anystream.acquisition.importing.FileOperations
 import anystream.acquisition.importing.ImportTitle
 import anystream.acquisition.importing.TitleLoader
 import anystream.acquisition.importing.TitleLocks
-import anystream.acquisition.importing.decodeRelease
+import anystream.acquisition.importing.UnknownFiles
 import anystream.acquisition.release.KnownTitle
 import anystream.acquisition.release.ReleaseName
 import anystream.acquisition.release.ReleaseParser
@@ -48,40 +51,51 @@ import anystream.acquisition.tracking.FoundTarget
 import anystream.acquisition.tracking.readRelease
 import anystream.acquisition.wanted.toProfile
 import anystream.db.AcquisitionDao
+import anystream.db.AcquisitionEntry
 import anystream.db.BlockedReleaseDao
-import anystream.db.LibraryDao
 import anystream.db.MediaLinkReleaseDao
 import anystream.db.MetadataDao
 import anystream.db.QualityProfileDao
+import anystream.db.ReleaseSearchDao
 import anystream.db.ReplaceableFile
+import anystream.db.TitleNamesRow
+import anystream.db.TitleReleaseDateDao
 import anystream.db.TitleSearchDao
+import anystream.db.WantedItemDao
 import anystream.db.WantedTitleDao
 import anystream.di.ServerScope
 import anystream.models.AcquisitionItemState
+import anystream.models.AcquisitionRow
 import anystream.models.AcquisitionState
+import anystream.models.BlockedReleaseRow
+import anystream.models.ChosenBy
 import anystream.models.ContentAccess
 import anystream.models.DownloadProtocol
-import anystream.models.LibraryId
 import anystream.models.MediaKind
+import anystream.models.MediaLinkId
 import anystream.models.MediaType
 import anystream.models.MetadataId
 import anystream.models.TitleAliasRow
-import anystream.models.WantedVersionId
+import anystream.models.WantedFileState
+import anystream.models.WantedItemRow
 import anystream.models.api.AcquisitionProblem
 import anystream.models.api.AcquisitionTarget
-import anystream.models.normalizeLanguage
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
-import java.io.IOException
 import java.nio.file.FileSystem
+import kotlin.io.path.exists
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 /** A search doesn't have to wait for a slow client, the space is checked again before the download. */
 private val CLIENT_TIME = 5.seconds
@@ -90,8 +104,18 @@ private const val OTHER_NAMES_SEARCHED = 3
 private val LATIN_LETTER = Regex("\\p{IsLatin}")
 private val DIGIT = Regex("\\d")
 
-/** Not the official code, but the metadata has it. */
-private const val CANTONESE = "cn"
+private const val MAX_BAD_ATTEMPTS = 5
+private val ATTEMPT_TIME = 24.hours
+
+/** What doesn't have to be loaded again for each title of a round, like the names of all titles. */
+class JudgingRound internal constructor(
+    internal val names: Map<MediaType, List<TitleNamesRow>>,
+    internal val aliases: Map<MediaType, List<TitleAliasRow>>,
+    internal val blocked: List<BlockedReleaseRow>,
+    /** What the clients have left on their disk. Missing when it isn't known. */
+    internal val freeBytes: Map<DownloadProtocol, Long>,
+    internal val space: SpaceSnapshot,
+)
 
 /** Loads everything that decides about releases: the title, its files and downloads, and the clients. */
 @SingleIn(ServerScope::class)
@@ -101,53 +125,95 @@ class ReleaseJudges(
     private val titles: TitleLoader,
     private val searchDao: TitleSearchDao,
     private val metadataDao: MetadataDao,
-    private val libraryDao: LibraryDao,
     private val wantedDao: WantedTitleDao,
+    private val itemDao: WantedItemDao,
+    private val dateDao: TitleReleaseDateDao,
     private val profileDao: QualityProfileDao,
     private val releaseDao: MediaLinkReleaseDao,
     private val acquisitionDao: AcquisitionDao,
+    private val storedDao: ReleaseSearchDao,
     private val blockedDao: BlockedReleaseDao,
     private val clients: DownloadClients,
-    private val operations: FileOperations,
+    private val space: SpaceCheck,
+    private val unknownFiles: UnknownFiles,
     private val fs: FileSystem,
     private val clock: Clock,
 ) {
     private val parser = ReleaseParser(clock)
     private val locks = TitleLocks()
 
-    /** Nothing else is chosen for the title until the [action] has added its download, so that both don't take the same decision. */
+    /**
+     * Nothing else is chosen for the title until the [action] has added its download, so that both don't take the same decision.
+     * Must not be called again in the [action].
+     */
     internal suspend fun <T> decide(
         titleId: MetadataId,
         action: suspend () -> T,
     ): T = locks.withLock(titleId, action)
+
+    /** For looking at many titles one after the other, and not for longer than that. */
+    suspend fun openRound(): JudgingRound = openRound(findConnections(), hasTitle = true)
+
+    private suspend fun openRound(
+        connections: Map<DownloadProtocol, ConnectedDownloadClient>,
+        hasTitle: Boolean,
+    ): JudgingRound {
+        val types = if (hasTitle) listOf(MediaType.MOVIE, MediaType.TV_SHOW) else emptyList()
+        return JudgingRound(
+            names = types.associateWith { searchDao.findAllNames(it) },
+            aliases = types.associateWith { searchDao.findAllAliases(it) },
+            blocked = blockedDao.findAll(clock.now()),
+            freeBytes = findFreeBytes(connections),
+            space = space.openSnapshot(),
+        )
+    }
+
+    private suspend fun findConnections(): Map<DownloadProtocol, ConnectedDownloadClient> =
+        DownloadProtocol.entries.mapNotNull { protocol -> clients.findEnabled(protocol)?.let { protocol to it } }.toMap()
 
     /**
      * Throws an [AcquisitionException] when nothing can be downloaded for the target.
      *
      * @param target null for a search without a title.
      * @param chosenOrder the order that a person has just chosen for the episodes, before it's stored.
+     * @param round null to load everything for this title.
+     * @param firstFoundAt when its first good release was found. Null for what is stored with the title.
      */
     internal suspend fun load(
         target: AcquisitionTarget?,
         access: ContentAccess,
-        isByHand: Boolean = true,
+        chosenBy: ChosenBy = ChosenBy.PERSON,
         chosenOrder: String? = null,
+        round: JudgingRound? = null,
+        firstFoundAt: Instant? = null,
     ): ReleaseJudge {
         val now = clock.now()
         val found = target?.let { targets.find(it, access) }
-        val connections = DownloadProtocol.entries.mapNotNull { protocol -> clients.findEnabled(protocol)?.let { protocol to it } }.toMap()
+        val connections = findConnections()
+        val present = round ?: openRound(connections, hasTitle = found != null)
+        val library = found?.let { space.findOfLibrary(it.libraryId, it.version, present.space) }
+        val items = found?.version?.let { version -> itemDao.findAll(found.items).filter { it.versionId == version.id } }.orEmpty()
+        val foundAt = firstFoundAt ?: items.firstNotNullOfOrNull { it.storedSearchId }?.let { storedDao.find(it) }?.foundAt
+        // Downloads of a person don't have to leave room for others.
+        val isOfPerson = chosenBy == ChosenBy.PERSON
+        val comingBytes = if (isOfPerson) 0 else space.countComingBytes(present.space)
         val state = DecisionState(
             now = now,
-            isByHand = isByHand,
+            chosenBy = chosenBy,
             protocols = connections.keys,
-            freeLibraryBytes = found?.let { findFreeBytes(it.libraryId) },
-            reservedBytes = FREE_BYTES_KEPT,
+            library = library?.state ?: LibraryState.READY,
+            freeLibraryBytes = library?.space?.let { it.freeBytes - if (isOfPerson) 0 else it.reservedBytes },
+            reservedBytes = if (isOfPerson) FREE_BYTES_KEPT else maxOf(present.space.keptBytes, FREE_BYTES_KEPT),
+            // One in the future comes from a wrong clock.
+            firstFoundAt = foundAt?.coerceAtMost(now),
         )
         return ReleaseJudge(
-            subject = found?.let { loadTitle(it, target?.keepsOthers == true, chosenOrder, state) },
+            subject = found?.let { loadTitle(it, target.keepsOthers, chosenOrder, state, items, present) },
             state = state,
-            freeBytes = findFreeBytes(connections),
-            blocked = DownloadProtocol.entries.associateWith { blockedDao.findFor(found?.title?.id, it, now) },
+            freeBytes = present.freeBytes.mapValues { (_, bytes) -> bytes - comingBytes },
+            blocked = present.blocked
+                .filter { it.metadataId == null || it.metadataId == found?.title?.id }
+                .groupBy { it.protocol },
             parser = parser,
             chosenOrder = chosenOrder,
         )
@@ -158,6 +224,8 @@ class ReleaseJudges(
         keepsOthers: Boolean,
         chosenOrder: String?,
         state: DecisionState,
+        wantedItems: List<WantedItemRow>,
+        round: JudgingRound,
     ): SearchedTitle {
         val title = titles.load(found.title.id) ?: throw AcquisitionException(AcquisitionProblem.TITLE_NOT_FOUND)
         val wantedTitle = wantedDao.find(found.title.id)
@@ -174,25 +242,41 @@ class ReleaseJudges(
             .findVideos(found.libraryId, items.map { it.id })
             // Those of another version aren't touched.
             .filter { it.release?.versionId !in otherVersions }
-        val files = videos.map { it.toPresentFile(found.version?.id, profile, language) }
+        val files = videos.map { it.toPresentFile(found.version?.id, profile, language, it.readName()) }
         val downloads = findDownloads(found, profile, language)
+        val deleted = findDeleted(videos, state)
+        // A person who picks a release sees the folder, or wants another file in any case.
+        val canHaveUnknownFile = !isShow && state.chosenBy != ChosenBy.PERSON && state.library != LibraryState.DISCONNECTED
+        val hasUnknownFile = canHaveUnknownFile && unknownFiles.hasAny(found.libraryId, found.version, title, videos)
+        val earlier = found.version?.let { acquisitionDao.findByVersion(it.id) }.orEmpty()
         val wanted = WantedRelease(
             items = items.map { item ->
-                val availableAt = item.firstAvailableAt
+                val row = wantedItems.find { it.metadataId == item.id }
+                // For movies it depends on several dates, and on what the user wants.
+                val availableAt = if (isShow) item.firstAvailableAt else row?.availableAt
+                val videosOfItem = videos.filter { item.id in it.titleIds }
+                val filesOfItem = files.filter { item.id in it.items }
+                val wasThere = videosOfItem.isNotEmpty() || (row != null && row.fileState != WantedFileState.NONE)
                 WantedItemState(
                     id = item.id,
                     seasonId = item.parentId.takeIf { isShow },
-                    isMonitored = wantedTitle?.title?.isMonitored == true,
+                    isMonitored = found.version?.isMonitored == true,
                     isAvailable = availableAt != null && availableAt <= state.now,
                     availableAt = availableAt,
                     runtime = title.findEpisode(item.id)?.runtime ?: item.runtime ?: title.runtime,
-                    file = if (keepsOthers) null else files.filter { item.id in it.items }.minWithOrNull(FILE_ORDER),
+                    file = if (keepsOthers) null else filesOfItem.minWithOrNull(FILE_ORDER),
+                    hasUnboundFile = !keepsOthers && !isShow && filesOfItem.any { it.isBound } && filesOfItem.any { !it.isBound },
                     downloads = downloads[item.id].orEmpty(),
+                    isFileGone = wasThere && videosOfItem.all { it.link.id in deleted },
+                    hasUnknownFile = hasUnknownFile,
+                    keepsFile = row?.keepsFile == true,
+                    hasTooManyAttempts = earlier.count { it.isBadAttempt(item.id, state.now, row?.attemptsResetAt) } >= MAX_BAD_ATTEMPTS,
                 )
             },
             searchedItems = found.items.toSet(),
             isShow = isShow,
             originalLanguage = language,
+            isManagedElsewhere = found.version?.managedBy != null,
         )
         val names = setOfNotNull(title.title, title.originalTitle, found.title.title) + aliases.map { it.title }
         val known = KnownTitle(
@@ -211,17 +295,19 @@ class ReleaseJudges(
             wanted = wanted,
             files = files,
             keepsOthers = keepsOthers,
-            matcher = TitleMatcher(known, findNamesakes(found.title.id, known)),
+            matcher = TitleMatcher(known, findNamesakes(found.title.id, known, round)),
             numbers = if (chosenOrder == null) title.numbers else title.numbers?.withConfirmedOrder(chosenOrder),
             importedReleases = videos
                 .filter { file -> file.titleIds.any { it in searched } }
                 .mapNotNull { it.release?.releaseTitle?.lowercase() }
                 .toSet(),
+            earlierDownloads = earlier.findUnwanted(videos.filter { it.link.id !in deleted }, wantedItems, state.now),
             numbering = wantedTitle?.title?.numbering,
             searchNames = SearchNames(
                 title = title.title,
                 others = findOtherNames(title, aliases, language, profile),
                 year = title.year,
+                otherYears = if (isShow) emptySet() else findYearsOfReleases(title.id, title.year),
                 imdbId = title.imdbId ?: info?.imdbId,
                 tmdbId = title.tmdbId,
                 tvdbId = info?.tvdbId,
@@ -230,27 +316,42 @@ class ReleaseJudges(
         )
     }
 
-    private fun ReplaceableFile.toPresentFile(
-        versionId: WantedVersionId?,
-        profile: QualityProfile,
-        language: String?,
-    ): PresentFile {
-        val stored = release?.release?.let(::decodeRelease)
-        // Only shown to people, as such a file belongs to no version. A name without a source says too little.
-        val name = stored ?: link.filePath
+    /** Many movies come to some countries only in the year after the first ones, and their releases can have either year. */
+    private suspend fun findYearsOfReleases(
+        id: MetadataId,
+        first: Int?,
+    ): Set<Int> {
+        if (first == null) return emptySet()
+        return dateDao
+            .findAll(listOf(id))[id]
+            .orEmpty()
+            .map { it.date.year }
+            .filterTo(mutableSetOf()) { it in findOtherYears(first, isShow = false) }
+    }
+
+    /** Only shown to people, as such a file belongs to no version. A name without a source says too little. */
+    private fun ReplaceableFile.readName(): ReleaseName? =
+        link.filePath
             ?.takeIf { release == null }
             ?.let { parser.parseFile(it.replace('\\', '/').substringAfterLast('/')) }
             ?.takeIf { it.quality.source != null }
-        return PresentFile(
-            id = link.id,
-            items = titleIds,
-            isBound = versionId != null && release?.versionId == versionId,
-            release = name,
-            // The profile can have changed since the import.
-            tier = if (name == null) release?.tier else profile.tierOf(name.quality),
-            points = release?.points ?: name?.let { profile.countPoints(it, language) } ?: 0,
-            importedAt = release?.importedAt,
-        )
+
+    /**
+     * Files that the library still knows and that aren't on its disk anymore. Only looked for when nobody has picked the release,
+     * and a disk that isn't connected says nothing about them.
+     */
+    private suspend fun findDeleted(
+        videos: List<ReplaceableFile>,
+        state: DecisionState,
+    ): Set<MediaLinkId> {
+        if (state.chosenBy == ChosenBy.PERSON || state.library == LibraryState.DISCONNECTED) return emptySet()
+        return runInterruptible(Dispatchers.IO) {
+            videos
+                .map { it.link }
+                .filter { link -> link.filePath?.let(fs::getPath)?.exists() == false }
+                .map { it.id }
+                .toSet()
+        }
     }
 
     /** What is loading for each movie or episode of the version. */
@@ -267,18 +368,13 @@ class ReleaseJudges(
                 val name = acquisition.readRelease()
                 val download = ActiveDownload(
                     tier = if (name == null) acquisition.tier else profile.tierOf(name.quality),
-                    points = acquisition.points ?: name?.let { profile.countPoints(it, language) } ?: 0,
+                    points = acquisition.points ?: name?.let { profile.countPoints(it, acquisition.sizeBytes, language) } ?: 0,
                     release = name,
                     isStalled = acquisition.isSuperseded,
                 )
                 items.filter { it.state == AcquisitionItemState.WANTED }.map { it.metadataId to download }
             }.groupBy({ it.first }, { it.second })
     }
-
-    private fun QualityProfile.countPoints(
-        release: ReleaseName,
-        language: String?,
-    ): Int = checkPreferences(PreferenceSubject(release, originalLanguage = language)).points
 
     /** Seasons with a name of their own. Others are only "Season 2" in some language. */
     private fun ImportTitle.findSeasonNames(): Map<String, Int> {
@@ -295,9 +391,10 @@ class ReleaseJudges(
     }
 
     /** Other titles whose releases can have the same name. */
-    private suspend fun findNamesakes(
+    private fun findNamesakes(
         id: MetadataId,
         wanted: KnownTitle,
+        round: JudgingRound,
     ): List<KnownTitle> {
         val keys = wanted.names.flatMap(::titleKeys).toSet()
         val firstLetters = keys.map { it.first() }.toSet()
@@ -310,13 +407,12 @@ class ReleaseJudges(
             return !isOther && titleKeys(name).any { key -> keys.any { key == it || key.isWithYear(it) || it.isWithYear(key) } }
         }
 
-        return listOf(MediaType.MOVIE, MediaType.TV_SHOW).flatMap { type ->
-            val aliases = searchDao
-                .findAllAliases(type)
+        return round.names.flatMap { (type, rows) ->
+            val aliases = round.aliases[type]
+                .orEmpty()
                 .filter { it.metadataId != id && canBeSame(it.title) }
                 .groupBy({ it.metadataId }, { it.title })
-            searchDao
-                .findAllNames(type)
+            rows
                 .filter { it.id != id }
                 .mapNotNull { row ->
                     val names = setOfNotNull(row.title, row.originalTitle).filter(::canBeSame) + aliases[row.id].orEmpty()
@@ -355,17 +451,10 @@ class ReleaseJudges(
             .take(OTHER_NAMES_SEARCHED)
     }
 
-    /** On the disk with the most space, as nobody knows yet where it goes. Null when none of them can be asked. */
-    private suspend fun findFreeBytes(libraryId: LibraryId): Long? =
-        libraryDao
-            .fetchLibraryRootDirectories(libraryId)
-            .mapNotNull { directory ->
-                try {
-                    operations.findFreeBytes(fs.getPath(directory.filePath))
-                } catch (_: IOException) {
-                    null
-                }
-            }.maxOrNull()
+    /** Throws a [DownloadClientException] when the client doesn't answer. */
+    internal suspend fun checkClient(protocol: DownloadProtocol) {
+        clients.findEnabled(protocol)?.ask { list(onlyOwn = true) }
+    }
 
     private suspend fun findFreeBytes(connections: Map<DownloadProtocol, ConnectedDownloadClient>): Map<DownloadProtocol, Long> =
         coroutineScope {
@@ -385,6 +474,38 @@ class ReleaseJudges(
                 .filterNotNull()
                 .toMap()
         }
+}
+
+/** When it was over. One in the future comes from a wrong clock, and counts as now. */
+private fun AcquisitionRow.findEnd(now: Instant): Instant = (finishedAt ?: importedAt ?: completedAt ?: createdAt).coerceAtMost(now)
+
+/** Whether the server downloaded something for the [item] lately that wasn't good enough. */
+private fun AcquisitionEntry.isBadAttempt(
+    item: MetadataId,
+    now: Instant,
+    resetAt: Instant?,
+): Boolean {
+    if (acquisition.chosenBy != ChosenBy.SERVER) return false
+    val state = items.find { it.metadataId == item }?.state ?: return false
+    val isFailed = acquisition.state == AcquisitionState.FAILED && acquisition.reason?.isFaultOfRelease == true
+    val end = acquisition.findEnd(now)
+    return (isFailed || state == AcquisitionItemState.SKIPPED) && end > now - ATTEMPT_TIME && (resetAt == null || end > resetAt)
+}
+
+/** Those that a person cancelled, that weren't better than the file, or whose file is still there. Failed ones can be blocked instead. */
+private fun List<AcquisitionEntry>.findUnwanted(
+    present: List<ReplaceableFile>,
+    wantedItems: List<WantedItemRow>,
+    now: Instant,
+): List<AcquisitionRow> {
+    val ofFiles = present.mapNotNull { it.release?.acquisitionId }.toSet()
+    val resetAt = wantedItems.mapNotNull { it.releasesResetAt }.maxOrNull()
+    return filter { (acquisition, items) ->
+        val isUnwanted = acquisition.state == AcquisitionState.CANCELLED ||
+            acquisition.id in ofFiles ||
+            items.any { it.state == AcquisitionItemState.SKIPPED }
+        isUnwanted && (resetAt == null || acquisition.findEnd(now) > resetAt)
+    }.map { it.acquisition }
 }
 
 /** Festivals and other countries can have a movie a year earlier or later. The metadata only has one of the years. */
@@ -414,7 +535,4 @@ private fun String.isWithYear(title: String): Boolean = length == title.length +
 
 /** Files of the version first, then the best one. */
 private val FILE_ORDER: Comparator<PresentFile> =
-    compareBy<PresentFile> { !it.isBound }.thenBy { it.tier ?: Int.MAX_VALUE }.thenByDescending { it.points }.thenBy { it.id.value }
-
-/** An ISO 639-2/T code, null when the metadata doesn't know it. */
-private fun toLanguage(code: String?): String? = normalizeLanguage(if (code == CANTONESE) "zh" else code)
+    compareBy<PresentFile> { !it.isBound }.thenBy { it.tier ?: Int.MAX_VALUE }.thenByDescending { it.points ?: 0 }.thenBy { it.id.value }

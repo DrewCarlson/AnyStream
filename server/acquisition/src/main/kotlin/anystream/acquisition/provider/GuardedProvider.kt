@@ -38,7 +38,7 @@ internal class GuardedProvider(
         category: ReleaseCategory,
         page: Int,
     ): List<ReleaseMatch> {
-        if (!abilities.hasLatest || category !in abilities.categories) return emptyList()
+        if (category !in abilities.latestCategories || (page > 1 && !abilities.hasLatestPages)) return emptyList()
         return guard.ask(isDownload = false) { provider.findLatest(category, page) }
     }
 

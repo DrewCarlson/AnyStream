@@ -44,6 +44,8 @@
   + .as-setting-row { border-top: 1px solid var(--as-border); }
 }
 
+.as-setting-row:focus-visible { outline: 2px solid var(--as-color-focus); outline-offset: -2px; }
+
 label.as-setting-row {
   cursor: pointer;
   user-select: none;
@@ -381,3 +383,57 @@ button.as-thing-main {
   > .is-done .as-setting-label { color: var(--as-color-text-secondary); }
 }
 .as-search-none { margin: var(--as-space-16) 0 var(--as-space-24); color: var(--as-color-text-secondary); font-size: var(--as-text-item); }
+
+// ── Wanted movies ───────────────────────────────────────────────
+.as-wanted-filters {
+  margin-bottom: var(--as-space-8);
+  // Otherwise they would take half of the screen.
+  @media (max-width: 767px) {
+    margin-inline: calc(-1 * var(--as-page-margin));
+    overflow-x: auto;
+    scrollbar-width: none;
+    .as-chips { flex-wrap: nowrap; width: max-content; padding: 4px var(--as-page-margin); }
+  }
+}
+.as-wanted-year { margin-left: var(--as-space-8); color: var(--as-color-text-secondary); font-weight: 400; }
+.as-wanted-actions { display: flex; flex-wrap: wrap; gap: var(--as-space-8); }
+.as-media-wanted .as-wanted-actions { margin-top: var(--as-space-12); }
+
+.as-automation-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--as-space-8) var(--as-space-12);
+  margin-bottom: var(--as-space-12);
+  padding: var(--as-space-8) var(--as-space-16);
+  min-height: 48px;
+  border-radius: var(--as-radius-medium);
+  background: var(--as-surface);
+  font-size: var(--as-text-item);
+  > .bi { color: var(--as-color-text-secondary); }
+  > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+}
+
+// ── Import from other programs ──────────────────────────────────
+.as-step-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--as-space-4) var(--as-space-16);
+  margin: 0 0 var(--as-space-16);
+  padding: 0;
+  color: var(--as-color-text-secondary);
+  font-size: var(--as-text-detail);
+  list-style: none;
+  [aria-current] { color: var(--as-color-text); font-weight: 600; }
+}
+.as-import-choice { display: grid; gap: var(--as-space-8); padding: var(--as-space-12) 0; + .as-import-choice { border-top: 1px solid var(--as-border); } }
+.as-import-keeps { padding: var(--as-space-12) var(--as-space-16); border-radius: var(--as-radius-medium); background: var(--as-surface-hover); font-size: var(--as-text-item); }
+.as-import-answers { display: flex; flex-wrap: wrap; gap: var(--as-space-8); margin-top: var(--as-space-12); }
+.as-import-steps { margin: var(--as-space-12) 0; padding-left: var(--as-space-24); font-size: var(--as-text-item); line-height: 1.5; }
+.as-setting-row.as-import-row {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  border-top: 1px solid var(--as-border);
+  > input { flex: none; margin-top: 3px; }
+  .as-setting-text { flex-basis: 0; }
+}

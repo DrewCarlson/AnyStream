@@ -20,6 +20,8 @@ package anystream.acquisition.search
 import anystream.acquisition.AcquisitionException
 import anystream.acquisition.AcquisitionStates
 import anystream.acquisition.SecretStore
+import anystream.acquisition.automation.AutomationGate
+import anystream.acquisition.automation.DownloadPlaces
 import anystream.acquisition.download.DownloadClientException
 import anystream.acquisition.download.DownloadClientProblem
 import anystream.acquisition.provider.EnabledReleaseProvider
@@ -28,19 +30,21 @@ import anystream.acquisition.provider.ReleaseProviders
 import anystream.acquisition.tracking.AcquisitionQueue
 import anystream.acquisition.tracking.Requester
 import anystream.db.ReleaseSearchDao
+import anystream.db.WantedItemDao
 import anystream.di.ServerScope
 import anystream.models.AcquisitionId
 import anystream.models.AcquisitionRow
 import anystream.models.AcquisitionStart
 import anystream.models.AcquisitionState
+import anystream.models.ChosenBy
 import anystream.models.ContentAccess
 import anystream.models.MetadataId
 import anystream.models.ProviderProblem
-import anystream.models.RefusalReason
 import anystream.models.ReleaseProviderId
 import anystream.models.ReleaseSearchId
 import anystream.models.ReleaseSearchResultRow
 import anystream.models.ReleaseSearchRow
+import anystream.models.StartObstacle
 import anystream.models.api.AcquisitionProblem
 import anystream.models.api.AcquisitionTarget
 import anystream.models.api.SearchedProviderState
@@ -81,8 +85,8 @@ private val MAX_WAIT = 24.hours
 /** A stored search without a download was left behind by a crash. */
 private val UNUSED_AGE = 1.hours
 
-/** What can be solved without another release. */
-private val PASSING_REASONS = setOf(RefusalReason.NO_CLIENT, RefusalReason.NOT_ENOUGH_SPACE)
+/** These end by themselves or soon after a person has looked. With all others, the server shouldn't download anything anymore. */
+private val PASSING_OBSTACLES = setOf(StartObstacle.PAUSED, StartObstacle.STOPPED, StartObstacle.CLOCK_WRONG)
 
 /** The site doesn't have it anymore, or something else. */
 private val LOST_PROBLEMS = setOf(ProviderProblem.NOT_FOUND, ProviderProblem.UNEXPECTED_ANSWER)
@@ -90,6 +94,8 @@ private val LOST_PROBLEMS = setOf(ProviderProblem.NOT_FOUND, ProviderProblem.UNE
 /**
  * Downloads the next result of a search when a release turned out to be bad. It never removes or replaces a file itself, that is
  * up to the import.
+ *
+ * What nobody has asked for isn't searched again here, as that is planned for each title anyway.
  */
 @SingleIn(ServerScope::class)
 @Inject
@@ -100,6 +106,9 @@ class NextRelease(
     private val search: ReleaseSearch,
     private val judges: ReleaseJudges,
     private val queue: AcquisitionQueue,
+    private val gate: AutomationGate,
+    private val places: DownloadPlaces,
+    private val itemDao: WantedItemDao,
     private val secrets: SecretStore,
     private val clock: Clock,
 ) {
@@ -167,10 +176,11 @@ class NextRelease(
             Outcome.WAIT
         }
         val isTooLate = outcome == Outcome.WAIT && clock.now() - since >= MAX_WAIT
-        if (outcome == Outcome.GIVE_UP || isTooLate) {
+        val isOver = outcome == Outcome.GIVE_UP || isTooLate
+        if (isOver && failed.chosenBy != ChosenBy.SERVER) {
             logger.info("There is no other release for the download {}", failed.id)
             dao.giveUp(searchId, failed.id, clock.now())
-        } else if (outcome == Outcome.NOT_NEEDED && dao.isWithoutNext(failed.id)) {
+        } else if ((isOver || outcome == Outcome.NOT_NEEDED) && dao.isWithoutNext(failed.id)) {
             dao.delete(searchId)
         }
     }
@@ -186,6 +196,7 @@ class NextRelease(
         return try {
             val needed = findNeeded(loadJudge(failed, stored), failed, stored)
             val keptCount = dao.countKept(searchId)
+            val isOld = clock.now() - stored.searchedAt >= RESULT_AGE
             when {
                 needed.isEmpty() -> Outcome.NOT_NEEDED
 
@@ -194,7 +205,9 @@ class NextRelease(
                 // One that is about to be removed can still turn out to be needed.
                 keptCount + dao.countRemoved(searchId) >= MAX_KEPT_RELEASES -> Outcome.WAIT
 
-                clock.now() - stored.searchedAt >= RESULT_AGE && !searchAgain(stored.copy(itemIds = needed)) -> Outcome.WAIT
+                isOld && stored.chosenBy == ChosenBy.SERVER -> Outcome.GIVE_UP
+
+                isOld && !searchAgain(stored.copy(itemIds = needed)) -> Outcome.WAIT
 
                 else -> tryResults(failed, stored)
             }
@@ -214,7 +227,26 @@ class NextRelease(
     private suspend fun loadJudge(
         failed: AcquisitionRow,
         stored: ReleaseSearchRow,
-    ): ReleaseJudge = judges.load(stored.toTarget(), ContentAccess.All, chosenOrder = failed.episodeOrder)
+    ): ReleaseJudge =
+        judges.load(
+            target = stored.toTarget(),
+            access = ContentAccess.All,
+            chosenBy = stored.picker,
+            chosenOrder = failed.episodeOrder,
+            firstFoundAt = stored.foundAt ?: stored.searchedAt,
+        )
+
+    /** Null when another release may be downloaded. */
+    private suspend fun findObstacle(
+        judge: ReleaseJudge,
+        stored: ReleaseSearchRow,
+    ): Outcome? {
+        if (stored.chosenBy != ChosenBy.SERVER) return null
+        val version = checkNotNull(judge.subject).found.version ?: return Outcome.NOT_NEEDED
+        val item = stored.itemIds.firstOrNull()?.let { itemDao.find(version.id, it) }
+        val obstacle = gate.findObstacle(version, item) ?: return null
+        return if (obstacle in PASSING_OBSTACLES) Outcome.WAIT else Outcome.NOT_NEEDED
+    }
 
     /** Only some episodes of a season can have got a file or another download meanwhile. */
     private fun findNeeded(
@@ -226,7 +258,7 @@ class NextRelease(
     /** Returns false when no site has answered. */
     private suspend fun searchAgain(stored: ReleaseSearchRow): Boolean {
         val searchedAt = clock.now()
-        val result = search.search(ReleaseSearchRequest(stored.toTarget())).last()
+        val result = search.search(ReleaseSearchRequest(stored.toTarget(), chosenBy = stored.picker)).last()
         if (result.providers.none { it.state == SearchedProviderState.DONE }) return false
         val releases = result.releases.filter { it.isAccepted && it.brings(stored.itemIds) }
         dao.replaceResults(stored.id, releases.toRows(stored.id, secrets), searchedAt)
@@ -244,26 +276,46 @@ class NextRelease(
             if (isSame) dao.takeResult(stored.id, row.position)
             isSame
         }
+        val judge = loadJudge(failed, stored)
+        findObstacle(judge, stored)?.let { return it }
+        val purpose = findPurpose(stored.picker, AcquisitionStart.NEXT_RELEASE)
         val sites = rows
             .map { it.providerId }
             .distinct()
-            .mapNotNull { providers.find(it) }
+            .mapNotNull { providers.find(it, purpose) }
             .associateBy { it.id }
-        val judge = loadJudge(failed, stored)
         val needed = findNeeded(judge, failed, stored)
         // Decided again, as files, downloads and the profile can have changed since.
         val releases = rows
-            .mapNotNull { row -> sites[row.providerId]?.let { row to judge.judge(listOf(row.toLocation(it))) } }
+            .mapNotNull { row -> sites[row.providerId]?.let { row to judge.judge(listOf(row.toLocation(it, secrets))) } }
             .associate { (row, release) -> release to row }
         val (accepted, refused) = judge.sort(releases.keys).partition { it.isAccepted && it.brings(needed) }
 
+        suspend fun open() = openOne(accepted.map { it to releases.getValue(it) }, rows, refused, failed, stored)
+        // Before anything is loaded, which can count for a limit of the site.
+        val needsPlace = stored.chosenBy == ChosenBy.SERVER && accepted.isNotEmpty()
+        return if (needsPlace) places.withPlace(isOld = false) { open() } ?: Outcome.WAIT else open()
+    }
+
+    /**
+     * Downloads the first of the [accepted] ones that works.
+     *
+     * @param rows everything that is stored.
+     */
+    private suspend fun openOne(
+        accepted: List<Pair<SearchedRelease, ReleaseSearchResultRow>>,
+        rows: List<ReleaseSearchResultRow>,
+        refused: List<SearchedRelease>,
+        failed: AcquisitionRow,
+        stored: ReleaseSearchRow,
+    ): Outcome {
+        val purpose = findPurpose(stored.picker, AcquisitionStart.NEXT_RELEASE)
         val brokenSites = mutableSetOf<ReleaseProviderId>()
-        for (release in accepted) {
-            val row = releases.getValue(release)
+        for ((release, row) in accepted) {
             if (row.providerId in brokenSites) continue
             // A person can have cancelled or resumed it meanwhile.
             if (!dao.isWithoutNext(failed.id)) return Outcome.NOT_NEEDED
-            when (val opened = providers.open(release.locations.first())) {
+            when (val opened = providers.open(release.locations.first(), purpose)) {
                 is OpenedRelease.Failed -> {
                     if (opened.problem in LOST_PROBLEMS) dao.takeResult(stored.id, row.position) else brokenSites += row.providerId
                 }
@@ -291,9 +343,11 @@ class NextRelease(
             // A person can have chosen something for the title while the release was loaded.
             val judge = loadJudge(failed, stored)
             val needed = findNeeded(judge, failed, stored)
-            val release = judge.judge(listOf(row.toLocation(opened.site)))
+            val release = judge.judge(listOf(row.toLocation(opened.site, secrets)))
+            val obstacle = findObstacle(judge, stored)
             when {
                 needed.isEmpty() -> Outcome.NOT_NEEDED
+                obstacle != null -> obstacle
                 release.isAccepted && release.brings(needed) -> add(failed, stored, needed, release, opened)
                 release.canBecomeUsable -> Outcome.WAIT
                 else -> Outcome.GIVE_UP
@@ -311,6 +365,7 @@ class NextRelease(
             location = release.locations.first(),
             site = opened.site,
             start = AcquisitionStart.NEXT_RELEASE,
+            chosenBy = stored.picker,
             seeds = stored.seeds,
             searchId = stored.id,
             previousId = failed.id,
@@ -346,31 +401,13 @@ class NextRelease(
 
     private fun ReleaseSearchResultRow.isSameTorrent(other: ReleaseSearchResultRow): Boolean =
         infoHash != null && infoHash.equals(other.infoHash, ignoreCase = true)
-
-    private fun ReleaseSearchResultRow.toLocation(site: EnabledReleaseProvider): LocatedRelease {
-        val row = this
-        val match = ReleaseMatch(releaseKey, releaseTitle).apply {
-            // Null when it can't be read anymore, then the site says that it isn't there.
-            link = row.link?.let(secrets::decrypt)
-            infoHash = row.infoHash
-            detailsUrl = row.detailsUrl
-            sizeBytes = row.sizeBytes
-            publishedAt = row.publishedAt
-            seeders = row.seeders
-            minimumRatio = row.minimumRatio
-            minimumSeedMinutes = row.minimumSeedMinutes
-            imdbId = row.imdbId
-            tmdbId = row.tmdbId
-            tvdbId = row.tvdbId
-        }
-        return site.locate(match)
-    }
 }
 
 private fun SearchedRelease.brings(items: Collection<MetadataId>): Boolean = broughtItems.containsAll(items)
 
-private val SearchedRelease.canBecomeUsable: Boolean
-    get() = refusals.isNotEmpty() && refusals.all { it.reason in PASSING_REASONS }
+private val SearchedRelease.canBecomeUsable: Boolean get() = !isAccepted && isGood
+
+private val ReleaseSearchRow.picker: ChosenBy get() = chosenBy ?: ChosenBy.PERSON
 
 /** One for each site that has a release, as only one of them can work. In the order of this list. */
 internal fun List<SearchedRelease>.toRows(
@@ -398,3 +435,25 @@ internal fun List<SearchedRelease>.toRows(
             tvdbId = location.match.tvdbId,
         )
     }
+
+internal fun ReleaseSearchResultRow.toLocation(
+    site: EnabledReleaseProvider,
+    secrets: SecretStore,
+): LocatedRelease {
+    val row = this
+    val match = ReleaseMatch(releaseKey, releaseTitle).apply {
+        // Null when it can't be read anymore, then the site says that it isn't there.
+        link = row.link?.let(secrets::decrypt)
+        infoHash = row.infoHash
+        detailsUrl = row.detailsUrl
+        sizeBytes = row.sizeBytes
+        publishedAt = row.publishedAt
+        seeders = row.seeders
+        minimumRatio = row.minimumRatio
+        minimumSeedMinutes = row.minimumSeedMinutes
+        imdbId = row.imdbId
+        tmdbId = row.tmdbId
+        tvdbId = row.tvdbId
+    }
+    return site.locate(match)
+}

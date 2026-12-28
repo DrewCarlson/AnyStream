@@ -27,13 +27,17 @@ import anystream.acquisition.download.FakeTorrentFile
 import anystream.acquisition.provider.DownloadSource
 import anystream.db.BlockedReleaseDao
 import anystream.db.ReleaseBlocking
+import anystream.db.WantedItemDao
 import anystream.db.WantedTitleDao
 import anystream.db.bindTestDatabase
+import anystream.db.createAcquisition
 import anystream.models.AcquisitionId
 import anystream.models.AcquisitionItemState
 import anystream.models.AcquisitionReason
 import anystream.models.AcquisitionStart
 import anystream.models.AcquisitionState
+import anystream.models.AvailabilityBasis
+import anystream.models.ChosenBy
 import anystream.models.ContentAccess
 import anystream.models.DownloadClientId
 import anystream.models.DownloadClientType
@@ -43,6 +47,9 @@ import anystream.models.MetadataId
 import anystream.models.ProviderProblem
 import anystream.models.ReleaseProviderId
 import anystream.models.ReleaseSearchId
+import anystream.models.SuggestReason
+import anystream.models.WantedFileState
+import anystream.models.WantedItemRow
 import anystream.models.api.AcquisitionAction
 import anystream.models.api.AcquisitionProblem
 import anystream.models.api.AcquisitionTarget
@@ -84,7 +91,7 @@ class AcquisitionQueueTest :
                 info.state shouldBe AcquisitionState.SENDING
                 info.startedBy shouldBe AcquisitionStart.USER
                 val wanted = WantedTitleDao(db).find(MetadataId("movie")).shouldNotBeNull()
-                wanted.title.isMonitored shouldBe false
+                wanted.versions.single().isMonitored shouldBe false
                 wanted.versions.single().id shouldBe row(info.id).versionId
                 info.libraryId shouldBe library.libraryId(MediaKind.MOVIE)
             }
@@ -126,6 +133,7 @@ class AcquisitionQueueTest :
                 key = "42",
                 title = MOVIE,
                 start = AcquisitionStart.SEARCH_RESULT,
+                chosenBy = ChosenBy.PERSON,
                 infoHash = infoHash,
                 detailsUrl = "https://site.test/42",
                 sizeBytes = 4_000,
@@ -209,6 +217,30 @@ class AcquisitionQueueTest :
                     problemOf { queue.addRelease(magnet(OTHER_HASH), other, movie, everybody) } shouldBe
                         AcquisitionProblem.ALREADY_DOWNLOADING
                 }
+            }
+        }
+
+        for (chosenBy in ChosenBy.entries) {
+            test("cancelling a download by $chosenBy") {
+                setUp().run {
+                    val version = addWantedMovie()
+                    val id = add(targetOf("movie"))
+                    dao.update(id) { it.copy(chosenBy = chosenBy) }
+                    queue.remove(id, withFiles = true, isBlocked = false, everybody)
+                    // Otherwise the server would only start the next one.
+                    itemDao.find(version.id, version.metadataId)?.suggestsBecause shouldBe SuggestReason.CANCELLED
+                }
+            }
+        }
+
+        test("cancelling a download while another one is loading doesn't change what the server does later") {
+            setUp().run {
+                val version = addWantedMovie()
+                val id = add(targetOf("movie"))
+                val other = createAcquisition("other", version.metadataId, version.libraryId, AcquisitionState.DOWNLOADING, OTHER_HASH)
+                dao.insert(other.copy(versionId = version.id), listOf(version.metadataId)) shouldBe true
+                queue.remove(id, withFiles = true, isBlocked = false, everybody)
+                itemDao.find(version.id, version.metadataId)?.suggestsBecause.shouldBeNull()
             }
         }
 
@@ -420,6 +452,27 @@ class AcquisitionQueueTest :
                 queue.retry(id, replacesFile = true, everybody)
                 row(id).state shouldBe AcquisitionState.IMPORTING
                 importer.requests shouldContainExactly listOf(id to false, id to true)
+            }
+        }
+
+        test("trying again gets a deleted movie back") {
+            setUp().run {
+                val id = startMovie()
+                torrent().load(1.0)
+                poll()
+                val item = WantedItemRow(
+                    versionId = row(id).versionId.shouldNotBeNull(),
+                    metadataId = row(id).metadataId.shouldNotBeNull(),
+                    availabilityBasis = AvailabilityBasis.NO_DATE,
+                    fileState = WantedFileState.GONE,
+                    keepsFile = false,
+                )
+                val items = WantedItemDao(db)
+                items.save(listOf(item))
+                states.move(id, AcquisitionState.IMPORTING, AcquisitionState.NEEDS_ATTENTION, AcquisitionReason.FILE_DELETED)
+                queue.find(id, ContentAccess.All)?.action shouldBe AcquisitionAction.TRY_AGAIN
+                queue.retry(id, replacesFile = false, everybody)
+                items.find(item.versionId, item.metadataId)?.fileState shouldBe WantedFileState.NONE
             }
         }
 

@@ -1,0 +1,26 @@
+<configuration>
+    <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>%d{YYYY-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n</pattern>
+        </encoder>
+    </appender>
+    <root level="ERROR">
+        <appender-ref ref="TRACE"/>
+    </root>
+
+    <logger name="org.jooq.Constants" level="warn">
+        <appender-ref ref="STDOUT" />
+    </logger>
+
+    <logger name="org.jooq.tools.LoggerListener" level="INFO"/>
+    <logger name="org.eclipse.jetty" level="INFO"/>
+    <logger name="io.netty" level="INFO"/>
+    <logger name="info.movito.themoviedbapi" level="INFO"/>
+    <logger name="com.github.kokorin.jaffree" level="ERROR"/>
+    <logger name="kjob" level="ERROR"/>
+    <logger name="io.ktor.routing.Routing" level="DEBUG"/>
+    <logger name="io.ktor.websocket.WebSocket" level="DEBUG"/>
+    <logger name="io.ktor.client.plugins" level="DEBUG"/>
+    <logger name="org.flywaydb" level="DEBUG"/>
+    <logger name="org.sqlite.core.NativeDB" level="DEBUG"/>
+</configuration>

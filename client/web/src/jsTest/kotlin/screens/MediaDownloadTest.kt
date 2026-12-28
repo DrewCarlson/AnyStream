@@ -34,7 +34,9 @@ import anystream.models.MetadataId
 import anystream.models.Movie
 import anystream.models.OtherReleaseState
 import anystream.models.Permission
+import anystream.models.ReleaseSearchId
 import anystream.models.TvShow
+import anystream.models.WantedState
 import anystream.models.WantedVersionId
 import anystream.models.api.AcquisitionError
 import anystream.models.api.AcquisitionHistoryResponse
@@ -49,6 +51,8 @@ import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MovieResponse
 import anystream.models.api.TitleAcquisition
 import anystream.models.api.TvShowResponse
+import anystream.models.api.WantedStatus
+import anystream.models.api.WantedSuggestion
 import anystream.models.api.WantedTitleInfo
 import anystream.models.api.WantedVersion
 import anystream.presentation.media.MediaScreenPresenter
@@ -303,6 +307,19 @@ class MediaDownloadTest {
             root.all("dialog button").single { it.textContent == "Add" }.click()
             waitUntil { server.changes.isNotEmpty() }
             assertEquals(movie.id, json.decodeFromString<AddAcquisitionBody>(server.changes.single()).target.metadataId)
+        }
+
+    @Test
+    fun aSuggestionIsDownloadedWithTheMainButton() =
+        runTest {
+            val suggestion = WantedSuggestion(ReleaseSearchId("s"), "Varnholm.2020.1080p", quality = "1080p WEB-DL", foundAt = epoch)
+            val status = WantedStatus(WantedState.SUGGESTED, suggestion = suggestion)
+            val version = WantedVersion(WantedVersionId("v"), LibraryId("library"), isMonitored = true, status = status)
+            server.bodies["/api/wanted/movie"] = json.encodeToString(WantedTitleInfo(movie.id, versions = listOf(version)))
+            open(permission = Permission.ManageTorrents)
+            waitUntil { root.all(".as-media-play").any { it.textContent == "Download" } }
+            assertEquals(1, root.all("button").count { it.textContent?.trim() == "Download" })
+            assertEquals(1, root.all("button").count { it.textContent?.trim() == "Not this release" })
         }
 
     @Test

@@ -19,6 +19,7 @@ package anystream.acquisition.importing
 
 import anystream.acquisition.AcquisitionStates
 import anystream.acquisition.TestClock
+import anystream.acquisition.automation.ClockCheck
 import anystream.acquisition.download.ClientFile
 import anystream.acquisition.release.ReleaseParser
 import anystream.db.AcquisitionDao
@@ -32,7 +33,9 @@ import anystream.db.QualityProfileDao
 import anystream.db.RecycledFileDao
 import anystream.db.ShowOrderDao
 import anystream.db.TestLibrary
+import anystream.db.TitleSearchDao
 import anystream.db.UserDao
+import anystream.db.WantedItemDao
 import anystream.db.WantedTitleDao
 import anystream.db.createAcquisition
 import anystream.db.createWantedTitle
@@ -58,6 +61,9 @@ import anystream.models.Metadata
 import anystream.models.MetadataId
 import anystream.models.RecycledFileRow
 import anystream.models.ReleaseOrigin
+import anystream.models.StreamEncoding
+import anystream.models.StreamEncodingId
+import anystream.models.StreamEncodingType
 import anystream.models.WantedVersionId
 import anystream.models.WantedVersionRow
 import anystream.util.RECYCLE_BIN
@@ -91,6 +97,7 @@ internal class ImportFixture(
     private val createFiles: (ImportFixture) -> LibraryFiles = { it.library },
 ) {
     val clock = TestClock()
+    val clockCheck = ClockCheck(clock)
     val dao = AcquisitionDao(db)
     val links = MediaLinkDao(db)
     val releases = MediaLinkReleaseDao(db)
@@ -99,6 +106,7 @@ internal class ImportFixture(
     val libraries = LibraryDao(db)
     val imports = LibraryImportDao(db)
     val wanted = WantedTitleDao(db)
+    val wantedItems = WantedItemDao(db)
     val orders = ShowOrderDao(db)
     val states = AcquisitionStates(dao, clock)
     val library = FakeLibraryFiles(db, fs, clock, crashes)
@@ -109,7 +117,8 @@ internal class ImportFixture(
     val titles = StoredTitleLoader(metadata, orders, wanted, imports)
     val planner = ImportPlanner(clock)
     private val downloadFiles = DownloadFiles(dao, contents, operations)
-    val targets = ImportTargets(dao, libraries, wanted, links, releases, downloadFiles, operations, fs, clock)
+    val targets =
+        ImportTargets(dao, libraries, wanted, wantedItems, links, releases, TitleSearchDao(db), downloadFiles, operations, fs, clock)
     val users = TestLibrary(db)
     lateinit var files: LibraryFiles
         private set
@@ -157,6 +166,8 @@ internal class ImportFixture(
             releaseDao = releases,
             mediaLinkDao = links,
             metadataDao = metadata,
+            wantedTitleDao = wanted,
+            wantedItemDao = wantedItems,
             userDao = UserDao(db),
             library = files,
             downloads = downloads,
@@ -164,6 +175,7 @@ internal class ImportFixture(
             playing = { playing },
             locks = locks,
             fs = fs,
+            clockCheck = clockCheck,
             clock = clock,
         )
     }
@@ -396,3 +408,17 @@ internal class ImportFixture(
 }
 
 internal fun AcquisitionRow.fromUsenet(): AcquisitionRow = copy(protocol = DownloadProtocol.USENET)
+
+/** What was measured in a file that is in the library. */
+internal fun createStream(
+    link: MediaLink,
+    height: Int,
+) = StreamEncoding(
+    id = StreamEncodingId("video-${link.id}"),
+    codecName = "h264",
+    width = height * 16 / 9,
+    height = height,
+    type = StreamEncodingType.VIDEO,
+    mediaLinkId = link.id,
+    default = true,
+)

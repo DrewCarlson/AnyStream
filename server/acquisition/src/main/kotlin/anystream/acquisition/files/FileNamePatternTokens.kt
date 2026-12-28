@@ -182,7 +182,10 @@ internal enum class Token(
         listOfNotNull(values.media?.videoCodec, values.media?.audioCodec).joinToString(" ")
     }),
     MEDIA_FULL("mediainfo full", TokenPlace.FILES, TokenOption.LANGUAGES, read = { values, option, _ ->
-        values.media?.run { listOfNotNull(videoCodec, audioCodec, audioLanguages.toText(option, hidesEnglish = true)).joinToString(" ") }
+        values.media?.run {
+            val audio = listOfNotNull(audioCodec, audioLanguages.toText(option, hidesEnglish = true)).joinToString("")
+            listOfNotNull(videoCodec, audio.ifEmpty { null }, subtitleLanguages.toText(option)).joinToString(" ")
+        }
     }),
     MEDIA_VIDEO("mediainfo video", TokenPlace.FILES, read = { values, _, _ -> values.media?.videoCodec }),
     MEDIA_VIDEO_CODEC("mediainfo videocodec", TokenPlace.FILES, read = { values, _, _ -> values.media?.videoCodec }),

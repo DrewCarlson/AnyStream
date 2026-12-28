@@ -26,10 +26,12 @@ import anystream.models.DownloadProtocol
 import anystream.models.ProviderProblem
 import anystream.models.ReleaseProviderId
 import anystream.models.ReleaseProviderRow
+import anystream.models.RequestPurpose
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -381,6 +383,95 @@ class StoredReleaseProvidersTest :
                 }
                 server.clock.advance(23.hours)
                 server.search().size shouldBe 1
+            }
+        }
+
+        context("requests that nobody waits for") {
+            suspend fun Server.ask(purpose: RequestPurpose): ReleaseProviderProblem? =
+                try {
+                    providers.find(SITE, purpose).shouldNotBeNull().search()
+                    null
+                } catch (e: ReleaseProviderException) {
+                    e.problem
+                }
+
+            suspend fun Server.askUntilLimit(purpose: RequestPurpose): Int {
+                var count = 0
+                while (ask(purpose) == null) count++
+                return count
+            }
+
+            test("only use a part of the limit, and the site isn't paused for people") {
+                val server = Server()
+                server.dao.save(row { copy(searchLimit = 10) })
+                runTest {
+                    server.askUntilLimit(RequestPurpose.FEED) shouldBe 4
+                    server.askUntilLimit(RequestPurpose.PLANNED) shouldBe 3
+                    server.askUntilLimit(RequestPurpose.FEED) shouldBe 0
+                    server.providers
+                        .findStatus(SITE)
+                        .problem
+                        .shouldBeNull()
+                    server.askUntilLimit(RequestPurpose.PERSON) shouldBe 3
+                }
+            }
+
+            test("count for the limit together with those of people") {
+                val server = Server()
+                server.dao.save(row { copy(searchLimit = 10) })
+                runTest {
+                    repeat(9) { server.ask(RequestPurpose.PERSON) }
+                    server.askUntilLimit(RequestPurpose.PLANNED) shouldBe 1
+                }
+            }
+
+            test("are at most 60 in an hour for planned searches") {
+                val server = Server()
+                server.dao.save(row())
+                runTest {
+                    server.askUntilLimit(RequestPurpose.PLANNED) shouldBe 60
+                    server.ask(RequestPurpose.FEED).shouldBeNull()
+                    server.ask(RequestPurpose.PERSON).shouldBeNull()
+                    server.clock.advance(1.hours)
+                    server.ask(RequestPurpose.PLANNED).shouldBeNull()
+                }
+            }
+
+            test("leave some downloads for people") {
+                val server = Server()
+                server.dao.save(row { copy(downloadLimit = 10) })
+                runTest {
+                    val site = server.providers.find(SITE, RequestPurpose.PLANNED).shouldNotBeNull()
+                    repeat(7) { site.open() }
+                    shouldThrow<ReleaseProviderException> { site.open() }.problem shouldBe ReleaseProviderProblem.LIMIT_REACHED
+                    val byPerson = server.providers.find(SITE).shouldNotBeNull()
+                    repeat(3) { byPerson.open() }
+                }
+            }
+
+            test("don't hold up a person") {
+                val server = Server()
+                server.dao.save(row())
+                val order = mutableListOf<RequestPurpose>()
+                runTest {
+                    suspend fun search(purpose: RequestPurpose) {
+                        server.providers
+                            .find(SITE, purpose)
+                            .shouldNotBeNull()
+                            .search()
+                        order += purpose
+                    }
+                    var count = 0
+                    // Only the first one is slow.
+                    server.sites.answer = { if (count++ == 0) delay(100.seconds) }
+                    val slow = async { search(RequestPurpose.PLANNED) }
+                    delay(10.seconds)
+                    val waiting = async { search(RequestPurpose.FEED) }
+                    search(RequestPurpose.PERSON)
+                    currentTime shouldBeLessThan 20_000L
+                    listOf(slow, waiting).awaitAll()
+                    order shouldBe listOf(RequestPurpose.PERSON, RequestPurpose.PLANNED, RequestPurpose.FEED)
+                }
             }
         }
 

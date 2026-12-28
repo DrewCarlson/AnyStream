@@ -23,7 +23,13 @@ import anystream.models.AcquisitionId
 import anystream.models.AcquisitionRow
 import anystream.models.AcquisitionStart
 import anystream.models.AcquisitionState
+import anystream.models.AvailabilityBasis
+import anystream.models.ChosenBy
 import anystream.models.DownloadProtocol
+import anystream.models.ImportFolder
+import anystream.models.ImportProgram
+import anystream.models.ImportSourceId
+import anystream.models.ImportSourceRow
 import anystream.models.ImportStep
 import anystream.models.LibraryId
 import anystream.models.MetadataId
@@ -34,6 +40,9 @@ import anystream.models.ReleaseProviderId
 import anystream.models.ReleaseSearchId
 import anystream.models.ReleaseSearchResultRow
 import anystream.models.ReleaseSearchRow
+import anystream.models.StoredSearchPurpose
+import anystream.models.WantedFileState
+import anystream.models.WantedItemRow
 import anystream.models.WantedTitleRow
 import anystream.models.WantedVersionId
 import anystream.models.WantedVersionRow
@@ -71,6 +80,7 @@ fun createAcquisition(
         needsBothGoals = false,
         isStopped = false,
         createdAt = ACQUISITION_TIME,
+        chosenBy = ChosenBy.PERSON,
     )
 
 fun createAcquisitionFile(
@@ -92,8 +102,7 @@ fun createAcquisitionFile(
         step = step,
     )
 
-fun createWantedTitle(metadataId: MetadataId): WantedTitleRow =
-    WantedTitleRow(metadataId = metadataId, isMonitored = true, addedAt = ACQUISITION_TIME)
+fun createWantedTitle(metadataId: MetadataId): WantedTitleRow = WantedTitleRow(metadataId = metadataId, addedAt = ACQUISITION_TIME)
 
 /** @param index later ones are newer. */
 fun createWantedVersion(
@@ -107,6 +116,29 @@ fun createWantedVersion(
         libraryId = libraryId,
         qualityProfileId = TEST_PROFILE,
         createdAt = ACQUISITION_TIME + index.minutes,
+        isMonitored = true,
+        monitoredAt = ACQUISITION_TIME,
+    )
+
+/** The movie of the [version], without a file and available since [ACQUISITION_TIME]. */
+fun createWantedItem(version: WantedVersionRow): WantedItemRow =
+    WantedItemRow(
+        versionId = version.id,
+        metadataId = version.metadataId,
+        availableAt = ACQUISITION_TIME,
+        availabilityBasis = AvailabilityBasis.HOME_RELEASE,
+        fileState = WantedFileState.NONE,
+        keepsFile = false,
+    )
+
+fun createImportSource(program: ImportProgram = ImportProgram.RADARR): ImportSourceRow =
+    ImportSourceRow(
+        id = ImportSourceId("source-$program"),
+        program = program,
+        name = program.label,
+        address = "http://$program.test".lowercase(),
+        folders = listOf(ImportFolder("/movies", "/media/movies")),
+        createdAt = ACQUISITION_TIME,
     )
 
 fun createRecycledFile(
@@ -139,6 +171,8 @@ fun createReleaseSearch(
         itemIds = listOf(version.metadataId),
         keepsOthers = false,
         searchedAt = ACQUISITION_TIME,
+        purpose = StoredSearchPurpose.USED,
+        chosenBy = ChosenBy.PERSON,
     )
 
 /** Has the hash and the key of its [position]. */

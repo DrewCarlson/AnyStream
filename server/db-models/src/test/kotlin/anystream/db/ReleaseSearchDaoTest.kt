@@ -24,6 +24,7 @@ import anystream.models.AcquisitionKeptReason
 import anystream.models.AcquisitionRemoval
 import anystream.models.AcquisitionStart
 import anystream.models.AcquisitionState
+import anystream.models.ChosenBy
 import anystream.models.ContentAccess
 import anystream.models.DownloadProtocol
 import anystream.models.LibraryId
@@ -31,6 +32,7 @@ import anystream.models.MediaKind
 import anystream.models.MetadataId
 import anystream.models.ReleaseProviderId
 import anystream.models.ReleaseSearchId
+import anystream.models.StoredSearchPurpose
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.nulls.shouldBeNull
@@ -208,6 +210,38 @@ class ReleaseSearchDaoTest :
                 dao.find(id)?.itemIds shouldBe listOf(MetadataId("other"))
                 acquisitions.insert(row.copy(id = AcquisitionId("again")), listOf(MetadataId("other")))
                 dao.find(id).shouldBeNull()
+            }
+        }
+
+        test("only another try of the server keeps older searches") {
+            Fixture().start().run {
+                add("first", AcquisitionState.FAILED)
+                val version = createWantedVersion(movie, libraryId)
+                val row = createAcquisition("server", movie, libraryId)
+                    .copy(versionId = version.id, startedBy = AcquisitionStart.PLANNED_SEARCH, chosenBy = ChosenBy.SERVER)
+                acquisitions.insert(row, listOf(movie))
+                val next = row.copy(AcquisitionId("next"), startedBy = AcquisitionStart.NEXT_RELEASE, chosenBy = ChosenBy.SEARCH_NOW)
+                acquisitions.insert(next, listOf(movie))
+                dao.find(id).shouldNotBeNull()
+                acquisitions.insert(row.copy(AcquisitionId("now"), chosenBy = ChosenBy.SEARCH_NOW), listOf(movie))
+                dao.find(id).shouldBeNull()
+            }
+        }
+
+        test("a search that is used takes the place of what was stored") {
+            Fixture().start().run {
+                val version = createWantedVersion(movie, libraryId)
+                val items = WantedItemDao(db)
+                items.save(listOf(createWantedItem(version)))
+                val stored = createReleaseSearch(ReleaseSearchId("stored"), version).copy(purpose = StoredSearchPurpose.SUGGESTED)
+                StoredReleaseDao(db).save(items.find(version.id, movie)!!, stored, listOf(createReleaseSearchResult(stored.id, 1)))
+                // It has no download, and stays anyway.
+                dao.deleteEnded(before = now + 1.hours)
+                dao.find(stored.id).shouldNotBeNull()
+                dao.save(createReleaseSearch(ReleaseSearchId("used"), version), emptyList(), replaced = stored.id)
+                dao.find(stored.id).shouldBeNull()
+                dao.findResults(stored.id).shouldBeEmpty()
+                items.find(version.id, movie)?.storedSearchId.shouldBeNull()
             }
         }
 

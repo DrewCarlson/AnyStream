@@ -447,6 +447,14 @@ class DownloadImport(
                     return false
                 }
 
+                ImportObstacle.MANAGED_ELSEWHERE -> {
+                    attention(AcquisitionReason.MANAGED_ELSEWHERE)
+                }
+
+                ImportObstacle.FILE_DELETED -> {
+                    attention(AcquisitionReason.FILE_DELETED)
+                }
+
                 ImportObstacle.SAVED_IN_LIBRARY -> {
                     saveProblem(file, AcquisitionReason.SAVED_IN_LIBRARY, target.path.fileName.toString())
                     return false

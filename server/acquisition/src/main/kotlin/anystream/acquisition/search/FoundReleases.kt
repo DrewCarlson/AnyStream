@@ -17,9 +17,12 @@
  */
 package anystream.acquisition.search
 
+import anystream.acquisition.AcquisitionException
 import anystream.acquisition.decision.SeedingMinimum
 import anystream.acquisition.decision.SeedingTarget
 import anystream.acquisition.decision.toText
+import anystream.acquisition.download.DownloadClientException
+import anystream.acquisition.download.DownloadClientProblem
 import anystream.acquisition.provider.DownloadSource
 import anystream.acquisition.provider.EnabledReleaseProvider
 import anystream.acquisition.provider.ReleaseProviderException
@@ -30,10 +33,13 @@ import anystream.acquisition.release.ReleaseName
 import anystream.acquisition.tracking.ChosenRelease
 import anystream.models.AcquisitionId
 import anystream.models.AcquisitionStart
+import anystream.models.ChosenBy
 import anystream.models.MediaLinkId
 import anystream.models.ProviderProblem
 import anystream.models.RefusalReason
 import anystream.models.ReleaseSearchId
+import anystream.models.RequestPurpose
+import anystream.models.api.AcquisitionProblem
 import anystream.models.api.FoundRelease
 import anystream.models.api.ReleaseEpisodeChoice
 import anystream.models.api.ReleaseLocation
@@ -60,10 +66,59 @@ internal sealed interface OpenedRelease {
     ) : OpenedRelease
 }
 
+/** Why a site is asked for something that is downloaded. */
+internal fun findPurpose(
+    chosenBy: ChosenBy,
+    start: AcquisitionStart,
+): RequestPurpose =
+    when {
+        chosenBy != ChosenBy.SERVER -> RequestPurpose.PERSON
+        start == AcquisitionStart.FEED -> RequestPurpose.FEED
+        else -> RequestPurpose.PLANNED
+    }
+
+/**
+ * Adds a release from the first site that has it.
+ *
+ * Throws [AcquisitionProblem.RELEASE_NOT_LOADED] when none of them does, with the problem of the preferred one, which says the most.
+ *
+ * @param add can throw the same when the site gave something else.
+ */
+internal suspend fun <T> ReleaseProviders.load(
+    release: SearchedRelease,
+    purpose: RequestPurpose,
+    add: suspend (LocatedRelease, OpenedRelease.Loaded) -> T,
+): T {
+    var problem: ProviderProblem? = null
+    for (location in release.locations) {
+        when (val opened = open(location, purpose)) {
+            is OpenedRelease.Failed -> {
+                problem = problem ?: opened.problem
+            }
+
+            is OpenedRelease.Loaded -> {
+                try {
+                    return add(location, opened)
+                } catch (e: AcquisitionException) {
+                    if (e.problem != AcquisitionProblem.RELEASE_NOT_LOADED) throw e
+                    problem = problem ?: e.providerProblem
+                } catch (e: DownloadClientException) {
+                    if (e.problem != DownloadClientProblem.INVALID_SOURCE) throw e
+                    problem = problem ?: ProviderProblem.UNEXPECTED_ANSWER
+                }
+            }
+        }
+    }
+    throw AcquisitionException(AcquisitionProblem.RELEASE_NOT_LOADED, problem ?: ProviderProblem.NOT_FOUND)
+}
+
 /** Loads what a client needs from the site that the release was found on. */
-internal suspend fun ReleaseProviders.open(location: LocatedRelease): OpenedRelease {
+internal suspend fun ReleaseProviders.open(
+    location: LocatedRelease,
+    purpose: RequestPurpose,
+): OpenedRelease {
     // It was turned off meanwhile.
-    val site = find(location.providerId) ?: return OpenedRelease.Failed(ProviderProblem.NOT_FOUND)
+    val site = find(location.providerId, purpose) ?: return OpenedRelease.Failed(ProviderProblem.NOT_FOUND)
     return try {
         withTimeoutOrNull(LOADING_TIME) { site.provider.open(location.match) }
             ?.let { OpenedRelease.Loaded(it, site) }
@@ -83,6 +138,7 @@ internal fun SearchedRelease.choose(
     location: LocatedRelease,
     site: EnabledReleaseProvider,
     start: AcquisitionStart,
+    chosenBy: ChosenBy,
     seeds: Boolean?,
     searchId: ReleaseSearchId? = null,
     previousId: AcquisitionId? = null,
@@ -96,6 +152,7 @@ internal fun SearchedRelease.choose(
         key = location.match.id,
         title = location.match.title,
         start = start,
+        chosenBy = chosenBy,
         infoHash = location.match.infoHash,
         detailsUrl = location.match.detailsUrl,
         sizeBytes = location.match.sizeBytes,

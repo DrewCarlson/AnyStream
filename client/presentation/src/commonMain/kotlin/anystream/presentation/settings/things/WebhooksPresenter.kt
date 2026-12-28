@@ -69,6 +69,7 @@ private val WebhookEvent.label: String
         WebhookEvent.DOWNLOAD_IMPORTED -> "Download imported"
         WebhookEvent.DOWNLOAD_FAILED -> "Download failed"
         WebhookEvent.DOWNLOAD_NEEDS_ATTENTION -> "Download needs attention"
+        WebhookEvent.RELEASES_SUGGESTED -> "Releases suggested"
     }
 
 private val urlField = FormField(

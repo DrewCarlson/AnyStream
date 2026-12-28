@@ -287,7 +287,10 @@ class WireMetadataProvider(
     private val provider: ProviderId get() = id
 
     private fun WireMovie.toMatch(): ProviderMatch =
-        toRecord().run { ProviderMatch(provider, remoteId, MediaKind.MOVIE, title, year, overview, images) }
+        toRecord().run {
+            val firstYear = releaseDate?.toLocalDateTime(TimeZone.UTC)?.year
+            ProviderMatch(provider, remoteId, MediaKind.MOVIE, title, year, overview, images, firstYear)
+        }
 
     private fun WireTvShow.toMatch(): ProviderMatch =
         toRecord().run {

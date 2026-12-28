@@ -415,6 +415,8 @@ internal fun FormPart(
             if (wasBusy && !isBusy && hasLostFocus) {
                 val button = body?.parentElement?.querySelector("[type=submit]") as? HTMLElement
                 (lastFocus?.takeIf { it.isConnected } ?: button)?.focusInPlace()
+                // The button can be off as well.
+                if (hasLostFocus) body?.focusFirstControl()
             }
             wasBusy = isBusy
         }

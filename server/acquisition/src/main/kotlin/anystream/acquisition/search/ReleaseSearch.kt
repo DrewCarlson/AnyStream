@@ -24,9 +24,11 @@ import anystream.acquisition.provider.ReleaseProviderException
 import anystream.acquisition.provider.ReleaseProviders
 import anystream.acquisition.provider.toModel
 import anystream.di.ServerScope
+import anystream.models.ChosenBy
 import anystream.models.ContentAccess
 import anystream.models.ProviderProblem
 import anystream.models.ReleaseProviderId
+import anystream.models.RequestPurpose
 import anystream.models.SearchCategory
 import anystream.models.api.AcquisitionTarget
 import anystream.models.api.SearchedProvider
@@ -43,11 +45,16 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import org.slf4j.LoggerFactory
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 /** For all requests to one site, and the time between them. As all sites are asked at once, a search takes about as long. */
 private val SITE_TIME = 30.seconds
+
+/** When nobody waits for it. The time counts in which requests of people go first. */
+private val BACKGROUND_SITE_TIME = 3.minutes
 
 /** Nobody looks at more, and all of them are compared with the title. */
 private const val MAX_RESULTS_OF_SITE = 500
@@ -63,10 +70,14 @@ class ReleaseSearchRequest(
     val category: SearchCategory? = null,
     /** Empty for all that are on. */
     val providerIds: Set<ReleaseProviderId> = emptySet(),
-    /** Whether a person waits for it, so that rules about time and monitoring don't apply. */
-    val isByHand: Boolean = true,
-    /** What that person can see. */
+    /** Who picks from the results. Rules about time and monitoring only apply to [ChosenBy.SERVER]. */
+    val chosenBy: ChosenBy = ChosenBy.PERSON,
+    /** What the person can see who waits for it. */
     val access: ContentAccess = ContentAccess.All,
+    /** Of the requests, as people can use more of the limits of a site. */
+    val purpose: RequestPurpose = RequestPurpose.PERSON,
+    /** Whether the title is also searched by its other names, which takes more requests. */
+    val usesOtherNames: Boolean = true,
 )
 
 class ReleaseSearchState(
@@ -89,17 +100,18 @@ class ReleaseSearch(
      */
     fun search(request: ReleaseSearchRequest): Flow<ReleaseSearchState> =
         channelFlow {
-            val judge = judges.load(request.target, request.access, request.isByHand)
-            val sites = providers.findEnabled().filter { request.providerIds.isEmpty() || it.id in request.providerIds }
+            val judge = judges.load(request.target, request.access, request.chosenBy)
+            val sites = providers.findEnabled(request.purpose).filter { request.providerIds.isEmpty() || it.id in request.providerIds }
             val results = SearchResults(judge, sites) { send(it) }
             results.publish()
+            val siteTime = if (request.purpose == RequestPurpose.PERSON) SITE_TIME else BACKGROUND_SITE_TIME
             coroutineScope {
                 for (site in sites) {
                     val steps = SearchQueries(site.provider.abilities, request, judge.subject).create()
                     if (site.problem != null || steps.isEmpty()) {
                         results.end(site, SearchedProviderState.SKIPPED, site.problem, site.pausedUntil)
                     } else {
-                        launch { ask(site, steps, results) }
+                        launch { ask(site, steps, results, siteTime) }
                     }
                 }
             }
@@ -111,9 +123,10 @@ class ReleaseSearch(
         site: EnabledReleaseProvider,
         steps: List<SearchStep>,
         results: SearchResults,
+        siteTime: Duration,
     ) {
         val problem = try {
-            val isDone = withTimeoutOrNull(SITE_TIME) {
+            val isDone = withTimeoutOrNull(siteTime) {
                 askAll(site, steps, results)
                 true
             }
@@ -143,7 +156,7 @@ class ReleaseSearch(
                     if (!isNew) break
                 }
             }
-            if (results.hasAccepted(site.id)) return
+            if (results.hasGood(site.id)) return
         }
     }
 }
@@ -187,8 +200,9 @@ private class SearchResults(
             true
         }
 
-    suspend fun hasAccepted(id: ReleaseProviderId): Boolean =
-        mutex.withLock { releases.values.any { release -> release.isAccepted && release.locations.any { it.providerId == id } } }
+    /** Other queries would only find more of the same. */
+    suspend fun hasGood(id: ReleaseProviderId): Boolean =
+        mutex.withLock { releases.values.any { release -> release.isGood && release.locations.any { it.providerId == id } } }
 
     suspend fun end(
         site: EnabledReleaseProvider,

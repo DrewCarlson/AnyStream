@@ -23,6 +23,8 @@ import anystream.models.AcquisitionKeptReason
 import anystream.models.AcquisitionReason
 import anystream.models.AcquisitionRow
 import anystream.models.AcquisitionState
+import anystream.models.AutomationMode
+import anystream.models.AutomationStateRow
 import anystream.models.DirectoryId
 import anystream.models.DownloadProtocol
 import anystream.models.FileTransfer
@@ -30,6 +32,7 @@ import anystream.models.LibraryId
 import anystream.models.MetadataId
 import anystream.models.ProviderProblem
 import anystream.models.ReleaseProviderId
+import anystream.models.UserId
 import anystream.models.api.ClientDownloadsProblem
 import anystream.models.api.DownloadClientCheck
 import anystream.models.api.DownloadClientWarning
@@ -110,6 +113,30 @@ class DownloadHealthTest :
             checks.all { it.status == HealthStatus.WARNING && "Site" in it.message } shouldBe true
             checkReleaseProviders(listOf(site(ProviderProblem.LOGIN_REFUSED, isKeyUnreadable = true))).single().message shouldContain
                 "Enter it again"
+        }
+
+        test("what keeps the automatic downloads from working is told") {
+            val on = AutomationStateRow(id = 1, mode = AutomationMode.ON)
+
+            fun check(
+                state: AutomationStateRow,
+                isClockWrong: Boolean = false,
+                hasProviders: Boolean = true,
+                hasClients: Boolean = true,
+            ) = checkAutomation(state, isClockWrong, hasProviders, hasClients).map { it.message }
+
+            check(on).shouldBeEmpty()
+            check(on.copy(pausedAt = ACQUISITION_TIME, pausedBy = UserId("user"))).shouldBeEmpty()
+            check(on.copy(pausedAt = ACQUISITION_TIME, resumeAt = ACQUISITION_TIME)).shouldBeEmpty()
+            check(on.copy(pausedAt = ACQUISITION_TIME)).single() shouldContain "backup was restored"
+            check(on.copy(stoppedAt = ACQUISITION_TIME)).single() shouldContain "stopped"
+            check(on, isClockWrong = true).single() shouldContain "time of the server"
+            check(on, hasProviders = false).single() shouldContain "search site"
+            check(on, hasClients = false).single() shouldContain "download client"
+            // Most servers have neither, and it isn't a problem as long as nobody has turned it on.
+            check(on.copy(mode = AutomationMode.SUGGEST), hasProviders = false, hasClients = false).shouldBeEmpty()
+            val off = on.copy(mode = AutomationMode.OFF, stoppedAt = ACQUISITION_TIME)
+            check(off, isClockWrong = true, hasProviders = false, hasClients = false).shouldBeEmpty()
         }
 
         test("nothing else is checked when the client can't be asked") {

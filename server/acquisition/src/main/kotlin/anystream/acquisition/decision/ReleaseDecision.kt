@@ -19,10 +19,12 @@ package anystream.acquisition.decision
 
 import anystream.acquisition.release.ReleaseIdentity
 import anystream.acquisition.release.ReleaseName
+import anystream.models.ChosenBy
 import anystream.models.DownloadProtocol
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.Refusal
+import anystream.models.RefusalReason
 import kotlin.time.Duration
 import kotlin.time.Instant
 
@@ -47,6 +49,8 @@ data class ReleaseCandidate(
     val isBlocked: Boolean = false,
     /** The same release was imported before, and its file still exists. */
     val isImported: Boolean = false,
+    /** This very release was downloaded for the version before, and nothing says that it should come again. */
+    val wasDownloaded: Boolean = false,
     /** Known to contain a program or script, from its list of files. */
     val hasDangerousFile: Boolean = false,
 )
@@ -71,6 +75,8 @@ data class WantedRelease(
     val isShow: Boolean,
     /** An ISO 639-2/T code, null when unknown. */
     val originalLanguage: String?,
+    /** Whether another program still takes care of the version. */
+    val isManagedElsewhere: Boolean = false,
 )
 
 /** A movie or an episode. */
@@ -85,7 +91,17 @@ data class WantedItemState(
     val runtime: Duration? = null,
     /** The file of this version. */
     val file: PresentFile? = null,
+    /** Whether the library has another one next to it that belongs to no version. */
+    val hasUnboundFile: Boolean = false,
     val downloads: List<ActiveDownload> = emptyList(),
+    /** Whether there was a file that is gone. Only a person gets it back. */
+    val isFileGone: Boolean = false,
+    /** Whether there is one that the library doesn't know yet. */
+    val hasUnknownFile: Boolean = false,
+    /** Whether a person has restored or chosen the present file. */
+    val keepsFile: Boolean = false,
+    /** Whether so many releases were bad lately that the next one most likely is as well. */
+    val hasTooManyAttempts: Boolean = false,
 )
 
 data class PresentFile(
@@ -98,7 +114,8 @@ data class PresentFile(
     val release: ReleaseName?,
     /** Those of the present profile, null when the source of the file isn't known. */
     val tier: Int?,
-    val points: Int = 0,
+    /** Null when too little is known about the file, then only the tiers are compared. */
+    val points: Int?,
     val importedAt: Instant? = null,
 )
 
@@ -110,17 +127,21 @@ data class ActiveDownload(
     val isStalled: Boolean = false,
 )
 
-enum class AutomaticDownloads { OFF, SUGGEST, ON }
+/** Whether files can be imported into a library. */
+enum class LibraryState { READY, DISCONNECTED, NOT_SET_UP }
 
 /** Everything else that decides about a release. */
 data class DecisionState(
     val now: Instant,
-    /** Whether a person searches, so that rules about time and monitoring don't apply. */
-    val isByHand: Boolean = false,
-    val automaticDownloads: AutomaticDownloads = AutomaticDownloads.ON,
+    /** Rules about time and monitoring only apply to the server. Whoever picks a release decides about most of the others. */
+    val chosenBy: ChosenBy = ChosenBy.SERVER,
     /** Those with a client. */
     val protocols: Set<DownloadProtocol>,
-    /** On the disk of the download folder and that of the library. Null when unknown. */
+    val library: LibraryState = LibraryState.READY,
+    /**
+     * On the disk of the download folder and that of the library, without what others still need of it. Null when unknown, then
+     * only a person can download something.
+     */
     val freeDownloadBytes: Long? = null,
     val freeLibraryBytes: Long? = null,
     /** What has to stay free. */
@@ -147,3 +168,21 @@ data class ReleaseDecision(
 ) {
     val isAccepted: Boolean get() = refusals.isEmpty()
 }
+
+/** What can be solved without another release, so one with only these is kept for later. */
+val PASSING_REASONS: Set<RefusalReason> = setOf(
+    RefusalReason.WAITING_FOR_BETTER,
+    RefusalReason.WAITING_FOR_PROTOCOL,
+    RefusalReason.NOT_ENOUGH_SPACE,
+    RefusalReason.SPACE_UNKNOWN,
+    RefusalReason.LIBRARY_DISCONNECTED,
+    RefusalReason.LIBRARY_NOT_SET_UP,
+    RefusalReason.NO_CLIENT,
+    RefusalReason.ALREADY_DOWNLOADING,
+    RefusalReason.MANAGED_ELSEWHERE,
+    RefusalReason.TOO_MANY_ATTEMPTS,
+    RefusalReason.UNKNOWN_FILE,
+)
+
+/** Whether nothing speaks against the release itself. */
+internal fun Collection<Refusal>.areAllPassing(): Boolean = all { it.reason in PASSING_REASONS }

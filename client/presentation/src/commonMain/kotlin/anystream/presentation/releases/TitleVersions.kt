@@ -33,17 +33,22 @@ import anystream.models.QualityProfileId
 import anystream.models.api.AddWantedBody
 import anystream.models.api.DownloadLibrary
 import anystream.models.api.QualityProfileInfo
+import anystream.models.api.SearchWantedBody
 import anystream.models.api.UpdateWantedBody
 import anystream.models.api.WANTED_VERSION_LABEL_LENGTH_MAX
+import anystream.models.api.WantedKey
 import anystream.models.api.WantedTitleInfo
 import anystream.models.api.WantedVersion
 import anystream.presentation.core.Presenter
 import anystream.presentation.server.acquisitionExplanation
+import anystream.presentation.server.text
 import anystream.presentation.settings.pages.startToFinish
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
+
+private const val SEARCH_FAILED = "Added, but the search couldn't start"
 
 /** What is entered for a title. */
 sealed interface VersionForm {
@@ -71,7 +76,15 @@ sealed interface VersionForm {
 
 data class VersionFormProps(
     val form: VersionForm,
+    /** Before [onSaved], when "Search now" was chosen and the movie isn't searched. */
+    val onNotSearched: (String) -> Unit = {},
     val onSaved: (WantedTitleInfo) -> Unit,
+)
+
+/** A choice between yes and no. */
+class VersionSwitch(
+    val isOn: Boolean,
+    val onChange: (Boolean) -> Unit,
 )
 
 /** A choice that isn't shown when there is only one option. */
@@ -89,6 +102,10 @@ class VersionFormModel(
     val quality: VersionChoice<QualityProfileId>?,
     /** Which episodes of a show are wanted. */
     val episodes: VersionChoice<MonitoringRule>?,
+    /** Whether the server looks for the movie by itself, null for what it can't look for. */
+    val monitor: VersionSwitch?,
+    /** Whether it looks for it at once. Null when there is nothing to look for or no way to do it. */
+    val searchNow: VersionSwitch?,
     /** Tells several versions apart, null as long as there is only one. */
     val name: String?,
     val onNameChange: (String) -> Unit,
@@ -113,12 +130,14 @@ class VersionFormPresenter(
     private class Options(
         val libraries: List<DownloadLibrary>,
         val profiles: List<QualityProfileInfo>,
+        val canSearch: Boolean,
     )
 
     @Composable
     override fun model(props: VersionFormProps): VersionFormModel {
         val form = props.form
         val present = (form as? VersionForm.Change)?.version
+        val isNewMovie = form.kind == MediaKind.MOVIE && form is VersionForm.NewTitle
         val scope = rememberCoroutineScope()
         var options by remember { mutableStateOf<Options?>(null) }
         var hasFailed by remember { mutableStateOf(false) }
@@ -127,7 +146,7 @@ class VersionFormPresenter(
             hasFailed = false
             try {
                 val libraries = client.acquisitions.getLibraries().filter { it.mediaKind == form.kind }
-                options = Options(libraries, client.acquisitions.getQualityProfiles())
+                options = Options(libraries, client.acquisitions.getQualityProfiles(), canSearch = isNewMovie && client.canSearch())
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
@@ -138,9 +157,21 @@ class VersionFormPresenter(
         var profileId by remember { mutableStateOf(present?.qualityProfileId) }
         var rule by remember { mutableStateOf(MonitoringRule.ALL) }
         var name by remember { mutableStateOf(present?.label.orEmpty()) }
+        // Changing a version keeps it as it is, and another version is mostly wanted for the same reason as the first one.
+        var isMonitored by remember {
+            mutableStateOf(
+                isNewMovie || present?.isMonitored ?: (form as? VersionForm.NewVersion)
+                    ?.wanted
+                    ?.versions
+                    .orEmpty()
+                    .any { it.isMonitored },
+            )
+        }
+        var searchesNow by remember { mutableStateOf(isNewMovie) }
         var isSaving by remember { mutableStateOf(false) }
         var error by remember { mutableStateOf<String?>(null) }
 
+        val canSearch = options?.canSearch == true
         val libraries = options?.libraries.orEmpty()
         val profiles = options?.profiles.orEmpty()
         val library = libraries.find { it.id == libraryId } ?: libraries.firstOrNull()
@@ -164,10 +195,13 @@ class VersionFormPresenter(
                 folder = present?.folder?.takeIf { library.id == present.libraryId },
                 qualityProfileId = profile?.id,
                 label = if (hasName) label else present?.label,
+                isMonitored = isMonitored,
             )
             scope.startToFinish {
                 try {
-                    props.onSaved(client.save(form, version, rule))
+                    val saved = client.save(form, version, rule)
+                    if (canSearch && searchesNow) client.searchNow(saved, library.id)?.let(props.onNotSearched)
+                    props.onSaved(saved)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Throwable) {
@@ -185,6 +219,8 @@ class VersionFormPresenter(
             } else {
                 null
             },
+            monitor = if (form.kind == MediaKind.MOVIE) VersionSwitch(isMonitored) { isMonitored = it } else null,
+            searchNow = if (canSearch) VersionSwitch(searchesNow) { searchesNow = it } else null,
             name = name.takeIf { hasName },
             onNameChange = { name = it.take(WANTED_VERSION_LABEL_LENGTH_MAX) },
             nameExample = profile?.name.orEmpty(),
@@ -196,6 +232,37 @@ class VersionFormPresenter(
             onSave = ::save,
             onRetry = { loads += 1 },
         )
+    }
+
+    /** Without a site or client, nothing would come of it. When nobody knows, trying it tells. */
+    private suspend fun AnyStreamClient.canSearch(): Boolean =
+        try {
+            automation.get().run { hasProviders && hasClients }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            true
+        }
+
+    /**
+     * The movie is added in any case, so a search that doesn't start isn't an error.
+     *
+     * @return why it isn't searched, null when it is.
+     */
+    private suspend fun AnyStreamClient.searchNow(
+        saved: WantedTitleInfo,
+        libraryId: LibraryId,
+    ): String? {
+        val id = saved.versions.find { it.libraryId == libraryId }?.id ?: return SEARCH_FAILED
+        return try {
+            val answer = acquisitions.searchWanted(SearchWantedBody(listOf(WantedKey(id, saved.metadataId))))
+            answer.leftOut.firstOrNull()?.let { "Added, but not searched: ${it.text}" }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            // Its page offers it again.
+            SEARCH_FAILED
+        }
     }
 
     private suspend fun AnyStreamClient.save(
@@ -236,10 +303,12 @@ private fun List<QualityProfileInfo>.suggested(form: VersionForm): QualityProfil
     return default?.takeIf { it.id !in used } ?: find { it.id !in used } ?: default
 }
 
+internal fun WantedVersion.monitored(isMonitored: Boolean): WantedVersion =
+    WantedVersion(id, libraryId, directoryId, folder, qualityProfileId, label, isMonitored)
+
 /** Everything else stays as it is. */
 fun WantedTitleInfo.with(versions: List<WantedVersion>): UpdateWantedBody =
     UpdateWantedBody(
-        isMonitored = isMonitored,
         availability = availability,
         rule = rule,
         numbering = numbering,

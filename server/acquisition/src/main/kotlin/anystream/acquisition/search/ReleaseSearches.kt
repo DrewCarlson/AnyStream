@@ -18,9 +18,6 @@
 package anystream.acquisition.search
 
 import anystream.acquisition.AcquisitionException
-import anystream.acquisition.SecretStore
-import anystream.acquisition.download.DownloadClientException
-import anystream.acquisition.download.DownloadClientProblem
 import anystream.acquisition.download.toModel
 import anystream.acquisition.provider.ReleaseProviders
 import anystream.acquisition.tracking.AcquisitionQueue
@@ -28,16 +25,14 @@ import anystream.acquisition.tracking.AcquisitionTargets
 import anystream.acquisition.tracking.Requester
 import anystream.acquisition.tracking.noClient
 import anystream.db.MetadataDao
-import anystream.db.ReleaseSearchDao
 import anystream.db.WantedTitleDao
 import anystream.di.ServerScope
 import anystream.models.AcquisitionStart
+import anystream.models.ChosenBy
 import anystream.models.LibraryId
-import anystream.models.MetadataId
-import anystream.models.ProviderProblem
 import anystream.models.RefusalReason
 import anystream.models.ReleaseSearchId
-import anystream.models.ReleaseSearchRow
+import anystream.models.RequestPurpose
 import anystream.models.UserId
 import anystream.models.WantedVersionId
 import anystream.models.api.AcquisitionInfo
@@ -53,12 +48,10 @@ import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.slf4j.LoggerFactory
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
@@ -74,7 +67,7 @@ private const val MAX_SEARCHES = 20
 internal const val MAX_STORED_RESULTS = 50
 
 /** A title is also uncertain because of another one with the same name on the server, which the user may not be allowed to see. */
-private val FOREIGN_TITLES = setOf(
+internal val FOREIGN_TITLES = setOf(
     RefusalReason.OTHER_TITLE,
     RefusalReason.OTHER_YEAR,
     RefusalReason.UNCERTAIN_TITLE,
@@ -95,10 +88,9 @@ class ReleaseSearches(
     private val judges: ReleaseJudges,
     private val targets: AcquisitionTargets,
     private val queue: AcquisitionQueue,
-    private val searchDao: ReleaseSearchDao,
+    private val starter: ReleaseStarter,
     private val wantedDao: WantedTitleDao,
     private val metadataDao: MetadataDao,
-    private val secrets: SecretStore,
     private val scope: CoroutineScope,
     private val clock: Clock,
 ) {
@@ -243,8 +235,9 @@ class ReleaseSearches(
         val release = judges.load(target = null, requester.access).judge(result.locations)
         if (release.refusals.any { it.reason == RefusalReason.DANGEROUS_FILE }) throw refused()
         release.checkClient()
-        return load(release) { location, opened ->
-            val chosen = release.choose(location, opened.site, AcquisitionStart.UNLINKED, body.seeds, ignoresBlocking = true)
+        return providers.load(release, RequestPurpose.PERSON) { location, opened ->
+            val chosen =
+                release.choose(location, opened.site, AcquisitionStart.UNLINKED, ChosenBy.PERSON, body.seeds, ignoresBlocking = true)
             queue.addRelease(opened.source, chosen, target = null, requester)
         }
     }
@@ -252,128 +245,56 @@ class ReleaseSearches(
     private suspend fun downloadFor(
         target: AcquisitionTarget,
         search: Search,
-        result: SearchedRelease,
+        release: SearchedRelease,
         results: List<SearchedRelease>,
         body: DownloadReleaseBody,
         requester: Requester,
     ): AcquisitionInfo {
         val order = body.episodeOrder
         if (order != null) {
-            val choices = judges.load(target, requester.access).judge(result.locations).episodeChoices
+            val choices = judges.load(target, requester.access).judge(release.locations).episodeChoices
             if (choices.none { it.orderId == order }) throw refused()
         }
 
-        suspend fun decide(): Pair<ReleaseJudge, SearchedRelease> {
-            val judge = judges.load(target, requester.access, chosenOrder = order)
-            judge.compare(results.flatMap { it.locations })
-            return judge to judge.judge(result.locations)
-        }
+        val result = starter.start(
+            StartRequest(
+                release = release,
+                others = results.filter { it.key != release.key },
+                target = target,
+                chosenBy = ChosenBy.PERSON,
+                start = AcquisitionStart.SEARCH_RESULT,
+                userId = requester.userId,
+                storedSearchId = null,
+                searchedAt = search.startedAt,
+                access = requester.access,
+                seeds = body.seeds,
+                episodeOrder = order,
+                ignoresRefusals = body.ignoresRefusals,
+            ),
+        )
+        when (result) {
+            is StartResult.Started -> {
+                // For everything else from now on. Downloads keep the one that they were chosen with.
+                val titleId = result.download.metadataId
+                if (order != null && titleId != null) wantedDao.setConfirmedOrder(titleId, order)
+                return result.download
+            }
 
-        fun canDownload(release: SearchedRelease) = release.isAccepted || (body.ignoresRefusals && release.finalRefusals.isEmpty())
+            is StartResult.Refused -> {
+                result.release.checkClient()
+                val isLoading = result.release.refusals.any { it.reason == RefusalReason.ALREADY_DOWNLOADING }
+                throw if (isLoading) AcquisitionException(AcquisitionProblem.ALREADY_DOWNLOADING) else refused()
+            }
 
-        val (first, release) = decide()
-        release.checkClient()
-        if (!canDownload(release)) throw refused()
-        return load(release) { location, opened ->
-            judges.decide(checkNotNull(first.subject).found.title.id) {
-                // Loading takes a while, in which the same can have been chosen again.
-                val (judge, present) = decide()
-                if (!canDownload(present)) {
-                    val isLoading = present.refusals.any { it.reason == RefusalReason.ALREADY_DOWNLOADING }
-                    throw if (isLoading) AcquisitionException(AcquisitionProblem.ALREADY_DOWNLOADING) else refused()
-                }
-                val chosen = ChosenResult(present, location, opened, others = results.filter { it.key != present.key })
-                addRelease(judge, chosen, search, target, body, requester)
+            is StartResult.NotLoaded -> {
+                throw AcquisitionException(AcquisitionProblem.RELEASE_NOT_LOADED, result.problem)
+            }
+
+            // Only the server has any.
+            is StartResult.Obstacle -> {
+                throw refused()
             }
         }
-    }
-
-    private class ChosenResult(
-        val release: SearchedRelease,
-        val location: LocatedRelease,
-        val opened: OpenedRelease.Loaded,
-        /** The other results of the search. */
-        val others: List<SearchedRelease>,
-    )
-
-    private suspend fun addRelease(
-        judge: ReleaseJudge,
-        result: ChosenResult,
-        search: Search,
-        target: AcquisitionTarget,
-        body: DownloadReleaseBody,
-        requester: Requester,
-    ): AcquisitionInfo {
-        val subject = checkNotNull(judge.subject)
-        val release = result.release
-        val order = body.episodeOrder
-        val needed = subject.found.items.filter { it in release.broughtItems }
-        // The same results that a person sees below it.
-        val others = judge
-            .sort(result.others.map { judge.judge(it.locations) })
-            .filter { it.isAccepted && it.broughtItems.containsAll(needed) }
-        val version = targets.addVersion(subject.found, requester)
-        val row = ReleaseSearchRow(
-            id = ReleaseSearchId(ObjectId.next()),
-            metadataId = version.metadataId,
-            libraryId = version.libraryId,
-            versionId = version.id,
-            itemIds = needed,
-            keepsOthers = target.keepsOthers,
-            seeds = body.seeds,
-            userId = requester.userId,
-            searchedAt = search.startedAt,
-        )
-        val chosen = release.choose(
-            location = result.location,
-            site = result.opened.site,
-            start = if (release.isAccepted) AcquisitionStart.SEARCH_RESULT else AcquisitionStart.USER,
-            seeds = body.seeds,
-            searchId = row.id,
-            presentFiles = subject.findPresent(release.broughtItems),
-            episodeOrder = order,
-            ignoresBlocking = !release.isAccepted,
-        )
-        val items = subject.createTarget(release.broughtItems, row)
-        searchDao.save(row, others.toRows(row.id, secrets))
-        val added = try {
-            queue.addRelease(result.opened.source, chosen, items, requester)
-        } catch (e: Throwable) {
-            withContext(NonCancellable) { searchDao.delete(row.id) }
-            throw e
-        }
-        // For everything else from now on. Downloads keep the one that they were chosen with.
-        if (order != null) wantedDao.setConfirmedOrder(version.metadataId, order)
-        return added
-    }
-
-    /** From the first site that has it. The problem of the preferred one says the most when none of them does. */
-    private suspend fun load(
-        release: SearchedRelease,
-        add: suspend (LocatedRelease, OpenedRelease.Loaded) -> AcquisitionInfo,
-    ): AcquisitionInfo {
-        var problem: ProviderProblem? = null
-        for (location in release.locations) {
-            when (val opened = providers.open(location)) {
-                is OpenedRelease.Failed -> {
-                    problem = problem ?: opened.problem
-                }
-
-                is OpenedRelease.Loaded -> {
-                    try {
-                        return add(location, opened)
-                    } catch (e: AcquisitionException) {
-                        // The site gave something else.
-                        if (e.problem != AcquisitionProblem.RELEASE_NOT_LOADED) throw e
-                        problem = problem ?: e.providerProblem
-                    } catch (e: DownloadClientException) {
-                        if (e.problem != DownloadClientProblem.INVALID_SOURCE) throw e
-                        problem = problem ?: ProviderProblem.UNEXPECTED_ANSWER
-                    }
-                }
-            }
-        }
-        throw AcquisitionException(AcquisitionProblem.RELEASE_NOT_LOADED, problem ?: ProviderProblem.NOT_FOUND)
     }
 
     /** Before anything is loaded, which can count for a limit of the site. */
@@ -413,16 +334,3 @@ private fun AcquisitionTarget.within(
     libraryId: LibraryId?,
     versionId: WantedVersionId?,
 ): AcquisitionTarget = AcquisitionTarget(metadataId, episodeIds, libraryId, versionId, keepsOthers)
-
-/** @param items what the release brings. */
-private fun SearchedTitle.createTarget(
-    items: Set<MetadataId>,
-    search: ReleaseSearchRow,
-): AcquisitionTarget =
-    AcquisitionTarget(
-        metadataId = search.metadataId,
-        episodeIds = items,
-        libraryId = search.libraryId,
-        versionId = search.versionId,
-        keepsOthers = keepsOthers,
-    )

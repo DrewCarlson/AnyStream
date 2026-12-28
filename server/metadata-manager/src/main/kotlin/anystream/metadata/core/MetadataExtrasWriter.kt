@@ -17,6 +17,7 @@
  */
 package anystream.metadata.core
 
+import anystream.db.replaceReleaseDates
 import anystream.db.replaceTitleSearch
 import anystream.db.tables.records.MetadataCompanyRecord
 import anystream.db.tables.records.MetadataGenreRecord
@@ -37,10 +38,12 @@ import anystream.metadata.core.api.ProviderRecord
 import anystream.metadata.nfo.NfoTitle
 import anystream.models.CollectionId
 import anystream.models.MetadataId
+import anystream.models.ReleaseDateType
 import anystream.models.RemoteId
 import anystream.models.TagId
 import anystream.models.TagType
 import anystream.models.TitleAliasRow
+import anystream.models.TitleReleaseDateRow
 import anystream.models.TitleSearchInfoRow
 import anystream.models.api.MediaField
 import anystream.util.ObjectId
@@ -48,10 +51,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import org.jooq.DSLContext
 import org.jooq.Field
 import org.jooq.impl.DSL
 import kotlin.math.round
+import kotlin.time.Instant
 
 private val YOUTUBE_ID = Regex("[A-Za-z0-9_-]{11}")
 private val RATING_SOURCE = Regex("[a-z0-9]{1,32}")
@@ -82,6 +89,15 @@ private fun List<ProviderAlias>.toRows(
     map { TitleAliasRow(metadataId, it.title.trim(), it.language?.ifBlank { null }) }
         .filter { it.title.isNotEmpty() && it.title != title && it.title != originalTitle }
 
+/** The last day of its year when that is all that is known, as the movie surely exists by then. */
+internal fun ProviderRecord.Movie.toDateRows(metadataId: MetadataId): List<TitleReleaseDateRow> =
+    releaseDates
+        .map { TitleReleaseDateRow(metadataId, it.type, it.country?.uppercase().orEmpty(), it.date) }
+        .ifEmpty {
+            val date = releaseDate?.toLocalDateTime(TimeZone.UTC)?.date ?: year?.let { LocalDate(it, 12, 31) }
+            listOfNotNull(date?.let { TitleReleaseDateRow(metadataId, ReleaseDateType.OTHER, "", it) })
+        }
+
 /** Writes what the details of a movie or show contain next to its main fields and credits. */
 internal class MetadataExtrasWriter(
     private val db: DSLContext,
@@ -90,7 +106,9 @@ internal class MetadataExtrasWriter(
     suspend fun replace(
         metadataId: MetadataId,
         record: ProviderRecord.Movie,
+        dates: List<TitleReleaseDateRow>,
         locked: Set<MediaField>,
+        now: Instant,
     ) {
         val originalTitle = record.originalTitle?.ifBlank { null }
         val sortTitle = record.sortTitle?.ifBlank { null }
@@ -117,7 +135,8 @@ internal class MetadataExtrasWriter(
             tx.replaceRatings(metadataId, record.ratings)
             tx.replaceRecommendations(metadataId, record.recommendations)
             tx.replaceCollection(record.remoteId, record.collection)
-            val info = TitleSearchInfoRow(metadataId, record.imdbId, originalLanguage = record.originalLanguage)
+            tx.replaceReleaseDates(metadataId, dates)
+            val info = TitleSearchInfoRow(metadataId, record.imdbId, originalLanguage = record.originalLanguage, datesLoadedAt = now)
             tx.replaceTitleSearch(info, record.aliases.toRows(metadataId, record.title, record.originalTitle))
         }
     }

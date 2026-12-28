@@ -28,10 +28,12 @@ import anystream.metadata.core.api.ProviderOrders
 import anystream.metadata.core.api.ProviderQuery
 import anystream.metadata.core.api.ProviderRating
 import anystream.metadata.core.api.ProviderRecord
+import anystream.metadata.core.api.ProviderReleaseDate
 import anystream.metadata.core.api.QueriedEpisode
 import anystream.metadata.testing.WireFixtures
 import anystream.models.ImageType
 import anystream.models.MediaKind
+import anystream.models.ReleaseDateType
 import anystream.models.RemoteId
 import anystream.models.api.EpisodeOrderKind
 import anystream.models.api.EpisodeOrderSource
@@ -49,6 +51,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.fullPath
 import io.ktor.http.headersOf
+import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -453,7 +456,7 @@ class WireMetadataProviderTest :
             movie.recommendations.first() shouldBe RemoteId.parseOrThrow("wire:movie:579047")
         }
 
-        suspend fun releaseDate(vararg dates: Pair<String, String?>): Instant? =
+        suspend fun movieWith(vararg dates: Pair<String, String?>): ProviderRecord.Movie =
             providerWithFixture("movie-memento") { json ->
                 val none = listOf("premiere", "theatricalRelease", "digitalRelease", "physicalRelease").associateWith { JsonNull }
                 json + none + dates.associate { (name, value) -> name to (value?.let(Json::parseToJsonElement) ?: JsonNull) }
@@ -461,7 +464,27 @@ class WireMetadataProviderTest :
                 .shouldBeInstanceOf<WorkerOutcome.Success<ProviderRecord>>()
                 .value
                 .shouldBeInstanceOf<ProviderRecord.Movie>()
-                .releaseDate
+
+        suspend fun releaseDate(vararg dates: Pair<String, String?>): Instant? = movieWith(*dates).releaseDate
+
+        test("a movie has all its dates, without a country") {
+            movieWith(
+                "year" to "2026",
+                "premiere" to "\"2026-01-20T00:00:00Z\"",
+                "theatricalRelease" to "\"2026-03-01T00:00:00Z\"",
+                "digitalRelease" to "\"2026-06-01T00:00:00Z\"",
+            ).releaseDates shouldBe listOf(
+                ProviderReleaseDate(ReleaseDateType.PREMIERE, LocalDate(2026, 1, 20)),
+                ProviderReleaseDate(ReleaseDateType.CINEMA, LocalDate(2026, 3, 1)),
+                ProviderReleaseDate(ReleaseDateType.DIGITAL, LocalDate(2026, 6, 1)),
+            )
+            movieWith("year" to "2026").releaseDates shouldBe emptyList()
+        }
+
+        test("an old movie that comes back into cinemas isn't a new one") {
+            movieWith("year" to "1926", "theatricalRelease" to "\"2026-11-14T00:00:00Z\"").releaseDates shouldBe
+                listOf(ProviderReleaseDate(ReleaseDateType.OTHER, LocalDate(1926, 12, 31)))
+        }
 
         test("a movie was released on its earliest date") {
             // Metropolis, as the provider returns it.

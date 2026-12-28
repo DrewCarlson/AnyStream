@@ -227,11 +227,14 @@ internal class FakeLibraryFiles(
     private val recycledFileDao = RecycledFileDao(db)
     var isConnected = true
 
+    /** Files on another disk that is away. */
+    val disconnected = mutableSetOf<Path>()
+
     /** What becomes of a new file. */
     var analyzedState = LifecycleState.READY
     val held = mutableSetOf<Path>()
 
-    override suspend fun isConnected(path: Path): Boolean = isConnected
+    override suspend fun isConnected(path: Path): Boolean = isConnected && path !in disconnected
 
     override fun hold(path: Path): AutoCloseable {
         held.add(path)

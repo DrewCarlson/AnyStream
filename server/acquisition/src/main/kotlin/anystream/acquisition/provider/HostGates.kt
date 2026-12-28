@@ -18,6 +18,9 @@
 package anystream.acquisition.provider
 
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
@@ -25,12 +28,19 @@ import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Instant
 
-/** Lets one request at a time through to each host, with some time between them. */
+/**
+ * Lets one request at a time through to each host, with some time between them. Requests in the background wait for all that
+ * somebody waits for. One of them that takes long doesn't hold up a person either, so there can be two at the same time.
+ */
 internal class HostGates(
     private val clock: Clock,
 ) {
     private class Gate {
-        val mutex = Mutex()
+        val people = Mutex()
+        val background = Mutex()
+
+        /** How many requests of people are waiting or running. */
+        val urgentCount = MutableStateFlow(0)
         var lastRequestAt: Instant? = null
     }
 
@@ -40,18 +50,58 @@ internal class HostGates(
     suspend fun <T> pass(
         host: String,
         spacing: Duration,
+        isInBackground: Boolean = false,
         check: suspend () -> Unit = {},
         request: suspend () -> T,
     ): T {
         val gate = gates.computeIfAbsent(host) { Gate() }
-        return gate.mutex.withLock {
-            check()
-            gate.lastRequestAt?.let { delay((it + spacing - clock.now()).coerceIn(Duration.ZERO, spacing)) }
-            try {
-                request()
-            } finally {
-                gate.lastRequestAt = clock.now()
+        if (isInBackground) {
+            return gate.background.withLock {
+                gate.waitForPeople(spacing, check)
+                gate.finish(request)
             }
         }
+        gate.urgentCount.update { it + 1 }
+        return try {
+            gate.people.withLock {
+                check()
+                delay(gate.findDelay(spacing))
+                synchronized(gate) { gate.lastRequestAt = clock.now() }
+                gate.finish(request)
+            }
+        } finally {
+            gate.urgentCount.update { it - 1 }
+        }
     }
+
+    private suspend fun Gate.waitForPeople(
+        spacing: Duration,
+        check: suspend () -> Unit,
+    ) {
+        do {
+            urgentCount.first { it == 0 }
+            check()
+            delay(findDelay(spacing))
+        } while (!startInBackground())
+    }
+
+    /** False when a person has come meanwhile. */
+    private fun Gate.startInBackground(): Boolean =
+        synchronized(this) {
+            val isFree = urgentCount.value == 0
+            if (isFree) lastRequestAt = clock.now()
+            isFree
+        }
+
+    private fun Gate.findDelay(spacing: Duration): Duration {
+        val last = synchronized(this) { lastRequestAt } ?: return Duration.ZERO
+        return (last + spacing - clock.now()).coerceIn(Duration.ZERO, spacing)
+    }
+
+    private suspend fun <T> Gate.finish(request: suspend () -> T): T =
+        try {
+            request()
+        } finally {
+            synchronized(this) { lastRequestAt = clock.now() }
+        }
 }

@@ -23,6 +23,7 @@ import anystream.acquisition.importing.AcquisitionFiles
 import anystream.acquisition.importing.AcquisitionHistory
 import anystream.acquisition.tracking.AcquisitionQueue
 import anystream.acquisition.tracking.Requester
+import anystream.acquisition.wanted.WantedItems
 import anystream.db.UserAccessDao
 import anystream.di.ServerScope
 import anystream.models.AcquisitionId
@@ -76,6 +77,7 @@ class AcquisitionRoutes(
     private val files: AcquisitionFiles,
     private val history: AcquisitionHistory,
     private val downloads: ClientDownloads,
+    private val wantedItems: WantedItems,
     private val userAccessDao: UserAccessDao,
 ) : RoutingController {
     override fun init(parent: Route) {
@@ -88,7 +90,10 @@ class AcquisitionRoutes(
                     get("/history") { getHistory() }
                     get("/recycled") { answerAcquisition { history.findRecycled(access()) } }
                     post("/recycled/{id}/restore") {
-                        change { history.restore(RecycledFileId(call.parameters.getOrFail("id")), requester()) }
+                        change {
+                            val titleId = history.restore(RecycledFileId(call.parameters.getOrFail("id")), requester())
+                            wantedItems.refresh(listOf(titleId))
+                        }
                     }
                     route("/{id}") {
                         get { getDetails() }

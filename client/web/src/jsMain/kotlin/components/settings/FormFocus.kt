@@ -28,6 +28,9 @@ internal const val ROW_ID = "data-row"
 
 private const val CONTROLS = "input:not([type=hidden]):not(:disabled), select:not(:disabled), textarea:not(:disabled)"
 
+/** For a field that gets the focus although others are above it, as they are filled in already. */
+internal const val FIRST_CONTROL = "data-first-control"
+
 internal fun HTMLElement.focusInPlace() {
     asDynamic().focus(unsafeJso<dynamic> { this.preventScroll = true })
 }
@@ -42,6 +45,7 @@ internal fun Element.findWith(
 
 /** The first control, or what is chosen when that is an option. Null when there is only something to read. */
 private fun Element.findFirstControl(): HTMLElement? {
+    findAll("[$FIRST_CONTROL]").firstOrNull()?.let { return it }
     val first = findAll(CONTROLS).firstOrNull() ?: return null
     if (first.getAttribute("type") != "radio") return first
     val name = first.getAttribute("name")

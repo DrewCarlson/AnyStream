@@ -18,6 +18,9 @@
 package anystream.service.acquisition
 
 import anystream.acquisition.AcquisitionStates
+import anystream.acquisition.automation.AutomationState
+import anystream.acquisition.wanted.WantedDownloads
+import anystream.acquisition.wanted.WantedItems
 import anystream.di.ServerScope
 import anystream.library.observability.NotificationBus
 import anystream.models.api.Notification
@@ -27,23 +30,32 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.seconds
 
 private val MIN_INTERVAL = 1.seconds
 
-/** Tells the clients that a download has changed, at most once per second. They load the queue again then. */
+/**
+ * Tells the clients that a download, a wanted movie or the automatic downloads have changed, at most once per second. They load
+ * what they show again then.
+ */
 @SingleIn(ServerScope::class)
 @Inject
 class AcquisitionNotifier(
     states: AcquisitionStates,
+    wantedItems: WantedItems,
+    wantedDownloads: WantedDownloads,
+    automation: AutomationState,
     bus: NotificationBus,
     scope: CoroutineScope,
 ) {
     init {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             // What changes in the meantime becomes one more notification.
-            states.changes.conflate().collect {
+            val changes = merge(states.changes, wantedItems.changes, wantedDownloads.changes, automation.changes).map { }
+            changes.conflate().collect {
                 bus.emit(Notification.AcquisitionsChanged)
                 delay(MIN_INTERVAL)
             }

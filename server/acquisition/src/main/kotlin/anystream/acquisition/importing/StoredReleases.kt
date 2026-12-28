@@ -21,6 +21,7 @@ import anystream.acquisition.decision.toText
 import anystream.acquisition.release.ReleaseName
 import anystream.json
 import anystream.models.MediaLinkReleaseRow
+import anystream.models.WantedVersionId
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -36,6 +37,12 @@ internal fun findRecycledRelease(text: String?): ReleaseName? {
 internal fun findRecycledTitle(text: String?): String? {
     val title = text?.let(::readObject)?.get(MediaLinkReleaseRow::releaseTitle.name) as? JsonPrimitive
     return title?.takeIf { it.isString }?.content
+}
+
+/** The wanted version that the file belonged to. It doesn't have to exist anymore. */
+internal fun findRecycledVersion(text: String?): WantedVersionId? {
+    val id = text?.let(::readObject)?.get(MediaLinkReleaseRow::versionId.name) as? JsonPrimitive
+    return id?.takeIf { it.isString }?.let { WantedVersionId(it.content) }
 }
 
 /** Like it's shown to users, for example `WEB-DL 1080p`. */

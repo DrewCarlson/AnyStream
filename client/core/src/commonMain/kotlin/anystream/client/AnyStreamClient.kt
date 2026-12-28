@@ -23,6 +23,7 @@ import anystream.client.api.ActivityStatus
 import anystream.client.api.AdminApiClient
 import anystream.client.api.AnyStreamApiCore
 import anystream.client.api.AudiobooksApiClient
+import anystream.client.api.AutomationApiClient
 import anystream.client.api.BookApiClient
 import anystream.client.api.BulkApiClient
 import anystream.client.api.CinemaApiClient
@@ -44,6 +45,7 @@ import anystream.client.api.PlaylistsApiClient
 import anystream.client.api.PodcastsApiClient
 import anystream.client.api.PreparedVersionsApiClient
 import anystream.client.api.ProblemsApiClient
+import anystream.client.api.ProgramImportsApiClient
 import anystream.client.api.ReleaseProvidersApiClient
 import anystream.client.api.SceneApiClient
 import anystream.client.api.ScrobblingApiClient
@@ -103,6 +105,8 @@ class AnyStreamClient(
     val serverDownloads = ServerDownloadsApiClient(core = core)
     val releaseProviders = ReleaseProvidersApiClient(core = core)
     val acquisitions = AcquisitionsApiClient(core = core, notifications = notifications.notifications)
+    val automation = AutomationApiClient(core = core)
+    val programImports = ProgramImportsApiClient(core = core)
     val images = ImagesApiClient(core = core)
     val themes = ThemeApiClient(core = core)
     val scenes = SceneApiClient(core = core)

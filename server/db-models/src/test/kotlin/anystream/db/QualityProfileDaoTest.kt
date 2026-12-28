@@ -54,7 +54,7 @@ class QualityProfileDaoTest :
             val movie = TestLibrary(db).addMovie("title", hasFile = false)
             val profile = dao.findAll().last()
             db.execute(
-                "INSERT INTO wanted_title (metadata_id, is_monitored, added_at) VALUES (?, TRUE, ?)",
+                "INSERT INTO wanted_title (metadata_id, added_at) VALUES (?, ?)",
                 movie.value,
                 "2026-12-27T10:00:00Z",
             )

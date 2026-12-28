@@ -1,0 +1,268 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.acquisition.search
+
+import anystream.acquisition.AcquisitionException
+import anystream.acquisition.SecretStore
+import anystream.acquisition.automation.AutomationGate
+import anystream.acquisition.provider.ReleaseProviders
+import anystream.acquisition.tracking.AcquisitionQueue
+import anystream.acquisition.tracking.AcquisitionTargets
+import anystream.acquisition.tracking.Requester
+import anystream.db.ReleaseSearchDao
+import anystream.db.StoredReleaseDao
+import anystream.db.WantedItemDao
+import anystream.di.ServerScope
+import anystream.models.AcquisitionId
+import anystream.models.AcquisitionStart
+import anystream.models.ChosenBy
+import anystream.models.ContentAccess
+import anystream.models.MetadataId
+import anystream.models.ProviderProblem
+import anystream.models.Refusal
+import anystream.models.RefusalReason
+import anystream.models.ReleaseSearchId
+import anystream.models.ReleaseSearchResultRow
+import anystream.models.ReleaseSearchRow
+import anystream.models.StartObstacle
+import anystream.models.StoredSearchPurpose
+import anystream.models.UserId
+import anystream.models.api.AcquisitionInfo
+import anystream.models.api.AcquisitionProblem
+import anystream.models.api.AcquisitionTarget
+import anystream.util.ObjectId
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlin.time.Instant
+
+/** A release that should be downloaded for a title. */
+class StartRequest(
+    val release: SearchedRelease,
+    /** Those that can take its place, the best one first. */
+    val others: List<SearchedRelease>,
+    val target: AcquisitionTarget,
+    val chosenBy: ChosenBy,
+    val start: AcquisitionStart,
+    /** Null for the server. */
+    val userId: UserId?,
+    /** The suggestion or the waiting releases that it's from. */
+    val storedSearchId: ReleaseSearchId?,
+    val searchedAt: Instant,
+    /** What the person can see who wants it. */
+    val access: ContentAccess = ContentAccess.All,
+    /** Null for what is set for the client. */
+    val seeds: Boolean? = null,
+    /** The order that a person has just chosen for its episodes. */
+    val episodeOrder: String? = null,
+    /** Whether a person wants it against the advice of the server. */
+    val ignoresRefusals: Boolean = false,
+)
+
+sealed interface StartResult {
+    class Started(
+        val download: AcquisitionInfo,
+    ) : StartResult {
+        val id: AcquisitionId get() = download.id
+    }
+
+    class Refused(
+        /** With what speaks against it by now. */
+        val release: SearchedRelease,
+    ) : StartResult
+
+    /** No site gave it. */
+    class NotLoaded(
+        val problem: ProviderProblem,
+    ) : StartResult
+
+    /** The server isn't allowed to start it by itself. */
+    class Obstacle(
+        val obstacle: StartObstacle,
+    ) : StartResult
+}
+
+/** Loads a release from its site and adds its download, after everything was checked again. */
+@SingleIn(ServerScope::class)
+@Inject
+class ReleaseStarter(
+    private val providers: ReleaseProviders,
+    private val judges: ReleaseJudges,
+    private val targets: AcquisitionTargets,
+    private val queue: AcquisitionQueue,
+    private val searchDao: ReleaseSearchDao,
+    private val storedDao: StoredReleaseDao,
+    private val itemDao: WantedItemDao,
+    private val gate: AutomationGate,
+    private val secrets: SecretStore,
+) {
+    /**
+     * Must not be called inside of [ReleaseJudges.decide].
+     *
+     * Throws an [AcquisitionException] when the title or its library is gone, and an
+     * [anystream.acquisition.download.DownloadClientException] when the client can't be used. What was stored for the title is still
+     * there then.
+     */
+    suspend fun start(request: StartRequest): StartResult {
+        // Before anything is loaded, which can count for a limit of the site.
+        val (judge, release) = judge(request)
+        if (!request.allows(release)) return StartResult.Refused(release)
+        val subject = checkNotNull(judge.subject)
+        findObstacle(request, subject)?.let { return StartResult.Obstacle(it) }
+        return try {
+            providers.load(release, findPurpose(request.chosenBy, request.start)) { location, opened ->
+                judges.decide(subject.found.title.id) { decide(request, location, opened) }
+            }
+        } catch (e: AcquisitionException) {
+            when (e.problem) {
+                AcquisitionProblem.RELEASE_NOT_LOADED -> StartResult.NotLoaded(e.providerProblem ?: ProviderProblem.NOT_FOUND)
+                AcquisitionProblem.ALREADY_DOWNLOADING -> StartResult.Refused(release.refusedFor(RefusalReason.ALREADY_DOWNLOADING))
+                AcquisitionProblem.RELEASE_REFUSED -> StartResult.Refused(release.refusedFor(RefusalReason.BLOCKED))
+                else -> throw e
+            }
+        }
+    }
+
+    private suspend fun judge(request: StartRequest): Pair<ReleaseJudge, SearchedRelease> {
+        val judge = judges.load(request.target, request.access, request.chosenBy, request.episodeOrder)
+        judge.compare((request.others + request.release).flatMap { it.locations })
+        return judge to judge.judge(request.release.locations)
+    }
+
+    private fun StartRequest.allows(release: SearchedRelease): Boolean =
+        release.isAccepted || (ignoresRefusals && chosenBy == ChosenBy.PERSON && release.finalRefusals.isEmpty())
+
+    private suspend fun findObstacle(
+        request: StartRequest,
+        subject: SearchedTitle,
+    ): StartObstacle? {
+        if (request.chosenBy != ChosenBy.SERVER) return null
+        val version = subject.found.version ?: return StartObstacle.NOT_MONITORED
+        return gate.findObstacle(version, itemDao.find(version.id, subject.found.items.first()))
+    }
+
+    /** Loading takes a while, in which the same can have been chosen again, or everything was turned off. */
+    private suspend fun decide(
+        request: StartRequest,
+        location: LocatedRelease,
+        opened: OpenedRelease.Loaded,
+    ): StartResult {
+        val (judge, release) = judge(request)
+        if (!request.allows(release)) return StartResult.Refused(release)
+        val subject = checkNotNull(judge.subject)
+        findObstacle(request, subject)?.let { return StartResult.Obstacle(it) }
+        return StartResult.Started(add(request, judge, subject, release, location, opened))
+    }
+
+    private suspend fun add(
+        request: StartRequest,
+        judge: ReleaseJudge,
+        subject: SearchedTitle,
+        release: SearchedRelease,
+        location: LocatedRelease,
+        opened: OpenedRelease.Loaded,
+    ): AcquisitionInfo {
+        val needed = subject.found.items.filter { it in release.broughtItems }
+        // The same results that a person sees below it. By the time that one of them is needed, the server can have waited enough.
+        val others = judge
+            .sort(request.others.filter { it.key != release.key }.map { judge.judge(it.locations) })
+            .filter { if (request.chosenBy == ChosenBy.PERSON) it.isAccepted else it.isGood }
+            .filter { it.broughtItems.containsAll(needed) }
+        val requester = Requester(request.userId, request.access)
+        val version = targets.addVersion(subject.found, requester)
+        val stored = request.storedSearchId?.let { searchDao.find(it) }
+        val storedResults = stored?.let { searchDao.findResults(it.id) }.orEmpty()
+        val search = ReleaseSearchRow(
+            id = ReleaseSearchId(ObjectId.next()),
+            metadataId = version.metadataId,
+            libraryId = version.libraryId,
+            versionId = version.id,
+            itemIds = needed,
+            keepsOthers = request.target.keepsOthers,
+            seeds = request.seeds,
+            userId = request.userId,
+            searchedAt = request.searchedAt,
+            purpose = StoredSearchPurpose.USED,
+            chosenBy = request.chosenBy,
+            foundAt = stored?.foundAt ?: request.searchedAt,
+        )
+        val chosen = release.choose(
+            location = location,
+            site = opened.site,
+            // Only a person can have one that something speaks against.
+            start = if (release.isAccepted) request.start else AcquisitionStart.USER,
+            chosenBy = request.chosenBy,
+            seeds = request.seeds,
+            searchId = search.id,
+            presentFiles = subject.findPresent(release.broughtItems),
+            episodeOrder = request.episodeOrder,
+            ignoresBlocking = !release.isAccepted,
+        )
+        // From here on it isn't started again from what was stored, also when the server stops before the download is added.
+        searchDao.save(search, others.toRows(search.id, secrets), replaced = stored?.id)
+        return try {
+            queue.addRelease(opened.source, chosen, subject.createTarget(release.broughtItems, search), requester)
+        } catch (e: Throwable) {
+            withContext(NonCancellable) { undo(search, stored, storedResults) }
+            throw e
+        }
+    }
+
+    /** Unless the download was added after all. */
+    private suspend fun undo(
+        search: ReleaseSearchRow,
+        stored: ReleaseSearchRow?,
+        storedResults: List<ReleaseSearchResultRow>,
+    ) {
+        if (searchDao.countDownloads(search.id) > 0) return
+        searchDao.delete(search.id)
+        val item = stored?.itemIds?.firstOrNull()?.let { itemDao.find(stored.versionId, it) } ?: return
+        // Something newer can have been stored since.
+        if (item.storedSearchId == null) storedDao.save(item, stored, storedResults)
+    }
+}
+
+private fun SearchedRelease.refusedFor(reason: RefusalReason): SearchedRelease =
+    if (refusals.any { it.reason == reason }) {
+        this
+    } else {
+        SearchedRelease(
+            key,
+            locations,
+            name,
+            refusals + Refusal(reason),
+            decision,
+            episodeChoices,
+            broughtItems,
+            replacesFiles,
+        )
+    }
+
+/** @param items what the release brings. */
+private fun SearchedTitle.createTarget(
+    items: Set<MetadataId>,
+    search: ReleaseSearchRow,
+): AcquisitionTarget =
+    AcquisitionTarget(
+        metadataId = search.metadataId,
+        episodeIds = items,
+        libraryId = search.libraryId,
+        versionId = search.versionId,
+        keepsOthers = keepsOthers,
+    )

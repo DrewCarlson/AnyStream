@@ -37,6 +37,7 @@ import anystream.db.AcquisitionEntry
 import anystream.db.BlockedReleaseDao
 import anystream.db.LibraryImportDao
 import anystream.db.ReleaseBlocking
+import anystream.db.WantedItemDao
 import anystream.di.ServerScope
 import anystream.models.AcquisitionEventKind
 import anystream.models.AcquisitionId
@@ -46,13 +47,16 @@ import anystream.models.AcquisitionRemoval
 import anystream.models.AcquisitionRow
 import anystream.models.AcquisitionStart
 import anystream.models.AcquisitionState
+import anystream.models.ChosenBy
 import anystream.models.ContentAccess
 import anystream.models.DownloadClientId
 import anystream.models.DownloadProtocol
 import anystream.models.MetadataId
 import anystream.models.OtherReleaseState
 import anystream.models.ProviderProblem
+import anystream.models.SuggestReason
 import anystream.models.UserId
+import anystream.models.WantedFileState
 import anystream.models.api.AcquisitionInfo
 import anystream.models.api.AcquisitionProblem
 import anystream.models.api.AcquisitionTarget
@@ -106,6 +110,7 @@ class AcquisitionQueue(
     private val contents: DownloadContents,
     private val secrets: SecretStore,
     private val blockedDao: BlockedReleaseDao,
+    private val itemDao: WantedItemDao,
     private val clock: Clock,
 ) {
     private val parser = ReleaseParser(clock)
@@ -274,6 +279,7 @@ class AcquisitionQueue(
             start = if (found == null) AcquisitionStart.UNLINKED else release.start,
             requester = requester,
         ).copy(
+            chosenBy = release.chosenBy,
             infoHash = hashes.firstOrNull(),
             seeds = release.seeds.takeIf { isTorrent },
             searchId = release.searchId.takeIf { found != null },
@@ -341,6 +347,7 @@ class AcquisitionQueue(
             needsBothGoals = false,
             isStopped = false,
             createdAt = clock.now(),
+            chosenBy = ChosenBy.PERSON,
         )
 
     private suspend fun store(
@@ -451,6 +458,7 @@ class AcquisitionQueue(
                 keepsOthers = linked.keepsOthers,
                 episodeOrder = linked.episodeOrder,
                 startedBy = AcquisitionStart.ASSIGNED,
+                chosenBy = ChosenBy.PERSON,
                 userId = requester.userId,
                 completedAt = null,
             )
@@ -521,7 +529,18 @@ class AcquisitionQueue(
             // One that isn't seeded is stopped again.
             it.copy(sendCount = if (next == AcquisitionState.SENDING) 0 else it.sendCount, isStopped = it.isStopped && !isStarted)
         } ?: throw AcquisitionException(AcquisitionProblem.NOT_POSSIBLE_NOW)
+        if (acquisition.reason == AcquisitionReason.FILE_DELETED) allowDeleted(acquisition)
         if (next == AcquisitionState.IMPORTING) importer.request(id, replacesFile) else tracker.wake()
+    }
+
+    /** The person wants the movie although its file was deleted. */
+    private suspend fun allowDeleted(acquisition: AcquisitionRow) {
+        val versionId = acquisition.versionId ?: return
+        dao.findItems(acquisition.id).forEach { item ->
+            itemDao.update(versionId, item.metadataId) {
+                if (it.fileState == WantedFileState.GONE) it.copy(fileState = WantedFileState.NONE) else it
+            }
+        }
     }
 
     /**
@@ -585,6 +604,8 @@ class AcquisitionQueue(
             else -> AcquisitionState.CANCELLED
         }
         val isEnded = acquisition.state.isFinal
+        // Stored before, so that nothing takes its place when the server stops in between.
+        if (next == AcquisitionState.CANCELLED && !isEnded) suggestOnly(acquisition)
         return states.move(
             id = acquisition.id,
             from = acquisition.state,
@@ -596,6 +617,23 @@ class AcquisitionQueue(
             blocking = if (isBlocked) ReleaseBlocking(expiresAt = null) else null,
             userId = requester.userId,
         ) { it.copy(keptReason = null, gaveUpAt = null) } != null
+    }
+
+    /** Whoever cancels a download doesn't want the server to start the next one, unless something else is still loading. */
+    private suspend fun suggestOnly(acquisition: AcquisitionRow) {
+        val versionId = acquisition.versionId ?: return
+        val items = dao.findItems(acquisition.id)
+        val loading = dao
+            .findOpenByTitles(items.map { it.metadataId })
+            .filter { (other) ->
+                other.id != acquisition.id && other.versionId == versionId && other.importedAt == null &&
+                    !other.isSuperseded
+            }.flatMap { it.items }
+            .map { it.metadataId }
+            .toSet()
+        items.filter { it.metadataId !in loading }.forEach { item ->
+            itemDao.update(versionId, item.metadataId) { it.copy(suggestsBecause = SuggestReason.CANCELLED) }
+        }
     }
 
     private suspend fun findRow(

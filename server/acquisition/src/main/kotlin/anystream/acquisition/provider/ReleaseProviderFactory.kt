@@ -17,6 +17,7 @@
  */
 package anystream.acquisition.provider
 
+import anystream.acquisition.automation.ClockCheck
 import anystream.models.DownloadProtocol
 import anystream.models.ReleaseProviderId
 import io.ktor.client.engine.HttpClientEngine
@@ -97,8 +98,9 @@ class BuiltInReleaseProviders(
     engine: HttpClientEngine,
     private val files: ReleaseFileLoader,
     private val hosts: HostCheck,
+    private val clock: ClockCheck,
 ) : ReleaseProviderFactory {
-    private val http = createSiteClient(engine) { descriptions.map { it.addresses } }
+    private val http = createSiteClient(engine, clock::report) { descriptions.map { it.addresses } }
 
     override val descriptions: List<ReleaseProviderDescription> by lazy {
         SITES.map { site ->
@@ -154,7 +156,8 @@ private fun findAbilities(
         categories = ReleaseCategory.entries.filter { it.toLibrary() in capabilities.categories }.toSet()
         hasAllCategories = Category.ALL in capabilities.categories
         hasTextSearch = SearchParam.QUERY in parameters
-        hasLatest = capabilities.hasLatest
+        latestCategories = ReleaseCategory.entries.filter { it.toLibrary() in capabilities.latestCategories }.toSet()
+        hasLatestPages = capabilities.hasLatestPages
         hasPages = capabilities.hasSearchPages
         findsImdbIds = site.hasImdbIds
         findsTmdbIds = SearchParam.TMDB_ID in parameters

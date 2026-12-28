@@ -19,8 +19,11 @@ package anystream.acquisition.tracking
 
 import anystream.acquisition.AcquisitionStates
 import anystream.acquisition.SecretStore
+import anystream.acquisition.decision.LibraryState
 import anystream.acquisition.decision.SeedingGoal
 import anystream.acquisition.decision.SeedingMinimum
+import anystream.acquisition.decision.SpaceCheck
+import anystream.acquisition.decision.USENET_SPACE_FACTOR
 import anystream.acquisition.decision.findSeedingGoal
 import anystream.acquisition.decision.seedingTargetOf
 import anystream.acquisition.download.AlreadyAddedException
@@ -45,6 +48,7 @@ import anystream.acquisition.release.ReleaseParser
 import anystream.db.AcquisitionDao
 import anystream.db.AcquisitionProgress
 import anystream.db.ReleaseBlocking
+import anystream.db.WantedTitleDao
 import anystream.di.ServerScope
 import anystream.models.AcquisitionEventKind
 import anystream.models.AcquisitionId
@@ -56,6 +60,7 @@ import anystream.models.AcquisitionRow
 import anystream.models.AcquisitionStart
 import anystream.models.AcquisitionState
 import anystream.models.AcquisitionWaitingReason
+import anystream.models.ChosenBy
 import anystream.models.DownloadClientRow
 import anystream.models.DownloadProtocol
 import dev.zacsweers.metro.Inject
@@ -139,6 +144,8 @@ class DownloadSteps(
     private val secrets: SecretStore,
     private val removals: RemovalCheck,
     private val contents: DownloadContents,
+    private val space: SpaceCheck,
+    private val wantedDao: WantedTitleDao,
     private val clock: Clock,
 ) {
     private class Round(
@@ -248,8 +255,8 @@ class DownloadSteps(
 
     private suspend fun Round.sendAll(waiting: List<AcquisitionRow>) {
         var active = acquisitions.count { it.isActive }
-        // What a person chose first, then the best and newest.
-        val order = compareBy<AcquisitionRow> { !it.isChosenByPerson }
+        // What a person asked for first, then the best and newest.
+        val order = compareBy<AcquisitionRow> { it.chosenBy == ChosenBy.SERVER }
             .thenBy { it.tier ?: Int.MAX_VALUE }
             .thenByDescending { it.publishedAt ?: it.createdAt }
         for (acquisition in waiting.sortedWith(order)) {
@@ -443,8 +450,9 @@ class DownloadSteps(
 
         val skipped = if (connection.abilities.canSkipFiles) result.skippedFiles else emptySet()
         val needed = (download.leftBytes - files.filter { it.index in skipped }.sumOf { it.leftBytes }).coerceAtLeast(0)
-        if (!hasSpaceFor(needed)) {
-            states.setWaiting(acquisition, AcquisitionWaitingReason.NOT_ENOUGH_SPACE)
+        val lacks = findMissingSpace(acquisition, needed)
+        if (lacks != null) {
+            states.setWaiting(acquisition, lacks)
             return false
         }
         val isStopped = download.state == ClientDownloadState.WAITING_FOR_START || download.state == ClientDownloadState.PAUSED ||
@@ -485,6 +493,27 @@ class DownloadSteps(
     ): Boolean {
         if (acquisition.isBorrowed || progress.idleSeconds < settings.metadataLimitMinutes.minutes.inWholeSeconds) return false
         return fail(acquisition, AcquisitionReason.NO_METADATA, download)
+    }
+
+    /** What has to change before the data can be loaded. Nobody waits for one of the server, so it leaves room for all others. */
+    private suspend fun Round.findMissingSpace(
+        acquisition: AcquisitionRow,
+        bytes: Long,
+    ): AcquisitionWaitingReason? {
+        val isShort = AcquisitionWaitingReason.NOT_ENOUGH_SPACE
+        if (!hasSpaceFor(bytes)) return isShort
+        if (acquisition.chosenBy != ChosenBy.SERVER) return null
+        val libraryId = acquisition.libraryId ?: return null
+        val snapshot = space.openSnapshot(before = acquisition)
+        val version = acquisition.versionId?.let { wantedDao.findVersion(it) }
+        val library = space.findOfLibrary(libraryId, version, snapshot)
+        if (library.state == LibraryState.DISCONNECTED) return AcquisitionWaitingReason.LIBRARY_DISCONNECTED
+        val disk = library.space ?: return isShort
+        if (disk.freeBytes - disk.reservedBytes - snapshot.keptBytes < maxOf(bytes, acquisition.sizeBytes ?: 0)) return isShort
+
+        val free = connection.ask { listOfNotNull(findFreeBytes()) }.firstOrNull() ?: return isShort
+        val factor = if (acquisition.protocol == DownloadProtocol.USENET) USENET_SPACE_FACTOR else 1
+        return isShort.takeIf { free - space.countComingBytes(snapshot) - snapshot.keptBytes < bytes * factor }
     }
 
     private suspend fun Round.hasSpaceFor(bytes: Long): Boolean {
@@ -938,9 +967,6 @@ private val AcquisitionRow.isActive: Boolean
         !isBorrowed &&
         !isSuperseded &&
         (state == AcquisitionState.CHECKING || state == AcquisitionState.DOWNLOADING)
-
-private val AcquisitionRow.isChosenByPerson: Boolean
-    get() = startedBy != AcquisitionStart.FEED && startedBy != AcquisitionStart.PLANNED_SEARCH
 
 /** Those without a title have nothing that their files could be compared with. */
 private val AcquisitionRow.isChosenForTitle: Boolean

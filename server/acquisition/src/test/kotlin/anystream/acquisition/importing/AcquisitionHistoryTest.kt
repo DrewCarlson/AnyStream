@@ -75,6 +75,9 @@ class AcquisitionHistoryTest :
                     AcquisitionEventKind.REPLACED to "720p WEB-DL",
                 )
             events.map { it.metadataId?.value }.toSet() shouldBe setOf("movie")
+            // Later events don't have it.
+            events.mapNotNull { event -> event.startedBy?.let { event.kind to it } } shouldBe
+                listOf(AcquisitionEventKind.STARTED to fixture.dao.find(id)?.startedBy)
             fixture.history.findRecycled(ContentAccess.All).files.single().run {
                 fileName shouldBe "Quiet River (2024).mkv"
                 quality shouldBe "720p WEB-DL"
@@ -109,6 +112,23 @@ class AcquisitionHistoryTest :
                 history.restore(new.id, everybody)
                 markOf(MOVIE_PATH) shouldBe "new"
                 markOf(recycledFiles().single().path) shouldBe "old"
+            }
+        }
+
+        test("a file that can't be restored doesn't change whether it's kept") {
+            val (fixture) = createReplaced()
+            with(fixture) {
+                val version = wanted
+                    .find(ids("movie").single())
+                    .shouldNotBeNull()
+                    .versions
+                    .single()
+                playing += links.findByFilePath(MOVIE_PATH).shouldNotBeNull().id
+                refuse(recycledFiles().single().id) shouldBe AcquisitionProblem.FILE_IN_USE
+                wantedItems.find(version.id, version.metadataId)?.keepsFile shouldBe false
+                playing.clear()
+                history.restore(recycledFiles().single().id, everybody)
+                wantedItems.find(version.id, version.metadataId)?.keepsFile shouldBe true
             }
         }
 
@@ -324,6 +344,20 @@ class AcquisitionHistoryTest :
                 operations.freeBytes = LITTLE_SPACE - 1_500_000
                 history.cleanUp()
                 recycledFiles().map { it.originalPath } shouldBe listOf(old.last())
+            }
+        }
+
+        test("nothing is deleted while the clock is wrong") {
+            val (fixture) = createReplaced()
+            with(fixture) {
+                clock.advance(730.days)
+                clockCheck.report("site.test", clock.now() - 730.days)
+                operations.freeBytes = 0
+                history.cleanUp()
+                recycledFiles() shouldHaveSize 1
+                clockCheck.report("site.test", clock.now())
+                history.cleanUp()
+                recycledFiles().shouldBeEmpty()
             }
         }
     })

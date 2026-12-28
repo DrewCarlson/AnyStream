@@ -18,6 +18,7 @@
 package anystream.screens.settings.library
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -35,9 +36,12 @@ import anystream.components.IconButton
 import anystream.components.LocalToaster
 import anystream.components.ToastLevel
 import anystream.components.activity.Pagination
+import anystream.components.focusPage
 import anystream.components.media.count
 import anystream.components.media.describeVersion
 import anystream.components.media.fileSize
+import anystream.components.settings.focusInPlace
+import anystream.components.settings.hasLostFocus
 import anystream.models.LibraryId
 import anystream.models.MediaKind
 import anystream.models.MediaLinkId
@@ -56,9 +60,11 @@ import anystream.screens.settings.sections.rememberLoaded
 import anystream.state.Selection
 import anystream.state.SelectionOf
 import anystream.util.relativeTimeAgo
+import kotlinx.browser.document
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.web.attributes.ButtonType
+import org.jetbrains.compose.web.attributes.disabled
 import org.jetbrains.compose.web.attributes.type
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.CheckboxInput
@@ -70,6 +76,7 @@ import org.jetbrains.compose.web.dom.P
 import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
 import org.jetbrains.compose.web.dom.Ul
+import org.w3c.dom.HTMLElement
 
 private const val PAGE_SIZE = 25
 private const val FAILED_HINT =
@@ -105,6 +112,12 @@ internal fun StorageTitleList(onRemoved: () -> Unit) {
     var page by remember { mutableIntStateOf(1) }
     var asked by remember { mutableStateOf<List<StorageFile>?>(null) }
     var isRemoving by remember { mutableStateOf(false) }
+    var list by remember { mutableStateOf<HTMLElement?>(null) }
+    var removals by remember { mutableIntStateOf(0) }
+    LaunchedEffect(removals) {
+        // The buttons for the selection are gone with it, and a closed dialog moves the focus to the heading then.
+        if (removals > 0 && (hasLostFocus || document.activeElement?.tagName == "H1")) list?.focusInPlace() ?: focusPage()
+    }
     val titles = remember { Selection() }
     val files = remember { SelectionOf<MediaLinkId>() }
 
@@ -155,9 +168,21 @@ internal fun StorageTitleList(onRemoved: () -> Unit) {
         }
     }
 
+    /** Those that have no file left. */
+    fun emptied(files: List<StorageFile>): List<MetadataId> {
+        if (view != StorageView.VERSIONS) return titles.ids.toList()
+        val removed = files.map { it.id }.toSet()
+        return loaded.value
+            ?.versions
+            .orEmpty()
+            .filter { title -> title.files.all { it.mediaLink.id in removed } }
+            .map { it.id }
+    }
+
     fun remove(
         removed: List<StorageFile>,
         deleteFiles: Boolean,
+        unmonitored: List<MetadataId>,
     ) {
         val body = StorageRemovalBody(removed, deleteFiles)
         val verb = if (deleteFiles) "delete" else "remove"
@@ -166,6 +191,8 @@ internal fun StorageTitleList(onRemoved: () -> Unit) {
         isRemoving = true
         scope.launch {
             try {
+                // Before the files are gone, so that nothing is downloaded in between.
+                if (unmonitored.isNotEmpty()) client.stopMonitoring(unmonitored)
                 val result = client.storage.remove(body)
                 if (result.removedFiles > 0) {
                     toaster.show(
@@ -190,10 +217,18 @@ internal fun StorageTitleList(onRemoved: () -> Unit) {
                 isRemoving = false
             }
             loaded.load()
+            removals++
         }
     }
 
-    asked?.let { files -> RemovalDialog(files, onRemove = { remove(files, it) }, onClose = { asked = null }) }
+    asked?.let { files ->
+        RemovalDialog(
+            files = files,
+            emptied = remember(files) { emptied(files) },
+            onRemove = { deleteFiles, unmonitored -> remove(files, deleteFiles, unmonitored) },
+            onClose = { asked = null },
+        )
+    }
     PageGroup("Movies and shows") {
         Chips("List") {
             StorageView.entries.forEach { ChoiceChip(it.label, it == view) { show { view = it } } }
@@ -225,6 +260,11 @@ internal fun StorageTitleList(onRemoved: () -> Unit) {
         Ul({
             classes("list-unstyled")
             attr("aria-label", view.label)
+            attr("tabindex", "-1")
+            ref {
+                list = it
+                onDispose { list = null }
+            }
         }) {
             shown.titles.forEach { title ->
                 key(title.id.value) { TitleRow(title, titles, isLastWatchedShown = view == StorageView.UNWATCHED) }
@@ -342,15 +382,21 @@ private fun <T : Any> RemovalBar(
     }
 }
 
+/** @param emptied titles that have no file left. */
 @Composable
 private fun RemovalDialog(
     files: List<StorageFile>,
-    onRemove: (deleteFiles: Boolean) -> Unit,
+    emptied: List<MetadataId>,
+    onRemove: (deleteFiles: Boolean, unmonitored: List<MetadataId>) -> Unit,
     onClose: () -> Unit,
 ) {
     val client = LocalAnyStreamClient.current
     val permissions by remember { client.user.permissions }.collectAsState(client.user.userPermissions())
     var deleteFiles by remember { mutableStateOf(false) }
+    var stopsMonitoring by remember { mutableStateOf(true) }
+    val canDownload = Permission.check(Permission.ManageTorrents, permissions.orEmpty())
+    val monitored = rememberLoaded { if (canDownload) client.findMonitored(emptied) else null }.value
+    val isChecking = deleteFiles && canDownload && monitored == null
     Dialog("Remove ${count(files.size, "video")}?", onClose) {
         P { Text("${files.sumOf { it.sizeBytes }.fileSize()}. Playback positions will be lost unless there's another version.") }
         Ul({
@@ -376,12 +422,44 @@ private fun RemovalDialog(
                 },
             )
         }
+        // Files that stay come back with the next scan.
+        if (isChecking) {
+            P({
+                classes("as-setting-hint", "mt-2")
+                attr("role", "status")
+            }) { Text("Checking what is monitored\u2026") }
+        }
+        if (deleteFiles && monitored != null) {
+            if (monitored.ids.isNotEmpty()) {
+                Label(null, { classes("d-flex", "gap-2") }) {
+                    CheckboxInput(checked = stopsMonitoring) {
+                        classes("form-check-input")
+                        onChange { stopsMonitoring = it.value }
+                    }
+                    Text("Stop monitoring" + if (monitored.ids.size > 1 && !monitored.hasFailed) " ${monitored.ids.size} movies" else "")
+                }
+                if (monitored.hasFailed) {
+                    P({ classes("as-setting-hint", "mt-2") }) { Text("Couldn't check whether all of them are monitored.") }
+                }
+            }
+            monitored.managedBy?.let { P({ classes("as-setting-hint", "mt-2") }) { Text("$it may download it again.") } }
+        }
         Div({ classes("as-dialog-actions") }) {
             CancelButton(onClose)
             Button({
                 if (deleteFiles) classes("as-btn-secondary", "text-danger") else classes("as-btn-primary")
                 type(ButtonType.Button)
-                onClick { onRemove(deleteFiles) }
+                if (isChecking) disabled()
+                onClick {
+                    onRemove(
+                        deleteFiles,
+                        monitored
+                            ?.ids
+                            .orEmpty()
+                            .takeIf { deleteFiles && stopsMonitoring }
+                            .orEmpty(),
+                    )
+                }
             }) { Text(if (deleteFiles) "Delete files" else "Remove") }
         }
     }

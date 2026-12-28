@@ -17,6 +17,7 @@
  */
 package anystream.db
 
+import anystream.db.tables.records.BlockedReleaseRecord
 import anystream.db.tables.references.BLOCKED_RELEASE
 import anystream.db.tables.references.METADATA
 import anystream.db.util.awaitInto
@@ -33,6 +34,8 @@ import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.impl.DSL.noCondition
+import org.jooq.impl.DSL.selectOne
+import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.time.Instant
 
 /** @property title of the movie or show, null when the release is blocked for all of them. */
@@ -63,7 +66,7 @@ fun Collection<BlockedReleaseRow>.findBlocking(
         }
     }.maxByOrNull { it.reason == AcquisitionReason.DANGEROUS_FILE }
 
-/** Releases that aren't downloaded again. [AcquisitionDao.move] adds them. */
+/** Releases that aren't downloaded again. [AcquisitionDao.move] adds those that were downloaded before. */
 @SingleIn(ServerScope::class)
 @Inject
 class BlockedReleaseDao(
@@ -127,6 +130,12 @@ class BlockedReleaseDao(
         now: Instant,
     ): BlockedReleaseRow? = findFor(metadataId, protocol, now).findBlocking(infoHash, releaseTitle)
 
+    /** For all titles. */
+    suspend fun findAll(now: Instant): List<BlockedReleaseRow> = db.selectFrom(BLOCKED_RELEASE).where(isBlocked(now)).awaitInto()
+
+    /** Blocks one that was never downloaded. The id is ignored. */
+    suspend fun add(release: BlockedReleaseRow) = db.transactionCoroutine { it.dsl().addBlocked(release) }
+
     /** Returns false when it doesn't exist or the user can't see it. */
     suspend fun delete(
         id: Int,
@@ -144,4 +153,23 @@ class BlockedReleaseDao(
     private fun isBlocked(now: Instant): Condition = BLOCKED_RELEASE.EXPIRES_AT.isNull.or(BLOCKED_RELEASE.EXPIRES_AT.gt(now))
 
     private fun ContentAccess.allowsRelease(): Condition = allowsDownload(BLOCKED_RELEASE.LIBRARY_ID, BLOCKED_RELEASE.METADATA_ID)
+}
+
+/** Takes the place of an earlier entry for the same. */
+internal suspend fun DSLContext.addBlocked(release: BlockedReleaseRow) {
+    val hash = release.infoHash
+    val isSame = listOf(
+        release.metadataId?.let(BLOCKED_RELEASE.METADATA_ID::eq) ?: BLOCKED_RELEASE.METADATA_ID.isNull,
+        BLOCKED_RELEASE.PROTOCOL.eq(release.protocol),
+        if (hash == null) {
+            BLOCKED_RELEASE.INFO_HASH.isNull.and(BLOCKED_RELEASE.RELEASE_TITLE.equalIgnoreCase(release.releaseTitle))
+        } else {
+            BLOCKED_RELEASE.INFO_HASH.equalIgnoreCase(hash)
+        },
+    )
+    val isForGood = selectOne().from(BLOCKED_RELEASE).where(isSame + BLOCKED_RELEASE.EXPIRES_AT.isNull).awaitFirstOrNull() != null
+    deleteFrom(BLOCKED_RELEASE).where(isSame).awaitFirstOrNull()
+    val record = BlockedReleaseRecord(if (isForGood) release.copy(expiresAt = null) else release)
+    record.reset(BLOCKED_RELEASE.ID)
+    insertInto(BLOCKED_RELEASE).set(record).awaitFirstOrNull()
 }

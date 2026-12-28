@@ -20,6 +20,8 @@ package anystream.service.acquisition
 import anystream.models.AcquisitionReason
 import anystream.models.AcquisitionRow
 import anystream.models.AcquisitionState
+import anystream.models.AutomationMode
+import anystream.models.AutomationStateRow
 import anystream.models.LibraryId
 import anystream.models.ProviderProblem
 import anystream.models.api.ClientDownloadsProblem
@@ -113,6 +115,31 @@ internal fun checkReleaseProviders(providers: List<ReleaseProviderInfo>): List<H
         }
         HealthCheck("Release search", HealthStatus.WARNING, message)
     }
+
+/** What keeps the server from downloading movies by itself, although it should. Empty when there is nothing. */
+internal fun checkAutomation(
+    state: AutomationStateRow,
+    isClockWrong: Boolean,
+    hasProviders: Boolean,
+    hasClients: Boolean,
+): List<HealthCheck> {
+    if (state.mode == AutomationMode.OFF) return emptyList()
+    val isOn = state.mode == AutomationMode.ON
+    val problems = listOfNotNull(
+        "Automatic downloads stopped after several failures. Look at the failed downloads, then continue."
+            .takeIf { state.stoppedAt != null },
+        // Whoever pauses them has a name.
+        "Automatic downloads are paused because a backup was restored. Scan your libraries, then resume them."
+            .takeIf { state.pausedAt != null && state.resumeAt == null && state.pausedBy == null },
+        "The date or time of the server is wrong, so nothing is downloaded automatically."
+            .takeIf { isClockWrong },
+        "Automatic downloads are on, but there is no search site to find releases."
+            .takeIf { isOn && !hasProviders },
+        "Automatic downloads are on, but there is no download client."
+            .takeIf { isOn && !hasClients },
+    )
+    return problems.map { HealthCheck("Automatic downloads", HealthStatus.WARNING, it) }
+}
 
 private fun DownloadClientCheck.checkFolder(name: String): HealthCheck {
     val notes = warnings.mapNotNull {

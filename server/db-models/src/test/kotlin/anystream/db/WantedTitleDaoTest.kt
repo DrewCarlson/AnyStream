@@ -26,6 +26,10 @@ import anystream.models.LibraryImportCheckRow
 import anystream.models.LibraryImportRow
 import anystream.models.MediaKind
 import anystream.models.MediaType
+import anystream.models.QualityProfileId
+import anystream.models.SuggestReason
+import anystream.models.TitleAvailability
+import anystream.models.WantedVersionRow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
@@ -33,6 +37,9 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Instant
 
 class WantedTitleDaoTest :
     FunSpec({
@@ -75,6 +82,108 @@ class WantedTitleDaoTest :
             dao.find(movie)?.versions shouldBe listOf(first.copy(label = "1080p", folder = "Movie (2024)"), second)
             dao.saveVersions(movie, listOf(first.copy(libraryId = other)))
             dao.find(movie)?.versions shouldBe listOf(first.copy(libraryId = other))
+        }
+
+        test("a title can get several versions in one library") {
+            val library = TestLibrary(db)
+            val dao = WantedTitleDao(db)
+            val movie = library.addMovie("movie", hasFile = false)
+            val movies = library.addDirectory(MediaKind.MOVIE).libraryId
+            val versions = listOf(createWantedVersion(movie, movies), createWantedVersion(movie, movies, 2))
+            versions.forEach { dao.addVersion(createWantedTitle(movie), it) shouldBe it }
+            dao.find(movie)?.versions shouldBe versions
+        }
+
+        test("all wanted movies are found, without shows and what a user can't see") {
+            val library = TestLibrary(db)
+            val dao = WantedTitleDao(db)
+            val movies = library.libraryId(MediaKind.MOVIE)
+            val hidden = library.addDirectory(MediaKind.MOVIE).libraryId
+            val movie = library.addMovie("movie", hasFile = false)
+            val other = library.addMovie("other", hasFile = false)
+            val show = library.addShow("show", mapOf(1 to 1))
+            val versions =
+                listOf(createWantedVersion(movie, movies), createWantedVersion(movie, hidden, 2), createWantedVersion(other, hidden))
+            versions.forEach { dao.addVersion(createWantedTitle(it.metadataId), it) }
+            dao.addVersion(createWantedTitle(show), createWantedVersion(show, library.libraryId(MediaKind.TV)))
+
+            dao.findMovies().associate { it.title.metadataId to it.versions } shouldBe versions.groupBy { it.metadataId }
+            dao.findMovies(ContentAccess(libraryIds = setOf(movies))).single().versions shouldBe versions.take(1)
+        }
+
+        test("each version is monitored on its own, and only turning it on changes the time") {
+            val library = TestLibrary(db)
+            val dao = WantedTitleDao(db)
+            val movie = library.addMovie("movie", hasFile = false)
+            val movies = library.addDirectory(MediaKind.MOVIE).libraryId
+            val first = createWantedVersion(movie, movies)
+            val second = createWantedVersion(movie, movies, 2).copy(isMonitored = false, monitoredAt = null)
+            listOf(first, second).forEach { dao.addVersion(createWantedTitle(movie), it) }
+
+            val later = ACQUISITION_TIME + 1.hours
+            dao.setMonitored(listOf(first.id, second.id), true, later)
+            dao.find(movie)?.versions shouldBe listOf(first, second.copy(isMonitored = true, monitoredAt = later))
+            dao.setMonitored(listOf(second.id), false, later + 1.hours)
+            dao.find(movie)?.versions shouldBe listOf(first, second.copy(isMonitored = false, monitoredAt = later))
+        }
+
+        test("turning a version off and on doesn't repeat its searches, but forgets what went wrong") {
+            val library = TestLibrary(db)
+            val dao = WantedTitleDao(db)
+            val items = WantedItemDao(db)
+            val movie = library.addMovie("movie", hasFile = false)
+            val version = createWantedVersion(movie, library.addDirectory(MediaKind.MOVIE).libraryId)
+            dao.add(createWantedTitle(movie), version)
+            val item = createWantedItem(version).copy(lastSearchAt = ACQUISITION_TIME, suggestsBecause = SuggestReason.CANCELLED)
+            items.save(listOf(item))
+
+            suspend fun turnOffAndOn(now: Instant): WantedVersionRow? {
+                dao.setMonitored(listOf(version.id), false, now)
+                dao.setMonitored(listOf(version.id), true, now)
+                return dao.findVersion(version.id)
+            }
+            val soon = ACQUISITION_TIME + 10.days
+            turnOffAndOn(soon) shouldBe version
+            items.find(version.id, movie) shouldBe item.copy(suggestsBecause = null, attemptsResetAt = soon)
+            val existing = item.copy(suggestsBecause = SuggestReason.EXISTING)
+            items.save(listOf(existing))
+            val later = ACQUISITION_TIME + 31.days
+            // The same with all settings of a title.
+            dao.saveVersions(movie, listOf(version.copy(isMonitored = false)), later)
+            dao.saveVersions(movie, listOf(version.copy(isMonitored = true)), later)
+            dao.findVersion(version.id) shouldBe version.copy(monitoredAt = later)
+            items.find(version.id, movie) shouldBe existing
+        }
+
+        test("many are changed at once, and what isn't named stays") {
+            val library = TestLibrary(db)
+            val dao = WantedTitleDao(db)
+            val libraryId = library.addDirectory(MediaKind.MOVIE).libraryId
+            val versions = listOf("first", "second").map { createWantedVersion(library.addMovie(it, hasFile = false), libraryId) }
+            versions.forEach { dao.add(createWantedTitle(it.metadataId), it) }
+            val ids = versions.map { it.id }
+            dao.changeAll(ids, versions.take(1).map { it.metadataId }, null, null, TitleAvailability.CINEMA, ACQUISITION_TIME)
+            dao.findMovies().associate { it.title.metadataId.value to it.title.availability } shouldBe
+                mapOf("first" to TitleAvailability.CINEMA, "second" to null)
+            ids.map { dao.findVersion(it) } shouldBe versions
+            val other = QualityProfileId("000000000000000000000002")
+            dao.changeAll(ids, emptyList(), false, other, null, ACQUISITION_TIME)
+            ids.map { dao.findVersion(it) } shouldBe versions.map { it.copy(isMonitored = false, qualityProfileId = other) }
+        }
+
+        test("changed versions keep the program that takes care of them") {
+            val library = TestLibrary(db)
+            val dao = WantedTitleDao(db)
+            val movie = library.addMovie("movie", hasFile = false)
+            val movies = library.addDirectory(MediaKind.MOVIE).libraryId
+            val source = createImportSource()
+            ImportSourceDao(db).save(source)
+            val managed = createWantedVersion(movie, movies).copy(managedBy = source.id)
+            val own = createWantedVersion(movie, movies, 2)
+            listOf(managed, own).forEach { dao.addVersion(createWantedTitle(movie), it) }
+
+            dao.saveVersions(movie, listOf(managed.copy(managedBy = null, label = "4K"), own.copy(managedBy = source.id)))
+            dao.find(movie)?.versions shouldBe listOf(managed.copy(label = "4K"), own)
         }
 
         test("a limited user sees a wanted title without files") {

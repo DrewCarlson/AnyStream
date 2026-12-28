@@ -17,6 +17,8 @@
  */
 package anystream.acquisition.search
 
+import anystream.acquisition.automation.AutomationGate
+import anystream.acquisition.automation.DownloadPlaces
 import anystream.acquisition.decision.GB
 import anystream.acquisition.decision.ProviderRules
 import anystream.acquisition.decision.SeedingTarget
@@ -35,8 +37,11 @@ import anystream.acquisition.tracking.NZB
 import anystream.acquisition.tracking.ReversedSecrets
 import anystream.acquisition.tracking.TrackerFixture
 import anystream.acquisition.tracking.magnet
+import anystream.db.AutomationStateDao
 import anystream.db.ReleaseBlocking
 import anystream.db.ReleaseSearchDao
+import anystream.db.SettingsDao
+import anystream.db.StoredReleaseDao
 import anystream.db.replaceTitleSearch
 import anystream.models.AcquisitionId
 import anystream.models.AcquisitionReason
@@ -47,8 +52,12 @@ import anystream.models.DownloadClientType
 import anystream.models.MetadataId
 import anystream.models.ProviderProblem
 import anystream.models.ReleaseProviderId
+import anystream.models.RequestPurpose
+import anystream.models.StartObstacle
 import anystream.models.TitleAliasRow
 import anystream.models.TitleSearchInfoRow
+import anystream.models.WantedItemRow
+import anystream.models.WantedVersionRow
 import anystream.models.api.DownloadReleaseBody
 import anystream.models.api.ReleaseSearchInfo
 import anystream.models.api.SearchReleasesBody
@@ -144,9 +153,28 @@ internal class FakeSites : ReleaseProviders {
         return site
     }
 
-    override suspend fun findEnabled(): List<EnabledReleaseProvider> = sites.values.toList()
+    /** Of each search. */
+    val purposes = CopyOnWriteArrayList<RequestPurpose>()
 
-    override suspend fun find(id: ReleaseProviderId): EnabledReleaseProvider? = sites[id]
+    override suspend fun findEnabled(purpose: RequestPurpose): List<EnabledReleaseProvider> {
+        purposes += purpose
+        return sites.values.toList()
+    }
+
+    override suspend fun find(
+        id: ReleaseProviderId,
+        purpose: RequestPurpose,
+    ): EnabledReleaseProvider? = sites[id]
+}
+
+internal class FakeGate : AutomationGate {
+    /** By default the server may start everything. */
+    var obstacle: StartObstacle? = null
+
+    override suspend fun findObstacle(
+        version: WantedVersionRow,
+        item: WantedItemRow?,
+    ): StartObstacle? = obstacle
 }
 
 /** Sites with a queue whose downloads only change when a test says so. */
@@ -157,7 +185,10 @@ internal class SearchFixture(
     val clock = tracking.clock
     val sites = FakeSites()
     val searchDao = ReleaseSearchDao(db)
+    val gate = FakeGate()
     lateinit var search: ReleaseSearch
+        private set
+    lateinit var starter: ReleaseStarter
         private set
     lateinit var searches: ReleaseSearches
         private set
@@ -176,20 +207,42 @@ internal class SearchFixture(
 
     private fun connect() {
         search = ReleaseSearch(sites, tracking.judges)
+        starter = ReleaseStarter(
+            providers = sites,
+            judges = tracking.judges,
+            targets = tracking.targets,
+            queue = tracking.queue,
+            searchDao = searchDao,
+            storedDao = StoredReleaseDao(db),
+            itemDao = tracking.itemDao,
+            gate = gate,
+            secrets = ReversedSecrets,
+        )
         searches = ReleaseSearches(
             providers = sites,
             search = search,
             judges = tracking.judges,
             targets = tracking.targets,
             queue = tracking.queue,
-            searchDao = searchDao,
+            starter = starter,
             wantedDao = tracking.wantedDao,
             metadataDao = tracking.metadataDao,
-            secrets = ReversedSecrets,
             scope = CoroutineScope(EmptyCoroutineContext),
             clock = clock,
         )
-        next = NextRelease(searchDao, tracking.states, sites, search, tracking.judges, tracking.queue, ReversedSecrets, clock)
+        next = NextRelease(
+            dao = searchDao,
+            states = tracking.states,
+            providers = sites,
+            search = search,
+            judges = tracking.judges,
+            queue = tracking.queue,
+            gate = gate,
+            places = DownloadPlaces(AutomationStateDao(db), SettingsDao(db), clock),
+            itemDao = tracking.itemDao,
+            secrets = ReversedSecrets,
+            clock = clock,
+        )
     }
 
     /** With a client for torrents. */

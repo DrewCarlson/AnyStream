@@ -21,6 +21,7 @@ import anystream.models.ProviderProblem
 import anystream.models.ReleaseProviderId
 import anystream.models.ReleaseProviderRow
 import anystream.models.ReleaseProviderStatusRow
+import anystream.models.RequestPurpose
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
@@ -88,7 +89,12 @@ class ReleaseProviderDaoTest :
             dao.findRequestTime(id, isDownload = false, since = now - 25.hours, position = 1) shouldBe now - 2.hours
             dao.findRequestTime(id, isDownload = false, since = now - 25.hours, position = 2) shouldBe now - 24.hours
             dao.findRequestTime(id, isDownload = false, since = now - 24.hours, position = 2).shouldBeNull()
+            dao.addRequest(id, isDownload = false, now - 1.hours, RequestPurpose.FEED)
+            val day = now - 24.hours
+            dao.findRequestTime(id, isDownload = false, since = day, position = 1, setOf(RequestPurpose.FEED)) shouldBe now - 1.hours
+            dao.findRequestTime(id, isDownload = false, since = day, position = 1, setOf(RequestPurpose.PLANNED)).shouldBeNull()
+            dao.findRequestTime(id, isDownload = false, since = day, position = 2) shouldBe now - 2.hours
             dao.deleteRequests(before = now - 24.hours)
-            dao.countRequests(id, isDownload = false, since = now - 25.hours) shouldBe 1
+            dao.countRequests(id, isDownload = false, since = now - 25.hours) shouldBe 2
         }
     })

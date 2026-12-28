@@ -1,0 +1,146 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.presentation.server
+
+import anystream.models.AutomationMode
+import anystream.models.StartObstacle
+import anystream.models.api.AutomationInfo
+import anystream.models.api.AutomationPreview
+import anystream.models.api.MonitoringPreview
+import anystream.presentation.account.count
+import anystream.presentation.downloads.formatBytes
+import anystream.presentation.settings.things.currentZone
+import kotlinx.datetime.TimeZone
+import kotlin.time.Clock
+import kotlin.time.Instant
+
+val AutomationMode.label: String
+    get() = when (this) {
+        AutomationMode.OFF -> "Off"
+        AutomationMode.SUGGEST -> "Suggest"
+        AutomationMode.ON -> "On"
+    }
+
+val AutomationMode.help: String
+    get() = when (this) {
+        AutomationMode.OFF -> "Only downloads that you start."
+        AutomationMode.SUGGEST -> "Finds releases for monitored movies. You choose which to download."
+        AutomationMode.ON -> "Downloads monitored movies as soon as a good release is found."
+    }
+
+/** What becomes of releases for monitored movies, for those who may expect something else. */
+val AutomationMode.effect: String
+    get() = when (this) {
+        AutomationMode.OFF -> "Automatic downloads are off, so AnyStream doesn't look for releases."
+        AutomationMode.SUGGEST -> "Automatic downloads are set to Suggest, so you choose each release yourself."
+        AutomationMode.ON -> "Good releases are downloaded as soon as they are found, also when they are better than a present file."
+    }
+
+/**
+ * What keeps the server from finding or downloading something.
+ *
+ * @param resumeLabel the button that makes it go on, null when somebody has to change something else.
+ */
+data class AutomationNotice(
+    val text: String,
+    val resumeLabel: String? = null,
+)
+
+/** Nothing else matters while it's off. */
+fun AutomationInfo.notices(
+    now: Instant = Clock.System.now(),
+    zone: TimeZone = currentZone(),
+): List<AutomationNotice> {
+    if (mode == AutomationMode.OFF) return listOf(AutomationNotice("Automatic downloads are off"))
+    return listOfNotNull(
+        when {
+            stoppedAt != null || obstacle == StartObstacle.STOPPED -> {
+                AutomationNotice("Stopped after several failures", "Continue")
+            }
+
+            pausedAt != null || obstacle == StartObstacle.PAUSED -> {
+                val end = resumeAt?.let { " until ${it.toUntilText(now, zone)}" }.orEmpty()
+                AutomationNotice("Automatic downloads are paused$end" + pausedBy?.let { " · by $it" }.orEmpty(), "Resume")
+            }
+
+            else -> {
+                null
+            }
+        },
+        AutomationNotice("The clock of the server is wrong").takeIf { obstacle == StartObstacle.CLOCK_WRONG },
+        AutomationNotice("No search site is on").takeUnless { hasProviders },
+        AutomationNotice("No download client is on").takeUnless { hasClients },
+        AutomationNotice("Not enough space on ${fullFolders.joinToString()}").takeIf { fullFolders.isNotEmpty() },
+    )
+}
+
+/** Like "4 downloads · 12 suggestions · 1 failure", null when nothing happened. */
+fun AutomationInfo.lastDayText(): String? =
+    listOfNotNull(
+        lastDay.downloads.counted("download"),
+        lastDay.suggestions.counted("suggestion"),
+        lastDay.failures.counted("failure"),
+    ).joinToString(" · ").ifEmpty { null }
+
+private fun Int.counted(unit: String): String? = takeIf { it > 0 }?.let { count(it.toLong(), unit) }
+
+/** Like "312 monitored movies are missing, about 2.5 TB. 1.1 TB is free." */
+val AutomationPreview.text: String get() = missingText(missingCount, missingBytes, freeBytes)
+
+/** Null when no file could be better. */
+val AutomationPreview.upgradeText: String?
+    get() = when (upgradeCount) {
+        0 -> null
+        1 -> "1 movie in your library could get a better file. Its file is replaced when one is found."
+        else -> "$upgradeCount movies in your library could get a better file. Theirs are replaced when one is found."
+    }
+
+/**
+ * What monitoring [count] movies means.
+ *
+ * @param mode null when it isn't known.
+ */
+fun MonitoringPreview.sentences(
+    count: Int,
+    mode: AutomationMode?,
+): List<String> {
+    val missing = when {
+        missingCount == 0 -> null
+        count == 1 -> "It's missing"
+        else -> "$missingCount ${if (missingCount == 1) "is" else "are"} missing"
+    }
+    val size = if (missingBytes > 0) ", about ${formatBytes(missingBytes)}" else ""
+    val upgrades = when {
+        upgradeCount == 0 -> null
+        count == 1 -> "It could get a better file."
+        else -> "$upgradeCount could get a better file."
+    }
+    // Those that aren't released yet have no file either.
+    val present = listOfNotNull(missing?.let { "$it$size." }, upgrades).ifEmpty { listOf("Nothing is missing at the moment.") }
+    return present + listOfNotNull(mode?.effect)
+}
+
+internal fun missingText(
+    count: Int,
+    bytes: Long,
+    freeBytes: Long?,
+): String {
+    val movies = if (count == 1) "1 monitored movie is missing" else "$count monitored movies are missing"
+    val size = if (bytes > 0) ", about ${formatBytes(bytes)}" else ""
+    return "$movies$size." + freeBytes?.let { " ${formatBytes(it)} is free." }.orEmpty()
+}

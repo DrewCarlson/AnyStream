@@ -20,6 +20,7 @@ package anystream.library
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
+import anystream.db.WantedTitleDao
 import anystream.db.bindFileSystem
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
@@ -36,7 +37,7 @@ class LibraryBootstrapTest :
         val jobDao by bindForTest({ InMemoryJobDao() })
         val fs by bindFileSystem()
         val bootstrap by bindForTest({
-            val scopes = DaoJobScopeResolver(libraryDao, MediaLinkDao(db), MetadataDao(db))
+            val scopes = DaoJobScopeResolver(libraryDao, MediaLinkDao(db), MetadataDao(db), WantedTitleDao(db))
             LibraryBootstrap(libraryDao, LibraryCoordinator(CommandCoordinator(jobDao, NoOpPolicyResolver(), scopes), libraryDao))
         })
 

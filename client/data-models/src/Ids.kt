@@ -164,3 +164,11 @@ value class RecycledFileId(
 ) : IdBase {
     override fun toString(): String = value
 }
+
+/** Another program that something was taken over from. */
+@JvmInline @Serializable
+value class ImportSourceId(
+    override val value: String,
+) : IdBase {
+    override fun toString(): String = value
+}

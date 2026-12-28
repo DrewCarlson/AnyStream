@@ -21,6 +21,7 @@ import anystream.acquisition.AcquisitionChange
 import anystream.acquisition.AcquisitionStates
 import anystream.db.LibraryDao
 import anystream.db.NamedTitlesDao
+import anystream.db.StoredReleaseDao
 import anystream.db.UserDao
 import anystream.di.ServerScope
 import anystream.library.jobs.JobDao
@@ -46,6 +47,8 @@ import kotlinx.coroutines.launch
 import org.slf4j.LoggerFactory
 import kotlin.time.Clock
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
@@ -60,6 +63,11 @@ private val STORE_TIME = 10.seconds
 
 /** A scan that takes longer sends several messages. */
 private val MAX_TITLES_WAIT = 15.minutes
+
+/** Suggestions are only a list to look at from time to time. */
+private val SUGGESTIONS_INTERVAL = 1.hours
+private val SUGGESTIONS_DISTANCE = 1.days
+
 private const val MAX_ITEMS = 50
 private const val MAX_FAILED_RUNS = 200
 
@@ -80,6 +88,7 @@ class WebhookEvents(
     private val serverTasks: ServerTasks,
     private val acquisitionStates: AcquisitionStates,
     private val libraryDao: LibraryDao,
+    private val storedReleaseDao: StoredReleaseDao,
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
@@ -103,6 +112,15 @@ class WebhookEvents(
                 repeatEvery(TITLES_INTERVAL) { sentUntil = sendAddedTitles(sentUntil, Clock.System.now()) }
             }
             launch { repeatEvery(JOBS_INTERVAL) { sendFailedJobs() } }
+            launch {
+                var sentUntil = Clock.System.now()
+                while (true) {
+                    delay(SUGGESTIONS_INTERVAL)
+                    val before = sentUntil
+                    logFailure { sentUntil = sendSuggestions(sentUntil, Clock.System.now()) }
+                    if (sentUntil != before) delay(SUGGESTIONS_DISTANCE)
+                }
+            }
             launch { acquisitionStates.changes.collect { change -> logFailure { sendDownload(change) } } }
         }
 
@@ -209,6 +227,24 @@ class WebhookEvents(
             }
         }
         return until
+    }
+
+    /** Sends all movies with a new suggestion since [sentUntil] in one message. Returns until when they were sent. */
+    internal suspend fun sendSuggestions(
+        sentUntil: Instant,
+        now: Instant,
+    ): Instant {
+        // The clock was set back.
+        if (now <= sentUntil) return now
+        val titles = storedReleaseDao.findSuggested(sentUntil, now).ifEmpty { return sentUntil }
+        send(WebhookEvent.RELEASES_SUGGESTED) {
+            WebhookMessage(
+                event = WebhookEvent.RELEASES_SUGGESTED.id,
+                titles = titles.take(MAX_ITEMS).mapNotNull { titlesDao.find(it)?.toMessage() },
+                count = titles.size,
+            )
+        }
+        return now
     }
 
     /** Regular work is only sent once until it works again, as it is repeated all the time. */

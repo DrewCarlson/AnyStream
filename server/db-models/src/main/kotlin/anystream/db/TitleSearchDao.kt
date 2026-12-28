@@ -52,6 +52,10 @@ class TitleSearchDao(
     suspend fun findInfo(metadataId: MetadataId): TitleSearchInfoRow? =
         db.selectFrom(TITLE_SEARCH_INFO).where(TITLE_SEARCH_INFO.METADATA_ID.eq(metadataId)).awaitFirstOrNullInto()
 
+    /** Of several titles, without those that have none. */
+    suspend fun findInfos(metadataIds: Collection<MetadataId>): List<TitleSearchInfoRow> =
+        db.selectFrom(TITLE_SEARCH_INFO).where(TITLE_SEARCH_INFO.METADATA_ID.`in`(metadataIds)).awaitInto()
+
     /** Without the title and the original one. */
     suspend fun findAliases(metadataId: MetadataId): List<TitleAliasRow> =
         db

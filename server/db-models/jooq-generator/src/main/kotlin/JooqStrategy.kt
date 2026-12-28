@@ -87,6 +87,12 @@ class JooqStrategy : DefaultGeneratorStrategy() {
             "release_search_result",
             "title_alias",
             "title_search_info",
+            "import_source",
+            "import_record",
+            "wanted_item",
+            "title_release_date",
+            "release_feed",
+            "automation_state",
         )
     }
 }

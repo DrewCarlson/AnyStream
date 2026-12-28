@@ -21,10 +21,16 @@ import anystream.acquisition.download.ClientDownloadState
 import anystream.acquisition.download.ClientFile
 import anystream.db.AcquisitionDao
 import anystream.db.RecycledFileDao
+import anystream.db.ReleaseSearchDao
+import anystream.db.StoredReleaseDao
 import anystream.db.TestLibrary
+import anystream.db.WantedItemDao
 import anystream.db.WantedTitleDao
 import anystream.db.createAcquisition
 import anystream.db.createRecycledFile
+import anystream.db.createReleaseSearch
+import anystream.db.createReleaseSearchResult
+import anystream.db.createWantedItem
 import anystream.db.createWantedTitle
 import anystream.db.createWantedVersion
 import anystream.db.tables.references.METADATA
@@ -41,6 +47,8 @@ import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.Permission
+import anystream.models.ReleaseSearchId
+import anystream.models.StoredSearchPurpose
 import anystream.models.StreamEncoding
 import anystream.models.StreamEncodingId
 import anystream.models.StreamEncodingType
@@ -55,6 +63,7 @@ import anystream.models.api.AcquisitionsResponse
 import anystream.models.api.AddAcquisitionBody
 import anystream.models.api.AddWantedBody
 import anystream.models.api.AssignFilesBody
+import anystream.models.api.ChooseFileBody
 import anystream.models.api.CreateApiKeyBody
 import anystream.models.api.CreateApiKeyResponse
 import anystream.models.api.DownloadClientBody
@@ -62,10 +71,14 @@ import anystream.models.api.DownloadClientSettings
 import anystream.models.api.FileNamePatterns
 import anystream.models.api.LibraryImportSettings
 import anystream.models.api.MediaLookupResponse
+import anystream.models.api.MonitoringPreview
 import anystream.models.api.MovieResponse
 import anystream.models.api.MoviesResponse
 import anystream.models.api.RecycledFilesResponse
+import anystream.models.api.SearchWantedBody
+import anystream.models.api.UpdateMonitoringBody
 import anystream.models.api.UpdateWantedBody
+import anystream.models.api.WantedKey
 import anystream.models.api.WantedLookupResponse
 import anystream.models.api.WantedTitleInfo
 import anystream.models.api.WantedVersion
@@ -102,6 +115,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import java.nio.file.FileSystem
 import java.nio.file.Path
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.io.encoding.Base64
 import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
@@ -209,6 +223,7 @@ private suspend fun IntegrationTestScope.addMemento(
     val response = send(session, HttpMethod.Post, "wanted", json.encodeToString(body))
     response.status shouldBe HttpStatusCode.OK
     val id = response.body<WantedTitleInfo>().metadataId
+    awaitRefreshedTitles()
     // The files of the tests can't be as large as those of a whole movie.
     db.execute("UPDATE metadata SET runtime = ? WHERE id = ?", RUNTIME.toIsoString(), id.value)
     if (isNamed) saveNames(session, library)
@@ -523,6 +538,23 @@ class AcquisitionIntegrationTest :
             }
         }
 
+        test("the pictures of a new movie are loaded, although it has no file yet") {
+            val asked = CopyOnWriteArrayList<String>()
+            integrationTest(
+                LIBRARIES,
+                wireHandler = { request ->
+                    asked += request.url.encodedPath
+                    null
+                },
+            ) {
+                val admin = signupAdmin()
+                val body = AddWantedBody(MEMENTO, WantedVersion(libraryId = findLibrary(admin, MediaKind.MOVIE)))
+                send(admin, HttpMethod.Post, "wanted", json.encodeToString(body)).status shouldBe HttpStatusCode.OK
+                // The addresses of the pictures are asked for again.
+                awaitValue("the pictures") { Unit.takeIf { asked.count { it == "/movie/77" } == 2 } }
+            }
+        }
+
         test("a title that the provider doesn't have isn't taken for a broken connection") {
             var status = HttpStatusCode.NotFound
             integrationTest(LIBRARIES, wireHandler = { respondError(status) }) {
@@ -546,7 +578,7 @@ class AcquisitionIntegrationTest :
                 val limited = signup("limited", createInvite(admin, access, Permission.ManageTorrents))
                 val unlimited = signup("unlimited", createInvite(admin, ContentAccess.All, Permission.ManageTorrents))
                 val viewer = signupInvited(admin, "viewer", ContentAccess.All)
-                val lists = listOf("acquisitions", "acquisitions/history", "acquisitions/recycled", "blocked-releases")
+                val lists = listOf("acquisitions", "acquisitions/history", "acquisitions/recycled", "blocked-releases", "wanted")
                 lists.forEach { path ->
                     withClue(path) {
                         val text = send(limited, HttpMethod.Get, path).bodyAsText()
@@ -565,6 +597,12 @@ class AcquisitionIntegrationTest :
                 val files = json.encodeToString(AssignFilesBody(emptyList()))
                 val settings = json.encodeToString(UpdateWantedBody(versions = listOf(WantedVersion(libraryId = content.library))))
                 listOf("hidden-by-age", "hidden-by-library").forEach { id ->
+                    val version = WantedTitleDao(db)
+                        .find(MetadataId(id))
+                        .shouldNotBeNull()
+                        .versions
+                        .single()
+                    val search = json.encodeToString(SearchWantedBody(listOf(WantedKey(version.id, version.metadataId))))
                     val requests = listOf(
                         Triple(HttpMethod.Get, "acquisitions/$id", null),
                         Triple(HttpMethod.Get, "acquisitions/$id/files", null),
@@ -578,6 +616,10 @@ class AcquisitionIntegrationTest :
                         Triple(HttpMethod.Get, "wanted/$id", null),
                         Triple(HttpMethod.Put, "wanted/$id", settings),
                         Triple(HttpMethod.Delete, "wanted/$id", null),
+                        Triple(HttpMethod.Put, "wanted/$id/file", json.encodeToString(ChooseFileBody(version.id, MediaLinkId("file")))),
+                        Triple(HttpMethod.Post, "wanted/search", search),
+                        Triple(HttpMethod.Post, "wanted/suggestions/$id", null),
+                        Triple(HttpMethod.Delete, "wanted/suggestions/$id", null),
                     )
                     requests.forEach { (method, path, body) ->
                         withClue("${method.value} $path") {
@@ -590,7 +632,12 @@ class AcquisitionIntegrationTest :
                     send(limited, HttpMethod.Post, "wanted", json.encodeToString(body))
                         .shouldFailWith(HttpStatusCode.NotFound, AcquisitionProblem.TITLE_NOT_FOUND)
                     AcquisitionDao(db).find(AcquisitionId(id))?.state shouldBe AcquisitionState.NEEDS_ATTENTION
-                    WantedTitleDao(db).find(MetadataId(id)).shouldNotBeNull().versions shouldHaveSize 1
+                    val unmonitored = json.encodeToString(UpdateMonitoringBody(listOf(MetadataId(id)), isMonitored = false))
+                    send(limited, HttpMethod.Put, "wanted/monitoring", unmonitored).status shouldBe HttpStatusCode.NoContent
+                    send(limited, HttpMethod.Post, "wanted/monitoring/preview", unmonitored).body<MonitoringPreview>() shouldBe
+                        MonitoringPreview()
+                    WantedTitleDao(db).find(MetadataId(id))?.versions?.map { it.isMonitored } shouldBe listOf(true)
+                    ReleaseSearchDao(db).find(ReleaseSearchId(id)).shouldNotBeNull()
                 }
 
                 val otherLibrary = AddWantedBody("visible", WantedVersion(libraryId = content.hiddenLibrary))
@@ -618,11 +665,14 @@ class AcquisitionIntegrationTest :
 
                 val own = get<WantedTitleInfo>(limited, "wanted/visible").versions.single()
                 own.libraryId shouldBe content.library
-                val body = json.encodeToString(UpdateWantedBody(isMonitored = false, versions = listOf(own)))
+                own.isMonitored shouldBe true
+                val unmonitored = WantedVersion(own.id, own.libraryId, qualityProfileId = own.qualityProfileId)
+                val body = json.encodeToString(UpdateWantedBody(versions = listOf(unmonitored)))
                 send(limited, HttpMethod.Put, "wanted/visible", body).status shouldBe HttpStatusCode.OK
                 wanted.find(visible).shouldNotBeNull().run {
                     versions.map { it.libraryId }.toSet() shouldBe setOf(content.library, content.hiddenLibrary)
-                    title.isMonitored.shouldBeTrue()
+                    versions.associate { it.libraryId to it.isMonitored } shouldBe
+                        mapOf(content.library to false, content.hiddenLibrary to true)
                 }
                 send(limited, HttpMethod.Delete, "wanted/visible").status shouldBe HttpStatusCode.NoContent
                 wanted
@@ -653,7 +703,16 @@ class AcquisitionIntegrationTest :
                                 setBody("{}")
                             }
                         }.status
-                val pages = listOf("acquisitions", "acquisitions/visible", "acquisitions/history", "wanted/visible", "library-imports")
+                val pages =
+                    listOf(
+                        "acquisitions",
+                        "acquisitions/visible",
+                        "acquisitions/history",
+                        "wanted",
+                        "wanted/visible",
+                        "automation",
+                        "library-imports",
+                    )
                 pages.forEach { path ->
                     withClue(path) { send(HttpMethod.Get, path) shouldBe HttpStatusCode.OK }
                 }
@@ -670,6 +729,14 @@ class AcquisitionIntegrationTest :
                     HttpMethod.Post to "wanted",
                     HttpMethod.Put to "wanted/visible",
                     HttpMethod.Delete to "wanted/visible",
+                    HttpMethod.Put to "wanted/visible/file",
+                    HttpMethod.Put to "wanted/monitoring",
+                    HttpMethod.Post to "wanted/search",
+                    HttpMethod.Post to "wanted/suggestions/visible",
+                    HttpMethod.Delete to "wanted/suggestions/visible",
+                    HttpMethod.Put to "automation",
+                    HttpMethod.Post to "automation/pause",
+                    HttpMethod.Post to "automation/resume",
                     HttpMethod.Put to "library-imports/${content.library}",
                     HttpMethod.Delete to "library-imports/${content.library}",
                 ).forEach { (method, path) ->
@@ -744,7 +811,12 @@ private suspend fun IntegrationTestScope.addDownloads(): Downloads {
     acquisitions.insert(createAcquisition("hidden-without-title", state = AcquisitionState.NEEDS_ATTENTION), emptyList())
     val blocked = (movies.map { it to library } + (hidden to hiddenLibrary)).associate { (id, libraryId) ->
         acquisitions.insert(createAcquisition(id.value, id, libraryId, AcquisitionState.NEEDS_ATTENTION), listOf(id))
-        WantedTitleDao(db).add(createWantedTitle(id), createWantedVersion(id, libraryId))
+        val version = WantedTitleDao(db).add(createWantedTitle(id), createWantedVersion(id, libraryId))
+        val item = createWantedItem(version)
+        WantedItemDao(db).save(listOf(item))
+        val suggestion = createReleaseSearch(ReleaseSearchId(id.value), version)
+            .copy(purpose = StoredSearchPurpose.SUGGESTED, searchedAt = now, foundAt = now)
+        StoredReleaseDao(db).save(item, suggestion, listOf(createReleaseSearchResult(suggestion.id, 1)))
         RecycledFileDao(db).insert(createRecycledFile(id.value, libraryId, id).copy(movedAt = now, deleteAt = now + 7.days))
         db.execute(
             "INSERT INTO blocked_release (metadata_id, library_id, protocol, release_title, reason, blocked_at) " +

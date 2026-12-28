@@ -372,6 +372,8 @@
     &.as-poster-wide { --poster-width: min(240px, calc(100vw - 72px)); }
   }
   .as-library .as-poster-card { --poster-width: calc((100vw - 20px) / 2 - 12px); }
+  // The letters are next to them.
+  .as-library .as-letter-grid:has(.as-letters) .as-poster-card { --poster-width: calc((100vw - 20px - var(--as-control-size)) / 2 - 12px); }
   .as-shelf { padding-top: 10px; }
   // Icons are enough next to a title, so that everything fits into one line.
   .as-page-actions:has(.as-library-controls) {
@@ -379,8 +381,11 @@
     margin: 0;
     .as-toolbar-start { margin-right: auto; }
     .as-toolbar-label, .as-library-select span { @include visually-hidden(); }
-    .as-library-controls { gap: var(--as-space-4); margin-left: auto; }
-    .as-library-select select { padding-left: 12px; }
+    flex-wrap: nowrap;
+    gap: var(--as-space-4);
+    .as-library-controls { flex-wrap: nowrap; gap: var(--as-space-4); min-width: 0; margin-left: auto; }
+    .as-library-select { min-width: 0; }
+    .as-library-select select { min-width: 0; padding-left: 12px; }
   }
   // Safari zooms into smaller fields
   .as-library-select select { font-size: 16px; }

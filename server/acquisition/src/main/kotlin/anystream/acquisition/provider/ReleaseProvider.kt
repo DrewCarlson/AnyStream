@@ -35,9 +35,9 @@ public interface ReleaseProvider {
     public suspend fun search(query: ReleaseQuery): List<ReleaseMatch>
 
     /**
-     * The newest releases, the latest one first. Only called when [ReleaseProviderAbilities.hasLatest] is true.
+     * The newest releases, the latest one first. Only called for one of [ReleaseProviderAbilities.latestCategories].
      *
-     * @param page starts with 1.
+     * @param page starts with 1. Others are only asked for when [ReleaseProviderAbilities.hasLatestPages] is true.
      */
     public suspend fun findLatest(
         category: ReleaseCategory,
@@ -59,7 +59,12 @@ public class ReleaseProviderAbilities {
     /** Whether it can search in all categories at once, for a [ReleaseQuery.category] of null. */
     public var hasAllCategories: Boolean = false
     public var hasTextSearch: Boolean = true
-    public var hasLatest: Boolean = false
+
+    /** Those that [ReleaseProvider.findLatest] can be asked for, empty when it isn't possible. */
+    public var latestCategories: Set<ReleaseCategory> = emptySet()
+
+    /** Whether there are more of the newest releases on the next pages. */
+    public var hasLatestPages: Boolean = false
     public var hasPages: Boolean = false
     public var findsImdbIds: Boolean = false
     public var findsTmdbIds: Boolean = false

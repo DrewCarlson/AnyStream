@@ -19,9 +19,11 @@ package anystream.metadata.core.api
 
 import anystream.models.ImageType
 import anystream.models.MediaKind
+import anystream.models.ReleaseDateType
 import anystream.models.RemoteId
 import anystream.models.api.EpisodeOrderKind
 import anystream.models.api.EpisodeOrderSource
+import kotlinx.datetime.LocalDate
 import kotlinx.serialization.Serializable
 import kotlin.jvm.JvmInline
 import kotlin.time.Duration
@@ -75,9 +77,12 @@ data class ProviderMatch(
     val remoteId: RemoteId,
     val mediaKind: MediaKind,
     val title: String,
+    /** In the main country of a movie. */
     val year: Int? = null,
     val overview: String? = null,
     val images: List<ProviderImageSource> = emptyList(),
+    /** Of its first release anywhere, which is what the server shows once it has the title. Null when only the [year] is known. */
+    val firstYear: Int? = null,
     /** The original title and those of other countries, which files can also have. */
     val otherTitles: List<String> = emptyList(),
     /** Whether the provider found no other title of the same name. */
@@ -108,6 +113,8 @@ sealed interface ProviderRecord {
         val tagline: String? = null,
         val runtime: Duration? = null,
         val releaseDate: Instant? = null,
+        /** Everything that is known about when it appears, and where. */
+        val releaseDates: List<ProviderReleaseDate> = emptyList(),
         val certification: String? = null,
         /** That gave the [certification]. */
         val certificationCountry: String? = null,
@@ -247,6 +254,14 @@ data class ProviderCredit(
 
 @Serializable
 enum class ProviderCreditType { CAST, CREW }
+
+@Serializable
+data class ProviderReleaseDate(
+    val type: ReleaseDateType,
+    val date: LocalDate,
+    /** An ISO 3166-1 code, null when it isn't known. */
+    val country: String? = null,
+)
 
 @Serializable
 data class ProviderRating(

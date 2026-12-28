@@ -1658,6 +1658,60 @@
         "summary": "List what can be imported from another server",
         "body": "ImportSource",
         "response": "ImportServer"
+      },
+      "GET /api/admin/program-imports": {
+        "summary": "The programs that movies or sites were imported from, and the progress of the import",
+        "response": "ProgramSourcesResponse"
+      },
+      "POST /api/admin/program-imports/connect": {
+        "summary": "Connect to Radarr or Prowlarr and list what can be imported. The API key is only kept in memory",
+        "body": "ConnectProgramBody",
+        "response": "ProgramConnectionInfo"
+      },
+      "DELETE /api/admin/program-imports/connections/{connectionId}": {
+        "summary": "Forget the API key of a connection"
+      },
+      "GET /api/admin/program-imports/preview": {
+        "summary": "The progress and result of the preview, or status 204 without one",
+        "response": "ProgramPreview"
+      },
+      "POST /api/admin/program-imports/preview": {
+        "summary": "Read everything and compare it, without changing anything",
+        "body": "PreviewProgramBody"
+      },
+      "GET /api/admin/program-imports/preview/titles": {
+        "summary": "The titles of the preview, 100 at a time",
+        "query": {
+          "group": "string: Only titles of this group, like `NEW` or `CHANGED`",
+          "query": "string: Only those with this in their title",
+          "cursor": "string: `nextCursor` of the page before"
+        },
+        "response": "ProgramPreviewPage"
+      },
+      "POST /api/admin/program-imports/preview/import": {
+        "summary": "Import what is selected in the preview",
+        "body": "ImportProgramBody"
+      },
+      "DELETE /api/admin/program-imports/run": {
+        "summary": "Cancel the preview or the import"
+      },
+      "GET /api/admin/program-imports/{sourceId}/problems": {
+        "summary": "What couldn't be imported",
+        "response": "ProgramProblemsResponse"
+      },
+      "GET /api/admin/program-imports/{sourceId}/handover": {
+        "summary": "What it means when the server downloads the movies of a program from now on",
+        "response": "ProgramHandoverInfo"
+      },
+      "POST /api/admin/program-imports/{sourceId}/handover": {
+        "summary": "Let the server download the movies of a program from now on",
+        "body": "HandOverBody"
+      },
+      "DELETE /api/admin/program-imports/{sourceId}/handover": {
+        "summary": "Let the program take care of its movies again"
+      },
+      "DELETE /api/admin/program-imports/{sourceId}": {
+        "summary": "Forget a program that doesn't take care of movies anymore"
       }
     },
     "Server downloads": {
@@ -1776,6 +1830,14 @@
         "summary": "The page of a movie or show that the server may not have yet. Not available with an age limit",
         "response": "MediaLookupResponse"
       },
+      "GET /api/wanted": {
+        "summary": "The movies that the server looks for or could replace, 100 at a time, with counts for each state",
+        "query": {
+          "state": "string: Only movies in this state, like `MISSING` or `SUGGESTED`",
+          "cursor": "string: `nextCursor` of the previous page"
+        },
+        "response": "WantedListResponse"
+      },
       "POST /api/wanted": {
         "summary": "Add a movie or show without files, or another library for one that was added before",
         "body": "AddWantedBody",
@@ -1792,6 +1854,53 @@
       },
       "DELETE /api/wanted/{metadataId}": {
         "summary": "Stop downloading for a movie or show. Its files stay"
+      },
+      "PUT /api/wanted/{metadataId}/file": {
+        "summary": "Choose the file that belongs to a version of a movie. It isn't replaced automatically then",
+        "body": "ChooseFileBody"
+      },
+      "PUT /api/wanted/monitoring": {
+        "summary": "Change whether movies are monitored, their quality, or when they count as available",
+        "body": "UpdateMonitoringBody"
+      },
+      "POST /api/wanted/monitoring/preview": {
+        "summary": "How many movies would be missing or could get a better file after such a change, without changing anything",
+        "body": "UpdateMonitoringBody",
+        "response": "MonitoringPreview"
+      },
+      "POST /api/wanted/search": {
+        "summary": "Search movies now and download the best release of each, 100 at most. Returns at once, with those that were left out",
+        "body": "SearchWantedBody",
+        "response": "SearchNowResponse"
+      },
+      "POST /api/wanted/suggestions/{searchId}": {
+        "summary": "Download a suggested release",
+        "response": "AcquisitionInfo"
+      },
+      "DELETE /api/wanted/suggestions/{searchId}": {
+        "summary": "Don't download a suggested release for its movie. The next one is suggested instead"
+      },
+      "GET /api/automation": {
+        "summary": "Whether movies are downloaded automatically, what stops it, and what happened in the last 24 hours",
+        "response": "AutomationInfo"
+      },
+      "PUT /api/automation": {
+        "summary": "Turn automatic downloads on or off, or only suggest releases",
+        "body": "UpdateAutomationBody",
+        "response": "AutomationInfo"
+      },
+      "GET /api/automation/preview": {
+        "summary": "How much would be downloaded when automatic downloads are turned on",
+        "response": "AutomationPreview"
+      },
+      "POST /api/automation/pause": {
+        "summary": "Start no automatic downloads until a time, or until somebody resumes them",
+        "body": "PauseAutomationBody",
+        "response": "AutomationInfo"
+      },
+      "POST /api/automation/resume": {
+        "summary": "Resume automatic downloads, also after they stopped because of several failures",
+        "response": "AutomationInfo"
       },
       "GET /api/releases/providers": {
         "summary": "The sites that can be searched for releases",

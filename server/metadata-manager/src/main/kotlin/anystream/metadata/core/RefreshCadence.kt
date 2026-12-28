@@ -22,11 +22,16 @@ import anystream.metadata.core.api.ProviderRecord
 import anystream.models.MediaKind
 import anystream.models.MediaType
 import anystream.models.Metadata
+import anystream.models.ReleaseDateType
 import anystream.models.ShowStatus
+import anystream.models.TitleReleaseDateRow
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atStartOfDayIn
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
 
 /** Understands the names providers use, like "Returning Series" or "InProduction". */
@@ -38,6 +43,31 @@ internal fun parseShowStatus(status: String?): ShowStatus? {
         listOf("returning", "continuing").any(name::contains) -> ShowStatus.CONTINUING
         else -> null
     }
+}
+
+private val HOME_TYPES = setOf(ReleaseDateType.DIGITAL, ReleaseDateType.DISC, ReleaseDateType.TV)
+private val HOME_AFTER_CINEMA = 90.days
+private val HOME_AFTER_FIRST_DATE = 365.days
+
+/**
+ * How often a movie is refreshed that is monitored and has no file, as its [dates] decide when it's searched. Null when nothing
+ * new is expected anymore.
+ */
+fun findAwaitedInterval(
+    dates: Collection<TitleReleaseDateRow>,
+    now: Instant,
+): Duration? {
+    fun findFirst(types: Set<ReleaseDateType>) = dates.filter { it.type in types }.minOfOrNull { it.date.atStartOfDayIn(TimeZone.UTC) }
+
+    val home = findFirst(HOME_TYPES)
+    val cinema = findFirst(setOf(ReleaseDateType.CINEMA))
+    // Once it's out, the date of a cinema doesn't matter anymore.
+    val deciding = if (home != null && home <= now) listOf(home) else listOfNotNull(home, cinema)
+    if (deciding.any { (it - now).absoluteValue <= 7.days }) return 12.hours
+    val expected = home
+        ?: cinema?.let { it + HOME_AFTER_CINEMA }
+        ?: findFirst(ReleaseDateType.entries.toSet())?.let { it + HOME_AFTER_FIRST_DATE }
+    return 3.days.takeIf { expected == null || now < expected + 90.days }
 }
 
 /**
@@ -54,14 +84,19 @@ class RefreshCadence(
 ) {
     /**
      * Compute the next refresh instant for a freshly-written [ProviderRecord].
+     *
+     * @param awaitedDates of a movie that is monitored and has no file, null for all others.
      */
     suspend fun computeNextRefreshAt(
         record: ProviderRecord,
         now: Instant,
+        awaitedDates: List<TitleReleaseDateRow>? = null,
     ): Instant =
         when (record) {
             is ProviderRecord.Movie -> {
-                computeMovie(record.releaseDate, now)
+                val next = computeMovie(record.releaseDate, now)
+                val interval = awaitedDates?.let { findAwaitedInterval(it, now) }
+                if (interval == null) next else minOf(next, now + interval)
             }
 
             is ProviderRecord.TvShow -> {

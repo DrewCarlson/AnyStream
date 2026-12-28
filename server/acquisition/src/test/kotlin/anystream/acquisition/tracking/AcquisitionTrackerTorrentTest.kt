@@ -29,6 +29,7 @@ import anystream.models.AcquisitionRemoval
 import anystream.models.AcquisitionStart
 import anystream.models.AcquisitionState
 import anystream.models.AcquisitionWaitingReason
+import anystream.models.ChosenBy
 import anystream.models.ContentAccess
 import anystream.models.DownloadClientId
 import anystream.models.DownloadClientType
@@ -669,6 +670,53 @@ class AcquisitionTrackerTorrentTest :
                 row(id).run {
                     state shouldBe AcquisitionState.DOWNLOADING
                     waitingReason.shouldBeNull()
+                }
+            }
+        }
+
+        context("space for a download that nobody has asked for") {
+            suspend fun TrackerFixture.startAutomatic(): AcquisitionId {
+                addWantedMovie()
+                val id = add(targetOf("movie"))
+                dao.update(id) { it.copy(chosenBy = ChosenBy.SERVER) }
+                poll()
+                torrent().findMetadata(MOVIE, FakeTorrentFile("$MOVIE/movie.mkv", 2_000 * MB))
+                return id
+            }
+
+            test("the library needs it too, next to what is kept free") {
+                setUp().run {
+                    val id = startAutomatic()
+                    libraryDisk.freeBytes = 21_000 * MB
+                    poll()
+                    row(id).waitingReason shouldBe AcquisitionWaitingReason.NOT_ENOUGH_SPACE
+                    changes("start").shouldBeEmpty()
+                    libraryDisk.freeBytes = 23_000 * MB
+                    poll()
+                    row(id).state shouldBe AcquisitionState.DOWNLOADING
+                }
+            }
+
+            test("a library that isn't connected is waited for") {
+                setUp().run {
+                    val id = startAutomatic()
+                    files.isConnected = false
+                    poll()
+                    row(id).waitingReason shouldBe AcquisitionWaitingReason.LIBRARY_DISCONNECTED
+                    changes("start").shouldBeEmpty()
+                    files.isConnected = true
+                    poll()
+                    row(id).state shouldBe AcquisitionState.DOWNLOADING
+                }
+            }
+
+            test("a person doesn't wait for the library") {
+                setUp().run {
+                    val id = startAutomatic()
+                    dao.update(id) { it.copy(chosenBy = ChosenBy.PERSON) }
+                    libraryDisk.freeBytes = 0
+                    poll()
+                    row(id).state shouldBe AcquisitionState.DOWNLOADING
                 }
             }
         }

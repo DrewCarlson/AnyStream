@@ -123,6 +123,8 @@ class FakeDownloadClient(
 
     override suspend fun check(): DownloadClientStatus = answer { status }
 
+    override suspend fun findFreeBytes(): Long? = answer { status.freeBytes }
+
     override suspend fun add(request: DownloadRequest): String =
         answer {
             downloads.values.find { request.tag in it.tags }?.let { return@answer it.id }

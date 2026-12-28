@@ -20,9 +20,12 @@ package anystream.library.jobs
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
+import anystream.db.WantedTitleDao
 import anystream.db.bindFileSystem
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
+import anystream.db.createWantedTitle
+import anystream.db.createWantedVersion
 import anystream.db.pojos.toMediaLink
 import anystream.models.Descriptor
 import anystream.models.LibraryId
@@ -50,6 +53,7 @@ class JobScopeResolverTest :
         val libraryDao by bindForTest({ LibraryDao(db) })
         val mediaLinkDao by bindForTest({ MediaLinkDao(db) })
         val metadataDao by bindForTest({ MetadataDao(db) })
+        val wantedTitleDao by bindForTest({ WantedTitleDao(db) })
         val fs by bindFileSystem()
 
         suspend fun firstMovieLibrary() =
@@ -67,7 +71,7 @@ class JobScopeResolverTest :
 
                 val target = CommandTarget.Library(library.id, rootPath)
                 val scope = target
-                    .resolveScope(libraryDao, mediaLinkDao, metadataDao)
+                    .resolveScope(libraryDao, mediaLinkDao, metadataDao, wantedTitleDao)
                     .shouldNotBeNull()
 
                 scope.libraryId shouldBe library.id
@@ -85,7 +89,7 @@ class JobScopeResolverTest :
 
                 val target = CommandTarget.Library(library.id, rootPath)
                 val scope = target
-                    .resolveScope(libraryDao, mediaLinkDao, metadataDao)
+                    .resolveScope(libraryDao, mediaLinkDao, metadataDao, wantedTitleDao)
                     .shouldNotBeNull()
 
                 scope.directoryId shouldBe seeded.id
@@ -102,14 +106,14 @@ class JobScopeResolverTest :
                 libraryDao.insertDirectory(parentId = null, libraryId = movie.id, path = rootPath)
 
                 val target = CommandTarget.Library(tv.id, rootPath)
-                target.resolveScope(libraryDao, mediaLinkDao, metadataDao).shouldBeNull()
+                target.resolveScope(libraryDao, mediaLinkDao, metadataDao, wantedTitleDao).shouldBeNull()
             }
 
         test("Library with null path on an empty library returns null")
             .config(timeout = Duration.parse("10s")) {
                 val library = firstMovieLibrary()
                 val target = CommandTarget.Library(library.id, path = null)
-                target.resolveScope(libraryDao, mediaLinkDao, metadataDao).shouldBeNull()
+                target.resolveScope(libraryDao, mediaLinkDao, metadataDao, wantedTitleDao).shouldBeNull()
             }
 
         test("Library with null path returns the deterministic first root")
@@ -122,7 +126,7 @@ class JobScopeResolverTest :
 
                 val target = CommandTarget.Library(library.id, path = null)
                 val scope = target
-                    .resolveScope(libraryDao, mediaLinkDao, metadataDao)
+                    .resolveScope(libraryDao, mediaLinkDao, metadataDao, wantedTitleDao)
                     .shouldNotBeNull()
                 // Smaller id wins so the bucket is stable across calls.
                 scope.directoryId shouldBe minOf(first.id.value, second.id.value).let { id ->
@@ -140,7 +144,7 @@ class JobScopeResolverTest :
 
                 val target = CommandTarget.Directory(directory.id)
                 val scope = target
-                    .resolveScope(libraryDao, mediaLinkDao, metadataDao)
+                    .resolveScope(libraryDao, mediaLinkDao, metadataDao, wantedTitleDao)
                     .shouldNotBeNull()
 
                 scope.libraryId shouldBe library.id
@@ -150,7 +154,7 @@ class JobScopeResolverTest :
         test("Directory target with unknown id returns null")
             .config(timeout = Duration.parse("10s")) {
                 val target = CommandTarget.Directory(anystream.models.DirectoryId("nonexistent"))
-                target.resolveScope(libraryDao, mediaLinkDao, metadataDao).shouldBeNull()
+                target.resolveScope(libraryDao, mediaLinkDao, metadataDao, wantedTitleDao).shouldBeNull()
             }
 
         // ── MediaLink ───────────────────────────────────────────────────────
@@ -166,7 +170,7 @@ class JobScopeResolverTest :
 
                 val target = CommandTarget.MediaLink(link.id)
                 val scope = target
-                    .resolveScope(libraryDao, mediaLinkDao, metadataDao)
+                    .resolveScope(libraryDao, mediaLinkDao, metadataDao, wantedTitleDao)
                     .shouldNotBeNull()
 
                 scope.libraryId shouldBe library.id
@@ -176,7 +180,7 @@ class JobScopeResolverTest :
         test("MediaLink target with unknown id returns null")
             .config(timeout = Duration.parse("10s")) {
                 val target = CommandTarget.MediaLink(anystream.models.MediaLinkId("nonexistent"))
-                target.resolveScope(libraryDao, mediaLinkDao, metadataDao).shouldBeNull()
+                target.resolveScope(libraryDao, mediaLinkDao, metadataDao, wantedTitleDao).shouldBeNull()
             }
 
         // ── Metadata ────────────────────────────────────────────────────────
@@ -206,7 +210,7 @@ class JobScopeResolverTest :
 
                 val target = CommandTarget.Metadata(metadataId)
                 val scope = target
-                    .resolveScope(libraryDao, mediaLinkDao, metadataDao)
+                    .resolveScope(libraryDao, mediaLinkDao, metadataDao, wantedTitleDao)
                     .shouldNotBeNull()
 
                 scope.libraryId shouldBe library.id
@@ -247,14 +251,38 @@ class JobScopeResolverTest :
                 .copy(metadataId = episode.id, rootMetadataId = show.id)
             mediaLinkDao.insertLink(link).shouldBeTrue()
             for (id in listOf(show.id, season.id, episode.id)) {
-                CommandTarget.Metadata(id).resolveScope(libraryDao, mediaLinkDao, metadataDao) shouldBe
+                CommandTarget.Metadata(id).resolveScope(libraryDao, mediaLinkDao, metadataDao, wantedTitleDao) shouldBe
                     JobScope(library.id, directory.id)
             }
+        }
+
+        test("A movie without a file resolves to where its file will go") {
+            val library = firstMovieLibrary()
+            val folders = listOf("/a", "/b").map { path ->
+                libraryDao.insertDirectory(null, library.id, fs.getPath(path).createDirectory().absolutePathString())
+            }
+            val now = Clock.System.now()
+            val movie = Metadata(
+                id = MetadataId("movie"),
+                title = "Movie",
+                mediaKind = MediaKind.MOVIE,
+                mediaType = MediaType.MOVIE,
+                createdAt = now,
+                updatedAt = now,
+            )
+            metadataDao.insertMetadata(movie)
+
+            suspend fun findDirectory() =
+                CommandTarget.Metadata(movie.id).resolveScope(libraryDao, mediaLinkDao, metadataDao, wantedTitleDao)?.directoryId
+
+            findDirectory().shouldBeNull()
+            wantedTitleDao.add(createWantedTitle(movie.id), createWantedVersion(movie.id, library.id).copy(directoryId = folders.last().id))
+            findDirectory() shouldBe folders.last().id
         }
 
         test("Metadata target with no media link returns null")
             .config(timeout = Duration.parse("10s")) {
                 val target = CommandTarget.Metadata(MetadataId("orphan"))
-                target.resolveScope(libraryDao, mediaLinkDao, metadataDao).shouldBeNull()
+                target.resolveScope(libraryDao, mediaLinkDao, metadataDao, wantedTitleDao).shouldBeNull()
             }
     })

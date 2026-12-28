@@ -39,6 +39,7 @@ import anystream.presentation.releases.VersionForm
 import anystream.presentation.releases.VersionFormModel
 import anystream.presentation.releases.VersionFormPresenter
 import anystream.presentation.releases.VersionFormProps
+import anystream.presentation.releases.VersionSwitch
 import anystream.presentation.releases.with
 import anystream.presentation.server.acquisitionExplanation
 import anystream.screens.settings.sections.LoadingText
@@ -50,6 +51,7 @@ import org.jetbrains.compose.web.attributes.disabled
 import org.jetbrains.compose.web.attributes.placeholder
 import org.jetbrains.compose.web.attributes.type
 import org.jetbrains.compose.web.dom.Button
+import org.jetbrains.compose.web.dom.CheckboxInput
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.Form
 import org.jetbrains.compose.web.dom.Label
@@ -63,6 +65,7 @@ import org.jetbrains.compose.web.dom.Ul
  * Where a title goes and in which quality. Fields with only one possible value aren't shown.
  *
  * @param hint below the fields.
+ * @param onNotSearched see [VersionFormProps].
  */
 @Composable
 internal fun VersionDialog(
@@ -70,11 +73,12 @@ internal fun VersionDialog(
     confirmLabel: String,
     form: VersionForm,
     hint: String? = null,
+    onNotSearched: (String) -> Unit = {},
     onSaved: (WantedTitleInfo) -> Unit,
     onClose: () -> Unit,
 ) {
     val client = LocalAnyStreamClient.current
-    val model = remember(client) { VersionFormPresenter(client) }.model(VersionFormProps(form, onSaved))
+    val model = remember(client) { VersionFormPresenter(client) }.model(VersionFormProps(form, onNotSearched, onSaved))
     Dialog(heading, onClose) {
         Form(attrs = {
             addEventListener("submit") {
@@ -107,6 +111,13 @@ private fun VersionFields(model: VersionFormModel) {
     ChoiceField("Library", model.library, !model.isSaving)
     ChoiceField("Quality", model.quality, !model.isSaving)
     ChoiceField("Episodes", model.episodes, !model.isSaving)
+    SwitchField("Monitor", model.monitor, !model.isSaving)
+    SwitchField("Search now", model.searchNow, !model.isSaving)
+    if (model.searchNow?.isOn ==
+        true
+    ) {
+        P({ classes("as-setting-hint", "mt-2", "mb-0") }) { Text("Downloads the best release that is found.") }
+    }
     model.name?.let { name ->
         Label(null, { classes("as-dialog-field") }) {
             Text("Name")
@@ -128,6 +139,23 @@ private fun <T> ChoiceField(
     isEnabled: Boolean,
 ) {
     if (choice?.isShown == true) DialogSelect(label, choice.options, choice.selected, isEnabled, onSelect = choice.onSelect)
+}
+
+@Composable
+private fun SwitchField(
+    label: String,
+    switch: VersionSwitch?,
+    isEnabled: Boolean,
+) {
+    if (switch == null) return
+    Label(null, { classes("as-dialog-check") }) {
+        CheckboxInput(checked = switch.isOn) {
+            classes("form-check-input")
+            if (!isEnabled) disabled()
+            onChange { switch.onChange(it.value) }
+        }
+        Text(label)
+    }
 }
 
 /** All versions of a title that has several. */

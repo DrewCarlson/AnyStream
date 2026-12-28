@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -35,14 +36,21 @@ import anystream.components.settings.hasLostFocus
 import anystream.models.MediaKind
 import anystream.models.MetadataId
 import anystream.models.Permission
+import anystream.models.WantedState
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MovieResponse
 import anystream.models.api.SeasonResponse
 import anystream.models.api.TitleAcquisition
 import anystream.models.api.TvShowResponse
+import anystream.models.api.WantedStatus
 import anystream.models.api.WantedTitleInfo
 import anystream.presentation.releases.VersionForm
+import anystream.presentation.releases.WantedAction
+import anystream.presentation.releases.WantedItemModel
+import anystream.presentation.releases.WantedTitlePresenter
+import anystream.presentation.releases.WantedTitleProps
+import anystream.presentation.server.availabilityText
 import anystream.presentation.server.goesOn
 import anystream.presentation.server.shownProgress
 import anystream.presentation.server.text
@@ -51,8 +59,12 @@ import anystream.screens.DownloadHistoryDialog
 import anystream.screens.DownloadTitle
 import anystream.screens.ReleasesDialog
 import anystream.screens.ReleasesStart
+import anystream.screens.ShowFeedback
 import anystream.screens.VersionDialog
 import anystream.screens.VersionsDialog
+import anystream.screens.icon
+import anystream.screens.rememberWantedDialogs
+import anystream.screens.settings.sections.SettingsButton
 import anystream.screens.showAdded
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -66,6 +78,21 @@ import kotlin.time.Duration.Companion.seconds
 
 private val PROGRESS_INTERVAL = 15.seconds
 
+/** The page has its own entry for the releases, and buttons for the others. */
+private val MENU_ACTIONS = setOf(WantedAction.SEARCH, WantedAction.SEARCH_EARLY, WantedAction.STOP_MONITORING)
+
+/** Those next to the state. */
+private val LINE_ACTIONS = setOf(WantedAction.DOWNLOAD, WantedAction.REJECT, WantedAction.DOWNLOAD_AGAIN, WantedAction.CHOOSE_FILE)
+
+/** What gets the movie, so nothing else is needed. */
+private val MAIN_ACTIONS = setOf(WantedAction.DOWNLOAD, WantedAction.DOWNLOAD_AGAIN)
+
+/** What is worth a line although there is something to play. */
+private val SHOWN_WITH_FILE = setOf(WantedState.SUGGESTED, WantedState.WAITING, WantedState.FILE_UNCLEAR, WantedState.MANAGED_ELSEWHERE)
+
+/** The line of the download says the same. */
+private val SHOWN_BY_DOWNLOAD = setOf(WantedState.DOWNLOADING, WantedState.NEEDS_ATTENTION)
+
 /** What is downloaded for the title of the page at the moment. The episodes of a season have their own. */
 internal val MediaLookupResponse.acquisition: TitleAcquisition?
     get() = when (val response = this) {
@@ -74,6 +101,9 @@ internal val MediaLookupResponse.acquisition: TitleAcquisition?
         is EpisodeResponse -> response.acquisition
         is SeasonResponse -> null
     }
+
+/** For everybody, users who don't manage downloads only get the state and the date. */
+internal val MediaLookupResponse.wantedStatus: WantedStatus? get() = (this as? MovieResponse)?.wanted
 
 /** What users who manage downloads can do for a title. */
 internal class TitleDownloads(
@@ -88,13 +118,25 @@ internal class TitleDownloads(
     val onAddVersion: (() -> Unit)? = null,
     /** In place of the two above once there are several. */
     val onShowVersions: (() -> Unit)? = null,
+    /** What the server does for a movie by itself, one for each version. */
+    val wanted: List<WantedItemModel> = emptyList(),
+    val onMonitor: (() -> Unit)? = null,
+    val onWantedAction: (WantedItemModel, WantedAction) -> Unit = { _, _ -> },
 ) {
     /** What to do when there is no file yet. */
     val main: TitleDownloadAction?
-        get() = when {
+        get() = wantedMain ?: when {
             onShowReleases != null -> TitleDownloadAction("Show releases", "search", onShowReleases)
             onAdd != null -> TitleDownloadAction("Add download", "download", onAdd)
             else -> null
+        }
+
+    /** Several versions have their own buttons. */
+    private val wantedMain: TitleDownloadAction?
+        get() {
+            val item = wanted.singleOrNull() ?: return null
+            val action = item.actions.firstOrNull { it in MAIN_ACTIONS } ?: return null
+            return TitleDownloadAction(action.label, "download", { onWantedAction(item, action) }, action, isEnabled = !item.isBusy)
         }
 
     /** @param shown what the page has a button for. */
@@ -104,17 +146,34 @@ internal class TitleDownloads(
                 ContextMenuItem.action("Show releases", icon = "bi-search", onClick = it)
             },
             onAdd?.takeIf { it != shown?.onClick }?.let { ContextMenuItem.action("Add download", icon = "bi-download", onClick = it) },
+            *wantedItems().toTypedArray(),
             onShowHistory?.let { ContextMenuItem.action("Download history", icon = "bi-clock-history", onClick = it) },
             onChangeQuality?.let { ContextMenuItem.action("Change quality", icon = "bi-badge-hd", onClick = it) },
             onAddVersion?.let { ContextMenuItem.action("Add another version", icon = "bi-plus-square", onClick = it) },
             onShowVersions?.let { ContextMenuItem.action("Wanted versions", icon = "bi-collection", onClick = it) },
         )
+
+    /** Several versions are changed in their list. */
+    private fun wantedItems(): List<ContextMenuItem> {
+        val item = wanted.singleOrNull()
+        val actions = item?.actions.orEmpty().filter { it in MENU_ACTIONS }.map { action ->
+            ContextMenuItem.action(action.label, icon = action.icon, disabled = item?.isBusy == true) {
+                item?.let { onWantedAction(it, action) }
+            }
+        }
+        return actions + listOfNotNull(
+            onMonitor?.let { ContextMenuItem.action(WantedAction.MONITOR.label, icon = WantedAction.MONITOR.icon, onClick = it) },
+        )
+    }
 }
 
 internal class TitleDownloadAction(
     val label: String,
     val icon: String,
     val onClick: () -> Unit,
+    /** Null for what isn't about a wanted version. */
+    val action: WantedAction? = null,
+    val isEnabled: Boolean = true,
 )
 
 /** Shows the dialogs of the returned actions, and calls [onChanged] when the state of a download is different. */
@@ -158,9 +217,8 @@ internal fun rememberTitleDownloads(
         hasSites = isPossible && client.hasSites()
         canAdd = isPossible
     }
-    LaunchedEffect(id, canDownload, changes) {
-        // The parts of a show have what the show has.
-        if (!canDownload || id != details.rootId) return@LaunchedEffect
+
+    suspend fun loadWanted() {
         try {
             wanted = client.acquisitions.getWanted(id)
         } catch (e: CancellationException) {
@@ -168,6 +226,10 @@ internal fun rememberTitleDownloads(
         } catch (_: Throwable) {
             // Then it can't be changed here.
         }
+    }
+    LaunchedEffect(id, canDownload, changes) {
+        // The parts of a show have what the show has.
+        if (canDownload && id == details.rootId) loadWanted()
     }
     LaunchedEffect(id, canDownload, changes) {
         if (!canDownload) return@LaunchedEffect
@@ -241,6 +303,15 @@ internal fun rememberTitleDownloads(
         VersionsDialog(details.title, kind, known, onChanged = { wanted = it }, onClose = { areVersionsShown = false })
     }
     val single = known?.versions?.singleOrNull()
+    val canConfigure = Permission.check(Permission.ConfigureSystem, permissions.orEmpty())
+    val dialogs = rememberWantedDialogs(canConfigure, onAdded = { currentOnChanged() })
+    val watched = remember(client) { WantedTitlePresenter(client) }.model(
+        WantedTitleProps(details.title, wanted.takeIf { kind == MediaKind.MOVIE }) {
+            loadWanted()
+            currentOnChanged()
+        },
+    )
+    ShowFeedback(watched.feedback)
     val onAdd = remember(id) { { isAdding = true } }
     val onShowReleases = remember(id) { { isChoosing = true } }
     return TitleDownloads(
@@ -250,6 +321,9 @@ internal fun rememberTitleDownloads(
         onChangeQuality = single?.let { version -> { form = VersionForm.Change(kind, known, version) } },
         onAddVersion = single?.let { { form = VersionForm.NewVersion(kind, known) } },
         onShowVersions = { areVersionsShown = true }.takeIf { known != null && single == null },
+        wanted = watched.versions,
+        onMonitor = watched.onMonitor,
+        onWantedAction = dialogs::run,
     )
 }
 
@@ -286,15 +360,73 @@ internal fun MediaDetails.toDownloadTitle(): DownloadTitle {
     )
 }
 
-/** How far the download of the title is. Says that there is nothing to play when there is neither one nor a file. */
+/** What the server does for the movie by itself, as far as it matters. */
+internal fun TitleDownloads.shownWanted(
+    acquisition: TitleAcquisition?,
+    canPlay: Boolean,
+): List<WantedItemModel> =
+    wanted.filter { item ->
+        val state = item.status.state
+        when {
+            state == null || state == WantedState.COMPLETE -> false
+            state in SHOWN_BY_DOWNLOAD -> acquisition?.text(canPlay) == null
+            canPlay -> state in SHOWN_WITH_FILE
+            else -> true
+        }
+    }
+
+/** @param shown what the page has a button for. */
+@Composable
+internal fun WantedLines(
+    items: List<WantedItemModel>,
+    shown: WantedAction?,
+    onAction: (WantedItemModel, WantedAction) -> Unit,
+) {
+    items.forEach { item ->
+        key(item.key.versionId.value) {
+            Div({ classes("as-media-wanted") }) {
+                P({
+                    classes("as-media-availability")
+                    attr("role", "status")
+                }) {
+                    Text(item.details.joinToString(" · "))
+                }
+                val actions = item.actions.filter { it in LINE_ACTIONS && it != shown }
+                if (actions.isNotEmpty()) {
+                    Div({ classes("as-wanted-actions") }) {
+                        actions.forEach { SettingsButton(it.label, isEnabled = !item.isBusy) { onAction(item, it) } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** What everybody can know about a movie that isn't there. */
+private val WantedStatus.publicText: String?
+    get() = when (state) {
+        WantedState.NOT_RELEASED, WantedState.NO_DATE -> availabilityText()
+        WantedState.MISSING -> "Not found yet"
+        else -> null
+    }
+
+/**
+ * How far the download of the title is. Says that there is nothing to play when there is neither one nor a file.
+ *
+ * @param isExplained whether [WantedLines] say it better.
+ */
 @Composable
 internal fun AvailabilityLine(
     acquisition: TitleAcquisition?,
     canPlay: Boolean,
+    wanted: WantedStatus? = null,
+    isExplained: Boolean = false,
 ) {
     val text = acquisition?.text(canPlay)
     if (acquisition == null || text == null) {
-        if (!canPlay) P({ classes("as-media-availability") }) { Text("Nothing to play in your library") }
+        if (!canPlay && !isExplained) {
+            P({ classes("as-media-availability") }) { Text(wanted?.publicText ?: "Nothing to play in your library") }
+        }
         return
     }
     Div({ classes("as-media-download") }) {

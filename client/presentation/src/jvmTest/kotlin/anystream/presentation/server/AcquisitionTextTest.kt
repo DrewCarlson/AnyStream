@@ -24,8 +24,10 @@ import anystream.models.AcquisitionId
 import anystream.models.AcquisitionItemState
 import anystream.models.AcquisitionKeptReason
 import anystream.models.AcquisitionReason
+import anystream.models.AcquisitionStart
 import anystream.models.AcquisitionState
 import anystream.models.AcquisitionWaitingReason
+import anystream.models.ChosenBy
 import anystream.models.CopyStep
 import anystream.models.DownloadProtocol
 import anystream.models.ImportStep
@@ -84,6 +86,7 @@ class AcquisitionTextTest :
             otherRelease: OtherReleaseState? = null,
             isSuperseded: Boolean = false,
             completedAt: Instant? = null,
+            chosenBy: ChosenBy? = null,
         ) = AcquisitionInfo(
             id = AcquisitionId("id"),
             protocol = DownloadProtocol.TORRENT,
@@ -117,10 +120,29 @@ class AcquisitionTextTest :
             otherRelease = otherRelease,
             isSuperseded = isSuperseded,
             completedAt = completedAt,
+            chosenBy = chosenBy,
             createdAt = Instant.fromEpochSeconds(0),
         )
 
         fun AcquisitionInfo.line() = details(clientName = null) { "$it B" }.joinToString(" · ")
+
+        test("removing what the server chose itself changes what happens with the movie") {
+            val running = acquisition(AcquisitionState.DOWNLOADING, chosenBy = ChosenBy.SERVER)
+            running.removalText shouldBe "AnyStream will only suggest releases for this movie from now on."
+            acquisition(AcquisitionState.DOWNLOADING, chosenBy = ChosenBy.PERSON).removalText.shouldBeNull()
+            acquisition(
+                AcquisitionState.DOWNLOADING,
+                chosenBy = ChosenBy.SERVER,
+                episodes = listOf(episode(1, 1)),
+            ).removalText.shouldBeNull()
+        }
+
+        test("the history tells how the server found a release") {
+            fun event(start: AcquisitionStart?) =
+                AcquisitionEvent(1, Instant.fromEpochSeconds(0), AcquisitionEventKind.STARTED, startedBy = start).details()
+            event(AcquisitionStart.FEED) shouldBe listOf("Found among the newest releases")
+            event(AcquisitionStart.PLANNED_SEARCH) shouldBe listOf("Found by a search")
+        }
 
         test("a download tells its progress, speed and quality") {
             val info = acquisition(AcquisitionState.DOWNLOADING, ClientDownloadState.DOWNLOADING, leftBytes = 250, bytesPerSecond = 50)

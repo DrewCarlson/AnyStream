@@ -17,6 +17,7 @@
  */
 package anystream.acquisition.provider
 
+import anystream.acquisition.automation.ClockCheck
 import anystream.acquisition.download.findMagnetHashes
 import anystream.models.DownloadProtocol
 import anystream.models.ReleaseProviderId
@@ -37,6 +38,7 @@ import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.request.HttpRequestData
 import io.ktor.client.request.HttpResponseData
+import io.ktor.client.request.get
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
@@ -45,6 +47,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.util.Collections
+import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.time.measureTime
@@ -106,6 +109,7 @@ private class FakeWeb(
             file()
         },
         hosts = { it in ownHosts },
+        clock = ClockCheck(Clock.System),
     )
 
     fun open(
@@ -128,6 +132,22 @@ private fun query(
 
 class BuiltInReleaseProvidersTest :
     FunSpec({
+        test("the time of a site is told, also from a cache") {
+            val times = mutableListOf<Pair<String, Instant>>()
+            val answers = listOf(
+                headersOf(HttpHeaders.Date, "Mon, 28 Dec 2026 10:00:00 GMT"),
+                headersOf(HttpHeaders.Date to listOf("Mon, 28 Dec 2026 10:00:00 GMT"), HttpHeaders.Age to listOf("60")),
+                headersOf(HttpHeaders.Date, "yesterday"),
+                headersOf(),
+            ).iterator()
+            val client = createSiteClient(MockEngine { respond("", headers = answers.next()) }, { host, time -> times += host to time }) {
+                listOf(listOf("https://site.test"))
+            }
+            repeat(4) { client.get("https://site.test/") }
+            times shouldContainExactly
+                listOf("site.test" to Instant.parse("2026-12-28T10:00:00Z"), "site.test" to Instant.parse("2026-12-28T10:01:00Z"))
+        }
+
         test("all sites are described without asking them") {
             val web = FakeWeb { respond("") }
             val sites = web.sites.descriptions

@@ -14,6 +14,13 @@
   pointer-events: none;
 }
 
+// The buttons of a dialog are at its bottom right.
+dialog > .as-toast-stack {
+  right: auto;
+  left: max(20px, env(safe-area-inset-left));
+  @media (max-width: 767px) { top: max(20px, env(safe-area-inset-top)); bottom: auto; }
+}
+
 .as-toast {
   --toast-accent: #8bb9ed;
   display: flex;

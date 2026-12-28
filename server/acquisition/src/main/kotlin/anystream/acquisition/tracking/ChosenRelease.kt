@@ -21,6 +21,7 @@ import anystream.acquisition.decision.SeedingMinimum
 import anystream.acquisition.decision.SeedingTarget
 import anystream.models.AcquisitionId
 import anystream.models.AcquisitionStart
+import anystream.models.ChosenBy
 import anystream.models.MediaLinkId
 import anystream.models.ReleaseProviderId
 import anystream.models.ReleaseSearchId
@@ -36,6 +37,7 @@ class ChosenRelease(
     val title: String,
     /** [AcquisitionStart.USER] when a person chose it against the advice of the server. Ignored without a title. */
     val start: AcquisitionStart,
+    val chosenBy: ChosenBy,
     val infoHash: String? = null,
     /** Without any key. */
     val detailsUrl: String? = null,

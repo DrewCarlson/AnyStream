@@ -43,11 +43,14 @@ import kotlinx.coroutines.ensureActive
 private const val MAX_CAUSES = 10
 
 /** Answers with the result of the [request], or with an [AcquisitionError] that says why it didn't work. */
-internal suspend inline fun <reified T : Any> RoutingContext.answerAcquisition(request: () -> T) {
+internal suspend inline fun <reified T : Any> RoutingContext.answerAcquisition(
+    status: HttpStatusCode? = null,
+    request: () -> T,
+) {
     val result = try {
         request()
     } catch (e: AcquisitionException) {
-        return call.respond(e.problem.status, AcquisitionError(e.problem, providerProblem = e.providerProblem))
+        return call.respond(e.problem.status, AcquisitionError(e.problem, providerProblem = e.providerProblem, refusal = e.refusal))
     } catch (e: DownloadClientException) {
         return call.respond(BadGateway, AcquisitionError(AcquisitionProblem.CLIENT, e.problem.toModel()))
     } catch (e: ClientDownloadsException) {
@@ -55,7 +58,7 @@ internal suspend inline fun <reified T : Any> RoutingContext.answerAcquisition(r
     } catch (_: InvalidWantedTitleException) {
         return call.respond(UnprocessableEntity)
     }
-    call.respond(result)
+    if (status == null) call.respond(result) else call.respond(status, result)
 }
 
 /** Null when it can't be read, which was answered then. */

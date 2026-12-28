@@ -30,5 +30,6 @@ Share your collection privately and securely with friends and family, and keep t
 - **Apps** for Android, Android TV, and iOS, and a web client, with [titles saved for
   offline](3-clients-and-mobile.md#saving-for-offline), watching together, and control of other devices
 - **Your household**: profiles, age limits, library access and streaming limits for each user, invites, two-step login, and OIDC
-- **Open**: [import from Plex and Jellyfin](8-moving-from-plex-and-jellyfin.md),
+- **Open**: [import from Plex and Jellyfin](8-moving-from-plex-and-jellyfin.md)
+  and [from Radarr and Prowlarr](8-moving-from-radarr.md),
   [API keys and webhooks](8-api-and-webhooks.md), [plugins](9-plugins.md), and DLNA

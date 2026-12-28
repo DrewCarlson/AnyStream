@@ -21,6 +21,7 @@ import anystream.acquisition.AcquisitionStates
 import anystream.acquisition.KnownSecrets
 import anystream.acquisition.SecretStore
 import anystream.acquisition.TestClock
+import anystream.acquisition.decision.SpaceCheck
 import anystream.acquisition.download.DownloadClientFactory
 import anystream.acquisition.download.DownloadClients
 import anystream.acquisition.download.DownloadFolders
@@ -41,11 +42,13 @@ import anystream.acquisition.importing.DiskFileOperations
 import anystream.acquisition.importing.DownloadContents
 import anystream.acquisition.importing.DownloadFiles
 import anystream.acquisition.importing.FakeLibraryFiles
+import anystream.acquisition.importing.FakeOperations
 import anystream.acquisition.importing.ImportEpisode
 import anystream.acquisition.importing.ImportTitle
 import anystream.acquisition.importing.Importer
 import anystream.acquisition.importing.RemovalCheck
 import anystream.acquisition.importing.TitleLoader
+import anystream.acquisition.importing.UnknownFiles
 import anystream.acquisition.provider.DownloadSource
 import anystream.acquisition.release.EpisodeNumbers
 import anystream.acquisition.release.NumberedEpisode
@@ -62,10 +65,16 @@ import anystream.db.MediaLinkReleaseDao
 import anystream.db.MetadataDao
 import anystream.db.QualityProfileDao
 import anystream.db.ReleaseSearchDao
+import anystream.db.SettingsDao
 import anystream.db.TestLibrary
+import anystream.db.TitleReleaseDateDao
 import anystream.db.TitleSearchDao
+import anystream.db.WantedItemDao
 import anystream.db.WantedTitleDao
 import anystream.db.createReleaseSearch
+import anystream.db.createWantedItem
+import anystream.db.createWantedTitle
+import anystream.db.createWantedVersion
 import anystream.library.files.KnownFile
 import anystream.models.AcquisitionFileKind
 import anystream.models.AcquisitionFileRow
@@ -73,21 +82,27 @@ import anystream.models.AcquisitionId
 import anystream.models.AcquisitionRow
 import anystream.models.AcquisitionState
 import anystream.models.BlockedReleaseRow
+import anystream.models.ColonStyle
 import anystream.models.ContentAccess
 import anystream.models.DownloadClientId
 import anystream.models.DownloadClientRow
 import anystream.models.DownloadClientType
+import anystream.models.EpisodeStyle
 import anystream.models.ImportStep
+import anystream.models.LibraryImportRow
 import anystream.models.MediaKind
 import anystream.models.MetadataId
 import anystream.models.ReleaseSearchId
+import anystream.models.WantedVersionRow
 import anystream.models.api.AcquisitionTarget
 import com.google.common.jimfs.Configuration
 import com.google.common.jimfs.Jimfs
 import io.kotest.matchers.nulls.shouldNotBeNull
 import kotlinx.coroutines.CoroutineScope
 import org.jooq.DSLContext
+import java.nio.file.FileSystem
 import java.nio.file.Files
+import java.nio.file.Path
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.io.path.createDirectories
 import kotlin.io.path.createParentDirectories
@@ -170,9 +185,13 @@ internal class TrackerFixture(
     private val clientDao = DownloadClientDao(db)
     val metadataDao = MetadataDao(db)
     private val libraryDao = LibraryDao(db)
-    private val importDao = LibraryImportDao(db)
+    val importDao = LibraryImportDao(db)
     val wantedDao = WantedTitleDao(db)
-    private val fs = Jimfs.newFileSystem(Configuration.unix()).also { it.getPath("/data/anystream").createDirectories() }
+    val itemDao = WantedItemDao(db)
+
+    /** The disk of the libraries. */
+    val libraryDisk = FakeOperations(CrashPoints())
+    val fs: FileSystem = Jimfs.newFileSystem(Configuration.unix()).also { it.getPath("/data/anystream").createDirectories() }
     private val links = MediaLinkDao(db)
     val files = FakeLibraryFiles(db, fs, clock, CrashPoints())
     val copies = CopyActivity()
@@ -221,7 +240,18 @@ internal class TrackerFixture(
         contents = ClientDownloadContents(clients, DiskFileOperations())
         val removals =
             RemovalCheck(dao, links, MediaLinkReleaseDao(db), libraryDao, files, DownloadFiles(dao, contents, DiskFileOperations()), fs)
-        val steps = DownloadSteps(dao, states, importer, content, ReversedSecrets, removals, contents, clock)
+        val space = SpaceCheck(
+            acquisitionDao = dao,
+            libraryDao = libraryDao,
+            importDao = importDao,
+            wantedDao = wantedDao,
+            releaseDao = MediaLinkReleaseDao(db),
+            settingsDao = SettingsDao(db),
+            files = files,
+            operations = libraryDisk,
+            fs = fs,
+        )
+        val steps = DownloadSteps(dao, states, importer, content, ReversedSecrets, removals, contents, space, wantedDao, clock)
         tracker = AcquisitionTracker(dao, states, clients, downloads, steps, importer, scope)
         targets = AcquisitionTargets(
             metadataDao,
@@ -237,14 +267,17 @@ internal class TrackerFixture(
             titles = { titles[it] },
             searchDao = TitleSearchDao(db),
             metadataDao = metadataDao,
-            libraryDao = libraryDao,
             wantedDao = wantedDao,
+            itemDao = itemDao,
+            dateDao = TitleReleaseDateDao(db),
             profileDao = QualityProfileDao(db),
             releaseDao = MediaLinkReleaseDao(db),
             acquisitionDao = dao,
+            storedDao = ReleaseSearchDao(db),
             blockedDao = BlockedReleaseDao(db),
             clients = clients,
-            operations = DiskFileOperations(),
+            space = space,
+            unknownFiles = UnknownFiles(libraryDao, importDao, links, fs),
             fs = fs,
             clock = clock,
         )
@@ -261,6 +294,7 @@ internal class TrackerFixture(
             contents = contents,
             secrets = ReversedSecrets,
             blockedDao = BlockedReleaseDao(db),
+            itemDao = itemDao,
             clock = clock,
         )
     }
@@ -323,6 +357,30 @@ internal class TrackerFixture(
         library.libraryId(MediaKind.MOVIE)
         library.addMovie(id, hasFile)
         addTitle(id, title, year, imdbId)
+    }
+
+    /** A monitored version with everything that the server needs to download something by itself. */
+    suspend fun addWantedMovie(
+        id: String = "movie",
+        title: String = "Quiet River",
+        year: Int? = 2024,
+    ): WantedVersionRow {
+        addMovie(id, title = title, year = year)
+        val libraryId = library.libraryId(MediaKind.MOVIE)
+        fs.getPath("/movie").createDirectories()
+        importDao.save(
+            LibraryImportRow(
+                libraryId = libraryId,
+                titleFolderPattern = "{Movie Title}",
+                filePattern = "{Movie Title}",
+                colonStyle = ColonStyle.SMART,
+                episodeStyle = EpisodeStyle.PREFIXED_RANGE,
+            ),
+        )
+        val version = createWantedVersion(MetadataId(id), libraryId)
+        wantedDao.add(createWantedTitle(version.metadataId), version)
+        itemDao.save(listOf(createWantedItem(version)))
+        return version
     }
 
     /** For a movie that is in the database already. */
@@ -435,8 +493,11 @@ internal class TrackerFixture(
         dao.changeFile(id, 0, ImportStep.PLANNED) { it.copy(step = ImportStep.DONE, mediaLinkId = link.id) }
     }
 
-    fun writeLibraryFile(content: String) {
-        libraryFile.createParentDirectories().writeText(content)
+    fun writeLibraryFile(
+        content: String,
+        path: Path = libraryFile,
+    ) {
+        path.createParentDirectories().writeText(content)
     }
 
     fun hasLibraryFile(): Boolean = libraryFile.exists()
@@ -458,8 +519,11 @@ internal class TrackerFixture(
         Files.createLink(fs.getPath("/data/$path").createParentDirectories(), libraryFile)
     }
 
-    suspend fun registerFile(path: String) {
-        val titles = listOf(MetadataId("movie"))
+    suspend fun registerFile(
+        path: String,
+        movieId: MetadataId = MetadataId("movie"),
+    ) {
+        val titles = listOf(movieId)
         files.register(KnownFile(fs.getPath(path), library.libraryId(MediaKind.MOVIE), titles))
     }
 

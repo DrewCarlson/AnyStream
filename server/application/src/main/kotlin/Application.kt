@@ -244,6 +244,9 @@ fun Application.module(serverGraph: ServerGraph) {
         serverGraph.fileSystemWatcher.start()
         serverGraph.acquisitionTracker.start()
         serverGraph.nextRelease.start(applicationScope)
+        serverGraph.wantedItems.start(applicationScope)
+        serverGraph.automationState.start(applicationScope)
+        serverGraph.searchPlanner.start(applicationScope)
         launch(Dispatchers.IO) { serverGraph.serverTasks.run() }
         launch(Dispatchers.IO) { serverGraph.webhookEvents.run() }
         launch(Dispatchers.IO) { serverGraph.libraryImportChecks.run() }

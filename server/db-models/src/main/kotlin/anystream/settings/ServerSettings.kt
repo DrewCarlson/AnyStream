@@ -287,6 +287,26 @@ object ServerSettings {
         presets = listOf(25, 50, 100, 250, 500),
         words = listOf("downloads", "offline"),
     )
+    val AutomaticDownloadsAtOnce = wholeNumber(
+        key = "downloads.automatic_at_once",
+        title = "Downloads at once",
+        help = "New automatic downloads wait until one is finished.",
+        range = 1..20,
+        default = 5,
+        presets = listOf(1, 2, 3, 5, 10, 20),
+        words = listOf("simultaneous", "automatic downloads"),
+    )
+    val KeptFreeSpace = number(
+        key = "downloads.keep_free",
+        title = "Keep free on each disk",
+        help = "Automatic downloads wait when there is less.",
+        range = 0..1_000,
+        default = 20.0,
+        unit = SettingUnit.GB,
+        presets = listOf(10, 20, 50, 100, 200),
+        zero = null,
+        words = listOf("free space", "automatic downloads"),
+    )
     val OptimizedStorage = number(
         key = "prepared.max_gb",
         title = "Space for optimized versions",
@@ -570,7 +590,7 @@ object ServerSettings {
         help: String,
     ) = wholeNumber(key, title, help, range = 0..23, default = 0)
 
-    /** An amount without a limit when it is 0. */
+    /** An amount. @param zero what 0 stands for, null when it has no special meaning. */
     private fun number(
         key: String,
         title: String,
@@ -579,6 +599,7 @@ object ServerSettings {
         default: Double,
         unit: SettingUnit,
         presets: List<Int>,
+        zero: String? = NO_LIMIT,
         words: List<String> = emptyList(),
     ) = declare(
         SettingField(
@@ -589,7 +610,7 @@ object ServerSettings {
             min = "${range.first}",
             max = "${range.last}",
             unit = unit.name,
-            named = listOf(option("0", NO_LIMIT)),
+            named = listOfNotNull(zero?.let { option("0", it) }),
             presets = presets.map(Int::toString),
             words = words,
         ),

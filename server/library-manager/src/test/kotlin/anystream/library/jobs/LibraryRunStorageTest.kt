@@ -19,6 +19,7 @@ package anystream.library.jobs
 
 import anystream.commands.JobId
 import anystream.db.*
+import anystream.db.WantedTitleDao
 import anystream.db.pojos.toMediaLink
 import anystream.models.*
 import anystream.models.ProblemCode
@@ -434,7 +435,7 @@ class LibraryRunStorageTest :
                 anystream.library.CommandCoordinator(
                     dao,
                     anystream.library.NoOpPolicyResolver(),
-                    DaoJobScopeResolver(libraries, MediaLinkDao(db), MetadataDao(db)),
+                    DaoJobScopeResolver(libraries, MediaLinkDao(db), MetadataDao(db), WantedTitleDao(db)),
                 ),
                 libraries,
             )

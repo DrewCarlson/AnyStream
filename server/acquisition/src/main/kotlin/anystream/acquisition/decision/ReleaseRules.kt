@@ -25,6 +25,7 @@ import anystream.acquisition.release.ReleaseLanguages
 import anystream.acquisition.release.ReleaseName
 import anystream.acquisition.release.ReleasePart
 import anystream.acquisition.release.TitleMatch
+import anystream.models.ChosenBy
 import anystream.models.DownloadProtocol
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
@@ -43,7 +44,7 @@ private const val SAFE_GRABS = 10
 private val AIR_DATE_TOLERANCE = 1.days
 
 /** The packed files stay until everything is unpacked. */
-private const val USENET_SPACE_FACTOR = 2
+internal const val USENET_SPACE_FACTOR = 2
 
 /** Decides whether a release is downloaded. All rules are checked, so that every reason can be shown. */
 object ReleaseRules {
@@ -77,9 +78,10 @@ object ReleaseRules {
         }
         refusals += files.refusals
         if (candidate.isImported) refusals += Refusal(RefusalReason.ALREADY_IMPORTED)
+        if (candidate.wasDownloaded && !state.isOfPerson) refusals += Refusal(RefusalReason.ALREADY_DOWNLOADED)
         refusals += checkSafety(candidate, state)
         refusals += checkSpace(candidate, state)
-        refusals += checkUserRules(contents, state)
+        refusals += checkUserRules(contents, wanted, state)
 
         val waits = findWaits(candidate, tier, points, profile, state)
         val isOnlyWaiting = refusals.isEmpty() && waits.isNotEmpty()
@@ -96,6 +98,9 @@ object ReleaseRules {
         )
     }
 }
+
+private val DecisionState.isOfPerson: Boolean get() = chosenBy == ChosenBy.PERSON
+private val DecisionState.isOfServer: Boolean get() = chosenBy == ChosenBy.SERVER
 
 /** The movie or episodes in a release. */
 private class Contents(
@@ -194,7 +199,7 @@ private fun checkTime(
     state: DecisionState,
 ): List<Refusal> =
     buildList {
-        if (!state.isByHand) {
+        if (state.isOfServer) {
             if (contents.isSeason) {
                 val seasons = contents.items.mapNotNull { it.seasonId }.toSet()
                 val airing = wanted.items.filter { it.id in contents.ids || it.seasonId in seasons }.filterNot { it.isAvailable }
@@ -274,7 +279,7 @@ private fun checkSize(
             DownloadProtocol.TORRENT -> (candidate.seeders ?: 0) >= SAFE_SEEDERS
             DownloadProtocol.USENET -> (candidate.grabs ?: 0) >= SAFE_GRABS
         }
-        return if (isSafe || state.isByHand) emptyList() else listOf(Refusal(RefusalReason.SIZE_UNKNOWN, actual = size?.toString()))
+        return if (isSafe || state.isOfPerson) emptyList() else listOf(Refusal(RefusalReason.SIZE_UNKNOWN, actual = size?.toString()))
     }
     val range = profile.sizeRangeOf(name.quality, runtime) ?: return emptyList()
     return when (range.fit(size)) {
@@ -305,10 +310,10 @@ private fun checkFiles(
         .associate { it.id to it.refusalsFor(replacement, profile, state.now) }
 
     fun WantedItemState.findRefusals(): List<Refusal> =
-        listOfNotNull(findOtherDownload(replacement)) + file?.let { refusalsByFile[it.id] }.orEmpty()
+        listOfNotNull(findOtherDownload(replacement, state)) + file?.let { refusalsByFile[it.id] }.orEmpty()
 
     val refusals = contents.items.associate { it.id to it.findRefusals() }
-    val wantedItems = contents.items.filter { refusals.getValue(it.id).isEmpty() && (state.isByHand || it.isMonitored) }
+    val wantedItems = contents.items.filter { refusals.getValue(it.id).isEmpty() && (!state.isOfServer || it.isMonitored) }
     val wantedIds = wantedItems.mapTo(mutableSetOf()) { it.id }
     // When one episode of a file is left out, the file has to stay, and so the others in it aren't needed either.
     val useful = wantedItems.filter { it.file?.isCoveredBy(wantedIds) != false }
@@ -334,12 +339,15 @@ private fun checkFiles(
     )
 }
 
-/** Null when this is better than everything that is loading, or that has stopped. */
-private fun WantedItemState.findOtherDownload(replacement: Replacement): Refusal? =
+/** A person can also have one that is better than everything that is loading. Those that have stopped don't count. */
+private fun WantedItemState.findOtherDownload(
+    replacement: Replacement,
+    state: DecisionState,
+): Refusal? =
     downloads
         .filterNot { it.isStalled }
         .firstOrNull { download ->
-            val isImproved = replacement.tier != null && download.tier != null &&
+            val isImproved = state.isOfPerson && replacement.tier != null && download.tier != null &&
                 isBetter(replacement.tier, replacement.points, download.tier, download.points)
             !isImproved
         }?.let { Refusal(RefusalReason.ALREADY_DOWNLOADING, expected = it.release?.name) }
@@ -364,7 +372,17 @@ private fun checkSpace(
     candidate: ReleaseCandidate,
     state: DecisionState,
 ): List<Refusal> {
-    val size = candidate.sizeBytes ?: return emptyList()
+    if (!state.isOfPerson) {
+        when (state.library) {
+            LibraryState.READY -> Unit
+            LibraryState.DISCONNECTED -> return listOf(Refusal(RefusalReason.LIBRARY_DISCONNECTED))
+            LibraryState.NOT_SET_UP -> return listOf(Refusal(RefusalReason.LIBRARY_NOT_SET_UP))
+        }
+        // Without a client there is nobody to ask.
+        val isUnknown = state.freeLibraryBytes == null || (state.freeDownloadBytes == null && candidate.protocol in state.protocols)
+        if (isUnknown) return listOf(Refusal(RefusalReason.SPACE_UNKNOWN))
+    }
+    val size = candidate.sizeBytes ?: if (state.isOfPerson) return emptyList() else 0
     val downloadSize = if (candidate.protocol == DownloadProtocol.USENET) size * USENET_SPACE_FACTOR else size
     val missing = listOfNotNull(
         state.freeDownloadBytes?.let { it to downloadSize },
@@ -376,12 +394,21 @@ private fun checkSpace(
 
 private fun checkUserRules(
     contents: Contents,
+    wanted: WantedRelease,
     state: DecisionState,
 ): List<Refusal> =
     buildList {
-        if (state.isByHand) return@buildList
+        if (wanted.isManagedElsewhere) add(Refusal(RefusalReason.MANAGED_ELSEWHERE))
+        if (state.isOfPerson) return@buildList
+        // Also for a search that somebody has asked for, as the file can have been deleted or restored since.
+        if (contents.items.any { it.isFileGone }) add(Refusal(RefusalReason.FILE_GONE))
+        if (contents.items.any { it.hasUnknownFile }) add(Refusal(RefusalReason.UNKNOWN_FILE))
+        if (contents.items.any { it.keepsFile }) add(Refusal(RefusalReason.FILE_KEPT))
+        // The import would leave both of them.
+        if (contents.items.any { it.hasUnboundFile }) add(Refusal(RefusalReason.FILE_NOT_BOUND))
+        if (!state.isOfServer) return@buildList
         if (contents.items.isNotEmpty() && contents.items.none { it.isMonitored }) add(Refusal(RefusalReason.NOT_MONITORED))
-        if (state.automaticDownloads != AutomaticDownloads.ON) add(Refusal(RefusalReason.AUTOMATIC_DOWNLOADS_OFF))
+        if (contents.items.any { it.hasTooManyAttempts }) add(Refusal(RefusalReason.TOO_MANY_ATTEMPTS))
     }
 
 /** What it waits for, each with its end. */
@@ -392,7 +419,7 @@ private fun findWaits(
     profile: QualityProfile,
     state: DecisionState,
 ): Map<RefusalReason, Instant> {
-    if (state.isByHand) return emptyMap()
+    if (!state.isOfServer) return emptyMap()
     val firstFoundAt = state.firstFoundAt ?: state.now
     val preferred = profile.preferredProtocol
     // Nothing comes with a protocol that has no client.

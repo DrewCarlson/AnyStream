@@ -23,7 +23,9 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.time.Duration
 
 /** Files of a movie or show are only changed by one import or restore at a time. */
 @SingleIn(ServerScope::class)
@@ -34,5 +36,27 @@ class TitleLocks {
     suspend fun <T> withLock(
         titleId: MetadataId,
         action: suspend () -> T,
-    ): T = locks.computeIfAbsent(titleId) { Mutex() }.withLock { action() }
+    ): T = find(titleId).withLock { action() }
+
+    /** Null without calling the [action] when something else has the title for longer than [maxWait]. */
+    suspend fun <T : Any> withLockWithin(
+        titleId: MetadataId,
+        maxWait: Duration,
+        action: suspend () -> T,
+    ): T? {
+        val lock = find(titleId)
+        // Not from the result, which is also null when the time ends right after it was locked.
+        var isLocked = false
+        try {
+            withTimeoutOrNull(maxWait) {
+                lock.lock()
+                isLocked = true
+            }
+            return if (isLocked) action() else null
+        } finally {
+            if (isLocked) lock.unlock()
+        }
+    }
+
+    private fun find(titleId: MetadataId): Mutex = locks.computeIfAbsent(titleId) { Mutex() }
 }

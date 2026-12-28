@@ -18,29 +18,38 @@
 package anystream.service.acquisition
 
 import anystream.acquisition.tracking.AcquisitionQueue
+import anystream.acquisition.wanted.WantedStatuses
+import anystream.db.WantedTitleDao
 import anystream.di.ServerScope
 import anystream.models.ContentAccess
 import anystream.models.MetadataId
+import anystream.models.WantedState
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MovieResponse
 import anystream.models.api.SeasonResponse
 import anystream.models.api.TitleAcquisition
 import anystream.models.api.TvShowResponse
+import anystream.models.api.WantedStatus
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
 import org.slf4j.LoggerFactory
 
-/** Adds what is downloaded at the moment to the pages of titles. */
+/** Those that aren't monitored only count when there's no other version. */
+private val STATUS_ORDER = compareBy<WantedStatus> { it.state == WantedState.NOT_MONITORED }.thenBy { it.state }
+
+/** Adds what is downloaded at the moment, or will be, to the pages of titles. */
 @SingleIn(ServerScope::class)
 @Inject
 class TitleAcquisitions(
     private val queue: AcquisitionQueue,
+    private val wantedDao: WantedTitleDao,
+    private val statuses: WantedStatuses,
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
-    /** @param canManage whether the user can open the download. */
+    /** @param canManage whether the user can open the download, and sees more than the state and the date of a wanted movie. */
     suspend fun addTo(
         page: MediaLookupResponse,
         access: ContentAccess,
@@ -52,7 +61,9 @@ class TitleAcquisitions(
             is SeasonResponse -> page.episodes.map { it.id }
             is EpisodeResponse -> listOf(page.episode.id)
         }
+        var wanted: WantedStatus? = null
         val found = try {
+            if (page is MovieResponse) wanted = findStatus(page.movie.id, access, canManage)
             queue.findForTitles(ids, access, canManage)
         } catch (e: CancellationException) {
             throw e
@@ -61,37 +72,52 @@ class TitleAcquisitions(
             logger.warn("Couldn't find the downloads of a title", e)
             return page
         }
-        if (found.isEmpty()) return page
+        if (found.isEmpty() && wanted == null) return page
         if (page is SeasonResponse) return page.with(found)
-        val acquisition = found[ids.single()] ?: return page
+        val acquisition = found[ids.single()]
+        if (page is MovieResponse) return page.with(acquisition, wanted)
+        if (acquisition == null) return page
         return when (page) {
-            is MovieResponse -> page.with(acquisition)
             is TvShowResponse -> page.with(acquisition)
             is EpisodeResponse -> page.with(acquisition)
         }
     }
+
+    /** Null when it isn't wanted, in any library that the user can see. */
+    private suspend fun findStatus(
+        id: MetadataId,
+        access: ContentAccess,
+        canManage: Boolean,
+    ): WantedStatus? {
+        val movie = wantedDao.find(id, access) ?: return null
+        val status = statuses.find(listOf(movie), access).values.minWithOrNull(STATUS_ORDER) ?: return null
+        return if (canManage) status else WantedStatus(status.state, status.availableAt, status.basis)
+    }
 }
 
-private fun MovieResponse.with(acquisition: TitleAcquisition) =
-    MovieResponse(
-        movie = movie,
-        mediaLinks = mediaLinks,
-        streamEncodings = streamEncodings,
-        genres = genres,
-        companies = companies,
-        cast = cast,
-        crew = crew,
-        playbackState = playbackState,
-        userStates = userStates,
-        extras = extras,
-        libraryId = libraryId,
-        inWatchlist = inWatchlist,
-        bonusFiles = bonusFiles,
-        filePositions = filePositions,
-        personalRating = personalRating,
-        collections = collections,
-        acquisition = acquisition,
-    )
+private fun MovieResponse.with(
+    acquisition: TitleAcquisition?,
+    wanted: WantedStatus?,
+) = MovieResponse(
+    movie = movie,
+    mediaLinks = mediaLinks,
+    streamEncodings = streamEncodings,
+    genres = genres,
+    companies = companies,
+    cast = cast,
+    crew = crew,
+    playbackState = playbackState,
+    userStates = userStates,
+    extras = extras,
+    libraryId = libraryId,
+    inWatchlist = inWatchlist,
+    bonusFiles = bonusFiles,
+    filePositions = filePositions,
+    personalRating = personalRating,
+    collections = collections,
+    acquisition = acquisition,
+    wanted = wanted,
+)
 
 private fun TvShowResponse.with(acquisition: TitleAcquisition) =
     TvShowResponse(

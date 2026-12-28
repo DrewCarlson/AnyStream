@@ -55,6 +55,9 @@ import io.ktor.http.content.TextContent
 import io.ktor.http.contentType
 import kotlinx.serialization.json.Json
 
+/** Settings that the recorded answers don't have yet. */
+private val ADDED_LATER = setOf("downloads.automatic_at_once", "downloads.keep_free")
+
 private const val PAGES = "/api/settings/pages"
 private const val VALUES = "/api/settings/values"
 
@@ -118,7 +121,8 @@ class SettingPagesIntegrationTest :
                     )
                 val configured = getPages(configure)
                 (all.groups() - configured.groups().toSet()) shouldContainExactly
-                    listOf("statistics/statistics", "users/users", "integrations/plugins", "backups/backups", "backups/import")
+                    listOf("statistics/statistics", "users/users", "integrations/plugins") +
+                    listOf("backups/backups", "backups/import", "backups/program-imports")
                 configured.sections.flatMap { it.pages }.map { it.id } shouldNotContain "users"
                 val fields = configured.sections
                     .flatMap { it.pages }
@@ -401,7 +405,9 @@ class SettingPagesIntegrationTest :
                     copy(title = "", description = "", updatedAt = 0, constraints = null) to constraints?.let(Json::parseToJsonElement)
                 val before = json.decodeFromString<List<SettingView>>(lines.first())
                 val now = client.get("/api/settings") { withSession(admin) }.body<List<SettingView>>()
-                now.map { it.compared() } shouldBe before.map { it.compared() }
+                val (added, known) = now.partition { it.key in ADDED_LATER }
+                known.map { it.compared() } shouldBe before.map { it.compared() }
+                added.map { it.key }.toSet() shouldBe ADDED_LATER
 
                 lines.drop(1).forEach { line ->
                     val (method, key, value, status, body) = line.split('\t', limit = 5)

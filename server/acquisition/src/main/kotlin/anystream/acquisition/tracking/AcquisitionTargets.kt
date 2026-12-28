@@ -153,13 +153,14 @@ class AcquisitionTargets(
         val now = clock.now()
         val profile = profileDao.findDefault() ?: profileDao.findAll().first()
         return wantedDao.add(
-            WantedTitleRow(metadataId = target.title.id, isMonitored = false, addedBy = requester.userId, addedAt = now),
+            WantedTitleRow(metadataId = target.title.id, addedBy = requester.userId, addedAt = now),
             WantedVersionRow(
                 id = WantedVersionId(ObjectId.next()),
                 metadataId = target.title.id,
                 libraryId = target.libraryId,
                 qualityProfileId = profile.id,
                 createdAt = now,
+                isMonitored = false,
             ),
         )
     }

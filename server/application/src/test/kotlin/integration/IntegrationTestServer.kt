@@ -24,10 +24,13 @@ import anystream.config.getPath
 import anystream.db.converter.JooqConverterProvider
 import anystream.db.createDataSource
 import anystream.db.runMigrations
+import anystream.db.tables.references.JOB
 import anystream.json
+import anystream.library.jobs.JobState
 import anystream.metadata.testing.WireFixtures
 import anystream.models.Library
 import anystream.models.MediaKind
+import anystream.models.Stage
 import anystream.models.api.CreateUserBody
 import anystream.models.api.MoviesResponse
 import anystream.models.api.TvShowsResponse
@@ -388,6 +391,14 @@ suspend fun IntegrationTestScope.waitForLibrary(
         delay(200.milliseconds)
     }
     error("Timed out waiting for $mediaKind library to populate. Last: $lastErr")
+}
+
+/** Added titles are loaded again together with their pictures, which overwrites what a test has changed until then. */
+suspend fun IntegrationTestScope.awaitRefreshedTitles() {
+    awaitValue("the added titles") {
+        val isOpen = JOB.STAGE.eq(Stage.REFRESH_METADATA.name).and(JOB.STATE.`in`(JobState.PENDING.name, JobState.RUNNING.name))
+        true.takeIf { db.fetchCount(JOB, isOpen) == 0 }
+    }
 }
 
 /** Polls [read] until it returns a value, for state the background pipeline fills in after a library first has content. */

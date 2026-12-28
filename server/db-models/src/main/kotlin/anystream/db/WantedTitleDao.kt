@@ -19,24 +19,42 @@ package anystream.db
 
 import anystream.db.tables.records.WantedTitleRecord
 import anystream.db.tables.records.WantedVersionRecord
+import anystream.db.tables.references.METADATA
+import anystream.db.tables.references.RELEASE_SEARCH
+import anystream.db.tables.references.WANTED_ITEM
 import anystream.db.tables.references.WANTED_TITLE
 import anystream.db.tables.references.WANTED_VERSION
 import anystream.db.util.awaitFirstOrNullInto
 import anystream.db.util.awaitInto
 import anystream.db.util.fetchCountAsync
 import anystream.di.ServerScope
+import anystream.models.ChosenBy
 import anystream.models.ContentAccess
 import anystream.models.LibraryId
+import anystream.models.MediaType
 import anystream.models.MetadataId
+import anystream.models.QualityProfileId
+import anystream.models.StoredSearchPurpose
+import anystream.models.SuggestReason
+import anystream.models.TitleAvailability
 import anystream.models.WantedTitleRow
 import anystream.models.WantedVersionId
 import anystream.models.WantedVersionRow
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.reactive.awaitFirstOrNull
+import org.jooq.Condition
 import org.jooq.DSLContext
+import org.jooq.Field
 import org.jooq.impl.DSL.noCondition
+import org.jooq.impl.DSL.select
 import org.jooq.kotlin.coroutines.transactionCoroutine
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Instant
+
+/** A version that was searched since then keeps its plan when it's monitored again. */
+private val SEARCHED_RECENTLY = 30.days
 
 /** @property versions the oldest first, never empty. */
 data class WantedTitle(
@@ -59,24 +77,36 @@ class WantedTitleDao(
     suspend fun findAll(
         metadataIds: Collection<MetadataId>,
         access: ContentAccess = ContentAccess.All,
+    ): List<WantedTitle> = findAll(access) { it.`in`(metadataIds) }
+
+    /** All that are wanted, also those that aren't monitored. */
+    suspend fun findMovies(access: ContentAccess = ContentAccess.All): List<WantedTitle> =
+        findAll(access) { it.`in`(select(METADATA.ID).from(METADATA).where(METADATA.MEDIA_TYPE.eq(MediaType.MOVIE))) }
+
+    private suspend fun findAll(
+        access: ContentAccess,
+        isTitle: (Field<MetadataId?>) -> Condition,
     ): List<WantedTitle> {
         val versions = db
             .selectFrom(WANTED_VERSION)
             .where(
-                WANTED_VERSION.METADATA_ID.`in`(metadataIds),
+                isTitle(WANTED_VERSION.METADATA_ID),
                 access.allowsDownload(WANTED_VERSION.LIBRARY_ID, WANTED_VERSION.METADATA_ID),
             ).awaitInto<WantedVersionRow>()
             .sortedBy { it.createdAt }
             .groupBy { it.metadataId }
         return db
             .selectFrom(WANTED_TITLE)
-            .where(WANTED_TITLE.METADATA_ID.`in`(versions.keys))
+            .where(isTitle(WANTED_TITLE.METADATA_ID))
             .awaitInto<WantedTitleRow>()
-            .map { WantedTitle(it, versions.getValue(it.metadataId)) }
+            .mapNotNull { title -> versions[title.metadataId]?.let { WantedTitle(title, it) } }
     }
 
     suspend fun findVersion(id: WantedVersionId): WantedVersionRow? =
         db.selectFrom(WANTED_VERSION).where(WANTED_VERSION.ID.eq(id)).awaitFirstOrNullInto()
+
+    suspend fun findVersions(ids: Collection<WantedVersionId>): List<WantedVersionRow> =
+        db.selectFrom(WANTED_VERSION).where(WANTED_VERSION.ID.`in`(ids)).awaitInto()
 
     /**
      * Adds the title when it isn't wanted yet, and the version when the title has none in its library.
@@ -89,11 +119,7 @@ class WantedTitleDao(
     ): WantedVersionRow =
         db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()
-            tx
-                .insertInto(WANTED_TITLE)
-                .set(WantedTitleRecord(title))
-                .onConflictDoNothing()
-                .awaitFirstOrNull()
+            tx.addTitle(title)
             val present = tx
                 .selectFrom(WANTED_VERSION)
                 .where(WANTED_VERSION.METADATA_ID.eq(title.metadataId), WANTED_VERSION.LIBRARY_ID.eq(version.libraryId))
@@ -103,6 +129,22 @@ class WantedTitleDao(
             tx.insertInto(WANTED_VERSION).set(WantedVersionRecord(version)).awaitFirstOrNull()
             version
         }
+
+    /** Like [add], but the title gets the version even when it has another one in the same library. */
+    suspend fun addVersion(
+        title: WantedTitleRow,
+        version: WantedVersionRow,
+    ): WantedVersionRow =
+        db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            tx.addTitle(title)
+            tx.insertInto(WANTED_VERSION).set(WantedVersionRecord(version)).awaitFirstOrNull()
+            version
+        }
+
+    private suspend fun DSLContext.addTitle(title: WantedTitleRow) {
+        insertInto(WANTED_TITLE).set(WantedTitleRecord(title)).onConflictDoNothing().awaitFirstOrNull()
+    }
 
     /** Returns false when it isn't wanted. */
     suspend fun update(title: WantedTitleRow): Boolean =
@@ -129,11 +171,12 @@ class WantedTitleDao(
 
     /**
      * Makes these the only versions of the title. Those that stay keep their time and folder, unless they move into another
-     * library or folder.
+     * library or folder, and the program that takes care of them. Whether they're monitored changes like in [setMonitored].
      */
     suspend fun saveVersions(
         metadataId: MetadataId,
         versions: List<WantedVersionRow>,
+        now: Instant = Clock.System.now(),
     ) {
         require(versions.isNotEmpty())
         db.transactionCoroutine { configuration ->
@@ -157,6 +200,9 @@ class WantedTitleDao(
                         metadataId = metadataId,
                         createdAt = old.createdAt,
                         folder = if (hasMoved) version.folder else version.folder ?: old.folder,
+                        managedBy = old.managedBy,
+                        isMonitored = old.isMonitored,
+                        monitoredAt = old.monitoredAt,
                     )
                     tx
                         .update(WANTED_VERSION)
@@ -165,7 +211,105 @@ class WantedTitleDao(
                         .awaitFirstOrNull()
                 }
             }
+            val (monitored, others) = versions.filter { it.id in present }.partition { it.isMonitored == true }
+            tx.changeMonitoring(monitored.map { it.id }, true, now)
+            tx.changeMonitoring(others.map { it.id }, false, now)
         }
+    }
+
+    /**
+     * Whether the server looks for them by itself. Turning it on again after a short time doesn't repeat the searches of new
+     * titles, but what was cancelled or failed before doesn't count anymore. Turning it off also ends what a person has asked
+     * for with "Search now".
+     */
+    suspend fun setMonitored(
+        ids: Collection<WantedVersionId>,
+        isMonitored: Boolean,
+        now: Instant,
+    ) = db.transactionCoroutine { configuration ->
+        val tx = configuration.dsl()
+        tx.changeMonitoring(ids, isMonitored, now)
+        // Also of those that weren't monitored.
+        if (!isMonitored) tx.forgetRequests(ids)
+    }
+
+    /**
+     * Changes many at once, what is null stays.
+     *
+     * @param titleIds whose [availability] is changed.
+     */
+    suspend fun changeAll(
+        ids: Collection<WantedVersionId>,
+        titleIds: Collection<MetadataId>,
+        isMonitored: Boolean?,
+        qualityProfileId: QualityProfileId?,
+        availability: TitleAvailability?,
+        now: Instant,
+    ) {
+        db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            if (qualityProfileId != null) {
+                tx
+                    .update(WANTED_VERSION)
+                    .set(WANTED_VERSION.QUALITY_PROFILE_ID, qualityProfileId)
+                    .where(WANTED_VERSION.ID.`in`(ids))
+                    .awaitFirstOrNull()
+            }
+            if (availability != null) {
+                tx
+                    .update(WANTED_TITLE)
+                    .set(WANTED_TITLE.AVAILABILITY, availability)
+                    .where(WANTED_TITLE.METADATA_ID.`in`(titleIds))
+                    .awaitFirstOrNull()
+            }
+            if (isMonitored != null) tx.changeMonitoring(ids, isMonitored, now)
+            if (isMonitored == false) tx.forgetRequests(ids)
+        }
+    }
+
+    private suspend fun DSLContext.changeMonitoring(
+        ids: Collection<WantedVersionId>,
+        isMonitored: Boolean,
+        now: Instant,
+    ) {
+        val changed = select(WANTED_VERSION.ID)
+            .from(WANTED_VERSION)
+            .where(WANTED_VERSION.ID.`in`(ids), WANTED_VERSION.IS_MONITORED.ne(isMonitored))
+            .awaitInto<WantedVersionId>()
+        if (changed.isEmpty()) return
+        if (isMonitored) {
+            val wasSearched = select(WANTED_ITEM.VERSION_ID)
+                .from(WANTED_ITEM)
+                .where(WANTED_ITEM.VERSION_ID.`in`(changed), WANTED_ITEM.LAST_SEARCH_AT.gt(now - SEARCHED_RECENTLY))
+            update(WANTED_VERSION)
+                .set(WANTED_VERSION.MONITORED_AT, now)
+                .where(WANTED_VERSION.ID.`in`(changed), WANTED_VERSION.MONITORED_AT.isNull.or(WANTED_VERSION.ID.notIn(wasSearched)))
+                .awaitFirstOrNull()
+            update(WANTED_ITEM)
+                .setNull(WANTED_ITEM.SUGGESTS_BECAUSE)
+                .set(WANTED_ITEM.ATTEMPTS_RESET_AT, now)
+                .where(
+                    WANTED_ITEM.VERSION_ID.`in`(changed),
+                    WANTED_ITEM.SUGGESTS_BECAUSE.`in`(SuggestReason.CANCELLED, SuggestReason.TOO_MANY_ATTEMPTS),
+                ).awaitFirstOrNull()
+        } else {
+            forgetRequests(changed)
+        }
+        update(WANTED_VERSION).set(WANTED_VERSION.IS_MONITORED, isMonitored).where(WANTED_VERSION.ID.`in`(changed)).awaitFirstOrNull()
+    }
+
+    private suspend fun DSLContext.forgetRequests(ids: Collection<WantedVersionId>) {
+        update(WANTED_ITEM)
+            .setNull(WANTED_ITEM.SEARCH_REQUESTED_AT)
+            .setNull(WANTED_ITEM.SEARCH_REQUESTED_BY)
+            .where(WANTED_ITEM.VERSION_ID.`in`(ids))
+            .awaitFirstOrNull()
+        deleteFrom(RELEASE_SEARCH)
+            .where(
+                RELEASE_SEARCH.VERSION_ID.`in`(ids),
+                RELEASE_SEARCH.PURPOSE.eq(StoredSearchPurpose.WAITING),
+                RELEASE_SEARCH.CHOSEN_BY.eq(ChosenBy.SEARCH_NOW),
+            ).awaitFirstOrNull()
     }
 
     /** The folder of the title was named. Doesn't change one that has a name. */

@@ -184,7 +184,9 @@ private fun LibraryContent(
             else -> key(titles) { WithLetters(library.id, query, titles) { TitleGrid(titles, states, selection) } }
         }
         if (total != null && titles.hasFailed) ErrorBar("Some titles couldn't be loaded.", refresh)
-        if (total != null) SelectionBar(selection, titles.loaded.map(MediaItem::mediaId), total, states)
+        if (total != null) {
+            SelectionBar(selection, titles.loaded.map(MediaItem::mediaId), total, states, hasMovies = library.mediaKind == MediaKind.MOVIE)
+        }
     }
 }
 

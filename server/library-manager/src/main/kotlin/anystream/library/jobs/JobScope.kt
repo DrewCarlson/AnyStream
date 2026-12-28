@@ -20,11 +20,13 @@ package anystream.library.jobs
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
+import anystream.db.WantedTitleDao
 import anystream.di.ServerScope
 import anystream.models.ContentAccess
 import anystream.models.DirectoryId
 import anystream.models.LibraryId
 import anystream.models.MediaType
+import anystream.models.MetadataId
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -60,8 +62,10 @@ class DaoJobScopeResolver(
     private val libraryDao: LibraryDao,
     private val mediaLinkDao: MediaLinkDao,
     private val metadataDao: MetadataDao,
+    private val wantedTitleDao: WantedTitleDao,
 ) : JobScopeResolver {
-    override suspend fun resolve(target: CommandTarget): JobScope? = target.resolveScope(libraryDao, mediaLinkDao, metadataDao)
+    override suspend fun resolve(target: CommandTarget): JobScope? =
+        target.resolveScope(libraryDao, mediaLinkDao, metadataDao, wantedTitleDao)
 }
 
 /**
@@ -80,6 +84,7 @@ suspend fun CommandTarget.resolveScope(
     libraryDao: LibraryDao,
     mediaLinkDao: MediaLinkDao,
     metadataDao: MetadataDao,
+    wantedTitleDao: WantedTitleDao,
 ): JobScope? =
     when (this) {
         is CommandTarget.Library -> {
@@ -129,11 +134,23 @@ suspend fun CommandTarget.resolveScope(
                 else -> {
                     null
                 }
-            } ?: return null
+            } ?: return resolveScopeWithoutFile(metadataId, libraryDao, wantedTitleDao)
             val directory = libraryDao.fetchDirectory(link.directoryId) ?: return null
             JobScope(directory.libraryId, directory.id)
         }
     }
+
+/** Where the files of a wanted title will go. */
+private suspend fun resolveScopeWithoutFile(
+    metadataId: MetadataId,
+    libraryDao: LibraryDao,
+    wantedTitleDao: WantedTitleDao,
+): JobScope? {
+    val versions = wantedTitleDao.find(metadataId)?.versions.orEmpty()
+    val folder = versions.firstNotNullOfOrNull { it.directoryId }?.let { libraryDao.fetchDirectory(it) }
+    if (folder != null) return JobScope(folder.libraryId, folder.id)
+    return versions.firstNotNullOfOrNull { resolveLibraryScope(libraryDao, it.libraryId, path = null) }
+}
 
 private suspend fun resolveLibraryScope(
     libraryDao: LibraryDao,

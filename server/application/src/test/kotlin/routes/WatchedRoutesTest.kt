@@ -138,7 +138,11 @@ class WatchedRoutesTest :
                         metadataDao,
                         WatchedStateService(streamService, states, watchedMediaDao, bookDao, audiobookDao),
                         access,
-                        TitleAcquisitions(mockk { coEvery { findForTitles(any(), any(), any()) } returns emptyMap() }),
+                        TitleAcquisitions(
+                            mockk { coEvery { findForTitles(any(), any(), any()) } returns emptyMap() },
+                            mockk { coEvery { find(any(), any()) } returns null },
+                            mockk(),
+                        ),
                     ),
                     LibraryRoutes(reader, mockk(), queries, mockk(), access, mockk()),
                     SearchRoutes(

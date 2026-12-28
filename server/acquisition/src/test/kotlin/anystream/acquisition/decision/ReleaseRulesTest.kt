@@ -31,6 +31,7 @@ import anystream.acquisition.release.ReleaseSource
 import anystream.acquisition.release.Resolution
 import anystream.acquisition.release.Revision
 import anystream.acquisition.release.TitleMatch
+import anystream.models.ChosenBy
 import anystream.models.DownloadProtocol
 import anystream.models.Refusal
 import anystream.models.RefusalReason
@@ -47,7 +48,7 @@ import kotlin.time.Duration.Companion.minutes
 
 class ReleaseRulesTest :
     FunSpec({
-        val byHand = state.copy(isByHand = true)
+        val byHand = state.copy(chosenBy = ChosenBy.PERSON)
 
         fun decideName(change: ReleaseName.() -> ReleaseName): ReleaseDecision = decide(movieRelease(movieName.change()))
 
@@ -296,6 +297,9 @@ class ReleaseRulesTest :
             test("a file whose source isn't known") {
                 val file = presentFile(quality = Quality(Resolution.P720))
                 decide(wanted = wantedMovie.withFile(file)).reasons shouldContainExactly listOf(RefusalReason.FILE_SOURCE_UNKNOWN)
+                // A profile can have a place for it anyway.
+                decide(wanted = wantedMovie.withFile(file.copy(tier = 2))).reasons shouldContainExactly
+                    listOf(RefusalReason.FILE_SOURCE_UNKNOWN)
                 decide(wanted = wantedMovie.withFile(file.copy(release = null))).reasons shouldContainExactly
                     listOf(RefusalReason.FILE_SOURCE_UNKNOWN)
             }
@@ -407,13 +411,82 @@ class ReleaseRulesTest :
                 decide(wanted = withDownload(download)).refusals shouldContainExactly
                     listOf(Refusal(RefusalReason.ALREADY_DOWNLOADING, expected = movieName.name))
                 decide(wanted = withDownload(download.copy(isStalled = true))).isAccepted shouldBe true
-                decide(wanted = withDownload(download.copy(tier = 2))).isAccepted shouldBe true
-                decide(wanted = withDownload(download.copy(points = -25))).isAccepted shouldBe true
-                decide(wanted = withDownload(download.copy(points = -24))).isAccepted shouldBe false
+                decide(wanted = withDownload(download.copy(tier = 2)), state = byHand).isAccepted shouldBe true
+                decide(wanted = withDownload(download.copy(points = -25)), state = byHand).isAccepted shouldBe true
+                decide(wanted = withDownload(download.copy(points = -24)), state = byHand).isAccepted shouldBe false
+            }
+
+            test("only a person starts a better one next to it") {
+                val wanted = withDownload(ActiveDownload(tier = 2, points = -100, release = movieName))
+                for (chosenBy in listOf(ChosenBy.SEARCH_NOW, ChosenBy.SERVER)) {
+                    decide(wanted = wanted, state = state.copy(chosenBy = chosenBy)).reasons shouldContainExactly
+                        listOf(RefusalReason.ALREADY_DOWNLOADING)
+                }
+            }
+
+            test("one that was downloaded before is only taken again by a person") {
+                val release = movieRelease().copy(wasDownloaded = true)
+                for (chosenBy in listOf(ChosenBy.SEARCH_NOW, ChosenBy.SERVER)) {
+                    decide(release, state = state.copy(chosenBy = chosenBy)).reasons shouldContainExactly
+                        listOf(RefusalReason.ALREADY_DOWNLOADED)
+                }
+                decide(release, state = byHand).isAccepted shouldBe true
             }
 
             test("the same release was imported") {
                 decide(movieRelease().copy(isImported = true)).reasons shouldContainExactly listOf(RefusalReason.ALREADY_IMPORTED)
+            }
+        }
+
+        context("without a person") {
+            val others = listOf(ChosenBy.SEARCH_NOW, ChosenBy.SERVER)
+
+            test("the library has to be connected and set up, and the space known") {
+                for (chosenBy in others) {
+                    val present = state.copy(chosenBy = chosenBy)
+                    decide(state = present).isAccepted shouldBe true
+                    decide(state = present.copy(library = LibraryState.DISCONNECTED)).reasons shouldContain
+                        RefusalReason.LIBRARY_DISCONNECTED
+                    decide(state = present.copy(library = LibraryState.NOT_SET_UP)).isAccepted shouldBe false
+                    decide(state = present.copy(freeLibraryBytes = null)).reasons shouldContainExactly
+                        listOf(RefusalReason.SPACE_UNKNOWN)
+                    decide(state = present.copy(freeDownloadBytes = null)).reasons shouldContainExactly
+                        listOf(RefusalReason.SPACE_UNKNOWN)
+                }
+                decide(state = byHand.copy(freeLibraryBytes = null, freeDownloadBytes = null)).isAccepted shouldBe true
+            }
+
+            test("a file that is gone isn't loaded again by itself") {
+                val wanted = wantedMovie.copy(items = listOf(movieItem.copy(isFileGone = true)))
+                decide(wanted = wanted).isAccepted shouldBe false
+                decide(wanted = wanted, state = byHand).isAccepted shouldBe true
+            }
+
+            test("a title whose releases were all bad waits for a person") {
+                val wanted = wantedMovie.copy(items = listOf(movieItem.copy(hasTooManyAttempts = true)))
+                decide(wanted = wanted).isAccepted shouldBe false
+                decide(wanted = wanted, state = byHand).isAccepted shouldBe true
+            }
+
+            test("a file that somebody wants to keep stays") {
+                val kept = movieItem.copy(keepsFile = true, file = presentFile(quality = web720))
+                decide(wanted = wantedMovie.copy(items = listOf(kept))).isAccepted shouldBe false
+            }
+
+            test("what happened to the file since then counts more than a search that a person has asked for") {
+                val present = movieItem.copy(file = presentFile(quality = web720))
+                val reasons = mapOf(
+                    movieItem.copy(isFileGone = true) to RefusalReason.FILE_GONE,
+                    present.copy(keepsFile = true) to RefusalReason.FILE_KEPT,
+                    present.copy(hasUnboundFile = true) to RefusalReason.FILE_NOT_BOUND,
+                )
+                for ((item, reason) in reasons) {
+                    val wanted = wantedMovie.copy(items = listOf(item))
+                    for (chosenBy in others) {
+                        decide(wanted = wanted, state = state.copy(chosenBy = chosenBy)).reasons shouldContainExactly listOf(reason)
+                    }
+                    decide(wanted = wanted, state = byHand).isAccepted shouldBe true
+                }
             }
         }
 
@@ -465,12 +538,13 @@ class ReleaseRulesTest :
                 decide(wanted = wanted, state = byHand).isAccepted shouldBe true
             }
 
-            test("automatic downloads are off or only suggested") {
-                for (mode in listOf(AutomaticDownloads.OFF, AutomaticDownloads.SUGGEST)) {
-                    decide(state = state.copy(automaticDownloads = mode)).reasons shouldContainExactly
-                        listOf(RefusalReason.AUTOMATIC_DOWNLOADS_OFF)
-                    decide(state = byHand.copy(automaticDownloads = mode)).isAccepted shouldBe true
+            test("managed by another program") {
+                val wanted = wantedMovie.copy(isManagedElsewhere = true)
+                for (chosenBy in ChosenBy.entries) {
+                    val decision = decide(wanted = wanted, state = state.copy(chosenBy = chosenBy))
+                    decision.reasons shouldContainExactly listOf(RefusalReason.MANAGED_ELSEWHERE)
                 }
+                RefusalReason.MANAGED_ELSEWHERE.canBeIgnored shouldBe true
             }
         }
 
@@ -512,7 +586,7 @@ class ReleaseRulesTest :
             val release = movieRelease(movieName.copy(part = 2, languages = ReleaseLanguages(setOf("fra"))))
             val decision = decide(
                 release.copy(identity = ReleaseIdentity(TitleMatch.OTHER_YEAR), seeders = 0, isBlocked = true, sizeBytes = 1),
-                state = state.copy(automaticDownloads = AutomaticDownloads.OFF),
+                wanted = wantedMovie.copy(isManagedElsewhere = true),
             )
             decision.reasons shouldContainExactlyInAnyOrder listOf(
                 RefusalReason.OTHER_YEAR,
@@ -521,7 +595,7 @@ class ReleaseRulesTest :
                 RefusalReason.TOO_SMALL,
                 RefusalReason.BLOCKED,
                 RefusalReason.TOO_FEW_SEEDERS,
-                RefusalReason.AUTOMATIC_DOWNLOADS_OFF,
+                RefusalReason.MANAGED_ELSEWHERE,
             )
             decision.reasons shouldNotContain RefusalReason.NAME_NOT_UNDERSTOOD
         }

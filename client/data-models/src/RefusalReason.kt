@@ -74,10 +74,25 @@ enum class RefusalReason(
     /** The present file has episodes that would be lost. Keeping both files is possible. */
     FILE_HAS_MORE_EPISODES(canBeIgnored = false),
 
+    /** The file was deleted, so it doesn't come back by itself. */
+    FILE_GONE,
+
+    /** There is a file in the folder of the movie that the library doesn't know, like after a backup was restored. */
+    UNKNOWN_FILE,
+
+    /** A person restored or chose the present file. */
+    FILE_KEPT,
+
     // Other downloads
     ALREADY_DOWNLOADING,
     CORRECTION_OF_OTHER_GROUP,
     ALREADY_IMPORTED,
+
+    /** This very release was downloaded before. */
+    ALREADY_DOWNLOADED,
+
+    /** Several others were bad shortly before. */
+    TOO_MANY_ATTEMPTS,
 
     // Whether it can work
     BLOCKED,
@@ -87,12 +102,20 @@ enum class RefusalReason(
     /** No client is set up for torrents or Usenet. */
     NO_CLIENT(canBeIgnored = false),
     NOT_ENOUGH_SPACE,
+    SPACE_UNKNOWN,
+    LIBRARY_DISCONNECTED,
+
+    /** Nobody has set how files of the library are named. */
+    LIBRARY_NOT_SET_UP,
 
     /** Known to have a program or script. */
     DANGEROUS_FILE(canBeIgnored = false),
 
     // What users have set
     NOT_MONITORED,
+
+    /** Another program still takes care of the title. */
+    MANAGED_ELSEWHERE,
     AUTOMATIC_DOWNLOADS_OFF,
     WAITING_FOR_BETTER,
     WAITING_FOR_PROTOCOL,

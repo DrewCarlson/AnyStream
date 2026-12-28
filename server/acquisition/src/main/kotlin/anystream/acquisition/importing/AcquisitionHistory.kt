@@ -18,6 +18,7 @@
 package anystream.acquisition.importing
 
 import anystream.acquisition.AcquisitionException
+import anystream.acquisition.automation.ClockCheck
 import anystream.acquisition.decision.toText
 import anystream.acquisition.tracking.Requester
 import anystream.db.AcquisitionDao
@@ -28,6 +29,8 @@ import anystream.db.MediaLinkReleaseDao
 import anystream.db.MetadataDao
 import anystream.db.RecycledFileDao
 import anystream.db.UserDao
+import anystream.db.WantedItemDao
+import anystream.db.WantedTitleDao
 import anystream.di.ServerScope
 import anystream.library.files.LibraryFiles
 import anystream.library.files.RecycleRefusal
@@ -46,6 +49,7 @@ import anystream.models.MediaType
 import anystream.models.MetadataId
 import anystream.models.RecycledFileId
 import anystream.models.RecycledFileRow
+import anystream.models.WantedVersionId
 import anystream.models.api.AcquisitionEvent
 import anystream.models.api.AcquisitionHistoryResponse
 import anystream.models.api.AcquisitionProblem
@@ -86,6 +90,8 @@ class AcquisitionHistory(
     private val releaseDao: MediaLinkReleaseDao,
     private val mediaLinkDao: MediaLinkDao,
     private val metadataDao: MetadataDao,
+    private val wantedTitleDao: WantedTitleDao,
+    private val wantedItemDao: WantedItemDao,
     private val userDao: UserDao,
     private val library: LibraryFiles,
     private val downloads: DownloadImport,
@@ -93,6 +99,7 @@ class AcquisitionHistory(
     private val playing: PlayingFiles,
     private val locks: TitleLocks,
     private val fs: FileSystem,
+    private val clockCheck: ClockCheck,
     private val clock: Clock,
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
@@ -139,6 +146,7 @@ class AcquisitionHistory(
                 happenedAt = event.happenedAt,
                 kind = event.kind,
                 acquisitionId = event.acquisitionId,
+                startedBy = event.startedBy,
                 metadataId = event.rootMetadataId ?: event.metadataId,
                 title = event.title,
                 season = episode?.parentIndex,
@@ -176,11 +184,13 @@ class AcquisitionHistory(
      * Puts a replaced file back. The file that took its path moves into the recycle bin, and the title keeps its version from
      * then on, as it isn't replaced again by itself. Throws an [AcquisitionException] when that isn't possible, and nothing has
      * changed then.
+     *
+     * @return the movie or show, whose stored releases may not be downloaded anymore.
      */
     suspend fun restore(
         id: RecycledFileId,
         requester: Requester,
-    ) {
+    ): MetadataId {
         val titleId = findVisible(id, requester.access).titleId
         locks.withLock(titleId) {
             // Somebody else can have done the same.
@@ -190,7 +200,14 @@ class AcquisitionHistory(
             if (isImporting) throw AcquisitionException(AcquisitionProblem.IMPORT_RUNNING)
             val path = fs.getPath(file.originalPath)
             if (!library.isConnected(path)) throw AcquisitionException(AcquisitionProblem.LIBRARY_DISCONNECTED)
-            if (path.isPresent()) restoreToTakenPath(file, path) else restoreToFreePath(file)
+            // Before the file is back, as it could be replaced again right away.
+            val keeping = keepFile(file)
+            try {
+                if (path.isPresent()) restoreToTakenPath(file, path) else restoreToFreePath(file)
+            } catch (e: AcquisitionException) {
+                keeping.forEach { version -> wantedItemDao.update(version, titleId) { it.copy(keepsFile = false) } }
+                throw e
+            }
             dao.addEvent(
                 AcquisitionEventRow(
                     happenedAt = clock.now(),
@@ -207,6 +224,24 @@ class AcquisitionHistory(
                 ),
             )
         }
+        return titleId
+    }
+
+    /**
+     * Marks the version of a movie, or all of the library when nobody knows which one the file belonged to.
+     *
+     * @return those that weren't marked before.
+     */
+    private suspend fun keepFile(file: RecycledFileRow): List<WantedVersionId> {
+        val movie = metadataDao.find(file.titleId)?.takeIf { it.mediaType == MediaType.MOVIE } ?: return emptyList()
+        val versions = wantedTitleDao
+            .find(movie.id)
+            ?.versions
+            .orEmpty()
+            .filter { it.libraryId == file.libraryId }
+            .map { it.id }
+        val known = findRecycledVersion(file.release)?.takeIf { it in versions }
+        return wantedItemDao.keepFiles(if (known == null) versions else listOf(known), movie.id)
     }
 
     private suspend fun findVisible(
@@ -363,6 +398,8 @@ class AcquisitionHistory(
         // The disk can have been disconnected at the start, or when a download was cancelled.
         downloads.cleanUpEnded()
         finishInterruptedRestores()
+        // The time of all of them would seem to be over.
+        if (clockCheck.isWrong) return
         val now = clock.now()
         // Subtitles go together with their video.
         recycledFileDao.findExpired(now).filter { it.parentId == null }.forEach { delete(it) }

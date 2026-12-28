@@ -26,7 +26,10 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.URLBuilder
 import io.ktor.http.URLProtocol
 import io.ktor.http.Url
+import io.ktor.http.fromHttpToGmtDate
 import io.ktor.http.takeFrom
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 private const val MAX_REDIRECTS = 5
 private val REDIRECTS = setOf(301, 302, 303, 307, 308)
@@ -35,10 +38,12 @@ private val REDIRECTS = setOf(301, 302, 303, 307, 308)
  * Only follows a site to itself or to another one of its known addresses. Else it could send the server to anything in its own
  * network.
  *
+ * @param reportTime is told the host of each site that answers, and what time it is there.
  * @param findSites the known addresses of each site, only asked for when one of them redirects.
  */
 internal fun createSiteClient(
     engine: HttpClientEngine,
+    reportTime: (String, Instant) -> Unit = { _, _ -> },
     findSites: () -> List<List<String>>,
 ): HttpClient {
     val hosts by lazy { findSites().map { addresses -> addresses.map { Url(it).name }.toSet() } }
@@ -51,6 +56,7 @@ internal fun createSiteClient(
         val start = request.url.build()
         countSiteRequest()
         var call = execute(request)
+        call.response.findTime()?.let { reportTime(start.host, it) }
         repeat(MAX_REDIRECTS) {
             val redirect = call.response.findRedirect(request.url.build()) ?: return@intercept call
             val next = redirect.takeIf { it.belongsTo(start, hosts) } ?: return@intercept call
@@ -61,6 +67,13 @@ internal fun createSiteClient(
         call
     }
     return client
+}
+
+/** The clock of the site, null when it doesn't say it. An answer from a cache has the time at which it was new. */
+private fun HttpResponse.findTime(): Instant? {
+    val date = headers[HttpHeaders.Date] ?: return null
+    val time = runCatching { Instant.fromEpochMilliseconds(date.fromHttpToGmtDate().timestamp) }.getOrNull() ?: return null
+    return time + (headers[HttpHeaders.Age]?.toIntOrNull() ?: 0).seconds
 }
 
 private fun HttpResponse.findRedirect(url: Url): Url? {

@@ -58,6 +58,7 @@ import js.uri.encodeURIComponent
 import kotlinx.browser.window
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.web.attributes.ButtonType
+import org.jetbrains.compose.web.attributes.disabled
 import org.jetbrains.compose.web.attributes.selected
 import org.jetbrains.compose.web.attributes.type
 import org.jetbrains.compose.web.dom.*
@@ -113,7 +114,10 @@ internal fun MediaHero(
                 MediaSummary(details)
                 play?.let { ResumeLine(it) }
                 val acquisition = details.response.acquisition
-                AvailabilityLine(acquisition, canPlay = play != null)
+                val wanted = downloads.shownWanted(acquisition, canPlay = play != null)
+                AvailabilityLine(acquisition, canPlay = play != null, details.response.wantedStatus, isExplained = wanted.isNotEmpty())
+                val download = downloads.main?.takeIf { play == null && (acquisition?.text() == null || !acquisition.goesOn) }
+                WantedLines(wanted, download?.action, downloads.onWantedAction)
                 Div({ classes("as-media-actions") }) {
                     val linked = moment?.takeIf { isVideo }
                     if (play != null) {
@@ -128,11 +132,11 @@ internal fun MediaHero(
                             Text(if (linked == null) play.label else "Play from ${linked.formatted()}")
                         }
                     }
-                    val download = downloads.main?.takeIf { play == null && (acquisition?.text() == null || !acquisition.goesOn) }
                     if (download != null) {
                         Button({
                             classes("as-media-play")
                             type(ButtonType.Button)
+                            if (!download.isEnabled) disabled()
                             onClick { download.onClick() }
                         }) {
                             MediaIcon(download.icon)

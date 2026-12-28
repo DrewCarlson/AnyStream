@@ -17,6 +17,8 @@
  */
 package anystream.service.health
 
+import anystream.acquisition.automation.AutomationState
+import anystream.acquisition.automation.ClockCheck
 import anystream.acquisition.download.ConnectedDownloadClient
 import anystream.acquisition.download.DownloadClients
 import anystream.config.AnyStreamConfig
@@ -29,6 +31,7 @@ import anystream.models.api.HealthCheck
 import anystream.models.api.HealthStatus
 import anystream.service.acquisition.DOWNLOAD_CLIENT_CHECK
 import anystream.service.acquisition.ProviderSettings
+import anystream.service.acquisition.checkAutomation
 import anystream.service.acquisition.checkReleaseProviders
 import anystream.service.acquisition.checkWaitingDownloads
 import anystream.service.acquisition.toHealthChecks
@@ -83,6 +86,8 @@ class ServerHealth(
     private val downloadClients: DownloadClients,
     private val acquisitions: AcquisitionDao,
     private val providers: ProviderSettings,
+    private val automation: AutomationState,
+    private val clockCheck: ClockCheck,
     private val fs: FileSystem,
     scope: CoroutineScope,
 ) {
@@ -116,7 +121,18 @@ class ServerHealth(
         }
 
     private suspend fun findStoredChecks(): List<HealthCheck> =
-        checkLibraries() + checkDownloadClients() + checkDownloads() + checkReleaseProviders(providers.findAll()) + checkRestart()
+        checkLibraries() + checkDownloadClients() + checkDownloads() + checkReleases() + checkRestart()
+
+    private suspend fun checkReleases(): List<HealthCheck> {
+        val sites = providers.findAll()
+        val automatic = checkAutomation(
+            state = automation.find(),
+            isClockWrong = clockCheck.isWrong,
+            hasProviders = sites.any { it.settings.isEnabled },
+            hasClients = downloadClients.findEnabled().isNotEmpty(),
+        )
+        return automatic + checkReleaseProviders(sites)
+    }
 
     private suspend fun checkRestart(): List<HealthCheck> {
         val text = when (val count = settingsService.countWaiting()) {

@@ -22,14 +22,12 @@ import anystream.db.tables.records.AcquisitionFileRecord
 import anystream.db.tables.records.AcquisitionItemRecord
 import anystream.db.tables.records.AcquisitionRecord
 import anystream.db.tables.records.AcquisitionReplacedFileRecord
-import anystream.db.tables.records.BlockedReleaseRecord
 import anystream.db.tables.references.ACQUISITION
 import anystream.db.tables.references.ACQUISITION_EVENT
 import anystream.db.tables.references.ACQUISITION_FILE
 import anystream.db.tables.references.ACQUISITION_ITEM
 import anystream.db.tables.references.ACQUISITION_REPLACED_FILE
 import anystream.db.tables.references.ACQUISITION_SOURCE
-import anystream.db.tables.references.BLOCKED_RELEASE
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.RECYCLED_FILE
@@ -52,6 +50,7 @@ import anystream.models.AcquisitionStart
 import anystream.models.AcquisitionState
 import anystream.models.AcquisitionWaitingReason
 import anystream.models.BlockedReleaseRow
+import anystream.models.ChosenBy
 import anystream.models.ContentAccess
 import anystream.models.DownloadClientId
 import anystream.models.ImportStep
@@ -60,6 +59,7 @@ import anystream.models.MetadataId
 import anystream.models.RecycledFileId
 import anystream.models.ReleaseSearchRow
 import anystream.models.UserId
+import anystream.models.WantedVersionId
 import anystream.models.api.ClientDownloadState
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -149,7 +149,7 @@ class AcquisitionDao(
     private val db: DSLContext,
 ) {
     /**
-     * Stores a download before it's sent. One of a person ends the search for other releases of the same movie or episodes.
+     * Stores a download before it's sent. One that a person asked for ends the search for other releases of the same movie or episodes.
      *
      * @param source what to send, encrypted. Null for one that is in a client already.
      * @return false when it's being downloaded already, or when the one before doesn't need another release anymore.
@@ -197,7 +197,9 @@ class AcquisitionDao(
         items: Collection<MetadataId>,
     ) {
         val versionId = acquisition.versionId ?: return
-        if (acquisition.startedBy !in STARTS_BY_PERSON || acquisition.keepsOthers) return
+        // Another release of the same search is no new decision.
+        val isFromSearchNow = acquisition.chosenBy == ChosenBy.SEARCH_NOW && acquisition.startedBy != AcquisitionStart.NEXT_RELEASE
+        if ((acquisition.startedBy !in STARTS_BY_PERSON && !isFromSearchNow) || acquisition.keepsOthers) return
         val chosen = items.toSet()
         val searches = selectFrom(RELEASE_SEARCH).where(RELEASE_SEARCH.VERSION_ID.eq(versionId)).awaitInto<ReleaseSearchRow>()
         for (search in searches.filter { it.id != acquisition.searchId }) {
@@ -301,6 +303,12 @@ class AcquisitionDao(
             .where(ACQUISITION.STATE.`in`(OPEN_STATES).or(ACQUISITION.CLIENT_REMOVAL.isNotNull))
             .awaitInto<AcquisitionRow>()
             .sortedBy { it.createdAt }
+
+    /** All that aren't finished, without what is only left to be removed from a client. */
+    suspend fun findOpen(): List<AcquisitionRow> = db.selectFrom(ACQUISITION).where(ACQUISITION.STATE.`in`(OPEN_STATES)).awaitInto()
+
+    /** Everything that was ever downloaded for the version. The newest first. */
+    suspend fun findByVersion(versionId: WantedVersionId): List<AcquisitionEntry> = findEntries(ACQUISITION.VERSION_ID.eq(versionId))
 
     /** The newest with this torrent, also a finished one. */
     suspend fun findByInfoHash(infoHash: String): AcquisitionRow? =
@@ -695,25 +703,6 @@ class AcquisitionDao(
         record.reset(ACQUISITION_EVENT.ID)
         insertInto(ACQUISITION_EVENT).set(record).awaitFirstOrNull()
     }
-
-    /** Takes the place of an earlier entry for the same. */
-    private suspend fun DSLContext.addBlocked(release: BlockedReleaseRow) {
-        val hash = release.infoHash
-        val isSame = listOf(
-            release.metadataId?.let(BLOCKED_RELEASE.METADATA_ID::eq) ?: BLOCKED_RELEASE.METADATA_ID.isNull,
-            BLOCKED_RELEASE.PROTOCOL.eq(release.protocol),
-            if (hash == null) {
-                BLOCKED_RELEASE.INFO_HASH.isNull.and(BLOCKED_RELEASE.RELEASE_TITLE.equalIgnoreCase(release.releaseTitle))
-            } else {
-                BLOCKED_RELEASE.INFO_HASH.equalIgnoreCase(hash)
-            },
-        )
-        val isForGood = selectOne().from(BLOCKED_RELEASE).where(isSame + BLOCKED_RELEASE.EXPIRES_AT.isNull).awaitFirstOrNull() != null
-        deleteFrom(BLOCKED_RELEASE).where(isSame).awaitFirstOrNull()
-        val record = BlockedReleaseRecord(if (isForGood) release.copy(expiresAt = null) else release)
-        record.reset(BLOCKED_RELEASE.ID)
-        insertInto(BLOCKED_RELEASE).set(record).awaitFirstOrNull()
-    }
 }
 
 /** An event about the whole download. @param items what it's for, or the part of it that the event is about. */
@@ -737,6 +726,7 @@ fun AcquisitionRow.toEvent(
         infoHash = infoHash,
         providerName = providerName,
         points = points,
+        startedBy = startedBy.takeIf { kind == AcquisitionEventKind.STARTED },
         userId = userId,
     )
 

@@ -19,6 +19,7 @@ package anystream.metadata.core
 
 import anystream.commands.WorkerOutcome
 import anystream.db.FILE_PROVIDER
+import anystream.db.TitleReleaseDateDao
 import anystream.db.findMinimumAge
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.METADATA_FIELD_SOURCE
@@ -33,6 +34,7 @@ import anystream.models.MediaKind
 import anystream.models.MediaType
 import anystream.models.MetadataId
 import anystream.models.RemoteId
+import anystream.models.TitleReleaseDateRow
 import anystream.models.api.MediaField
 import anystream.util.ObjectId
 import dev.zacsweers.metro.Inject
@@ -105,6 +107,7 @@ class MetadataWriter(
     internal val creditsWriter = MetadataCreditsWriter(db, tagMutex)
     internal val extrasWriter = MetadataExtrasWriter(db, tagMutex)
     private val orderWriter = ShowOrderWriter(db)
+    private val releaseDateDao = TitleReleaseDateDao(db)
 
     /** The order that the show [remoteId], or the one of this season, is meant to have. Null for the default one and unknown titles. */
     suspend fun findOrder(remoteId: RemoteId): String? =
@@ -143,8 +146,9 @@ class MetadataWriter(
         record: ProviderRecord,
         isComplete: Boolean,
         now: Instant,
+        awaitedDates: List<TitleReleaseDateRow>? = null,
     ): Long {
-        val next = refreshCadence.computeNextRefreshAt(record, now)
+        val next = refreshCadence.computeNextRefreshAt(record, now, awaitedDates)
         return (if (isComplete) next else minOf(next, now + INCOMPLETE_AGAIN_AFTER)).toEpochMilliseconds()
     }
 
@@ -160,7 +164,10 @@ class MetadataWriter(
         val existingRevision = currentRevisionByRemoteId(remoteIdString)
         val nextRevision = (existingRevision ?: 0) + 1
         val inserted = existingRevision == null
-        val nextRefreshAt = nextRefresh(provided, isComplete = provided.images.isNotEmpty(), now)
+        // What a person writes about the movie doesn't say when it can be found.
+        val dates = provided.toDateRows(provisionalId)
+        val awaitedDates = dates.takeIf { releaseDateDao.isAwaited(provisionalId) }
+        val nextRefreshAt = nextRefresh(provided, isComplete = provided.images.isNotEmpty(), now, awaitedDates)
         val locked = db.findLockedFields(provisionalId)
         val record = provided.withNfo(db.findNfoTitles(provisionalId)[provisionalId])
 
@@ -196,7 +203,7 @@ class MetadataWriter(
         )
 
         creditsWriter.replace(metadataId, record.credits)
-        extrasWriter.replace(metadataId, record, locked[metadataId].orEmpty())
+        extrasWriter.replace(metadataId, record, dates.map { it.copy(metadataId = metadataId) }, locked[metadataId].orEmpty(), now)
 
         val pending = record.images.distinctBy { it.imageType }.map { source ->
             PendingImageDownload(

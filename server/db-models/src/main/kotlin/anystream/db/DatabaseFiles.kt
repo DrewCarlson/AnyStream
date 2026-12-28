@@ -33,6 +33,7 @@ import java.sql.DriverManager
 import kotlin.io.path.deleteIfExists
 import kotlin.io.path.exists
 import kotlin.io.path.pathString
+import kotlin.time.Instant
 
 private const val BUSY_TIMEOUT_MS = 10_000
 private const val BUSY_PAUSE_MS = 100
@@ -112,6 +113,37 @@ fun copyAndUpdateDatabase(
     } catch (e: Throwable) {
         deleteDatabase(target)
         throw e
+    }
+}
+
+/**
+ * Pauses automatic downloads in a [database] of the present version that nothing uses, and forgets the searches that people have
+ * asked for, also the other releases for downloads that fail. Downloads that aren't in their client yet wait for a person. What was
+ * downloaded or deleted since it was saved isn't known there, so all of it could be downloaded again.
+ */
+fun pauseDownloads(
+    database: Path,
+    now: Instant,
+) {
+    connect(database).use { connection ->
+        connection.autoCommit = false
+        connection.createStatement().use { statement ->
+            statement.executeUpdate(
+                "UPDATE automation_state SET paused_at = '$now', resume_at = NULL, paused_by = NULL WHERE mode = 'ON'",
+            )
+            statement.executeUpdate("UPDATE wanted_item SET search_requested_at = NULL, search_requested_by = NULL")
+            // The foreign keys aren't enforced here.
+            val isForgotten = "purpose = 'USED' OR (purpose = 'WAITING' AND chosen_by = 'SEARCH_NOW')"
+            val forgotten = "SELECT id FROM release_search WHERE $isForgotten"
+            statement.executeUpdate("UPDATE wanted_item SET stored_search_id = NULL WHERE stored_search_id IN ($forgotten)")
+            statement.executeUpdate("DELETE FROM release_search_result WHERE search_id IN ($forgotten)")
+            statement.executeUpdate("DELETE FROM release_search WHERE $isForgotten")
+            statement.executeUpdate(
+                "UPDATE acquisition SET state = 'NEEDS_ATTENTION', reason = 'BACKUP_RESTORED', waiting_reason = NULL, " +
+                    "waiting_at = NULL WHERE state = 'SENDING'",
+            )
+        }
+        connection.commit()
     }
 }
 

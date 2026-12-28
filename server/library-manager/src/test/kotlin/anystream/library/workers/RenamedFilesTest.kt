@@ -27,6 +27,7 @@ import anystream.db.MetadataDao
 import anystream.db.PlaybackStatesDao
 import anystream.db.ShowOrderDao
 import anystream.db.TestLibrary
+import anystream.db.WantedTitleDao
 import anystream.db.bindFileSystem
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
@@ -125,6 +126,7 @@ class RenamedFilesTest :
         val libraryDao by bindForTest({ LibraryDao(db) })
         val mediaLinkDao by bindForTest({ MediaLinkDao(db) })
         val metadataDao by bindForTest({ MetadataDao(db) })
+        val wantedTitleDao by bindForTest({ WantedTitleDao(db) })
         val statesDao by bindForTest({ PlaybackStatesDao(db) })
         val titles by bindForTest({ TestLibrary(db) })
         val fs by bindFileSystem()
@@ -968,7 +970,8 @@ class RenamedFilesTest :
             mediaLinkDao.findFilesMissingEpisode(dark).map { it.filePath } shouldBe listOf(path)
             mediaLinkDao.findFilesMissingEpisode(kingdom).map { it.filePath } shouldBe listOf("/tv/Kingdom/Specials/Kingdom S00E01.mkv")
             // Its next refresh needs a folder.
-            CommandTarget.Metadata(dark).resolveScope(libraryDao, mediaLinkDao, metadataDao)?.directoryId shouldBe find(path).directoryId
+            CommandTarget.Metadata(dark).resolveScope(libraryDao, mediaLinkDao, metadataDao, wantedTitleDao)?.directoryId shouldBe
+                find(path).directoryId
         }
 
         listOf(true, false).forEach { isReachable ->

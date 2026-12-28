@@ -95,3 +95,6 @@ class ReleaseProviderIdConverter : IdConverter<ReleaseProviderId>(::ReleaseProvi
 
 @Suppress("UNUSED")
 class ReleaseSearchIdConverter : IdConverter<ReleaseSearchId>(::ReleaseSearchId, ReleaseSearchId::class)
+
+@Suppress("UNUSED")
+class ImportSourceIdConverter : IdConverter<ImportSourceId>(::ImportSourceId, ImportSourceId::class)

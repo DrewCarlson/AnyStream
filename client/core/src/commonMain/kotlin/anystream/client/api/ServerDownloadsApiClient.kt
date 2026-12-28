@@ -156,11 +156,6 @@ class ServerDownloadsApiClient(
         id: String,
     ): String = "$DOWNLOADS/$clientId/${id.encodeURLPathPart()}"
 
-    private inline fun <reified T : Any> HttpRequestBuilder.jsonBody(body: T) {
-        contentType(ContentType.Application.Json)
-        setBody(body)
-    }
-
     private suspend fun HttpResponse.checked(): HttpResponse {
         if (status.isSuccess()) return this
         val answer = bodyAsText()

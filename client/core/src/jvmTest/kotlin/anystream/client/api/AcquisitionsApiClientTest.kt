@@ -24,17 +24,26 @@ import anystream.models.AcquisitionState
 import anystream.models.DownloadClientId
 import anystream.models.LibraryId
 import anystream.models.MediaKind
+import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.RecycledFileId
+import anystream.models.Refusal
+import anystream.models.RefusalReason
+import anystream.models.ReleaseSearchId
+import anystream.models.WantedState
+import anystream.models.WantedVersionId
 import anystream.models.api.AcquisitionProblem
 import anystream.models.api.AcquisitionTarget
 import anystream.models.api.AddAcquisitionBody
 import anystream.models.api.AssignFilesBody
+import anystream.models.api.ChooseFileBody
 import anystream.models.api.ClientDownloadsProblem
 import anystream.models.api.FileAssignment
 import anystream.models.api.FileNamePatterns
 import anystream.models.api.LibraryImportSettings
 import anystream.models.api.Notification
+import anystream.models.api.SearchWantedBody
+import anystream.models.api.UpdateMonitoringBody
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -79,6 +88,13 @@ class AcquisitionsApiClientTest :
             client.unblock(7)
             client.lookUp("Memento", MediaKind.MOVIE).shouldBeEmpty()
             client.removeWanted(MetadataId("movie"))
+            client.getWantedList().items.shouldBeEmpty()
+            client.getWantedList(WantedState.MISSING, cursor = "100")
+            client.updateMonitoring(UpdateMonitoringBody(listOf(MetadataId("movie")), isMonitored = true))
+            client.previewMonitoring(UpdateMonitoringBody(emptyList())).missingCount shouldBe 0
+            client.searchWanted(SearchWantedBody(emptyList())).leftOut.shouldBeEmpty()
+            client.chooseFile(MetadataId("movie"), ChooseFileBody(WantedVersionId("version"), MediaLinkId("file")))
+            client.rejectSuggestion(ReleaseSearchId("search"))
             client.getLibraryImports().libraries.shouldBeEmpty()
             client.deleteLibraryImport(LibraryId("movies"))
             requests shouldBe listOf(
@@ -97,6 +113,13 @@ class AcquisitionsApiClientTest :
                 "DELETE /api/blocked-releases/7?",
                 "GET /api/wanted/lookup?query=Memento&kind=MOVIE",
                 "DELETE /api/wanted/movie?",
+                "GET /api/wanted?",
+                "GET /api/wanted?state=MISSING&cursor=100",
+                "PUT /api/wanted/monitoring?",
+                "POST /api/wanted/monitoring/preview?",
+                "POST /api/wanted/search?",
+                "PUT /api/wanted/movie/file?",
+                "DELETE /api/wanted/suggestions/search?",
                 "GET /api/library-imports?",
                 "DELETE /api/library-imports/movies?",
             )
@@ -173,6 +196,9 @@ class AcquisitionsApiClientTest :
             shouldThrow<AcquisitionsException> { client.pause(id) }.problem shouldBe AcquisitionProblem.ALREADY_DOWNLOADING
             answer = """{"problem":"CLIENT","clientProblem":"LOGIN_REFUSED"}"""
             shouldThrow<AcquisitionsException> { client.getQueue() }.clientProblem shouldBe ClientDownloadsProblem.LOGIN_REFUSED
+            answer = """{"problem":"RELEASE_REFUSED","refusal":{"reason":"FILE_AS_GOOD"}}"""
+            shouldThrow<AcquisitionsException> { client.downloadSuggestion(ReleaseSearchId("search")) }.refusal shouldBe
+                Refusal(RefusalReason.FILE_AS_GOOD)
             answer = """{"problem":"FROM_A_NEWER_SERVER"}"""
             shouldThrow<AcquisitionsException> { client.getQueue() }.problem.shouldBeNull()
             engine.close()

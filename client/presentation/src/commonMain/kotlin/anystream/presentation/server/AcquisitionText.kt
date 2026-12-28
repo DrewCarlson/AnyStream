@@ -25,8 +25,10 @@ import anystream.models.AcquisitionId
 import anystream.models.AcquisitionItemState
 import anystream.models.AcquisitionKeptReason
 import anystream.models.AcquisitionReason
+import anystream.models.AcquisitionStart
 import anystream.models.AcquisitionState
 import anystream.models.AcquisitionWaitingReason
+import anystream.models.ChosenBy
 import anystream.models.CopyStep
 import anystream.models.ImportStep
 import anystream.models.MetadataId
@@ -340,6 +342,14 @@ val AcquisitionInfo.waitingText: String?
         null -> null
     }
 
+/** What removing a download means for its movie, null when nothing follows from it. */
+val AcquisitionInfo.removalText: String?
+    get() = "AnyStream will only suggest releases for this movie from now on."
+        .takeIf {
+            chosenBy == ChosenBy.SERVER && metadataId != null && episodes.isEmpty() && completedAt == null &&
+                group == AcquisitionGroup.ACTIVE
+        }
+
 /** Why it needs attention or failed. */
 val AcquisitionInfo.problemText: String?
     get() = reason?.text(clientName, libraryName, isMovie = metadataId?.let { episodes.isEmpty() })
@@ -404,6 +414,10 @@ fun AcquisitionInfo.adviceFor(reader: AdviceReader): String? =
             "You can still add it to your library as it is.".takeIf { action == AcquisitionAction.TRY_AGAIN }
         }
 
+        AcquisitionReason.FILE_DELETED -> {
+            "Remove the download if you don't want the title back."
+        }
+
         AcquisitionReason.FILE_EXISTS -> {
             "Replacing it moves that file to the recycle bin."
         }
@@ -416,7 +430,7 @@ fun AcquisitionInfo.adviceFor(reader: AdviceReader): String? =
 /** Trying again means something else once a person knows what is wrong with the video. */
 val AcquisitionInfo.actionLabel: String?
     get() = when {
-        action == AcquisitionAction.TRY_AGAIN && isAcceptable -> "Import anyway"
+        action == AcquisitionAction.TRY_AGAIN && (isAcceptable || reason == AcquisitionReason.FILE_DELETED) -> "Import anyway"
         else -> action?.label
     }
 
@@ -584,6 +598,22 @@ fun AcquisitionReason.text(
         AcquisitionReason.BY_USER -> {
             "Removed by a user"
         }
+
+        AcquisitionReason.BLOCKED_BEFORE -> {
+            "It was already blocked in another program"
+        }
+
+        AcquisitionReason.MANAGED_ELSEWHERE -> {
+            "Another program manages the title"
+        }
+
+        AcquisitionReason.FILE_DELETED -> {
+            "The file in your library was deleted during the download"
+        }
+
+        AcquisitionReason.BACKUP_RESTORED -> {
+            "A backup of the server was restored before the download started"
+        }
     }
 }
 
@@ -628,6 +658,23 @@ val AcquisitionEvent.label: String
         null -> "Changed"
     }
 
+/** How a download came about. Null when that isn't worth a word, as a person chose it. */
+private val AcquisitionStart.text: String?
+    get() = when (this) {
+        AcquisitionStart.FEED -> "Found among the newest releases"
+
+        AcquisitionStart.PLANNED_SEARCH -> "Found by a search"
+
+        AcquisitionStart.NEXT_RELEASE -> "Instead of another release"
+
+        AcquisitionStart.USER,
+        AcquisitionStart.SEARCH_RESULT,
+        AcquisitionStart.UNLINKED,
+        AcquisitionStart.ASSIGNED,
+        AcquisitionStart.TAKEN_OVER,
+        -> null
+    }
+
 /** Whether it's about the old file and not about the release. */
 private val AcquisitionEvent.isAboutOldFile: Boolean
     get() = kind == AcquisitionEventKind.REPLACED || kind == AcquisitionEventKind.RESTORED
@@ -649,6 +696,7 @@ fun AcquisitionEvent.details(): List<String> {
         if (episode == null && count > 1) "$count episodes" else null,
         quality,
         providerName,
+        startedBy?.text,
         userName?.let { "by $it" },
         // The name says it already.
         reason?.takeIf { it != AcquisitionReason.BY_USER || userName == null }?.text(),
@@ -795,5 +843,6 @@ fun Throwable.acquisitionExplanation(client: String = OTHER_CLIENT): String =
     when {
         this !is AcquisitionsException -> CHECK_CONNECTION
         problem == AcquisitionProblem.CLIENT -> "${clientProblem.title(client)}."
+        problem == AcquisitionProblem.RELEASE_REFUSED && refusal != null -> "This release can't be downloaded. ${refusal?.text}."
         else -> problem.text
     }

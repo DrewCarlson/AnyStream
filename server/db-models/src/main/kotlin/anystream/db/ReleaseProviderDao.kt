@@ -29,6 +29,7 @@ import anystream.di.ServerScope
 import anystream.models.ReleaseProviderId
 import anystream.models.ReleaseProviderRow
 import anystream.models.ReleaseProviderStatusRow
+import anystream.models.RequestPurpose
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.reactive.awaitFirstOrNull
@@ -85,12 +86,14 @@ class ReleaseProviderDao(
         id: ReleaseProviderId,
         isDownload: Boolean,
         at: Instant,
+        purpose: RequestPurpose = RequestPurpose.PERSON,
     ) {
         db
             .insertInto(RELEASE_PROVIDER_REQUEST)
             .set(RELEASE_PROVIDER_REQUEST.PROVIDER_ID, id)
             .set(RELEASE_PROVIDER_REQUEST.IS_DOWNLOAD, isDownload)
             .set(RELEASE_PROVIDER_REQUEST.REQUESTED_AT, at)
+            .set(RELEASE_PROVIDER_REQUEST.PURPOSE, purpose)
             .awaitFirstOrNull()
     }
 
@@ -108,12 +111,17 @@ class ReleaseProviderDao(
                 .and(RELEASE_PROVIDER_REQUEST.REQUESTED_AT.gt(since)),
         )
 
-    /** When the newest request at that [position] was, which starts with 1. Null when there were fewer since then. */
+    /**
+     * When the newest request at that [position] was, which starts with 1. Null when there were fewer since then.
+     *
+     * @param purposes only counts these.
+     */
     suspend fun findRequestTime(
         id: ReleaseProviderId,
         isDownload: Boolean,
         since: Instant,
         position: Int,
+        purposes: Set<RequestPurpose> = RequestPurpose.entries.toSet(),
     ): Instant? =
         db
             .select(RELEASE_PROVIDER_REQUEST.REQUESTED_AT)
@@ -121,6 +129,7 @@ class ReleaseProviderDao(
             .where(RELEASE_PROVIDER_REQUEST.PROVIDER_ID.eq(id))
             .and(RELEASE_PROVIDER_REQUEST.IS_DOWNLOAD.eq(isDownload))
             .and(RELEASE_PROVIDER_REQUEST.REQUESTED_AT.gt(since))
+            .and(RELEASE_PROVIDER_REQUEST.PURPOSE.`in`(purposes))
             .orderBy(RELEASE_PROVIDER_REQUEST.REQUESTED_AT.desc())
             .limit(1)
             .offset(position - 1)

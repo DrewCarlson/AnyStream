@@ -122,6 +122,9 @@ internal class MediaServerConnection(
             throw unreachable(path, e)
         } catch (e: UnresolvedAddressException) {
             throw unreachable(path, e)
+        } catch (e: IllegalArgumentException) {
+            // With https://, for an answer that isn't encrypted.
+            throw wrongProtocol(path, e)
         }
 
     private fun insecure(
@@ -130,6 +133,14 @@ internal class MediaServerConnection(
     ): ImportException {
         logger.warn("No secure connection for {}", path, cause)
         return ImportException("Couldn't connect securely. The server's certificate must be valid for this address.")
+    }
+
+    private fun wrongProtocol(
+        path: String,
+        cause: Exception,
+    ): ImportException {
+        logger.warn("No usable connection for {}", path, cause)
+        return ImportException("Couldn't connect to the server. Check whether its address starts with http:// or https://.")
     }
 
     private fun unreachable(
@@ -171,7 +182,10 @@ internal class MediaServerConnection(
 }
 
 /** @return the address without a slash at the end. */
-internal fun parseAddress(address: String): String {
+internal fun parseAddress(
+    address: String,
+    example: String = "http://192.168.1.10:32400",
+): String {
     val text = address.trim().trimEnd('/').let { if ("://" in it) it else "http://$it" }
     val url: Url? = parseUrl(text)
     val isUsable = url != null &&
@@ -181,7 +195,7 @@ internal fun parseAddress(address: String): String {
         url.user == null &&
         url.password == null &&
         text.none { it == '?' || it == '#' || it.isWhitespace() }
-    if (!isUsable) throw ImportException("Enter a server address like http://192.168.1.10:32400.")
+    if (!isUsable) throw ImportException("Enter a server address like $example.")
     return text
 }
 

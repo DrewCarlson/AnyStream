@@ -20,10 +20,16 @@ package anystream.metadata.core
 import anystream.metadata.core.api.ProviderRecord
 import anystream.models.MediaKind
 import anystream.models.MediaType
+import anystream.models.MetadataId
+import anystream.models.ReleaseDateType
 import anystream.models.RemoteId
+import anystream.models.TitleReleaseDateRow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.comparables.shouldBeBetween
 import io.kotest.matchers.shouldBe
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
@@ -61,6 +67,38 @@ class RefreshCadenceTest :
 
         val now: Instant = Instant.parse("2026-04-30T00:00:00Z")
         val cadence = RefreshCadence(FakeSettings())
+
+        test("a movie that somebody waits for is refreshed often around its dates") {
+            val home = ReleaseDateType.DIGITAL
+            val cinema = ReleaseDateType.CINEMA
+
+            fun find(vararg dates: Pair<ReleaseDateType, Duration>) =
+                findAwaitedInterval(
+                    dates.map { (type, distance) ->
+                        TitleReleaseDateRow(MetadataId("movie"), type, "", (now + distance).toLocalDateTime(TimeZone.UTC).date)
+                    },
+                    now,
+                )
+            find(home to 5.days) shouldBe 12.hours
+            find(home to (-7).days) shouldBe 12.hours
+            find(cinema to 2.days, home to 90.days) shouldBe 12.hours
+            find(cinema to (-20).days, home to 60.days) shouldBe 3.days
+            find(home to (-80).days) shouldBe 3.days
+            find(home to (-91).days) shouldBe null
+            // The cinemas don't matter anymore.
+            find(cinema to 2.days, home to (-91).days) shouldBe null
+            find(cinema to (-170).days) shouldBe 3.days
+            find(cinema to (-190).days) shouldBe null
+            find() shouldBe 3.days
+        }
+
+        test("waiting for a movie never makes its refresh later") {
+            val record = ProviderRecord.Movie(RemoteId.parseOrThrow("wire:movie:1"), "x", releaseDate = now - 900.days)
+            val usual = cadence.computeNextRefreshAt(record, now)
+            cadence.computeNextRefreshAt(record, now, emptyList()) shouldBe minOf(usual, now + 3.days)
+            val old = listOf(TitleReleaseDateRow(MetadataId("movie"), ReleaseDateType.DIGITAL, "", LocalDate(2020, 1, 1)))
+            cadence.computeNextRefreshAt(record, now, old) shouldBe usual
+        }
 
         test("airing show with future next_air_date schedules ~lead before that date")
             .config(timeout = Duration.parse("10s")) {

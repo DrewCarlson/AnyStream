@@ -53,6 +53,8 @@ copied at any time.
 2. Open the backup and choose **Restore**. The server checks the backup and updates it to the current version. Nothing
    changes yet.
 3. Restart the server.
+4. Scan your libraries before you resume [automatic downloads](4-automatic-downloads.md#pause), so that no movie is downloaded that you
+   already have.
 
 You lose everything that changed since the backup, including changes made between steps 2 and 3. This includes user limits, so
 check them afterward. [API keys](8-api-and-webhooks.md#api-keys) that you revoked since the backup work again until you

@@ -55,6 +55,7 @@ import anystream.models.api.AcquisitionInfo
 import anystream.models.api.AcquisitionsResponse
 import anystream.models.api.TvShowResponse
 import anystream.presentation.downloads.formatBytes
+import anystream.presentation.releases.stopMonitoring
 import anystream.presentation.server.AcquisitionGroup
 import anystream.presentation.server.AdviceReader
 import anystream.presentation.server.DownloadControl
@@ -76,6 +77,7 @@ import anystream.presentation.server.openFailures
 import anystream.presentation.server.outcomeText
 import anystream.presentation.server.percentDone
 import anystream.presentation.server.problemText
+import anystream.presentation.server.removalText
 import anystream.presentation.server.stateLabel
 import anystream.presentation.server.text
 import anystream.presentation.server.title
@@ -292,10 +294,26 @@ internal fun DownloadQueue(
         val acquisition = response.acquisitions.find { it.id == chosen.id } ?: chosen
         RemoveAcquisitionDialog(
             acquisition = acquisition,
-            onRemove = { withFilesToo, isBlocked ->
+            onRemove = { withFilesToo, isBlocked, stopsMonitoring ->
                 toRemove = null
                 movesFocus = true
-                change("Couldn't remove the download", acquisition) { client.acquisitions.remove(acquisition.id, withFilesToo, isBlocked) }
+                change("Couldn't remove the download", acquisition) {
+                    client.acquisitions.remove(acquisition.id, withFilesToo, isBlocked)
+                    if (stopsMonitoring) {
+                        // The download is gone already, so this is another failure.
+                        try {
+                            client.stopMonitoring(acquisition)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Throwable) {
+                            toaster.show(
+                                "The download was removed, but the movie is still monitored",
+                                ToastLevel.Error,
+                                e.acquisitionExplanation(),
+                            )
+                        }
+                    }
+                }
             },
             onClose = { toRemove = null },
         )
@@ -584,7 +602,7 @@ private fun AcquisitionTitle(acquisition: AcquisitionInfo) {
 @Composable
 private fun RemoveAcquisitionDialog(
     acquisition: AcquisitionInfo,
-    onRemove: (withFiles: Boolean, isBlocked: Boolean) -> Unit,
+    onRemove: (withFiles: Boolean, isBlocked: Boolean, stopsMonitoring: Boolean) -> Unit,
     onClose: () -> Unit,
 ) {
     val hasFailed = acquisition.group == AcquisitionGroup.FAILED
@@ -593,6 +611,7 @@ private fun RemoveAcquisitionDialog(
         mutableStateOf(acquisition.state == AcquisitionState.FAILED && acquisition.keptReason == AcquisitionKeptReason.PRIVATE_TRACKER)
     }
     var isBlocked by remember { mutableStateOf(false) }
+    var stopsMonitoring by remember { mutableStateOf(false) }
     val client = acquisition.clientName ?: "the download client"
     Dialog("Remove download?", onClose) {
         P({ classes("text-break") }) { Text(acquisition.displayTitle) }
@@ -639,13 +658,25 @@ private fun RemoveAcquisitionDialog(
                 Text("Don't use this release again")
             }
         }
+        acquisition.removalText?.let { text ->
+            P({ classes("as-setting-hint", "mt-3", "mb-0") }) {
+                Text(if (stopsMonitoring) "AnyStream will no longer look for this movie." else text)
+            }
+            Label(null, { classes("as-dialog-check") }) {
+                CheckboxInput(checked = stopsMonitoring) {
+                    classes("form-check-input")
+                    onChange { stopsMonitoring = it.value }
+                }
+                Text("Stop monitoring")
+            }
+        }
         Div({ classes("as-dialog-actions") }) {
             CancelButton(onClose)
             Button({
                 if (withFiles) classes("as-btn-secondary", "text-danger") else classes("as-btn-primary")
                 type(ButtonType.Button)
                 // The client can still be about to delete them, which goes on then.
-                onClick { onRemove(withFiles || (hasFailed && !acquisition.hasKeptFiles), isBlocked) }
+                onClick { onRemove(withFiles || (hasFailed && !acquisition.hasKeptFiles), isBlocked, stopsMonitoring) }
             }) { Text(if (withFiles) "Delete files" else "Remove") }
         }
     }

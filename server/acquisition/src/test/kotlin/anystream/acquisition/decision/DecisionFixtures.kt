@@ -58,7 +58,12 @@ internal val movieItem = WantedItemState(
     runtime = 100.minutes,
 )
 internal val wantedMovie = WantedRelease(listOf(movieItem), setOf(movieId), isShow = false, originalLanguage = "eng")
-internal val state = DecisionState(now = now, protocols = DownloadProtocol.entries.toSet())
+internal val state = DecisionState(
+    now = now,
+    protocols = DownloadProtocol.entries.toSet(),
+    freeDownloadBytes = 1_000 * GB,
+    freeLibraryBytes = 1_000 * GB,
+)
 
 internal fun episode(
     number: Int,
@@ -129,7 +134,7 @@ internal fun presentFile(
     items: Set<MetadataId> = setOf(movieId),
     quality: Quality = web720,
     tier: Int? = profile.tierOf(quality),
-    points: Int = 0,
+    points: Int? = 0,
 ) = PresentFile(
     id = MediaLinkId("file-" + items.joinToString("-")),
     items = items,

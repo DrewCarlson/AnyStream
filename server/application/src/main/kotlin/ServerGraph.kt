@@ -19,6 +19,8 @@ package anystream
 
 import anystream.acquisition.KnownSecrets
 import anystream.acquisition.SecretStore
+import anystream.acquisition.automation.AutomationState
+import anystream.acquisition.automation.ClockCheck
 import anystream.acquisition.download.BuiltInDownloadClients
 import anystream.acquisition.download.DownloadClientFactory
 import anystream.acquisition.importing.Importer
@@ -27,7 +29,9 @@ import anystream.acquisition.provider.ReleaseFileLoader
 import anystream.acquisition.provider.ReleaseProviderFactory
 import anystream.acquisition.search.NextRelease
 import anystream.acquisition.search.ReleaseSearches
+import anystream.acquisition.search.SearchPlanner
 import anystream.acquisition.tracking.AcquisitionTracker
+import anystream.acquisition.wanted.WantedItems
 import anystream.config.AnyStreamConfig
 import anystream.db.MetadataDao
 import anystream.db.SettingsDao
@@ -94,7 +98,11 @@ import dev.zacsweers.metro.Named
 import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.api.createClientPlugin
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.statement.request
+import io.ktor.http.HttpHeaders
+import io.ktor.http.fromHttpToGmtDate
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -110,6 +118,19 @@ import java.nio.file.FileSystems
 import java.nio.file.Path
 import javax.sql.DataSource
 import kotlin.time.Clock
+import kotlin.time.Instant
+
+private const val METADATA_HOST = "wire.anystream.dev"
+
+/** Only used for the metadata service, other hosts can be the ones of users, with a clock that is wrong itself. */
+private fun reportTimeTo(clockCheck: ClockCheck) =
+    createClientPlugin("ClockCheck") {
+        onResponse { response ->
+            if (response.request.url.host != METADATA_HOST) return@onResponse
+            val time = response.headers[HttpHeaders.Date]?.let { runCatching { it.fromHttpToGmtDate() }.getOrNull() }
+            if (time != null) clockCheck.report(METADATA_HOST, Instant.fromEpochMilliseconds(time.timestamp))
+        }
+    }
 
 @DependencyGraph(ServerScope::class)
 interface ServerGraph {
@@ -138,6 +159,9 @@ interface ServerGraph {
     val providerSettings: ProviderSettings
     val releaseSearches: ReleaseSearches
     val nextRelease: NextRelease
+    val wantedItems: WantedItems
+    val automationState: AutomationState
+    val searchPlanner: SearchPlanner
     val importer: Importer
     val acquisitionTracker: AcquisitionTracker
     val libraryImportChecks: LibraryImportChecks
@@ -298,8 +322,9 @@ interface ServerGraph {
 
     @SingleIn(ServerScope::class)
     @Provides
-    fun provideHttpClient(): HttpClient {
+    fun provideHttpClient(clockCheck: ClockCheck): HttpClient {
         return HttpClient {
+            install(reportTimeTo(clockCheck))
             install(ContentNegotiation) {
                 json()
             }
@@ -337,7 +362,8 @@ interface ServerGraph {
     fun provideReleaseProviderFactory(
         http: HttpClient,
         files: ReleaseFileLoader,
-    ): ReleaseProviderFactory = BuiltInReleaseProviders(http.engine, files, OwnNetworkCheck())
+        clockCheck: ClockCheck,
+    ): ReleaseProviderFactory = BuiltInReleaseProviders(http.engine, files, OwnNetworkCheck(), clockCheck)
 
     @DependencyGraph.Factory
     fun interface Factory {

@@ -112,7 +112,7 @@ class FileNamePatternTest :
                 "{Quality Title}" to "WEBDL-1080p",
                 "{Quality Resolution}" to "1080p",
                 "{MediaInfo Simple}" to "x265 DTS-HD MA",
-                "{MediaInfo Full}" to "x265 DTS-HD MA [EN+DE]",
+                "{MediaInfo Full}" to "x265 DTS-HD MA[EN+DE] [EN]",
                 "{MediaInfo VideoCodec}" to "x265",
                 "{MediaInfo VideoBitDepth}" to "10",
                 "{MediaInfo VideoDynamicRange}" to "HDR",

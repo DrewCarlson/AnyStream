@@ -188,6 +188,55 @@ class DatabaseBackupsTest :
             open(database).use { it.read("SELECT max_age FROM user_access") } shouldBe listOf("12")
         }
 
+        test("nothing is downloaded by itself after a backup was restored, until somebody wants that") {
+            val server = start().apply { startServer() }
+            open(database).use {
+                it.run("PRAGMA foreign_keys = OFF")
+                it.run("UPDATE automation_state SET mode = 'ON', resume_at = '2026-01-01T00:00:00Z'")
+                for ((id, purpose, chosenBy) in listOf(
+                    Triple("asked", "WAITING", "SEARCH_NOW"),
+                    Triple("waiting", "WAITING", "SERVER"),
+                    Triple("used", "USED", "SEARCH_NOW"),
+                )) {
+                    it.run(
+                        "INSERT INTO release_search (id, metadata_id, library_id, version_id, item_ids, keeps_others, searched_at, " +
+                            "purpose, chosen_by) VALUES ('$id', 'movie', 'library', '$id', '[]', 0, '2026-01-01T00:00:00Z', " +
+                            "'$purpose', '$chosenBy')",
+                    )
+                    it.run(
+                        "INSERT INTO release_search_result (search_id, position, provider_id, protocol, release_key, release_title) " +
+                            "VALUES ('$id', 1, 'site', 'TORRENT', 'key', 'Movie')",
+                    )
+                    it.run(
+                        "INSERT INTO wanted_item (version_id, metadata_id, availability_basis, file_state, keeps_file, " +
+                            "search_requested_at, search_requested_by, stored_search_id) " +
+                            "VALUES ('$id', 'movie', 'NO_DATE', 'NONE', 0, '2026-01-01T00:00:00Z', 'user', '$id')",
+                    )
+                }
+                for ((id, state) in listOf("sending" to "SENDING", "loading" to "DOWNLOADING")) {
+                    it.run(
+                        "INSERT INTO acquisition (id, protocol, is_borrowed, state, is_superseded, send_count, started_by, " +
+                            "keeps_others, release_title, idle_seconds, needs_both_goals, is_stopped, created_at) " +
+                            "VALUES ('$id', 'TORRENT', 0, '$state', 0, 0, 'FEED', 0, 'Movie', 0, 0, 0, '2026-01-01T00:00:00Z')",
+                    )
+                }
+            }
+            val backup = server.create(BackupReason.MANUAL)
+            server.prepareRestore(backup.name) shouldBe true
+            start().startServer()
+            open(database).use {
+                it.read("SELECT mode FROM automation_state") shouldBe listOf("ON")
+                it.read("SELECT 1 FROM automation_state WHERE paused_at IS NOT NULL AND resume_at IS NULL").size shouldBe 1
+                it.read("SELECT 1 FROM wanted_item WHERE search_requested_at IS NOT NULL").shouldBeEmpty()
+                it.read("SELECT stored_search_id FROM wanted_item WHERE stored_search_id IS NOT NULL ORDER BY 1") shouldBe
+                    listOf("waiting")
+                it.read("SELECT id FROM release_search ORDER BY 1") shouldBe listOf("waiting")
+                it.read("SELECT search_id FROM release_search_result ORDER BY 1") shouldBe listOf("waiting")
+                it.read("SELECT id || ' ' || state || ' ' || coalesce(reason, '') FROM acquisition ORDER BY 1") shouldBe
+                    listOf("loading DOWNLOADING ", "sending NEEDS_ATTENTION BACKUP_RESTORED")
+            }
+        }
+
         test("a backup that can't be used changes nothing") {
             val server = start().apply { startServer() }
             addUser("user")

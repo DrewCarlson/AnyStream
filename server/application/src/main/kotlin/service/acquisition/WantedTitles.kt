@@ -18,17 +18,17 @@
 package anystream.service.acquisition
 
 import anystream.acquisition.AcquisitionException
-import anystream.commands.WorkerOutcome
+import anystream.acquisition.wanted.WantedItems
+import anystream.acquisition.wanted.WantedStatuses
 import anystream.data.MetadataDbQueries
+import anystream.db.ImportSourceDao
 import anystream.db.LibraryDao
 import anystream.db.MetadataDao
 import anystream.db.QualityProfileDao
 import anystream.db.WantedTitle
 import anystream.db.WantedTitleDao
 import anystream.di.ServerScope
-import anystream.library.LibraryCoordinator
 import anystream.metadata.core.CoreMetadataService
-import anystream.metadata.core.MetadataMutation
 import anystream.metadata.core.api.ProviderImageSource
 import anystream.metadata.core.api.ProviderMatch
 import anystream.metadata.core.api.ProviderQuery
@@ -36,13 +36,13 @@ import anystream.metadata.core.api.ProviderRating
 import anystream.metadata.core.api.ProviderRecord
 import anystream.models.ContentAccess
 import anystream.models.ImageType
+import anystream.models.ImportSourceId
 import anystream.models.LibraryId
 import anystream.models.MediaExtras
 import anystream.models.MediaKind
 import anystream.models.MediaType
 import anystream.models.Metadata
 import anystream.models.MetadataId
-import anystream.models.MetadataTarget
 import anystream.models.Movie
 import anystream.models.QualityProfileId
 import anystream.models.Rating
@@ -62,20 +62,15 @@ import anystream.models.api.UpdateWantedBody
 import anystream.models.api.WANTED_VERSION_LABEL_LENGTH_MAX
 import anystream.models.api.WantedLookupResponse
 import anystream.models.api.WantedLookupResult
+import anystream.models.api.WantedStatus
 import anystream.models.api.WantedTitleInfo
 import anystream.models.api.WantedVersion
 import anystream.util.ObjectId
 import anystream.util.isRemoteId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import io.ktor.client.plugins.ResponseException
-import io.ktor.http.HttpStatusCode
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
-import kotlinx.serialization.SerializationException
-import org.slf4j.LoggerFactory
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Instant
@@ -103,11 +98,12 @@ class WantedTitles(
     private val wantedDao: WantedTitleDao,
     private val profileDao: QualityProfileDao,
     private val libraryDao: LibraryDao,
-    private val coordinator: LibraryCoordinator,
+    private val sourceDao: ImportSourceDao,
+    private val importer: TitleImporter,
+    private val wantedItems: WantedItems,
+    private val statuses: WantedStatuses,
     private val clock: Clock,
 ) {
-    private val logger = LoggerFactory.getLogger(this::class.java)
-
     /** Asks the metadata provider, which doesn't know age limits. It must not be called for users who have one. */
     suspend fun lookUp(
         text: String,
@@ -122,12 +118,12 @@ class WantedTitles(
         val present = matches.mapNotNull { findStoredTitle(it.remoteId.canonical, access) }.associateBy { it.remoteId }
         val ids = present.values.map { it.id }
         val withFiles = metadataDao.findPlayableTitles(ids, access).map { it.id }.toSet()
-        val wanted = wantedDao.findAll(ids, access).associateBy { it.title.metadataId }
+        val wanted = wantedDao.findAll(ids, access).toInfos(access).associateBy { it.metadataId }
         return WantedLookupResponse(
             matches.map { match ->
                 val stored = present[match.remoteId.canonical]
                 val id = stored?.id
-                match.toResult(stored, hasFiles = id != null && id in withFiles, wanted = id?.let(wanted::get)?.toInfo())
+                match.toResult(stored, hasFiles = id != null && id in withFiles, wanted = id?.let(wanted::get))
             },
         )
     }
@@ -150,7 +146,7 @@ class WantedTitles(
         id: MetadataId,
         access: ContentAccess,
     ): WantedTitleInfo {
-        wantedDao.find(id, access)?.let { return it.toInfo() }
+        wantedDao.find(id, access)?.let { return listOf(it).toInfos(access).single() }
         if (metadataDao.find(id, access)?.supportedKind() == null) throw titleNotFound()
         return WantedTitleInfo(id)
     }
@@ -168,11 +164,21 @@ class WantedTitles(
         } ?: throw AcquisitionException(AcquisitionProblem.TITLE_NOT_SUPPORTED)
         // Before the import, so that nothing is left behind when it's wrong.
         val version = body.version.toRow(kind, access)
-        val id = stored?.id ?: import(RemoteId.parseOrThrow(body.remoteId), access, userId)
+        val store: suspend (MetadataId) -> WantedTitleInfo = { store(it, kind, version, body, access, userId) }
+        return if (stored != null) store(stored.id) else importer.import(RemoteId.parseOrThrow(body.remoteId), userId, store)
+    }
+
+    private suspend fun store(
+        id: MetadataId,
+        kind: MediaKind,
+        version: WantedVersionRow,
+        body: AddWantedBody,
+        access: ContentAccess,
+        userId: UserId?,
+    ): WantedTitleInfo {
         val now = clock.now()
         val title = WantedTitleRow(
             metadataId = id,
-            isMonitored = body.isMonitored,
             availability = body.availability.takeIf { kind == MediaKind.MOVIE },
             rule = body.rule.takeIf { kind == MediaKind.TV },
             ruleSetAt = now.takeIf { kind == MediaKind.TV && body.rule != null },
@@ -180,8 +186,29 @@ class WantedTitles(
             addedBy = userId,
             addedAt = now,
         )
-        wantedDao.add(title, version.copy(metadataId = id))
+        val added = wantedDao.add(title, version.copy(metadataId = id))
+        if (added.id != version.id) monitorPresent(added, body, access, now)
+        wantedItems.refresh(listOf(id))
         return find(id, access)
+    }
+
+    /** A download by hand has added the version before, and nobody has decided then whether it's monitored. */
+    private suspend fun monitorPresent(
+        version: WantedVersionRow,
+        body: AddWantedBody,
+        access: ContentAccess,
+        now: Instant,
+    ) {
+        if (version.isMonitored == true || !body.version.isMonitored) return
+        val isAllVisible = wantedDao.find(version.metadataId)?.versions?.all { access.allowsLibrary(it.libraryId) } == true
+        wantedDao.changeAll(
+            ids = listOf(version.id),
+            titleIds = if (isAllVisible) listOf(version.metadataId) else emptyList(),
+            isMonitored = true,
+            qualityProfileId = body.version.qualityProfileId,
+            availability = body.availability,
+            now = now,
+        )
     }
 
     suspend fun update(
@@ -200,9 +227,10 @@ class WantedTitles(
         }
         if (versions.map { it.id }.toSet().size != versions.size) throw InvalidWantedTitleException("The same version twice")
         if (versions.isEmpty() && hidden.isEmpty()) throw InvalidWantedTitleException("No version")
-        wantedDao.saveVersions(id, hidden + versions)
+        wantedDao.saveVersions(id, hidden + versions, clock.now())
         // They apply to the versions that the user can't see as well.
         if (hidden.isEmpty()) wantedDao.update(all.title.changedBy(body, kind))
+        wantedItems.refresh(listOf(id))
         return if (versions.isEmpty()) WantedTitleInfo(id) else find(id, access)
     }
 
@@ -212,7 +240,6 @@ class WantedTitles(
     ): WantedTitleRow {
         val newRule = body.rule.takeIf { kind == MediaKind.TV }
         return copy(
-            isMonitored = body.isMonitored,
             availability = body.availability.takeIf { kind == MediaKind.MOVIE },
             rule = newRule,
             ruleSetAt = if (newRule == rule) ruleSetAt else newRule?.let { clock.now() },
@@ -227,12 +254,20 @@ class WantedTitles(
     ) {
         findVisible(id, access)
         wantedDao.delete(id, access.libraryIds)
+        wantedItems.refresh(listOf(id))
     }
 
     private suspend fun findVisible(
         id: MetadataId,
         access: ContentAccess,
     ): WantedTitle = wantedDao.find(id, access) ?: throw titleNotFound()
+
+    private suspend fun List<WantedTitle>.toInfos(access: ContentAccess): List<WantedTitleInfo> {
+        val isManaged = any { title -> title.versions.any { it.managedBy != null } }
+        val programs = if (isManaged) sourceDao.findAll().associate { it.id to it.name } else emptyMap()
+        val present = statuses.find(this, access)
+        return map { it.toInfo(programs, present) }
+    }
 
     /** By its own id or that of the provider. */
     private suspend fun findStoredTitle(
@@ -250,28 +285,6 @@ class WantedTitles(
         if (access.maxAge != null || !MetadataId(id).isRemoteId) throw titleNotFound()
         // It can be in a library that the user doesn't see, and still be added to another one.
         return parseTitleId(id)?.let { metadataDao.findByRemoteId(it.canonical) }
-    }
-
-    private suspend fun import(
-        remoteId: RemoteId,
-        access: ContentAccess,
-        userId: UserId?,
-    ): MetadataId {
-        check(access.maxAge == null)
-        val mutation = metadata.import(remoteId).getTitleOrThrow()
-        val target = when (mutation) {
-            is MetadataMutation.Movie -> MetadataTarget.Movie(mutation.metadataId).takeIf { mutation.inserted }
-            is MetadataMutation.TvShow -> MetadataTarget.Show(mutation.metadataId).takeIf { mutation.inserted }
-        }
-        if (target != null) {
-            try {
-                coordinator.refetchImages(target, userId)
-            } catch (e: Exception) {
-                currentCoroutineContext().ensureActive()
-                logger.warn("Couldn't load the pictures of {}", remoteId, e)
-            }
-        }
-        return mutation.metadataId
     }
 
     /** Without the title. @param old the version that is replaced. */
@@ -299,6 +312,9 @@ class WantedTitles(
             qualityProfileId = findProfile(qualityProfileId),
             label = text,
             createdAt = old?.createdAt ?: clock.now(),
+            isMonitored = isMonitored,
+            monitoredAt = if (isMonitored && old?.isMonitored != true) clock.now() else old?.monitoredAt,
+            managedBy = old?.managedBy,
         )
     }
 
@@ -315,47 +331,7 @@ class WantedTitles(
         val profile = if (id == null) profileDao.findDefault() else profileDao.find(id)
         return profile?.id ?: throw InvalidWantedTitleException("Unknown quality profile")
     }
-
-    private fun <T> WorkerOutcome<T>.getTitleOrThrow(): T {
-        if (this is WorkerOutcome.Failure && saysTitleIsMissing) throw titleNotFound()
-        return getOrThrow()
-    }
-
-    private fun <T> WorkerOutcome<T>.getOrThrow(): T =
-        when (this) {
-            is WorkerOutcome.Success -> {
-                value
-            }
-
-            is WorkerOutcome.Failure -> {
-                logger.info("The metadata provider didn't answer: {}", this::class.simpleName)
-                throw AcquisitionException(AcquisitionProblem.PROVIDER_UNREACHABLE)
-            }
-        }
 }
-
-private fun titleNotFound() = AcquisitionException(AcquisitionProblem.TITLE_NOT_FOUND)
-
-/** The provider could be asked and doesn't have it, or nobody knows this kind of id. */
-private val WorkerOutcome.Failure.saysTitleIsMissing: Boolean
-    get() = when (this) {
-        is WorkerOutcome.Failure.ProviderFailure -> {
-            val cause = cause
-            // An unreadable answer is an illegal argument as well.
-            (cause is ResponseException && cause.response.status == HttpStatusCode.NotFound) ||
-                (cause is IllegalArgumentException && cause !is SerializationException) ||
-                // No provider has this name.
-                cause is NoSuchElementException
-        }
-
-        is WorkerOutcome.Failure.ParserFailure, WorkerOutcome.Failure.UnsupportedMediaKind -> {
-            true
-        }
-
-        else -> {
-            false
-        }
-    }
 
 /** Null for seasons, episodes and everything that isn't downloaded. */
 private fun parseTitleId(id: String): RemoteId? =
@@ -376,8 +352,8 @@ private fun ProviderMatch.toResult(
     remoteId = remoteId.canonical,
     mediaKind = mediaKind,
     title = title,
-    // Everything else shows the year of the first release, while a search has the one in the main country.
-    year = stored?.firstAvailableAt?.toLocalDateTime(TimeZone.UTC)?.year ?: year,
+    // Like everywhere else, while a search has the one in the main country.
+    year = stored?.firstAvailableAt?.toLocalDateTime(TimeZone.UTC)?.year ?: firstYear ?: year,
     overview = overview?.take(MAX_OVERVIEW_LENGTH),
     posterUrl = images.firstOrNull { it.imageType == ImageType.POSTER }?.remoteUrl,
     metadataId = stored?.id,
@@ -385,24 +361,32 @@ private fun ProviderMatch.toResult(
     wanted = wanted,
 )
 
-private fun WantedTitle.toInfo() =
-    WantedTitleInfo(
-        metadataId = title.metadataId,
-        isMonitored = title.isMonitored,
-        availability = title.availability,
-        rule = title.rule,
-        numbering = title.numbering,
-        versions = versions.map { version ->
-            WantedVersion(
-                id = version.id,
-                libraryId = version.libraryId,
-                directoryId = version.directoryId,
-                folder = version.folder,
-                qualityProfileId = version.qualityProfileId,
-                label = version.label,
-            )
-        },
-    )
+private fun WantedTitle.toInfo(
+    programs: Map<ImportSourceId, String>,
+    statuses: Map<WantedVersionId, WantedStatus>,
+) = WantedTitleInfo(
+    metadataId = title.metadataId,
+    availability = title.availability,
+    rule = title.rule,
+    numbering = title.numbering,
+    versions = versions.map { it.toModel(programs, statuses[it.id]) },
+)
+
+/** @param programs the names of those that movies were taken over from. */
+internal fun WantedVersionRow.toModel(
+    programs: Map<ImportSourceId, String>,
+    status: WantedStatus?,
+) = WantedVersion(
+    id = id,
+    libraryId = libraryId,
+    directoryId = directoryId,
+    folder = folder,
+    qualityProfileId = qualityProfileId,
+    label = label,
+    isMonitored = isMonitored == true,
+    managedBy = managedBy?.let(programs::get),
+    status = status,
+)
 
 /** Like the page of a title of the server, whose id is that of the provider. Genres and people only have ids once they are stored. */
 private fun ProviderRecord.toResponse(now: Instant): MediaLookupResponse? =

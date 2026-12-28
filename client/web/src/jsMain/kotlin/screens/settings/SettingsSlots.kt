@@ -31,10 +31,12 @@ import anystream.presentation.account.AccountScreenProps
 import anystream.presentation.account.ScrobblingModel
 import anystream.presentation.account.TwoStepState
 import anystream.screens.OwnReports
+import anystream.screens.settings.sections.AutomationContent
 import anystream.screens.settings.sections.HardwareCards
 import anystream.screens.settings.sections.HomeRowsContent
 import anystream.screens.settings.sections.ImportContent
 import anystream.screens.settings.sections.PasswordDialog
+import anystream.screens.settings.sections.ProgramImportContent
 import anystream.screens.settings.sections.ScrobblingContent
 import anystream.screens.settings.sections.SubtitlePreview
 import anystream.screens.settings.sections.TwoStepDialog
@@ -61,6 +63,8 @@ internal fun SettingsSlot(
         "home.rows" -> HomeRowsContent()
         "transcoding.cards" -> HardwareCards()
         "import" -> ImportContent()
+        "downloads.automatic" -> AutomationContent()
+        "program-imports" -> ProgramImportContent()
         "help" -> Help(serverVersion)
     }
 }

@@ -18,6 +18,9 @@
 package anystream.service.tasks
 
 import anystream.acquisition.importing.AcquisitionHistory
+import anystream.acquisition.search.ReleaseFeeds
+import anystream.acquisition.wanted.WantedDownloads
+import anystream.acquisition.wanted.WantedItems
 import anystream.activity.RunSource
 import anystream.db.SettingsDao
 import anystream.di.ServerScope
@@ -79,6 +82,9 @@ class ServerTasks(
     private val unusedFiles: UnusedFiles,
     private val runSource: RunSource,
     private val acquisitionHistory: AcquisitionHistory,
+    private val releaseFeeds: ReleaseFeeds,
+    private val wantedItems: WantedItems,
+    private val wantedDownloads: WantedDownloads,
 ) {
     private val start = TimeSource.Monotonic.markNow()
 
@@ -139,14 +145,32 @@ class ServerTasks(
             description = "Deletes files that a download replaced more than 7 days ago, or earlier when a disk is almost full.",
             findWait = { sinceLastStart -> sinceLastStart?.let { 1.hours - it } ?: (15.minutes - start.elapsedNow()) },
         ) { acquisitionHistory.cleanUp() },
+        ScheduledTask(
+            id = "releases",
+            name = "Check for new releases",
+            description = "Looks through the newest releases of the search sites for monitored movies.",
+            findWait = {
+                // Each site has its own time.
+                if (start.elapsedNow() < 2.minutes) 2.minutes - start.elapsedNow() else releaseFeeds.findWait()
+            },
+        ) { isRequested -> releaseFeeds.run(all = isRequested) },
+        ScheduledTask(
+            id = "wanted",
+            name = "Check wanted movies",
+            description = "Checks release dates and files of wanted movies, and removes outdated suggestions.",
+            findWait = { sinceLastStart -> sinceLastStart?.let { 1.hours - it } ?: (1.minutes - start.elapsedNow()) },
+        ) {
+            wantedItems.repair()
+            wantedDownloads.check()
+        },
     )
 
     /** Why the last automatic backup failed. */
     val backupProblem: String? get() = backup.problem
 
-    /** The other tasks only start work of the libraries, which is shown on its own. */
+    /** Some only start work of the libraries, which is shown on its own, and others run too often to be worth telling. */
     internal val withOwnWork: List<ScheduledTask>
-        get() = tasks.filter { it.id != "libraries" && it.id != "metadata" } + plugins.tasks
+        get() = tasks.filter { it.id !in setOf("libraries", "metadata", "releases", "wanted") } + plugins.tasks
 
     /** Those of plugins run as long as their plugin. */
     suspend fun run() = coroutineScope { tasks.forEach { launch { it.run() } } }

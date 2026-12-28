@@ -63,11 +63,13 @@ nav:
   - Streaming and Transcoding: 6-streaming.md
   - Backups and Maintenance: 7-maintenance.md
   - Moving from Plex or Jellyfin: 8-moving-from-plex-and-jellyfin.md
+  - Moving from Radarr and Prowlarr: 8-moving-from-radarr.md
   - Clients and Mobile Apps: 3-clients-and-mobile.md
   - Music Apps: 3-music-apps.md
   - Connecting qBittorrent: 4-connecting-qbittorrent.md
   - Connecting SABnzbd: 4-connecting-sabnzbd.md
   - Searching for Releases: 4-searching-for-releases.md
+  - Automatic Downloads: 4-automatic-downloads.md
   - Importing Downloads: 4-importing-downloads.md
   - OIDC Authentication: 5-oidc-authentication.md
   - API Keys and Webhooks: 8-api-and-webhooks.md

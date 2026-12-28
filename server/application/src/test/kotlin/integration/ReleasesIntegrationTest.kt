@@ -19,16 +19,23 @@ package anystream.integration
 
 import anystream.acquisition.download.ClientDownloadState
 import anystream.acquisition.download.ClientFile
+import anystream.acquisition.download.DownloadClientStatus
 import anystream.db.AcquisitionDao
 import anystream.db.TestLibrary
 import anystream.json
 import anystream.library.files.MeasuredFile
+import anystream.metadata.testing.WireFixtures
 import anystream.models.AcquisitionId
 import anystream.models.AcquisitionReason
 import anystream.models.AcquisitionStart
 import anystream.models.AcquisitionState
+import anystream.models.AutomationMode
+import anystream.models.ChosenBy
 import anystream.models.ContentAccess
 import anystream.models.DownloadClientType
+import anystream.models.ImportFolder
+import anystream.models.ImportProgram
+import anystream.models.ImportSourceId
 import anystream.models.MediaKind
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
@@ -40,6 +47,8 @@ import anystream.models.SearchCategory
 import anystream.models.StreamEncoding
 import anystream.models.StreamEncodingId
 import anystream.models.StreamEncodingType
+import anystream.models.SuggestReason
+import anystream.models.WantedState
 import anystream.models.api.API_KEY_HEADER
 import anystream.models.api.AcquisitionDetails
 import anystream.models.api.AcquisitionError
@@ -48,7 +57,10 @@ import anystream.models.api.AcquisitionProblem
 import anystream.models.api.AcquisitionTarget
 import anystream.models.api.AcquisitionsResponse
 import anystream.models.api.AddWantedBody
+import anystream.models.api.AutomationInfo
+import anystream.models.api.AutomationPreview
 import anystream.models.api.BlockedReleasesResponse
+import anystream.models.api.ConnectProgramBody
 import anystream.models.api.CreateApiKeyBody
 import anystream.models.api.CreateApiKeyResponse
 import anystream.models.api.DownloadClientBody
@@ -56,11 +68,18 @@ import anystream.models.api.DownloadClientSettings
 import anystream.models.api.DownloadReleaseBody
 import anystream.models.api.FileNamePatterns
 import anystream.models.api.FoundRelease
+import anystream.models.api.HandOverBody
 import anystream.models.api.HealthCheck
 import anystream.models.api.HealthStatus
+import anystream.models.api.ImportProgramBody
 import anystream.models.api.LibraryImportSettings
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MovieResponse
+import anystream.models.api.PreviewProgramBody
+import anystream.models.api.ProgramConnectionInfo
+import anystream.models.api.ProgramHandoverInfo
+import anystream.models.api.ProgramPreview
+import anystream.models.api.ProgramSourcesResponse
 import anystream.models.api.QualityProfilesResponse
 import anystream.models.api.RELEASE_SEARCH_LENGTH_MAX
 import anystream.models.api.ReleaseProviderBody
@@ -72,10 +91,24 @@ import anystream.models.api.ReleaseSearchInfo
 import anystream.models.api.SearchReleasesBody
 import anystream.models.api.SearchableProvidersResponse
 import anystream.models.api.SearchedProviderState
+import anystream.models.api.ServerTask
+import anystream.models.api.StorageFilesBody
+import anystream.models.api.StorageFilesResponse
+import anystream.models.api.StorageRemovalBody
+import anystream.models.api.StorageRemovalResponse
+import anystream.models.api.UpdateAutomationBody
+import anystream.models.api.WantedListResponse
+import anystream.models.api.WantedStatus
 import anystream.models.api.WantedTitleInfo
 import anystream.models.api.WantedVersion
 import anystream.service.acquisition.FakeDownloadClients
 import anystream.service.acquisition.FakeDownloadProgram
+import anystream.service.imports.programs.FakeFile
+import anystream.service.imports.programs.FakeMovie
+import anystream.service.imports.programs.FakeRadarr
+import anystream.service.imports.programs.RADARR
+import anystream.service.imports.programs.RADARR_KEY
+import anystream.settings.ServerSettings
 import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
@@ -103,15 +136,18 @@ import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
+import io.ktor.http.headersOf
 import org.slf4j.LoggerFactory
 import java.nio.file.FileSystem
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
 import kotlin.io.path.extension
+import kotlin.io.path.getLastModifiedTime
 import kotlin.io.path.walk
 import kotlin.io.path.writeBytes
 import kotlin.time.Duration.Companion.minutes
@@ -123,6 +159,7 @@ private const val LIBRARIES = """
 └── [TV]
 """
 private const val KEY = "0123secretkey"
+private const val IMPORTS = "admin/program-imports"
 private const val MEMENTO = "wire:movie:77"
 private const val MEGABYTE = 1024 * 1024
 private const val BEST = "Memento.2000.1080p.BluRay.x264-BEST"
@@ -131,6 +168,9 @@ private const val OTHER = "Hidden.Movie.2020.1080p.BluRay.x264-GROUP"
 private val PIRATE_BAY = ReleaseProviderId("piratebay")
 private val NZBGEEK = ReleaseProviderId("nzbgeek")
 private val RUNTIME = 10.minutes
+
+/** The disk of the tests is smaller than what usually stays free. */
+private val NO_KEPT_SPACE = mapOf(ServerSettings.KeptFreeSpace.key to "0")
 
 /** Parts of links, also of the trackers that the search adds. */
 private val SECRETS = listOf(KEY, "magnet:", "btih", "announce", "t=get", "right password", "right key")
@@ -295,12 +335,16 @@ private suspend fun IntegrationTestScope.createClient(
 }
 
 /** Adds the movie with everything that an import needs. */
-private suspend fun IntegrationTestScope.addMemento(session: String): MetadataId {
+private suspend fun IntegrationTestScope.addMemento(
+    session: String,
+    isMonitored: Boolean = false,
+): MetadataId {
     val library = listLibraries(session).single { it.mediaKind == MediaKind.MOVIE }.id
-    val body = json.encodeToString(AddWantedBody(MEMENTO, WantedVersion(libraryId = library)))
+    val body = json.encodeToString(AddWantedBody(MEMENTO, WantedVersion(libraryId = library, isMonitored = isMonitored)))
     val response = send(session, HttpMethod.Post, "wanted", body)
     response.status shouldBe HttpStatusCode.OK
     val id = response.body<WantedTitleInfo>().metadataId
+    awaitRefreshedTitles()
     // The files of the tests can't be as large as those of a whole movie.
     db.execute("UPDATE metadata SET runtime = ? WHERE id = ?", RUNTIME.toIsoString(), id.value)
     send(session, HttpMethod.Put, "library-imports/$library", json.encodeToString(NAMES)).status shouldBe HttpStatusCode.OK
@@ -346,6 +390,9 @@ private suspend fun FakeDownloadProgram.awaitDownload(count: Int): String {
     return "added-$count"
 }
 
+/** Without it nothing starts by itself. */
+private fun FakeDownloadProgram.withSpace() = apply { status = DownloadClientStatus("5.1.0").apply { freeBytes = 1_000_000_000_000 } }
+
 private fun FakeDownloadProgram.startLoading(
     id: String,
     file: String,
@@ -371,6 +418,53 @@ private fun FakeDownloadProgram.finishLoading(
     path.writeBytes(ByteArray(16 * MEGABYTE))
     update(id, ClientDownloadState.SEEDING) { leftBytes = 0 }
 }
+
+private suspend fun IntegrationTestScope.setMode(
+    session: String,
+    mode: AutomationMode,
+    includesMissing: Boolean = false,
+) {
+    val body = json.encodeToString(UpdateAutomationBody(mode, includesMissing))
+    send(session, HttpMethod.Put, "automation", body).status shouldBe HttpStatusCode.OK
+}
+
+/** Until it's done. */
+private suspend fun IntegrationTestScope.runTask(
+    session: String,
+    id: String,
+) {
+    suspend fun find() = get<List<ServerTask>>(session, "admin/tasks").single { it.id == id }
+    val last = find().lastStartedAt
+    send(session, HttpMethod.Post, "admin/tasks/$id/start").status shouldBe HttpStatusCode.Accepted
+    awaitValue("the end of the task") { find().takeIf { it.lastStartedAt != last && !it.isRunning } }.problem.shouldBeNull()
+}
+
+private suspend fun IntegrationTestScope.findStatus(
+    session: String,
+    movie: MetadataId,
+): WantedStatus =
+    get<WantedTitleInfo>(session, "wanted/$movie")
+        .versions
+        .single()
+        .status
+        .shouldNotBeNull()
+
+private suspend fun IntegrationTestScope.awaitWanted(
+    session: String,
+    movie: MetadataId,
+    state: WantedState,
+): WantedStatus = awaitValue("the state $state") { findStatus(session, movie).takeIf { it.state == state } }
+
+/** Another movie with everything else of the only one that is recorded. */
+private fun mementoAs(
+    id: Int,
+    title: String,
+): String =
+    checkNotNull(WireFixtures::class.java.getResource("/wire/movie-memento.json"))
+        .readText()
+        .replace("\"tmdbId\": 77,", "\"tmdbId\": $id,")
+        .replace("tt0209144", "tt00000$id")
+        .replace("\"Memento\"", "\"$title\"")
 
 private fun FileSystem.findVideos() = getPath("/media/Movies").walk().filter { it.extension == "mkv" }.toList()
 
@@ -445,6 +539,199 @@ class ReleasesIntegrationTest :
                 }
             }
             listOf("magnet:", "btih", "announce").forEach { logs.find(it).shouldBeEmpty() }
+        }
+
+        test("a new release is only suggested until somebody wants downloads, and a deleted movie doesn't come back") {
+            val sites = FakeSites()
+            sites.torrents = emptyList()
+            val programs = FakeDownloadClients()
+            val program = programs.qBittorrent.withSpace()
+            integrationTest(
+                LIBRARIES,
+                downloadClients = programs,
+                httpHandler = sites.handler,
+                measure = { measured() },
+                timeout = 120.seconds,
+            ) {
+                val admin = signupAdmin()
+                createClient(admin)
+                graph.settingsDao.save(NO_KEPT_SPACE)
+                saveSite(admin).status shouldBe HttpStatusCode.OK
+                val movie = addMemento(admin, isMonitored = true)
+                get<AutomationInfo>(admin, "automation").mode shouldBe AutomationMode.SUGGEST
+
+                sites.torrents = listOf(torrent(2, SECOND), torrent(3, OTHER))
+                runTask(admin, "releases")
+                awaitWanted(admin, movie, WantedState.SUGGESTED).suggestion?.releaseTitle shouldBe SECOND
+
+                // What is missing already stays a suggestion.
+                get<AutomationPreview>(admin, "automation/preview").missingCount shouldBe 1
+                setMode(admin, AutomationMode.ON)
+                sites.torrents = listOf(torrent(1, BEST)) + sites.torrents
+                runTask(admin, "releases")
+                findStatus(admin, movie).run {
+                    state shouldBe WantedState.SUGGESTED
+                    suggestsBecause shouldBe SuggestReason.EXISTING
+                    suggestion?.releaseTitle shouldBe BEST
+                }
+                program.requests.shouldBeEmpty()
+
+                setMode(admin, AutomationMode.OFF)
+                setMode(admin, AutomationMode.ON, includesMissing = true)
+                sites.torrents = listOf(torrent(4, "Memento.2000.1080p.BluRay.x264-NEWEST")) + sites.torrents
+                runTask(admin, "releases")
+                val key = program.awaitDownload(1)
+                val download = awaitValue("the download") {
+                    get<AcquisitionsResponse>(admin, "acquisitions").acquisitions.singleOrNull()
+                }
+                download.chosenBy shouldBe ChosenBy.SERVER
+                val file = download.releaseTitle
+                program.startLoading(key, "$file/$file.mkv")
+                program.finishLoading(fs, key, "$file/$file.mkv")
+                awaitDetails(admin, download.id, AcquisitionState.SEEDING)
+                fs.findVideos() shouldHaveSize 1
+                awaitWanted(admin, movie, WantedState.COMPLETE)
+
+                val files = send(admin, HttpMethod.Post, "storage/files", json.encodeToString(StorageFilesBody(listOf(movie))))
+                    .body<StorageFilesResponse>()
+                    .files
+                val removal = json.encodeToString(StorageRemovalBody(files, deleteFiles = true))
+                send(admin, HttpMethod.Post, "storage/remove", removal).body<StorageRemovalResponse>().removedFiles shouldBe 1
+                fs.findVideos().shouldBeEmpty()
+                awaitWanted(admin, movie, WantedState.FILE_GONE)
+                sites.torrents = listOf(torrent(5, "Memento.2000.1080p.BluRay.x264-LATER")) + sites.torrents
+                runTask(admin, "releases")
+                runTask(admin, "wanted")
+                findStatus(admin, movie).state shouldBe WantedState.FILE_GONE
+                program.requests shouldHaveSize 1
+            }
+        }
+
+        test("movies of another program are only downloaded after switching over, and never those that were deleted") {
+            val present = "/media/Movies/Memento (2000)/Memento (2000).mkv"
+            val missing = "Varnholm.2000.1080p.BluRay.x264"
+            val deleted = "Ostrava.2000.1080p.BluRay.x264"
+            val radarr = FakeRadarr()
+            radarr.answers["delayprofile"] = "[]"
+            radarr.movies = listOf(
+                FakeMovie(
+                    77,
+                    "Memento",
+                    path = "/movies/Memento (2000)",
+                    file = FakeFile(1, "/movies/Memento (2000)/Memento (2000).mkv", 0, 7),
+                ),
+                FakeMovie(78, "Varnholm", path = "/movies/Varnholm (2000)"),
+                FakeMovie(79, "Ostrava", path = "/movies/Ostrava (2000)", file = FakeFile(3, "/movies/Ostrava (2000)/Ostrava.mkv", 5, 7)),
+            )
+            val sites = FakeSites()
+            sites.torrents = listOf(torrent(1, "$missing-ONE"), torrent(2, "$deleted-ONE"), torrent(3, BEST))
+            val programs = FakeDownloadClients()
+            val requests = programs.qBittorrent.withSpace().requests
+            integrationTest(
+                "/media\n└── [Movies]/Memento (2000)/Memento (2000).mkv",
+                downloadClients = programs,
+                httpHandler = { request -> if (radarr.isFor(request)) radarr.answer(this, request) else sites.handler(this, request) },
+                wireHandler = { request ->
+                    val movie = radarr.movies.drop(1).find { "/movie/${it.tmdbId}" == request.url.encodedPath }
+                    movie?.let {
+                        respond(mementoAs(it.tmdbId, it.title), headers = headersOf(HttpHeaders.ContentType, "application/json"))
+                    }
+                },
+                measure = { measured() },
+                timeout = 120.seconds,
+            ) {
+                val admin = signupAdmin()
+                waitForLibrary(MediaKind.MOVIE, admin)
+                createClient(admin)
+                graph.settingsDao.save(NO_KEPT_SPACE)
+                saveSite(admin).status shouldBe HttpStatusCode.OK
+                setMode(admin, AutomationMode.ON)
+                val modifiedAt = fs.getPath(present).getLastModifiedTime()
+
+                fun shouldBeUntouched() {
+                    fs.findVideos().map { it.toString() } shouldBe listOf(present)
+                    fs.getPath(present).getLastModifiedTime() shouldBe modifiedAt
+                }
+
+                suspend fun importMovies(): ImportSourceId {
+                    val connect = json.encodeToString(ConnectProgramBody(ImportProgram.RADARR, RADARR, RADARR_KEY))
+                    val connection = send(admin, HttpMethod.Post, "$IMPORTS/connect", connect).body<ProgramConnectionInfo>()
+                    val folders = listOf(ImportFolder("/movies", "/media/Movies"))
+                    val body = json.encodeToString(PreviewProgramBody(connection.connectionId, folders))
+                    send(admin, HttpMethod.Post, "$IMPORTS/preview", body).status shouldBe HttpStatusCode.Accepted
+                    val preview = awaitValue("the preview") {
+                        get<ProgramPreview>(admin, "$IMPORTS/preview").takeIf { !it.isRunning }
+                    }
+                    preview.problem.shouldBeNull()
+                    val import = json.encodeToString(ImportProgramBody(preview.id))
+                    send(admin, HttpMethod.Post, "$IMPORTS/preview/import", import).status shouldBe HttpStatusCode.Accepted
+                    val result = awaitValue("the import") {
+                        get<ProgramSourcesResponse>(admin, IMPORTS).takeIf { it.run?.isRunning == false }
+                    }
+                    result.run?.problem.shouldBeNull()
+                    return result.sources.single().id
+                }
+
+                val source = importMovies()
+                val movies = get<WantedListResponse>(admin, "wanted").items.associate { it.title to it.metadataId }
+                movies.keys shouldBe setOf("Memento", "Varnholm", "Ostrava")
+                val (memento, varnholm, ostrava) = listOf("Memento", "Varnholm", "Ostrava").map(movies::getValue)
+                awaitRefreshedTitles()
+                // The releases of the tests can't be as large as whole movies.
+                db.execute("UPDATE metadata SET runtime = ?", RUNTIME.toIsoString())
+
+                suspend fun shouldHaveStates(
+                    present: WantedState,
+                    missing: WantedState,
+                    deleted: WantedState,
+                ) {
+                    runTask(admin, "wanted")
+                    withClue("Memento") { findStatus(admin, memento).state shouldBe present }
+                    withClue("Varnholm") { findStatus(admin, varnholm).state shouldBe missing }
+                    withClue("Ostrava") { findStatus(admin, ostrava).state shouldBe deleted }
+                    shouldBeUntouched()
+                }
+
+                val managed = WantedState.MANAGED_ELSEWHERE
+                shouldHaveStates(managed, managed, managed)
+                runTask(admin, "releases")
+                shouldHaveStates(managed, managed, managed)
+                requests.shouldBeEmpty()
+
+                val handover = "$IMPORTS/$source/handover"
+                get<ProgramHandoverInfo>(admin, handover).run {
+                    managedCount shouldBe 3
+                    hasRecentImport.shouldBeTrue()
+                    isAnswering.shouldBeTrue()
+                }
+                send(admin, HttpMethod.Post, handover, json.encodeToString(HandOverBody())).status shouldBe
+                    HttpStatusCode.UnprocessableEntity
+                val onlyNew = json.encodeToString(HandOverBody(isTurnedOff = true))
+                send(admin, HttpMethod.Post, handover, onlyNew).status shouldBe HttpStatusCode.OK
+                sites.torrents = listOf(torrent(4, "$missing-TWO"), torrent(5, "$deleted-TWO")) + sites.torrents
+                runTask(admin, "releases")
+                shouldHaveStates(WantedState.COMPLETE, WantedState.SUGGESTED, WantedState.FILE_GONE)
+                findStatus(admin, varnholm).suggestsBecause shouldBe SuggestReason.EXISTING
+                requests.shouldBeEmpty()
+
+                send(admin, HttpMethod.Delete, handover).status shouldBe HttpStatusCode.OK
+                shouldHaveStates(managed, managed, managed)
+                importMovies() shouldBe source
+                shouldHaveStates(managed, managed, managed)
+                requests.shouldBeEmpty()
+
+                radarr.isRunning = false
+                send(admin, HttpMethod.Post, handover, json.encodeToString(HandOverBody(includesMissing = true))).status shouldBe
+                    HttpStatusCode.OK
+                sites.torrents = listOf(torrent(6, "$missing-THREE"), torrent(7, "$deleted-THREE")) + sites.torrents
+                runTask(admin, "releases")
+                programs.qBittorrent.awaitDownload(1)
+                shouldHaveStates(WantedState.COMPLETE, WantedState.DOWNLOADING, WantedState.FILE_GONE)
+                val download = get<AcquisitionsResponse>(admin, "acquisitions").acquisitions.single()
+                download.metadataId shouldBe varnholm
+                requests shouldHaveSize 1
+                radarr.shouldOnlyBeRead()
+            }
         }
 
         test("a result can be downloaded without a title, and is never imported") {

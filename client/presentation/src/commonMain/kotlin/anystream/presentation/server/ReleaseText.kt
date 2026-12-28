@@ -210,6 +210,42 @@ val Refusal.text: String
             "The server is waiting for the preferred kind of download"
         }
 
+        RefusalReason.FILE_GONE -> {
+            "The file was deleted from your library"
+        }
+
+        RefusalReason.UNKNOWN_FILE -> {
+            "Its folder has a video that isn't in your library yet"
+        }
+
+        RefusalReason.FILE_KEPT -> {
+            "You chose to keep your file"
+        }
+
+        RefusalReason.ALREADY_DOWNLOADED -> {
+            "The release was already downloaded before"
+        }
+
+        RefusalReason.TOO_MANY_ATTEMPTS -> {
+            "Several other releases have failed"
+        }
+
+        RefusalReason.SPACE_UNKNOWN -> {
+            "The free space isn't known"
+        }
+
+        RefusalReason.LIBRARY_DISCONNECTED -> {
+            "The disk of the library isn't connected"
+        }
+
+        RefusalReason.LIBRARY_NOT_SET_UP -> {
+            "Importing isn't set up for the library"
+        }
+
+        RefusalReason.MANAGED_ELSEWHERE -> {
+            "Another program manages the title"
+        }
+
         null -> {
             "The server refused it"
         }

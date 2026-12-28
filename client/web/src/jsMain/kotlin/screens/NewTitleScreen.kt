@@ -31,6 +31,7 @@ import anystream.components.CardLink
 import anystream.components.EmptyState
 import anystream.components.ErrorBar
 import anystream.components.ErrorState
+import anystream.components.LocalToaster
 import anystream.components.SectionHeader
 import anystream.components.activity.BiIcon
 import anystream.components.media.MediaBackButton
@@ -199,6 +200,7 @@ private fun NewTitlePage(
         LaunchedEffect(storedId) { router.navigate("/media/$storedId", replace = true) }
         return
     }
+    val toaster = LocalToaster.current
     var isAdding by remember { mutableStateOf(false) }
     val extras = details.extras
     var isBackdropMissing by remember { mutableStateOf(false) }
@@ -252,7 +254,9 @@ private fun NewTitlePage(
             heading = "Add ${details.title}",
             confirmLabel = "Add to library",
             form = VersionForm.NewTitle(if (details.response is MovieResponse) MediaKind.MOVIE else MediaKind.TV, remoteId),
-            hint = "Nothing is downloaded yet. You can choose a release on the next page.",
+            // A movie has its own choice whether something is downloaded.
+            hint = "Nothing is downloaded yet. You can choose a release on the next page.".takeUnless { details.response is MovieResponse },
+            onNotSearched = { toaster.show(it) },
             onSaved = { router.navigate("/media/${it.metadataId}", replace = true) },
             onClose = { isAdding = false },
         )

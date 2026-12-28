@@ -17,6 +17,7 @@
  */
 package anystream.routes
 
+import anystream.acquisition.wanted.WantedItems
 import anystream.data.UserSession
 import anystream.db.StorageDao
 import anystream.db.UserAccessDao
@@ -76,6 +77,7 @@ class StorageRoutes(
     private val scanner: MediaFileScanner,
     private val downloads: DownloadConversions,
     private val previews: PreviewScheduler,
+    private val wantedItems: WantedItems,
     private val userAccessDao: UserAccessDao,
 ) : RoutingController {
     private val logger = LoggerFactory.getLogger(this::class.java)
@@ -128,6 +130,8 @@ class StorageRoutes(
         val seen = body.files.associateBy { it.id }
         val videos = storageDao.findVideos(seen.keys.toList(), contentAccess(userAccessDao))
         if (videos.isEmpty()) return call.respond(NotFound)
+        // A movie whose file is new would count as one that never had any, and be downloaded again.
+        wantedItems.refresh(videos.mapNotNull { it.metadataId }.distinct())
         val removed = videos.count { video ->
             // A scan can have found another file under the same name in the meantime.
             (!body.deleteFiles || StorageFile(video) == seen[video.id]) && remove(video, body.deleteFiles)

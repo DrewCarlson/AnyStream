@@ -63,9 +63,18 @@ internal class SearchQueries(
     fun create(): List<SearchStep> {
         val chosenText = request.text?.trim()?.ifEmpty { null }
         val steps = when {
-            chosenText != null -> listOf(findTextCategories().map { query(it) { text = chosenText } })
-            names == null -> emptyList()
-            else -> listOf(createIdQueries(names), createNameQueries(names.title), names.others.flatMap(::createNameQueries))
+            chosenText != null -> {
+                listOf(findTextCategories().map { query(it) { text = chosenText } })
+            }
+
+            names == null -> {
+                emptyList()
+            }
+
+            else -> {
+                val others = if (request.usesOtherNames) names.others else emptyList()
+                listOf(createIdQueries(names), createNameQueries(names.title), others.flatMap(::createNameQueries))
+            }
         }
         return steps
             .map { queries -> SearchStep(queries.filter { abilities.canSearch(it.create(1)) }) }
@@ -111,7 +120,8 @@ internal class SearchQueries(
         val title = searchText(name).ifEmpty { return emptyList() }
         return findCategories().flatMap { category ->
             if (!isShow) {
-                listOf(query(category) { text = listOfNotNull(title, names?.year).joinToString(" ") })
+                val years = listOf(names?.year) + names?.otherYears.orEmpty().sorted()
+                years.map { year -> query(category) { text = listOfNotNull(title, year).joinToString(" ") } }
             } else {
                 findPlaces(category).map { place ->
                     query(category) {

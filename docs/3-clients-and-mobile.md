@@ -169,8 +169,9 @@ These keys and your accounts' credentials are never shown again, not even to adm
 ## Managing the Server
 
 **Settings** has the same pages in the web client and the apps. Below your own settings, the **Server** section has
-those that apply to everyone. You only see the parts you have permission for. Only the [import from another
-server](8-moving-from-plex-and-jellyfin.md) requires the web client.
+those that apply to everyone. You only see the parts you have permission for. Only
+[importing from another server](8-moving-from-plex-and-jellyfin.md) or [from Radarr](8-moving-from-radarr.md) and turning on
+[automatic downloads](4-automatic-downloads.md) require the web client.
 
 Use the search at the top to find a page, a setting, or for example a user or a library. While you use it, you can also list
 only the settings that were changed. Rarely needed settings are under **Advanced** at the end of a page.

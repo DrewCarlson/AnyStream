@@ -30,6 +30,7 @@ import anystream.models.AcquisitionItemState
 import anystream.models.AcquisitionKeptReason
 import anystream.models.AcquisitionReason
 import anystream.models.AcquisitionState
+import anystream.models.ChosenBy
 import anystream.models.DownloadClientId
 import anystream.models.DownloadClientType
 import anystream.models.LibraryId
@@ -83,6 +84,7 @@ import kotlinx.serialization.encodeToString
 import org.jetbrains.compose.web.renderComposable
 import org.w3c.dom.EventInit
 import org.w3c.dom.HTMLElement
+import org.w3c.dom.HTMLInputElement
 import org.w3c.dom.HTMLSelectElement
 import org.w3c.dom.events.Event
 import kotlin.test.AfterTest
@@ -130,6 +132,7 @@ class DownloadQueueTest {
         isSuperseded: Boolean = false,
         previousId: AcquisitionId? = null,
         sizeBytes: Long = 100,
+        chosenBy: ChosenBy? = null,
     ) = AcquisitionInfo(
         id = AcquisitionId(id),
         protocol = null,
@@ -146,6 +149,7 @@ class DownloadQueueTest {
         keptReason = keptReason,
         isSuperseded = isSuperseded,
         previousId = previousId,
+        chosenBy = chosenBy,
         isPrivate = true.takeIf { keptReason == AcquisitionKeptReason.PRIVATE_TRACKER },
         releaseTitle = "Release.$id.1080p-GRP",
         clientName = "Home",
@@ -535,6 +539,44 @@ class DownloadQueueTest {
             waitUntil { buttons("More options for By hand").isNotEmpty() }
             choose("By hand", "Import into your library")
             assertEquals(1, root.all("dialog").size)
+        }
+
+    @Test
+    fun anAutomaticDownloadIsRemovedTogetherWithItsMonitoring() =
+        runTest {
+            open(acquisition("a", AcquisitionState.DOWNLOADING, chosenBy = ChosenBy.SERVER))
+            server.results["/api/wanted/monitoring"] = ""
+            server.unknown = setOf("/api/wanted/title-a")
+            waitUntil { buttons("More options for Title a").isNotEmpty() }
+            choose("Title a", "Remove")
+            assertContains(text(), "AnyStream will only suggest releases for this movie from now on.")
+            root
+                .all("dialog label")
+                .single { "Stop monitoring" in it.textContent.orEmpty() }
+                .querySelector("input")
+                .unsafeCast<HTMLInputElement>()
+                .click()
+            waitUntil { "only suggest releases" !in text() }
+            root.all("dialog button").single { it.textContent == "Remove" }.click()
+            waitUntil { server.requests.any { it.endsWith("/api/wanted/monitoring") } }
+            assertTrue(server.requests.indexOf("DELETE $QUEUE/a") < server.requests.indexOfLast { it.endsWith("/api/wanted/monitoring") })
+            assertContains(server.changes.last(), "\"isMonitored\":false")
+        }
+
+    @Test
+    fun aRemovedDownloadWhoseMovieStaysMonitoredSaysSo() =
+        runTest {
+            open(acquisition("a", AcquisitionState.DOWNLOADING, chosenBy = ChosenBy.SERVER))
+            server.unknown = setOf("/api/wanted/title-a")
+            server.refused = setOf("/api/wanted/monitoring")
+            waitUntil { buttons("More options for Title a").isNotEmpty() }
+            choose("Title a", "Remove")
+            root.all("dialog label").single { "Stop monitoring" in it.textContent.orEmpty() }.click()
+            waitUntil { "only suggest releases" !in text() }
+            root.all("dialog button").single { it.textContent == "Remove" }.click()
+            waitUntil { "is still monitored" in text() }
+            assertContains(text(), "The download was removed, but the movie is still monitored")
+            assertTrue("DELETE $QUEUE/a" in server.requests)
         }
 
     @Test
