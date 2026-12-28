@@ -2724,8 +2724,7 @@ videos before version 530, 5 from 530, 8 from 550, and 12 from 590.</p>
 <p>Transcoded videos use H.264, which every device supports. Newer hardware can also encode HEVC or AV1, which look the
 same at a lower bitrate. To use them, set the environment variable <code>EFFICIENT_CODECS</code> to <code>true</code>, or <code>efficient_codecs</code>
 under <code>transcoding</code> in the config file. This is off by default because it hasn't been tested on much hardware yet.</p>
-<p>AnyStream then tests the encoders when it starts and lists them with their speed in the log as <code>Available encoders for
-efficient codecs</code>. It only uses them if the player supports the codec and the hardware is fast enough for the video
+<p>AnyStream then tests the encoders when it starts and lists them with their speed in the log as <code>Available encoders for efficient codecs</code>. It only uses them if the player supports the codec and the hardware is fast enough for the video
 size. Everything else is still transcoded to H.264. HDR10 videos stay in HDR with HEVC if the player supports it, and
 keep their size unless you choose a lower quality. The CPU never encodes these codecs. <a href="#automatic-quality">Automatic
 quality</a> and <a href="#optimized-versions">optimized versions</a> always use H.264.</p>
