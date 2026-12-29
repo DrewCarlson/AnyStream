@@ -10,6 +10,7 @@ dependencies {
     implementation(libsCommon.kotlin.gradle.plugin)
     implementation(libsCommon.serialization.plugin)
     implementation(libsCommon.spotless.plugin)
+    implementation(libsServer.asm)
     implementation(libsServer.flyway.core)
     implementation(libsServer.jdbc.sqlite)
     implementation(libsServer.jooq.gradle)

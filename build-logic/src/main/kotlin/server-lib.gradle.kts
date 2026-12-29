@@ -1,5 +1,6 @@
 import org.gradle.kotlin.dsl.kotlin
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
     kotlin("jvm")
@@ -18,6 +19,10 @@ kotlin {
         jvmTarget.set(JvmTarget.JVM_21)
         optIn.add("kotlin.io.path.ExperimentalPathApi")
     }
+}
+
+tasks.named<KotlinCompile>("compileKotlin") {
+    doLast(ForbiddenCalls(destinationDirectory))
 }
 
 java {

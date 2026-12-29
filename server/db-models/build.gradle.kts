@@ -29,6 +29,7 @@ dependencies {
     implementation(libsCommon.datetime)
     implementation(libsCommon.serialization.json)
     implementation(libsCommon.coroutines.core)
+    implementation(libsCommon.coroutines.reactive)
 
     implementation(libsServer.logback)
 
