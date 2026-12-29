@@ -19,7 +19,9 @@ package anystream.ui.browse
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.service.media.MediaBrowserService.BrowserRoot
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -31,12 +33,16 @@ import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionError
 import anystream.client.AnyStreamClient
+import anystream.models.MetadataId
 import anystream.presentation.music.AudioCatalog
 import anystream.presentation.music.AudioCatalogItem
 import anystream.presentation.music.AudioCatalogItem.Kind
 import anystream.presentation.music.AudioSelection
 import anystream.ui.downloads.AppGraphOwner
 import anystream.ui.music.MusicPlayer
+import anystream.ui.music.MusicPlayerState
+import anystream.ui.music.MusicProgress
+import anystream.ui.video.PlaybackService
 import anystream.ui.video.bookButtons
 import anystream.ui.video.findAppIntent
 import com.google.common.collect.ImmutableList
@@ -57,8 +63,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.seconds
-import android.media.session.MediaSession as PlatformMediaSession
 
 private val SERVER_TIMEOUT = 10.seconds
 
@@ -85,7 +91,7 @@ class AudioLibraryService : MediaLibraryService() {
         super.onCreate()
         val graph = (application as AppGraphOwner).appGraph
         val music = graph.musicPlayer
-        val player = AudioSessionPlayer(music, scope) { AudioCovers.uriOf(this, it) }
+        val player = AudioSessionPlayer(music, scope, onContinue = { PlaybackService.continueLast(this) }) { AudioCovers.uriOf(this, it) }
         session = MediaLibrarySession
             .Builder(this, player, LibraryCallback(graph.client, music, player))
             // Every session of the app needs its own.
@@ -125,9 +131,15 @@ class AudioLibraryService : MediaLibraryService() {
 
     /**
      * The system gives the buttons of headphones to the last session, and to none of the app once that one ends. It also starts
-     * this service for a moment whenever music starts. A new session lets it look again who plays.
+     * this service for a moment whenever music starts. A new session lets it look again who plays. It can be the last one that
+     * the system remembers, so it needs the receiver for later, which Media3 sets.
      */
-    private fun returnMediaButtons() = PlatformMediaSession(this, "buttons").release()
+    private fun returnMediaButtons() =
+        MediaSession
+            .Builder(this, session.player)
+            .setId("buttons")
+            .build()
+            .release()
 
     private inner class LibraryCallback(
         private val client: AnyStreamClient,
@@ -139,8 +151,12 @@ class AudioLibraryService : MediaLibraryService() {
         override fun onConnect(
             session: MediaSession,
             controller: MediaSession.ControllerInfo,
-        ): MediaSession.ConnectionResult =
-            if (canBrowse(controller.packageName, packageName, controller.isTrusted)) {
+        ): MediaSession.ConnectionResult {
+            // The system offers what it was playing itself then, also a video.
+            val isRecent = controller.connectionHints.getBoolean(BrowserRoot.EXTRA_RECENT)
+            if (isRecent && !PlaybackService.canContinue(this@AudioLibraryService)) return MediaSession.ConnectionResult.reject()
+            if (controller.packageName in BROWSERS) player.isBrowsed = true
+            return if (canBrowse(controller.packageName, packageName, controller.isTrusted)) {
                 MediaSession.ConnectionResult.accept(
                     MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS,
                     MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS,
@@ -148,6 +164,26 @@ class AudioLibraryService : MediaLibraryService() {
             } else {
                 MediaSession.ConnectionResult.reject()
             }
+        }
+
+        /** The player then continues by itself, see [AudioSessionPlayer]. After a restart the system only shows it. */
+        override fun onPlaybackResumption(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            isForPlayback: Boolean,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val (last, progress) = music.findLast() ?: return Futures.immediateFailedFuture(NoSuchElementException("Nothing was heard"))
+            val item = createLastItem(last, progress) { id ->
+                id
+                    .takeIf {
+                        AudioCovers.findStored(
+                            this@AudioLibraryService,
+                            it,
+                        ) != null
+                    }?.let { AudioCovers.uriOf(this@AudioLibraryService, it) }
+            }
+            return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(listOf(item), 0, C.TIME_UNSET))
+        }
 
         override fun onGetLibraryRoot(
             session: MediaLibrarySession,
@@ -156,7 +192,7 @@ class AudioLibraryService : MediaLibraryService() {
         ): ListenableFuture<LibraryResult<MediaItem>> =
             Futures.immediateFuture(
                 if (params?.isRecent == true) {
-                    // The system would show it as something to continue, also after the app was closed.
+                    // Media3 answers the system itself.
                     LibraryResult.ofError<MediaItem>(SessionError.ERROR_NOT_SUPPORTED)
                 } else {
                     LibraryResult.ofItem(AudioCatalog.ROOT.toMediaItem(this@AudioLibraryService), params)
@@ -322,6 +358,36 @@ internal fun <T> List<T>.page(
 ): List<T> {
     val start = page.toLong() * pageSize
     return if (start >= size) emptyList() else drop(start.toInt()).take(pageSize)
+}
+
+/** What the system shows to continue. */
+@OptIn(UnstableApi::class)
+internal fun createLastItem(
+    last: MusicPlayerState,
+    progress: MusicProgress,
+    findCover: (MetadataId) -> Uri?,
+): MediaItem {
+    val track = last.queue.current
+    val completion = if (progress.duration > ZERO) (progress.position / progress.duration).coerceIn(0.0, 1.0) else 0.0
+    val extras = Bundle()
+    extras.putInt(MediaConstants.EXTRAS_KEY_COMPLETION_STATUS, MediaConstants.EXTRAS_VALUE_COMPLETION_STATUS_PARTIALLY_PLAYED)
+    extras.putDouble(MediaConstants.EXTRAS_KEY_COMPLETION_PERCENTAGE, completion)
+    val metadata = MediaMetadata
+        .Builder()
+        .setTitle(track.title)
+        .setSubtitle(track.artist)
+        .setArtist(track.artist)
+        .setArtworkUri(track.coverId?.let(findCover))
+        .setIsBrowsable(false)
+        .setIsPlayable(true)
+        .setMediaType(if (last.book == null) MediaMetadata.MEDIA_TYPE_MUSIC else MediaMetadata.MEDIA_TYPE_AUDIO_BOOK)
+        .setExtras(extras)
+        .build()
+    return MediaItem
+        .Builder()
+        .setMediaId("last")
+        .setMediaMetadata(metadata)
+        .build()
 }
 
 @OptIn(UnstableApi::class)

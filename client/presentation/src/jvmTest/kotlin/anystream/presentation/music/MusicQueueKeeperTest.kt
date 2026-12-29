@@ -20,14 +20,23 @@ package anystream.presentation.music
 import anystream.client.MusicQueueStore
 import anystream.client.SessionDataStore
 import anystream.client.SessionManager
+import anystream.models.MediaLinkId
+import anystream.models.MetadataId
 import anystream.models.UserId
 import anystream.models.UserPublic
+import anystream.models.api.Audiobook
+import anystream.models.api.AudiobookPart
+import anystream.models.api.AudiobookResponse
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import kotlin.time.Duration.Companion.ZERO
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 private class RecordingStore : SessionDataStore {
     val values = mutableMapOf<String, String>()
@@ -80,5 +89,37 @@ class MusicQueueKeeperTest :
             data.writes.shouldBeEmpty()
             next.update(null, ZERO)
             store.read() shouldBe null
+        }
+
+        test("a book is found at its place, and written again when its speed changes") {
+            val data = RecordingStore()
+            val session = SessionManager(data).apply { writeUser(UserPublic(UserId("a"), "a", "a")) }
+            val store = MusicQueueStore(data, session)
+            val book = AudiobookResponse(
+                book = Audiobook(MetadataId("book"), "Book", duration = 2.hours, addedAt = Instant.fromEpochSeconds(0)),
+                parts = listOf(
+                    AudiobookPart(MediaLinkId("one"), ZERO, 1.hours),
+                    AudiobookPart(MediaLinkId("two"), 1.hours, 1.hours),
+                ),
+                overview = "Long",
+            )
+            val keeper = MusicQueueKeeper(store)
+            keeper.update(queue, ZERO)
+            data.writes.clear()
+            keeper.update(null, 90.minutes, book = book)
+            keeper.update(null, 90.minutes + 20.seconds, book = book)
+            data.writes shouldContainExactly listOf("MUSIC_POSITION", "MUSIC_QUEUE", "MUSIC_POSITION")
+            keeper.update(null, 90.minutes + 20.seconds, book = book.copy(speed = 2f))
+
+            val next = MusicQueueKeeper(store)
+            next.restore() shouldBe null
+            next.update(null, ZERO)
+            next.findLast()?.let { (last, position) ->
+                last.queue.current.mediaLinkId shouldBe MediaLinkId("two")
+                last.book shouldBe book.copy(speed = 2f, overview = null)
+                position shouldBe 90.minutes + 20.seconds
+            } shouldNotBe null
+            keeper.clear()
+            next.findLast() shouldBe null
         }
     })

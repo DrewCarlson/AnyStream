@@ -18,6 +18,7 @@
 package anystream.client
 
 import anystream.models.UserId
+import anystream.models.api.AudiobookResponse
 import anystream.models.api.MusicTrack
 import kotlinx.serialization.Serializable
 import kotlin.time.Duration
@@ -40,7 +41,15 @@ data class StoredMusicQueue(
     val repeat: String? = null,
 )
 
-/** Keeps the music on this device for the next start, only for the user who listened to it. */
+/** What was heard last, with a [queue] or a [book]. */
+data class LastAudio(
+    val queue: StoredMusicQueue?,
+    val book: AudiobookResponse?,
+    /** In the current track or the whole book. */
+    val position: Duration,
+)
+
+/** Keeps the music on this device for the next start, only for the user who listened to it. Also the last book. */
 class MusicQueueStore(
     private val dataStore: SessionDataStore,
     private val sessionManager: SessionManager,
@@ -48,29 +57,53 @@ class MusicQueueStore(
     @Serializable
     private data class Content(
         val userId: UserId,
-        val queue: StoredMusicQueue,
+        val queue: StoredMusicQueue? = null,
+        val book: AudiobookResponse? = null,
+        val isClosed: Boolean = false,
     )
 
-    /** With the position in the current track. */
-    fun read(): Pair<StoredMusicQueue, Duration>? {
-        val content = dataStore.readJson<Content>(QUEUE_KEY)?.takeIf { it.userId == sessionManager.fetchUser()?.id }
-        if (content == null) {
-            clear()
-            return null
-        }
-        return content.queue to (dataStore.read(POSITION_KEY)?.toLongOrNull()?.milliseconds ?: ZERO)
+    private fun readContent(): Content? {
+        val content = dataStore
+            .readJson<Content>(QUEUE_KEY)
+            ?.takeIf { it.userId == sessionManager.fetchUser()?.id && (it.queue != null || it.book != null) }
+        if (content == null) clear()
+        return content
     }
+
+    private fun readPosition(): Duration = dataStore.read(POSITION_KEY)?.toLongOrNull()?.milliseconds ?: ZERO
+
+    /** The music with the position in the current track, null when the user closed it or a book was heard since. */
+    fun read(): Pair<StoredMusicQueue, Duration>? = readContent()?.takeUnless { it.isClosed }?.queue?.let { it to readPosition() }
+
+    /** Also what isn't there any more when the app starts. */
+    fun readLast(): LastAudio? = readContent()?.let { LastAudio(it.queue, it.book, readPosition()) }
 
     fun write(
         queue: StoredMusicQueue,
         position: Duration,
+    ) = write(position) { Content(it, queue = queue) }
+
+    /** Replaces the music. */
+    fun writeBook(
+        book: AudiobookResponse,
+        position: Duration,
+    ) = write(position) { Content(it, book = book) }
+
+    private fun write(
+        position: Duration,
+        createContent: (UserId) -> Content,
     ) {
         val userId = sessionManager.fetchUser()?.id ?: return
         writePosition(position)
-        store(QUEUE_KEY, json.encodeToString(Content(userId, queue)))
+        store(QUEUE_KEY, json.encodeToString(createContent(userId)))
     }
 
     fun writePosition(position: Duration) = store(POSITION_KEY, position.inWholeMilliseconds.toString())
+
+    /** Only [readLast] knows it from now on. */
+    fun close() {
+        readContent()?.let { store(QUEUE_KEY, json.encodeToString(it.copy(isClosed = true))) }
+    }
 
     fun clear() {
         dataStore.remove(QUEUE_KEY)

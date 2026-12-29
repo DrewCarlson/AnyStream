@@ -25,7 +25,16 @@
         <meta-data
             android:name="com.google.android.gms.car.application"
             android:resource="@xml/automotive_app_desc" />
-        <!-- It checks who connects. Without the action of Media3, which would also send it the buttons of headphones once the app has ended. -->
+        <!-- The only one, sessions look for it here. -->
+        <receiver
+            android:name="anystream.ui.video.PlaybackReceiver"
+            android:exported="true"
+            tools:ignore="ExportedReceiver">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
+        <!-- It checks who connects. Without the action of Media3, which would also send it the buttons of headphones. -->
         <service
             android:name="anystream.ui.browse.AudioLibraryService"
             android:exported="true"

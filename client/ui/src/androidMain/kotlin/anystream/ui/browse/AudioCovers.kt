@@ -29,6 +29,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.IOException
 import java.net.URI
 import kotlin.time.Duration.Companion.seconds
 
@@ -50,46 +51,8 @@ class AudioCovers : ContentProvider() {
     ): ParcelFileDescriptor {
         val id = uri.lastPathSegment?.takeIf { mode == "r" && ID.matches(it) } ?: throw FileNotFoundException()
         val context = checkNotNull(context)
-        val appGraph = (context.applicationContext as AppGraphOwner).appGraph
-        val client = appGraph.client
-        val userId = client.user
-            .authedUser()
-            ?.id
-            ?.value
-            ?.takeIf(ID::matches) ?: throw FileNotFoundException()
-        appGraph.downloads
-            ?.findArtworkUrl("poster", MetadataId(id))
-            ?.let { File(URI(it)) }
-            ?.takeIf(File::exists)
-            ?.let { return ParcelFileDescriptor.open(it, ParcelFileDescriptor.MODE_READ_ONLY) }
-        val covers = File(context.cacheDir, "audio-covers")
-        val file = File(File(covers, userId), id)
-        if (!file.exists()) {
-            covers
-                .listFiles()
-                .orEmpty()
-                .filter { it.name != userId }
-                .forEach(File::deleteRecursively)
-            val picture = try {
-                runBlocking { withTimeout(LOADING_TIMEOUT) { client.images.load("poster", MetadataId(id), COVER_WIDTH) } }
-            } catch (_: Exception) {
-                throw FileNotFoundException()
-            }
-            store(file, picture)
-        }
-        return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-    }
-
-    /** Several can load the same one, and nobody may see a part of it. */
-    private fun store(
-        file: File,
-        picture: ByteArray,
-    ) {
-        val directory = checkNotNull(file.parentFile)
-        directory.mkdirs()
-        val incomplete = File.createTempFile("cover", null, directory)
-        incomplete.writeBytes(picture)
-        incomplete.renameTo(file)
+        val cover = findStored(context, MetadataId(id)) ?: load(context, MetadataId(id))
+        return ParcelFileDescriptor.open(cover, ParcelFileDescriptor.MODE_READ_ONLY)
     }
 
     override fun getType(uri: Uri): String = "image/jpeg"
@@ -125,5 +88,68 @@ class AudioCovers : ContentProvider() {
             context: Context,
             id: MetadataId,
         ): Uri = "content://${context.packageName}.covers/${id.value}".toUri()
+
+        /** Null when only the server has it. */
+        fun findStored(
+            context: Context,
+            id: MetadataId,
+        ): File? {
+            val download = context.appGraph.downloads
+                ?.findArtworkUrl("poster", id)
+                ?.let { File(URI(it)) }
+            return listOfNotNull(download, findFile(context, id)).firstOrNull(File::exists)
+        }
+
+        /** Loads it for [findStored] if that is possible. Must not run on the main thread. */
+        fun keep(
+            context: Context,
+            id: MetadataId,
+        ) {
+            try {
+                if (ID.matches(id.value)) findStored(context, id) ?: load(context, id)
+            } catch (_: IOException) {
+                // It is only missing then.
+            }
+        }
+
+        private val Context.appGraph get() = (applicationContext as AppGraphOwner).appGraph
+
+        /** Null while nobody is signed in. */
+        private fun findFile(
+            context: Context,
+            id: MetadataId,
+        ): File? {
+            val userId = context.appGraph.client.user
+                .authedUser()
+                ?.id
+                ?.value
+                ?.takeIf(ID::matches) ?: return null
+            return context.cacheDir.resolve("audio-covers/$userId/${id.value}")
+        }
+
+        private fun load(
+            context: Context,
+            id: MetadataId,
+        ): File {
+            val file = findFile(context, id) ?: throw FileNotFoundException()
+            val directory = checkNotNull(file.parentFile)
+            directory.parentFile
+                ?.listFiles()
+                .orEmpty()
+                .filter { it != directory }
+                .forEach(File::deleteRecursively)
+            val images = context.appGraph.client.images
+            val picture = try {
+                runBlocking { withTimeout(LOADING_TIMEOUT) { images.load("poster", id, COVER_WIDTH) } }
+            } catch (_: Exception) {
+                throw FileNotFoundException()
+            }
+            // Several can load the same one, and nobody may see a part of it.
+            directory.mkdirs()
+            val incomplete = File.createTempFile("cover", null, directory)
+            incomplete.writeBytes(picture)
+            incomplete.renameTo(file)
+            return file
+        }
     }
 }

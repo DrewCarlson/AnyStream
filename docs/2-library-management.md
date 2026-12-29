@@ -465,6 +465,10 @@ also continues in the background, and you can control it from the lock screen, h
 music and audiobooks keep playing when you close the app. A bar shows what's playing. Starting a video pauses the music, and you can
 continue it afterward.
 
+On Android phones and tablets, you can also continue your last music or audiobook without opening the app. Press play on
+your headphones, in your car, or in the system's media controls, and it starts where you left off, even after a restart of the
+device. This isn't available after you sign out.
+
 The menu (⋮) of an album or track has **Play next** and **Add to queue**. **Up next** in the player lists the upcoming
 tracks. Choose a track to skip to it, or use its menu to move or remove it. The queue and your position in the current
 track stay on the device when the app or tab ends, and are paused until you continue. A queue can have up to 500

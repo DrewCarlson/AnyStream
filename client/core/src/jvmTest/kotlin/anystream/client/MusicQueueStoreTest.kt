@@ -22,12 +22,15 @@ import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.UserId
 import anystream.models.UserPublic
+import anystream.models.api.Audiobook
+import anystream.models.api.AudiobookResponse
 import anystream.models.api.MusicTrack
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 private val tracks = listOf("a", "b").map {
     MusicTrack(MetadataId(it), it, "Artist", MetadataId("album"), "Album", duration = 3.minutes, mediaLinkId = MediaLinkId(it))
@@ -64,6 +67,38 @@ class MusicQueueStoreTest :
                 store.read() shouldBe null
                 session.writeUser(user("a"))
                 store.read() shouldBe null
+            }
+        }
+
+        test("what the user closed is only found by those who ask for the last one") {
+            Fixture().run {
+                store.close()
+                store.readLast() shouldBe null
+                store.write(queue, 10.seconds)
+                store.readLast() shouldBe LastAudio(queue, book = null, position = 10.seconds)
+                store.close()
+                store.read() shouldBe null
+                store.readLast() shouldBe LastAudio(queue, book = null, position = 10.seconds)
+                session.writeUser(user("b"))
+                store.readLast() shouldBe null
+            }
+        }
+
+        test("a book replaces the music, but isn't music") {
+            Fixture().run {
+                val book =
+                    AudiobookResponse(
+                        Audiobook(MetadataId("book"), "Book", addedAt = Instant.fromEpochSeconds(0)),
+                        emptyList(),
+                        speed = 1.5f,
+                    )
+                store.write(queue, 10.seconds)
+                store.writeBook(book, 3.minutes)
+                store.read() shouldBe null
+                store.writePosition(4.minutes)
+                store.readLast() shouldBe LastAudio(queue = null, book, position = 4.minutes)
+                session.clear()
+                store.readLast() shouldBe null
             }
         }
 

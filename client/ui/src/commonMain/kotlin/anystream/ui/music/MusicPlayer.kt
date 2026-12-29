@@ -61,12 +61,14 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.minutes
@@ -87,6 +89,15 @@ private val CHAPTER_END_LEAD = 2.seconds
 
 /** The user can still continue in the notification. A little shorter than Media3 keeps the app running for a paused player. */
 private val CLOSED_PAUSE = 9.minutes
+
+/** Without the app, nobody waits longer until something is heard. */
+private val CLOSED_START = 1.minutes
+
+/** To read what is on this device. */
+private val READING_TIMEOUT = 2.seconds
+
+/** To ask whether a book was heard on another device since. */
+private val BOOK_TIMEOUT = 3.seconds
 
 data class MusicPlayerState(
     val queue: MusicQueue,
@@ -173,15 +184,22 @@ class MusicPlayer(
             _progress.value = MusicProgress(position, queue.current.duration)
         }
         combine(_state, _progress) { state, progress ->
-            keeper.update(state?.takeIf { it.book == null }?.queue, progress.position, isPlaying = state?.isPlaying == true)
+            keeper.update(
+                queue = state?.takeIf { it.book == null }?.queue,
+                position = progress.position,
+                isPlaying = state?.isPlaying == true,
+                book = state?.book,
+            )
         }.launchIn(scope)
         // The next user of this device must not hear or see it.
         client.user.user
             .map { it?.id }
             .distinctUntilChanged()
             .drop(1)
-            .onEach { stop() }
-            .launchIn(scope)
+            .onEach {
+                stop()
+                keeper.clear()
+            }.launchIn(scope)
         client.music.preferences
             .onEach {
                 applyLoudness()
@@ -261,16 +279,19 @@ class MusicPlayer(
         }
         openJob?.cancel()
         openJob = scope.launch {
-            val book = try {
-                (downloads?.openBook(bookId) ?: client.audiobooks.getBook(bookId)).takeIf { it.parts.isNotEmpty() }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Throwable) {
-                null
-            }
+            val book = findBook(bookId)
             if (book == null) onFailure() else playBook(book)
         }
     }
+
+    private suspend fun findBook(bookId: MetadataId): AudiobookResponse? =
+        try {
+            (downloads?.openBook(bookId) ?: client.audiobooks.getBook(bookId)).takeIf { it.parts.isNotEmpty() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
+        }
 
     /** @param position in the whole book. */
     fun playBook(
@@ -536,6 +557,11 @@ class MusicPlayer(
         if (isAppClosed) release()
     }
 
+    private suspend fun endUnlessHeard(starting: PlayerHandle) {
+        val state = withTimeoutOrNull(CLOSED_START) { starting.stateFlow.first { it == PlayerHandle.State.READY } }
+        if (state == null && starting === player) release()
+    }
+
     private val isAppClosed: Boolean get() = closedJob?.isActive == true
 
     /**
@@ -547,7 +573,14 @@ class MusicPlayer(
         // Nobody expects it to start then.
         openJob?.cancel()
         if (_state.value?.isPlaying != true) return release()
+        watchWhileClosed()
+    }
+
+    /** @param starting ends when nothing is heard from it for a while. */
+    private fun watchWhileClosed(starting: PlayerHandle? = null) {
+        closedJob?.cancel()
         closedJob = scope.launch {
+            starting?.let { launch { endUnlessHeard(it) } }
             state.map { it?.isPlaying == true }.distinctUntilChanged().collectLatest { isPlaying ->
                 if (isPlaying) return@collectLatest
                 delay(CLOSED_PAUSE)
@@ -567,6 +600,48 @@ class MusicPlayer(
         val queue = state.book?.toQueue(0) ?: state.queue.restarted()
         _state.update { it?.copy(queue = queue) }
         _progress.value = MusicProgress(duration = state.book?.book?.duration ?: queue.current.duration)
+    }
+
+    /** Whether there is a player, which can also be paused. */
+    val isOpen: Boolean get() = player != null
+
+    /** What [continueLast] plays, also when it was heard before the app ended. Null when there is nothing. */
+    fun findLast(): Pair<MusicPlayerState, MusicProgress>? {
+        _state.value?.let { return it to _progress.value }
+        val (last, position) = keeper.findLast() ?: return null
+        val duration = last.book?.book?.duration ?: last.queue.current.duration
+        return MusicPlayerState(last.queue, last.book, isRestored = true) to MusicProgress(position, duration)
+    }
+
+    /**
+     * Plays what was heard last from where the user stopped, for the controls of the system.
+     *
+     * @param isAppClosed then it also ends by itself, like after [onAppClosed].
+     * @return once there is a player, false when there is nothing to play.
+     */
+    suspend fun continueLast(isAppClosed: () -> Boolean): Boolean {
+        val (last, progress) = findLast() ?: return false
+        if (isOpen) {
+            resume()
+            return true
+        }
+        openJob?.cancel()
+        val job = scope.launch {
+            withTimeoutOrNull(READING_TIMEOUT) {
+                client.core.serverUrlFlow.first { it != null }
+                downloads?.items?.first { it != null }
+            }
+            if (last.book == null) {
+                start(last.queue, progress.position)
+            } else {
+                val book = withTimeoutOrNull(BOOK_TIMEOUT) { findBook(last.book.book.id) }
+                if (book == null) playBook(last.book, progress.position) else playBook(book)
+            }
+            if (isAppClosed()) watchWhileClosed(starting = player)
+        }
+        openJob = job
+        job.join()
+        return isOpen
     }
 
     private fun resume() {
@@ -713,6 +788,7 @@ class MusicPlayer(
         openJob?.cancel()
         sleepTimer.choose(null)
         release()
+        keeper.close()
         _state.value = null
         _progress.value = MusicProgress()
     }

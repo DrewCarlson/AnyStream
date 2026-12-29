@@ -54,15 +54,25 @@ private const val POSITION_TOLERANCE_MS = 2_000L
 /**
  * The [music] player for those who control it from a list. It also exists while nothing plays, unlike the player and the
  * session behind the notification. A book is a single item, whatever files it has.
+ *
+ * @param onContinue plays what was heard last, once no player is there any more.
  */
 @OptIn(UnstableApi::class)
 internal class AudioSessionPlayer(
     private val music: MusicPlayer,
     scope: CoroutineScope,
+    private val onContinue: () -> Unit,
     private val findCover: (MetadataId) -> Uri,
 ) : SimpleBasePlayer(Looper.getMainLooper()) {
     /** The player of the app starts what it opens, but needs a moment to tell that it plays. */
     private var isStarting = false
+
+    /** Whether a car or something like it shows the queue, also when it was only restored. */
+    var isBrowsed = false
+        set(value) {
+            field = value
+            invalidateState()
+        }
 
     private var shownTracks = emptyList<MusicTrack>()
     private var shownItems = emptyList<MediaItemData>()
@@ -106,8 +116,11 @@ internal class AudioSessionPlayer(
             .setContentPositionMs(if (moves) PositionSupplier.getExtrapolating(position, speed) else PositionSupplier.getConstant(position))
             .setPlaybackState(
                 when {
-                    error != null -> Player.STATE_IDLE
+                    // Only then the system asks what it can show after a restart.
+                    error != null || (state.isRestored && !isBrowsed) -> Player.STATE_IDLE
+
                     state.isLoading -> Player.STATE_BUFFERING
+
                     else -> Player.STATE_READY
                 },
             ).setPlayerError(error)
@@ -181,7 +194,11 @@ internal class AudioSessionPlayer(
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
         val isPlaying = music.state.value?.isPlaying == true
-        if (playWhenReady != isPlaying && !(playWhenReady && isStarting)) music.togglePlaying()
+        when {
+            playWhenReady == isPlaying || (playWhenReady && isStarting) -> Unit
+            music.isOpen -> music.togglePlaying()
+            playWhenReady -> onContinue()
+        }
         isStarting = false
         return Futures.immediateVoidFuture()
     }

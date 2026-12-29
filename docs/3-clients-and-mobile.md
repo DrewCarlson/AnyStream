@@ -339,7 +339,7 @@ Because anyone can create links like this, they never play, change, or sign in t
 ## Android
 
 The Android app provides a native experience on phones, tablets, and Google TV devices. **Back** on the home screen asks before
-it closes the app. Music stops then, and downloads continue.
+it closes the app. Music, audiobooks, and downloads continue then.
 
 ### Google TV
 

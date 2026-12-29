@@ -37,6 +37,7 @@ import anystream.models.UserPublic
 import anystream.models.api.Audiobook
 import anystream.models.api.AudiobookChapter
 import anystream.models.api.AudiobookPart
+import anystream.models.api.AudiobookProgress
 import anystream.models.api.AudiobookResponse
 import anystream.models.api.DownloadInfo
 import anystream.models.api.MusicTrack
@@ -52,12 +53,20 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.websocket.WebSockets
+import io.ktor.http.ContentType
+import io.ktor.server.cio.CIO
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.response.respondText
+import io.ktor.server.routing.get
+import io.ktor.server.routing.routing
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.serialization.json.Json
+import kotlin.time.Clock
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
@@ -123,18 +132,20 @@ private class Fixture(
     data: SessionDataStore = NoStorage,
     val session: SessionManager = SessionManager(data),
     dispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
+    serverUrl: String = "http://localhost",
+    loadedState: PlayerHandle.State = PlayerHandle.State.READY,
 ) {
     val handles = mutableListOf<StubPlayerHandle>()
     val handle get() = handles.last()
     val player = MusicPlayer(
         client = AnyStreamClient(
-            serverUrl = "http://localhost",
+            serverUrl = serverUrl,
             httpClient = HttpClient { install(WebSockets) },
             sessionManager = session,
             dataStore = data,
         ),
         dispatcher = dispatcher,
-        createPlayer = { StubPlayerHandle().also(handles::add) },
+        createPlayer = { StubPlayerHandle().also { it.loadedState = loadedState }.also(handles::add) },
     )
     val state get() = player.state.value
 
@@ -714,6 +725,161 @@ class MusicPlayerTest :
                 session.clear()
                 handle.isDisposed shouldBe true
                 state shouldBe null
+            }
+        }
+
+        test("the system continues the music of an app that has ended, as it was") {
+            val data = MemoryStorage()
+            Fixture(data).run {
+                player.continueLast { true } shouldBe false
+                session.writeUser(UserPublic(UserId("a"), "a", "Name"))
+                player.continueLast { true } shouldBe false
+                player.play(tracks)
+                player.setShuffled(true)
+                player.setRepeat(RepeatMode.ALL)
+                handle.seekTo(2.minutes)
+                handle.pause()
+            }
+            Fixture(data).run {
+                val (last, progress) = player.findLast()!!
+                last.queue.current.title shouldBe "a"
+                progress.position shouldBe 2.minutes
+                handles.size shouldBe 0
+                player.continueLast { true } shouldBe true
+                handle.calls shouldContainExactly listOf("load a")
+                handle.progressFlow.value shouldBe 2.minutes
+                state?.queue?.run { isShuffled to repeat } shouldBe (true to RepeatMode.ALL)
+
+                // It is there already.
+                handle.pause()
+                player.continueLast { true } shouldBe true
+                state?.isPlaying shouldBe true
+                player.continueLast { true }
+                state?.isPlaying shouldBe true
+                handles.size shouldBe 1
+            }
+        }
+
+        test("the system continues the last book without the server, at its place and speed") {
+            val data = MemoryStorage()
+            Fixture(data).run {
+                session.writeUser(UserPublic(UserId("a"), "a", "Name"))
+                player.play(tracks)
+                player.playBook(book, 60.minutes)
+                player.setSpeed(2f)
+                handle.seekTo(10.minutes)
+                handle.pause()
+            }
+            Fixture(data).run {
+                state shouldBe null
+                player
+                    .findLast()
+                    ?.first
+                    ?.book
+                    ?.book
+                    ?.title shouldBe "Book"
+                player.continueLast { true } shouldBe true
+                handle.calls shouldContainExactly listOf("load two")
+                handle.progressFlow.value shouldBe 10.minutes
+                handle.speedFlow.value shouldBe 2f
+                state?.book?.chapters shouldBe book.chapters
+            }
+        }
+
+        test("the last book continues where another device has stopped") {
+            val data = MemoryStorage()
+            Fixture(data).run {
+                session.writeUser(UserPublic(UserId("a"), "a", "Name"))
+                player.playBook(book, 10.minutes)
+            }
+            val progress = AudiobookProgress(20.minutes, updatedAt = Clock.System.now())
+            val answer = Json.encodeToString(book.copy(book = book.book.copy(progress = progress), speed = 1f))
+            val server = embeddedServer(CIO, port = 0, host = "127.0.0.1") {
+                routing { get("/api/audiobooks/book") { call.respondText(answer, ContentType.Application.Json) } }
+            }.start()
+            try {
+                val port = server.engine
+                    .resolvedConnectors()
+                    .first()
+                    .port
+                Fixture(data, serverUrl = "http://127.0.0.1:$port").run {
+                    player.continueLast { true } shouldBe true
+                    player.progress.value.position shouldBe 20.minutes
+                    handle.speedFlow.value shouldBe 1f
+                }
+            } finally {
+                server.stop(0, 0)
+            }
+        }
+
+        test("music that was closed only continues when the system asks for it") {
+            val data = MemoryStorage()
+            Fixture(data).run {
+                session.writeUser(UserPublic(UserId("a"), "a", "Name"))
+                player.play(tracks, startIndex = 1)
+                player.stop()
+                state shouldBe null
+                player
+                    .findLast()
+                    ?.first
+                    ?.queue
+                    ?.current
+                    ?.title shouldBe "b"
+            }
+            Fixture(data).run {
+                state shouldBe null
+                player.continueLast { true } shouldBe true
+                handle.calls shouldContainExactly listOf("load b")
+            }
+        }
+
+        test("nobody else can continue it") {
+            val data = MemoryStorage()
+            Fixture(data).run {
+                session.writeUser(UserPublic(UserId("a"), "a", "Name"))
+                player.playBook(book)
+                session.clear()
+                player.findLast() shouldBe null
+                session.writeUser(UserPublic(UserId("a"), "a", "Name"))
+                player.findLast() shouldBe null
+                player.play(tracks)
+                player.stop()
+                session.writeUser(UserPublic(UserId("b"), "b", "Other"))
+                player.continueLast { true } shouldBe false
+                handles.last().isDisposed shouldBe true
+            }
+        }
+
+        test("what the system continues ends when nothing is heard, or after a pause") {
+            val data = MemoryStorage()
+            Fixture(data).run {
+                session.writeUser(UserPublic(UserId("a"), "a", "Name"))
+                player.play(tracks)
+                handle.seekTo(2.minutes)
+                handle.pause()
+            }
+            listOf(true, false).forEach { isAppClosed ->
+                val scheduler = TestCoroutineScheduler()
+                Fixture(data, dispatcher = UnconfinedTestDispatcher(scheduler), loadedState = PlayerHandle.State.BUFFERING).run {
+                    player.continueLast { isAppClosed } shouldBe true
+                    scheduler.advanceTimeBy(50.seconds)
+                    handle.isDisposed shouldBe false
+                    scheduler.advanceTimeBy(20.seconds)
+                    handle.isDisposed shouldBe isAppClosed
+                    state?.queue?.current?.title shouldBe "a"
+                    player.progress.value.position shouldBe 2.minutes
+                }
+            }
+            val scheduler = TestCoroutineScheduler()
+            Fixture(data, dispatcher = UnconfinedTestDispatcher(scheduler)).run {
+                player.continueLast { true }
+                scheduler.advanceTimeBy(1.hours)
+                state?.isPlaying shouldBe true
+                handle.pause()
+                scheduler.advanceTimeBy(8.minutes)
+                handle.isDisposed shouldBe false
+                scheduler.advanceTimeBy(2.minutes)
+                handle.isDisposed shouldBe true
             }
         }
     })
