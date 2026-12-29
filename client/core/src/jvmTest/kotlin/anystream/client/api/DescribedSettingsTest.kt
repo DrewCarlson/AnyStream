@@ -151,6 +151,11 @@ private class SettingsServer(
 
     fun count(path: String) = requests.count { it.url.encodedPath == path && it.method == HttpMethod.Get }
 
+    /** Answers are shown before they are stored. */
+    suspend fun awaitStored(path: String) {
+        while (store.read("CACHED:$path") == null) delay(10)
+    }
+
     /** Runs [block] while a page shows the settings. */
     suspend fun open(block: suspend CoroutineScope.(MutableStateFlow<SettingsState?>) -> Unit) =
         withTimeout(20.seconds) {
@@ -178,7 +183,10 @@ class DescribedSettingsTest :
     FunSpec({
         test("the description is shown from the device, the values only once the server has sent them") {
             val first = SettingsServer()
-            first.open { shown -> shown.await { it.connection == SettingsConnection.READY } }
+            first.open { shown ->
+                shown.await { it.connection == SettingsConnection.READY }
+                first.awaitStored(SETTING_PAGES_PATH)
+            }
 
             with(SettingsServer(first.store)) {
                 gate = CompletableDeferred()
@@ -207,6 +215,7 @@ class DescribedSettingsTest :
                 open { shown ->
                     shown.await { it.connection == SettingsConnection.READY }
                     client.save(listOf(SettingChange(NETWORKS, "10.9.9.9")))
+                    awaitStored(SETTING_PAGES_PATH)
                 }
                 val keys = listOf(SETTING_PAGES_PATH, SETTING_VALUES_PATH).map { "CACHED:$it" }
                 (store.read(keys[0]) != null) shouldBe true
@@ -248,7 +257,10 @@ class DescribedSettingsTest :
 
         test("without a connection there is still the description, and the values return with it") {
             val first = SettingsServer()
-            first.open { shown -> shown.await { it.connection == SettingsConnection.READY } }
+            first.open { shown ->
+                shown.await { it.connection == SettingsConnection.READY }
+                first.awaitStored(SETTING_PAGES_PATH)
+            }
             with(SettingsServer(first.store)) {
                 isReachable = false
                 open { shown ->
