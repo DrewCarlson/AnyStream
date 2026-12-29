@@ -37,9 +37,14 @@ import kotlinx.browser.window
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.compose.web.dom.Text
 import org.jetbrains.compose.web.renderComposable
+import org.w3c.dom.Element
 import org.w3c.dom.EventInit
 import org.w3c.dom.HTMLSelectElement
 import org.w3c.dom.events.Event
+import org.w3c.dom.events.FocusEvent
+import org.w3c.dom.events.FocusEventInit
+import org.w3c.dom.events.KeyboardEvent
+import org.w3c.dom.events.KeyboardEventInit
 import org.w3c.dom.events.MouseEvent
 import org.w3c.dom.events.MouseEventInit
 import kotlin.test.AfterTest
@@ -80,6 +85,66 @@ class SharedComponentsTest {
             assertEquals(listOf<String?>("Remove from watchlist"), tooltips())
             button.click()
             waitUntil { tooltips().isEmpty() }
+            assertEquals(emptyList(), tooltips())
+        }
+
+    private fun press(key: String) {
+        document.body!!.dispatchEvent(KeyboardEvent("keydown", KeyboardEventInit(key = key, bubbles = true)))
+    }
+
+    private fun release(key: String) {
+        document.body!!.dispatchEvent(KeyboardEvent("keyup", KeyboardEventInit(key = key, bubbles = true)))
+    }
+
+    /** The browser only sends them to a window that has the focus itself. */
+    private fun Element.focusEvent(type: String) = dispatchEvent(FocusEvent(type, FocusEventInit(bubbles = true)))
+
+    @Test
+    fun aTooltipDoesNotComeBackWithTheFocusAfterADialog() =
+        runTest {
+            var isOpen by mutableStateOf(false)
+            render {
+                FakeApp(FakeServer().client, FakeRouter()) {
+                    IconButton("bi-display", "Devices") { isOpen = true }
+                    if (isOpen) Dialog("Devices", { isOpen = false }) { Text("None") }
+                }
+            }
+            val button = root.all("button").single()
+            button.dispatchEvent(MouseEvent("mouseover", MouseEventInit(bubbles = true)))
+            waitUntil { tooltips().isNotEmpty() }
+            button.focus()
+            button.focusEvent("focusin")
+            button.click()
+            settle()
+            button.dispatchEvent(MouseEvent("mouseout", MouseEventInit(bubbles = true)))
+            waitUntil { tooltips().isEmpty() }
+            press("Escape")
+            isOpen = false
+            settle()
+            button.focusEvent("focusin")
+            settle(300)
+            assertEquals<Any?>(button, document.activeElement)
+            assertEquals(emptyList(), tooltips())
+        }
+
+    @Test
+    fun aTooltipIsShownWhileTheKeyboardIsOnTheButton() =
+        runTest {
+            render {
+                IconButton("bi-display", "Devices") {}
+                IconButton("bi-search", "Search") {}
+            }
+            val (first, second) = root.all("button")
+            press("Tab")
+            first.focusEvent("focusin")
+            release("Tab")
+            waitUntil { tooltips().isNotEmpty() }
+            settle(300)
+            assertEquals(listOf<String?>("Devices"), tooltips())
+            first.focusEvent("focusout")
+            second.focusEvent("focusin")
+            waitUntil { tooltips().isEmpty() }
+            settle(300)
             assertEquals(emptyList(), tooltips())
         }
 

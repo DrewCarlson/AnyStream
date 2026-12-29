@@ -32,6 +32,7 @@ import anystream.models.MediaItem
 import anystream.presentation.player.AdjacentEpisodes
 import anystream.presentation.player.PlayNext
 import anystream.presentation.player.playingTimeLeft
+import anystream.util.KeyboardFocus
 import anystream.util.SEEK_STEP
 import anystream.util.formatProgressAndRuntime
 import anystream.util.formatted
@@ -79,8 +80,11 @@ fun PlayerButton(
     number: Long? = null,
     onClick: () -> Unit,
 ) {
+    val keyboard = KeyboardFocus
+    var showsLabel by remember { mutableStateOf(false) }
     Button({
         classes("as-player-button")
+        if (showsLabel) classes("shows-label")
         id?.let(::id)
         attr("type", "button")
         // Tooltips outside of the player aren't visible in fullscreen.
@@ -89,7 +93,12 @@ fun PlayerButton(
         isExpanded?.let { attr("aria-expanded", it.toString()) }
         // Otherwise space would press it again after it was clicked, instead of pausing.
         onMouseDown { it.preventDefault() }
-        onClick { onClick() }
+        onFocus { showsLabel = keyboard.isMoving }
+        onBlur { showsLabel = false }
+        onClick {
+            showsLabel = false
+            onClick()
+        }
     }) {
         BiIcon(icon)
         number?.let {
@@ -131,7 +140,6 @@ class LargeControls(
     val isFullscreen: Boolean,
     /** Null when the browser can't do it. */
     val onToggleFullscreen: (() -> Unit)?,
-    val onSeekBy: (Duration) -> Unit,
     val seekBar: @Composable () -> Unit,
 )
 
@@ -146,6 +154,7 @@ fun PlaybackControls(
     player: VjsPlayer,
     isPlaying: Boolean,
     onTogglePlayback: () -> Unit,
+    onSeekBy: (Duration) -> Unit,
     position: () -> Duration,
     duration: Duration,
     speed: Float,
@@ -179,14 +188,14 @@ fun PlaybackControls(
 
         Div({ classes("as-player-buttons") }) {
             EpisodeSkipButton(episodes.previous, isNext = false, onPlayEpisode)
-            large?.let { SeekButton("Back", "bi-arrow-counterclockwise", "←") { it.onSeekBy(-SEEK_STEP) } }
+            SeekButton("Back", "bi-arrow-counterclockwise", "←") { onSeekBy(-SEEK_STEP) }
             PlayerButton(
                 label = if (isPlaying) "Pause" else "Play",
                 icon = if (isPlaying) "bi-pause-fill" else "bi-play-fill",
                 shortcut = "K",
                 onClick = onTogglePlayback,
             )
-            large?.let { SeekButton("Forward", "bi-arrow-clockwise", "→") { it.onSeekBy(SEEK_STEP) } }
+            SeekButton("Forward", "bi-arrow-clockwise", "→") { onSeekBy(SEEK_STEP) }
             EpisodeSkipButton(episodes.next, isNext = true, onPlayEpisode)
         }
 

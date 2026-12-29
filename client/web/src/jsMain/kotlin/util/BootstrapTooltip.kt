@@ -23,7 +23,7 @@ import org.w3c.dom.Element
 import kotlin.js.json
 
 /**
- * Shows the `aria-label` of an element, which is [label] unless it is set again, while it has the mouse or the focus.
+ * Shows the `aria-label` of an element, which is [label] unless it is set again, while the mouse is over it or the keyboard moved to it.
  * With a [text] it shows that instead, for labels that are too long.
  */
 fun <TElement : Element> AttrsScope<TElement>.tooltip(
@@ -40,12 +40,16 @@ fun <TElement : Element> AttrsScope<TElement>.tooltip(
                 if (element.getAttribute("aria-expanded") == "true") "" else text ?: element.getAttribute("aria-label").orEmpty()
             },
             "placement" to placement,
+            "trigger" to "hover",
             // An open dialog covers everything outside of it.
             "container" to (element.closest("dialog") ?: document.body),
         )
         val tooltip = Tooltip.getOrCreateInstance(element, options)
-        // The focus stays on what was pressed and would keep it open.
         element.addEventListener("click", { tooltip.hide() })
+        // Created now, as it has to hear the key before the focus moves.
+        val keyboard = KeyboardFocus
+        element.addEventListener("focusin", { if (keyboard.isMoving) tooltip.show() })
+        element.addEventListener("focusout", { tooltip.hide() })
         onDispose {
             // While it fades in or out, it still needs what disposing it removes.
             if (element.hasAttribute("aria-describedby")) {

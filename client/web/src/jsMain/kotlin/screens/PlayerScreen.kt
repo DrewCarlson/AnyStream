@@ -1256,6 +1256,7 @@ private fun Player(
             player = currentPlayer,
             isPlaying = playerIsPlaying,
             onTogglePlayback = togglePlayback,
+            onSeekBy = seeker::seekBy,
             position = { seeker.target ?: lastPosition ?: resumePosition ?: ZERO },
             duration = duration,
             speed = speed,
@@ -1276,7 +1277,6 @@ private fun Player(
                     hasSubtitles = trackState.subtitleTrack != null,
                     isFullscreen = isFullscreen,
                     onToggleFullscreen = setFullscreen?.let { { it(!isFullscreen) } },
-                    onSeekBy = seeker::seekBy,
                     seekBar = seekBar,
                 )
             },

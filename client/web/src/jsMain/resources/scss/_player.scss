@@ -153,7 +153,7 @@
     pointer-events: none;
     transition: opacity var(--as-motion-fast);
   }
-  &:focus-visible::after { opacity: 1; visibility: visible; }
+  &.shows-label::after { opacity: 1; visibility: visible; }
   @media (hover: hover) { &:hover::after { opacity: 1; visibility: visible; } }
   &[aria-expanded="true"]::after { visibility: hidden !important; }
 }
@@ -587,6 +587,17 @@
     .as-player-controls { grid-template: "info buttons extras" / minmax(0, 1fr) auto auto; gap: 0; min-height: 80px; padding: 8px 4px 8px 0; }
     .as-player-extras .as-player-button:not(:last-child), .as-player-button.is-episode { display: none; }
     .as-player-skip.is-mini, .as-player-next { bottom: 100px; }
+    // Centered, even the hidden ones would make the page wider than the screen.
+    .as-player-buttons .as-player-button::after { right: 0; left: auto; transform: none; }
+  }
+}
+
+// Leaves room for the title next to the buttons.
+@media (max-width: 480px) {
+  .as-player-mini {
+    .as-player-video { width: 86px; height: 48px; }
+    .as-player-buttons { gap: 0; .as-player-button { width: 40px; } }
+    .as-player-time { font-size: 11px; white-space: nowrap; }
   }
 }
 

@@ -237,6 +237,26 @@ class PlayerScreenTest {
         }
 
     @Test
+    fun theSmallPlayerSkipsLikeTheLargeOne() =
+        runTest {
+            connectPlayer()
+            composition = renderComposable(root) {
+                FakeApp(server.client, FakeRouter()) { PlayerScreen(MediaLinkId("link")) }
+            }
+            // There is no file, which would end the attempt.
+            root.addEventListener("error", { it.stopImmediatePropagation() }, true)
+
+            fun skips() = root.all(".as-player-buttons [aria-label$='seconds']").map { it.getAttribute("aria-label") }
+
+            waitUntil { skips().isNotEmpty() }
+            val large = skips()
+            assertEquals(listOf<String?>("Back 10 seconds", "Forward 10 seconds"), large)
+            root.all("[aria-label='Small player']").first().click()
+            waitUntil { root.all(".as-player-mini").isNotEmpty() }
+            assertEquals(large, skips())
+        }
+
+    @Test
     fun keysMoveTheSubtitlesOfThisFile() =
         runTest {
             source = source.copy(subtitleTracks = listOf(SubtitleTrack("text", "subrip")), subtitleTrack = "text")
