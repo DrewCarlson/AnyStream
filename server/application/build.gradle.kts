@@ -24,6 +24,11 @@ tasks.withType<ShadowJar> {
             into("anystream-client-web")
         }
     }
+    // Several libraries have files with the same name here, all of them count.
+    mergeServiceFiles()
+    filesMatching(listOf("META-INF/services/**", "**/*.kotlin_module")) {
+        duplicatesStrategy = DuplicatesStrategy.INCLUDE
+    }
     archiveFileName.set("anystream.jar")
     archiveBaseName.set("anystream")
     archiveClassifier.set("anystream")
