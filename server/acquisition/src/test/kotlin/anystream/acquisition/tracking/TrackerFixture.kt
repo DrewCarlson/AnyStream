@@ -347,9 +347,9 @@ internal class TrackerFixture(
             seedMinutesGoal = null,
             seeds = true,
             seedsPrivate = true,
-            metadataLimitMinutes = 10,
-            startLimitMinutes = 10,
-            stalledLimitMinutes = 20,
+            metadataLimitMinutes = 10.0,
+            startLimitMinutes = 10.0,
+            stalledLimitMinutes = 20.0,
             removesFinished = true,
             createdAt = ACQUISITION_TIME,
         )

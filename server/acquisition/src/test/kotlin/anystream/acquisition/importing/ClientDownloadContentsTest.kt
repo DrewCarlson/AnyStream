@@ -142,9 +142,9 @@ class ClientDownloadContentsTest :
                 seedMinutesGoal = null,
                 seeds = true,
                 seedsPrivate = true,
-                metadataLimitMinutes = 30,
-                startLimitMinutes = 360,
-                stalledLimitMinutes = 1440,
+                metadataLimitMinutes = 30.0,
+                startLimitMinutes = 360.0,
+                stalledLimitMinutes = 1440.0,
                 removesFinished = true,
                 createdAt = ACQUISITION_TIME,
             )

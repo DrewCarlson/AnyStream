@@ -191,6 +191,9 @@ public class ClientDownload(
     /** Why nothing happens to it although it isn't paused itself. */
     public var waitsFor: ClientDownloadWaiting? = null
 
+    /** Whether others have to end first. Nobody is asked for its data until then. */
+    public var isQueued: Boolean = false
+
     /** What the client says about its state, like the reason of a failure. */
     public var message: String? = null
 

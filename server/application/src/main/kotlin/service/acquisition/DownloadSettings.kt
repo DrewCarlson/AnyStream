@@ -34,6 +34,7 @@ import anystream.models.api.DownloadClientCheck
 import anystream.models.api.DownloadClientInfo
 import anystream.models.api.DownloadClientSettings
 import anystream.models.api.PathMapping
+import anystream.models.api.roundUpToMinutes
 import anystream.util.ObjectId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -41,6 +42,8 @@ import io.ktor.http.Url
 import kotlinx.serialization.encodeToString
 import org.slf4j.LoggerFactory
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 /** A login in an address, which would be shown with it. */
 private val ADDRESS_LOGIN = Regex("(?<=://)[^/@]*@")
@@ -130,9 +133,9 @@ class DownloadSettings(
             seedMinutesGoal = settings.seedMinutesGoal,
             seeds = settings.seeds,
             seedsPrivate = settings.seedsPrivate,
-            metadataLimitMinutes = settings.metadataLimitMinutes,
-            startLimitMinutes = settings.startLimitMinutes,
-            stalledLimitMinutes = settings.stalledLimitMinutes,
+            metadataLimitMinutes = limitOf(settings.metadataLimitMinutes, settings.metadataLimitSeconds, stored?.metadataLimitMinutes),
+            startLimitMinutes = limitOf(settings.startLimitMinutes, settings.startLimitSeconds, stored?.startLimitMinutes),
+            stalledLimitMinutes = limitOf(settings.stalledLimitMinutes, settings.stalledLimitSeconds, stored?.stalledLimitMinutes),
             removesFinished = settings.removesFinished,
             createdAt = stored?.createdAt ?: Clock.System.now(),
         )
@@ -154,10 +157,13 @@ class DownloadSettings(
                 seedMinutesGoal = seedMinutesGoal,
                 seeds = seeds,
                 seedsPrivate = seedsPrivate,
-                metadataLimitMinutes = metadataLimitMinutes,
-                startLimitMinutes = startLimitMinutes,
-                stalledLimitMinutes = stalledLimitMinutes,
+                metadataLimitMinutes = metadataLimitMinutes.minutes.roundUpToMinutes(),
+                startLimitMinutes = startLimitMinutes.minutes.roundUpToMinutes(),
+                stalledLimitMinutes = stalledLimitMinutes.minutes.roundUpToMinutes(),
                 removesFinished = removesFinished,
+                metadataLimitSeconds = metadataLimitMinutes.toSeconds(),
+                startLimitSeconds = startLimitMinutes.toSeconds(),
+                stalledLimitSeconds = stalledLimitMinutes.toSeconds(),
             ),
             hasSecret = secret != null,
             needsSecret = secret != null && clients.readSecret(this) == null,
@@ -180,5 +186,22 @@ class DownloadSettings(
         serverSettings.saveConfigurationTakenOver()
     }
 }
+
+/** In minutes. An older client sends the rounded limit back, which is no change then. */
+private fun limitOf(
+    minutes: Int,
+    seconds: Int?,
+    stored: Double?,
+): Double =
+    when {
+        seconds != null -> seconds.seconds / 1.minutes
+        stored != null && stored.minutes.roundUpToMinutes() == minutes -> stored
+        else -> minutes.toDouble()
+    }
+
+private fun Double.toSeconds(): Int =
+    minutes.inWholeSeconds
+        .coerceAtMost(Int.MAX_VALUE.toLong())
+        .toInt()
 
 private fun DownloadClientRow.readPathMappings(): List<PathMapping> = json.decodeFromString(pathMappings)

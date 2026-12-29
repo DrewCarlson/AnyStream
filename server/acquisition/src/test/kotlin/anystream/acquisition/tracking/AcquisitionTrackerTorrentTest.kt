@@ -552,6 +552,155 @@ class AcquisitionTrackerTorrentTest :
             }
         }
 
+        test("limits of seconds are looked at often enough, but only what was seen counts") {
+            val fixture = TrackerFixture(db)
+            fixture.addClient(DownloadClientType.QBITTORRENT) {
+                it.copy(metadataLimitMinutes = 0.5, startLimitMinutes = 0.5, stalledLimitMinutes = 0.5)
+            }
+            fixture.run {
+                val id = startMovie()
+                torrent().load(0.5)
+                torrent().state = "stalledDL"
+                poll()
+                repeat(4) { poll() }
+                row(id).state shouldBe AcquisitionState.DOWNLOADING
+                // The computer was asleep, and its torrents need a moment to go on.
+                poll(8.hours)
+                repeat(5) { poll() }
+                row(id).state shouldBe AcquisitionState.DOWNLOADING
+                torrent().load(0.6)
+                poll()
+                torrent().state = "stalledDL"
+                repeat(5) { poll() }
+                row(id).state shouldBe AcquisitionState.DOWNLOADING
+                poll()
+                row(id).run {
+                    state shouldBe AcquisitionState.FAILED
+                    reason shouldBe AcquisitionReason.STALLED
+                }
+            }
+        }
+
+        test("an outage of the network isn't the fault of the torrents") {
+            val fixture = TrackerFixture(db)
+            fixture.addClient(DownloadClientType.QBITTORRENT) { it.copy(startLimitMinutes = 0.5, stalledLimitMinutes = 0.5) }
+            fixture.run {
+                val ids = mutableListOf(startMovie())
+                addMovie("other")
+                ids += add(targetOf("other"), magnet(OTHER_HASH))
+                poll()
+                torrent(OTHER_HASH).findMetadata(MOVIE, FakeTorrentFile("$MOVIE/movie.mkv", 2_000 * MB))
+                poll()
+
+                suspend fun states() = ids.map { row(it).state }
+                val torrents = listOf(torrent(), torrent(OTHER_HASH))
+                torrents.forEach { it.load(0.5) }
+                poll()
+                torrents.forEach { it.state = "stalledDL" }
+                repeat(60) { poll() }
+                states() shouldBe listOf(AcquisitionState.DOWNLOADING, AcquisitionState.DOWNLOADING)
+
+                // The others show that the network is back, so this one has lost its sources.
+                torrents[1].load(0.6)
+                repeat(2) { poll() }
+                states() shouldBe listOf(AcquisitionState.DOWNLOADING, AcquisitionState.DOWNLOADING)
+                repeat(12) { round ->
+                    torrents[1].load(0.61 + round / 100.0)
+                    poll()
+                }
+                states() shouldBe listOf(AcquisitionState.FAILED, AcquisitionState.DOWNLOADING)
+            }
+        }
+
+        test("slow torrents that load something now and then don't keep one without sources") {
+            val fixture = TrackerFixture(db)
+            fixture.addClient(DownloadClientType.QBITTORRENT) { it.copy(startLimitMinutes = 60.0, stalledLimitMinutes = 60.0) }
+            fixture.run {
+                val dead = startMovie()
+                val slow = listOf(OTHER_HASH, "c".repeat(40)).mapIndexed { index, hash ->
+                    addMovie("other$index")
+                    add(targetOf("other$index"), magnet(hash)).also {
+                        poll()
+                        torrent(hash).findMetadata(MOVIE, FakeTorrentFile("$MOVIE/movie.mkv", 2_000 * MB))
+                        poll()
+                    } to torrent(hash)
+                }
+                torrent().load(0.1)
+                slow.forEach { (_, torrent) -> torrent.load(0.1) }
+                poll()
+                torrent().state = "stalledDL"
+                slow.forEach { (_, torrent) -> torrent.state = "stalledDL" }
+                repeat(150) { round ->
+                    if (round % 8 == 0) slow.forEach { (_, torrent) -> torrent.load(0.11 + round / 1000.0) }
+                    poll(30.seconds)
+                }
+                row(dead).state shouldBe AcquisitionState.FAILED
+                slow.map { (id) -> row(id).state }.toSet() shouldBe setOf(AcquisitionState.DOWNLOADING)
+            }
+        }
+
+        test("torrents that stay without sources for days fail in the end") {
+            val fixture = TrackerFixture(db)
+            fixture.addClient(DownloadClientType.QBITTORRENT) { it.copy(stalledLimitMinutes = 0.5) }
+            fixture.run {
+                val first = startMovie()
+                addMovie("other")
+                val second = add(targetOf("other"), magnet(OTHER_HASH))
+                poll()
+                torrent(OTHER_HASH).findMetadata(MOVIE, FakeTorrentFile("$MOVIE/movie.mkv", 2_000 * MB))
+                poll()
+                listOf(torrent(), torrent(OTHER_HASH)).forEach { it.load(0.5) }
+                poll()
+                listOf(torrent(), torrent(OTHER_HASH)).forEach { it.state = "stalledDL" }
+                poll()
+                clock.advance(1.days)
+                repeat(10) { poll() }
+                listOf(first, second).map { row(it).state } shouldBe listOf(AcquisitionState.FAILED, AcquisitionState.FAILED)
+            }
+        }
+
+        test("a private torrent stays replaced, however short the limit is") {
+            val fixture = TrackerFixture(db)
+            fixture.addClient(DownloadClientType.QBITTORRENT) { it.copy(stalledLimitMinutes = 0.5) }
+            fixture.run {
+                val id = startMovie(isPrivate = true)
+                torrent().load(0.5)
+                poll()
+                torrent().state = "stalledDL"
+                repeat(7) { poll() }
+                row(id).isSuperseded shouldBe true
+                // Nothing else is active, so the client is asked less often.
+                repeat(3) {
+                    poll(1.minutes)
+                    row(id).isSuperseded shouldBe true
+                }
+            }
+        }
+
+        test("a magnet link has its time once it's its turn, and qBittorrent the time to stop it") {
+            val fixture = TrackerFixture(db)
+            fixture.addClient(DownloadClientType.QBITTORRENT) { it.copy(metadataLimitMinutes = 0.5) }
+            fixture.run {
+                addMovie()
+                val id = add(targetOf("movie"))
+                poll()
+                torrent().state = "queuedDL"
+                pollFor(1.hours)
+                row(id).state shouldBe AcquisitionState.CHECKING
+                torrent().state = "metaDL"
+                repeat(5) { poll() }
+                torrent().findMetadata(MOVIE, FakeTorrentFile("$MOVIE/movie.mkv", 2_000 * MB))
+                torrent().state = "downloading"
+                repeat(8) { poll() }
+                // It would stop after the start as well.
+                changes("start").shouldBeEmpty()
+                row(id).state shouldBe AcquisitionState.CHECKING
+                torrent().state = "stoppedDL"
+                poll()
+                row(id).state shouldBe AcquisitionState.DOWNLOADING
+            }
+        }
+
         test("a removal is repeated until the torrent is gone") {
             setUp().run {
                 val id = startMovie()

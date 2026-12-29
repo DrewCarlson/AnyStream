@@ -84,7 +84,19 @@ private fun settingsOf(
     isEnabled: Boolean = true,
     folder: String? = null,
     pathMappings: List<PathMapping> = emptyList(),
-) = DownloadClientSettings(type, name, isEnabled, url, username, category, folder, pathMappings)
+) = DownloadClientSettings(
+    type = type,
+    name = name,
+    isEnabled = isEnabled,
+    url = url,
+    username = username,
+    category = category,
+    folder = folder,
+    pathMappings = pathMappings,
+    metadataLimitSeconds = 30 * 60,
+    startLimitSeconds = 6 * 60 * 60,
+    stalledLimitSeconds = 24 * 60 * 60,
+)
 
 private suspend fun IntegrationTestScope.send(
     session: String,
@@ -174,6 +186,9 @@ class DownloadClientsIntegrationTest :
                     ratioGoal = 2.0,
                     seeds = false,
                     seedsPrivate = false,
+                    metadataLimitSeconds = 30 * 60,
+                    startLimitSeconds = 6 * 60 * 60,
+                    stalledLimitSeconds = 24 * 60 * 60,
                 )
                 send(admin, HttpMethod.Put, "/${info.id}", DownloadClientBody(changed))
                 findAll(admin).single().settings shouldBe changed
@@ -254,6 +269,7 @@ class DownloadClientsIntegrationTest :
                     DownloadClientSettings(type = null, name = "Name", url = "http://client.test"),
                     DownloadClientSettings(DownloadClientType.QBITTORRENT, "Name", url = "http://client.test", ratioGoal = -1.0),
                     DownloadClientSettings(DownloadClientType.QBITTORRENT, "Name", url = "http://client.test", startLimitMinutes = 0),
+                    DownloadClientSettings(DownloadClientType.QBITTORRENT, "Name", url = "http://client.test", stalledLimitSeconds = 29),
                 ).forEach { settings ->
                     withClue(settings) {
                         listOf("", "/check").forEach { path ->
@@ -263,6 +279,35 @@ class DownloadClientsIntegrationTest :
                     }
                 }
                 findAll(admin).shouldBeEmpty()
+            }
+        }
+
+        test("limits of seconds are kept when an older client saves something else") {
+            integrationTest(downloadClients = FakeDownloadClients()) {
+                val admin = signupAdmin()
+                val id = createDownloadClient(admin, DownloadClientType.QBITTORRENT).id
+                val exact = DownloadClientSettings(
+                    type = DownloadClientType.QBITTORRENT,
+                    name = "Name",
+                    url = "http://client.test",
+                    metadataLimitSeconds = 30,
+                    startLimitSeconds = 90,
+                )
+
+                suspend fun save(settings: DownloadClientSettings) =
+                    send(admin, HttpMethod.Put, "/$id", DownloadClientBody(settings, PASSWORD))
+                        .body<DownloadClientInfo>()
+                        .settings
+                        .run { listOf(metadataLimitMinutes to metadataLimitSeconds, startLimitMinutes to startLimitSeconds) }
+                save(exact) shouldBe listOf(1 to 30, 2 to 90)
+                val older = DownloadClientSettings(
+                    type = DownloadClientType.QBITTORRENT,
+                    name = "Other",
+                    url = "http://client.test",
+                    metadataLimitMinutes = 1,
+                    startLimitMinutes = 3,
+                )
+                save(older) shouldBe listOf(1 to 30, 3 to 180)
             }
         }
 
@@ -469,9 +514,9 @@ private fun storedClient(secret: String?) =
         seedMinutesGoal = null,
         seeds = true,
         seedsPrivate = true,
-        metadataLimitMinutes = 30,
-        startLimitMinutes = 360,
-        stalledLimitMinutes = 1440,
+        metadataLimitMinutes = 30.0,
+        startLimitMinutes = 360.0,
+        stalledLimitMinutes = 1440.0,
         removesFinished = true,
         createdAt = Clock.System.now(),
     )

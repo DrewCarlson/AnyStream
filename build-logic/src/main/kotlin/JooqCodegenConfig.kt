@@ -78,6 +78,11 @@ fun forcedTypes(): List<ForcedType> =
                 "stream_encoding.duration",
             ).joinToString("|")
         },
+        // The limits can also be parts of a minute, which SQLite stores in these columns as well.
+        ForcedType().apply {
+            name = "DOUBLE"
+            includeExpression = "download_client.(metadata|start|stalled)_limit_minutes"
+        },
         forcedType(
             userType = "anystream.models.Permission",
             includeExpression = "user_permission.value",

@@ -25,6 +25,10 @@ import anystream.models.LibraryId
 import anystream.models.TolerantEnumSerializer
 import dev.drewhamilton.poko.Poko
 import kotlinx.serialization.Serializable
+import kotlin.math.ceil
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 const val DOWNLOAD_CLIENT_NAME_LENGTH_MAX = 64
 const val DOWNLOAD_CLIENT_CATEGORY_DEFAULT = "anystream"
@@ -67,7 +71,7 @@ class DownloadClientSettings(
     val seeds: Boolean = true,
     /** Whether that doesn't apply to private trackers, whose torrents are seeded then. */
     val seedsPrivate: Boolean = true,
-    /** How long a magnet link may take to get its list of files. */
+    /** How long a magnet link may take to get its list of files. See [metadataLimitSeconds], also for the other limits. */
     val metadataLimitMinutes: Int = 30,
     /** How long a download may stay without any progress. */
     val startLimitMinutes: Int = 6 * 60,
@@ -75,7 +79,26 @@ class DownloadClientSettings(
     val stalledLimitMinutes: Int = 24 * 60,
     /** Whether finished downloads are removed from the client. */
     val removesFinished: Boolean = true,
-)
+    /** The exact limit. Null from older servers and clients, which only know the one in minutes that it's rounded up to. */
+    val metadataLimitSeconds: Int? = null,
+    val startLimitSeconds: Int? = null,
+    val stalledLimitSeconds: Int? = null,
+) {
+    val metadataLimit: Duration get() = limitOf(metadataLimitMinutes, metadataLimitSeconds)
+    val startLimit: Duration get() = limitOf(startLimitMinutes, startLimitSeconds)
+    val stalledLimit: Duration get() = limitOf(stalledLimitMinutes, stalledLimitSeconds)
+}
+
+private fun limitOf(
+    minutes: Int,
+    seconds: Int?,
+): Duration = seconds?.seconds ?: minutes.minutes
+
+/** The shortest time that a client can be set to wait for something. */
+val DOWNLOAD_CLIENT_LIMIT_MIN = 30.seconds
+
+/** For those who don't know seconds, see [DownloadClientSettings.metadataLimitSeconds]. */
+fun Duration.roundUpToMinutes(): Int = ceil(this / 1.minutes).toInt()
 
 @Poko
 @Serializable

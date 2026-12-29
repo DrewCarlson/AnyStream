@@ -301,6 +301,7 @@ class QBittorrentDownloadClient internal constructor(
             this.isOwn = isOwn
             sizeBytes = torrent.size.coerceAtLeast(0)
             leftBytes = torrent.amountLeft.coerceAtLeast(0)
+            isQueued = torrent.state == Torrent.State.QUEUED_DL
             bytesPerSecond = torrent.dlspeed
             uploadBytesPerSecond = torrent.uploadSpeed
             secondsLeft = torrent.eta.takeIf { it in 0 until ENDLESS_SECONDS && state == ClientDownloadState.DOWNLOADING }

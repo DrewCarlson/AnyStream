@@ -70,9 +70,12 @@ import kotlinx.coroutines.ensureActive
 import org.slf4j.LoggerFactory
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 private const val MAX_ACTIVE = 20
 private const val MAX_SENDS = 3
@@ -85,6 +88,15 @@ private const val RESERVED_BYTES = 1_000_000_000L
 
 /** A release without sources, or with missing parts, can be complete again later. */
 private val BLOCKED_FOR_NOW = 30.days
+
+/** qBittorrent can need that long to stop a torrent after its metadata has arrived. */
+private val MIN_STOPPING_TIME = 5.minutes
+
+/** Torrents that stop on their own don't all do it within this time. */
+private val SAME_TIME = 5.minutes
+
+/** After that, it isn't only the network anymore. */
+private val LONGEST_OUTAGE = 24.hours
 
 /** The client can't be used until it's back or its settings are corrected. Nothing is wrong with the download. */
 private val CLIENT_PROBLEMS = setOf(
@@ -156,6 +168,9 @@ class DownloadSteps(
         val settings: DownloadClientRow get() = connection.settings
         val progress = mutableListOf<AcquisitionProgress>()
 
+        /** Whether the network seems to be away, which no torrent is to blame for. */
+        var isOffline = false
+
         /** What downloads that were started in this round still need. */
         var startedBytes = 0L
     }
@@ -180,6 +195,7 @@ class DownloadSteps(
         val (removed, open) = acquisitions.partition { it.state.isFinal }
         val stillThere = removed.filterNot { acquisition -> round.attempt(acquisition) { remove(acquisition) } == true }
 
+        round.isOffline = round.hasStoppedAtOnce(open)
         val (unsent, sent) = open.partition { it.state == AcquisitionState.SENDING }
         for (acquisition in sent) {
             val download = round.downloads[acquisition.id]
@@ -194,6 +210,23 @@ class DownloadSteps(
         // Else the client would say that it has the torrent already, and lose it afterwards.
         val removedHashes = stillThere.mapNotNull { it.infoHash }.toSet()
         round.sendAll(unsent.filter { it.infoHash !in removedHashes })
+    }
+
+    /** Whether nothing has loaded for a while and the last ones have stopped together. A single one can just have lost its sources. */
+    private fun Round.hasStoppedAtOnce(acquisitions: List<AcquisitionRow>): Boolean {
+        val running = acquisitions
+            .filter { it.protocol == DownloadProtocol.TORRENT && it.state == AcquisitionState.DOWNLOADING }
+            .mapNotNull { row -> downloads[row.id]?.takeIf { it.state in LOADING_STATES && !it.isQueued }?.let { row to it } }
+        val isLoading = running.any { (row, download) ->
+            download.loadedBytes > row.loadedBytes || (download.state == ClientDownloadState.DOWNLOADING && download.bytesPerSecond > 0)
+        }
+        if (isLoading) return false
+        val stops = running.mapNotNull { (row) -> row.progressAt }.sortedDescending()
+        val last = stops.firstOrNull() ?: return false
+        // Slow torrents get something now and then. A short limit can't wait that long.
+        val quietTime = minOf(SAME_TIME, settings.stalledLimitMinutes.minutes / 2)
+        val quietSince = clock.now() - last
+        return stops.count { last - it <= SAME_TIME } > 1 && quietSince >= quietTime && quietSince < LONGEST_OUTAGE + quietTime
     }
 
     /** The settings of the client were deleted, or there is none for new downloads. */
@@ -374,14 +407,21 @@ class DownloadSteps(
         if (reason != null || acquisition.waitingReason in WAITING_IN_CLIENT) states.setWaiting(acquisition, reason)
     }
 
-    private fun readProgress(
+    private fun Round.readProgress(
         acquisition: AcquisitionRow,
         download: ClientDownload,
     ): AcquisitionProgress {
         val elapsed = memory.countPresent(acquisition.id)
         val hasMore = download.loadedBytes > acquisition.loadedBytes
-        val isIdle = download.state == ClientDownloadState.LOADING_METADATA ||
+        val isLoading = download.state == ClientDownloadState.LOADING_METADATA ||
             (acquisition.protocol == DownloadProtocol.TORRENT && download.state in LOADING_STATES)
+        // What comes now is something else to wait for.
+        val hasNewMetadata = acquisition.clientState == ClientDownloadState.LOADING_METADATA.toModel() &&
+            download.state != ClientDownloadState.LOADING_METADATA
+        val isChecked = acquisition.state == AcquisitionState.CHECKING
+        val limit = if (isChecked) settings.metadataLimitMinutes.minutes else settings.findIdleLimit(acquisition.progressAt)
+        // Like when the computer was asleep. Nobody knows what happened meanwhile, so that alone is no reason to give up.
+        val hasMissedAll = elapsed >= limit && !acquisition.isSuperseded
         val hasSize = download.sizeBytes > 0
         return AcquisitionProgress(
             id = acquisition.id,
@@ -390,9 +430,11 @@ class DownloadSteps(
             leftBytes = if (hasSize) download.leftBytes else acquisition.leftBytes,
             progressAt = if (hasMore) clock.now() else acquisition.progressAt,
             idleSeconds = when {
-                hasMore -> 0
-                isIdle -> acquisition.idleSeconds + elapsed.inWholeSeconds
-                else -> acquisition.idleSeconds
+                hasMore || hasNewMetadata -> 0
+                !isLoading || download.isQueued -> acquisition.idleSeconds
+                hasMissedAll -> 0
+                isOffline -> acquisition.idleSeconds
+                else -> acquisition.idleSeconds + elapsed.inWholeSeconds
             },
         )
     }
@@ -445,7 +487,7 @@ class DownloadSteps(
         val isStopping = acquisition.protocol == DownloadProtocol.TORRENT &&
             download.state in RUNNING_STATES &&
             download.loadedBytes == 0L &&
-            progress.idleSeconds < settings.metadataLimitMinutes.minutes.inWholeSeconds
+            progress.idleSeconds.seconds < maxOf(settings.metadataLimitMinutes.minutes, MIN_STOPPING_TIME)
         if (isStopping) return false
 
         val skipped = if (connection.abilities.canSkipFiles) result.skippedFiles else emptySet()
@@ -491,7 +533,7 @@ class DownloadSteps(
         download: ClientDownload,
         progress: AcquisitionProgress,
     ): Boolean {
-        if (acquisition.isBorrowed || progress.idleSeconds < settings.metadataLimitMinutes.minutes.inWholeSeconds) return false
+        if (acquisition.isBorrowed || progress.idleSeconds.seconds < settings.metadataLimitMinutes.minutes) return false
         return fail(acquisition, AcquisitionReason.NO_METADATA, download)
     }
 
@@ -563,8 +605,7 @@ class DownloadSteps(
         download: ClientDownload,
         progress: AcquisitionProgress,
     ): Boolean {
-        val limit = if (progress.progressAt == null) settings.startLimitMinutes else settings.stalledLimitMinutes
-        val hasSources = progress.idleSeconds < limit.minutes.inWholeSeconds
+        val hasSources = progress.idleSeconds.seconds < settings.findIdleLimit(progress.progressAt)
         if (hasSources) {
             // Loading again after all.
             if (progress.idleSeconds == 0L) states.setSuperseded(acquisition, false)
@@ -936,6 +977,10 @@ class DownloadSteps(
         states.endRemoval(acquisition, reason)
     }
 }
+
+/** How long a torrent may load nothing. */
+private fun DownloadClientRow.findIdleLimit(progressAt: Instant?): Duration =
+    if (progressAt == null) startLimitMinutes.minutes else stalledLimitMinutes.minutes
 
 /** Not when a person has added the same torrent again, or has given the tag to another one. */
 private fun ClientDownload.isStillOf(acquisition: AcquisitionRow): Boolean = tagOf(acquisition.id) in tags && canBe(acquisition)

@@ -18,6 +18,7 @@
 package anystream.service.acquisition
 
 import anystream.acquisition.download.PathMapper
+import anystream.models.api.DOWNLOAD_CLIENT_LIMIT_MIN
 import anystream.models.api.DOWNLOAD_CLIENT_NAME_LENGTH_MAX
 import anystream.models.api.DownloadClientSettings
 import anystream.models.api.PathMapping
@@ -33,7 +34,7 @@ private val NOT_IN_CATEGORIES = setOf('/', '\\', ',')
 internal fun DownloadClientSettings.findProblem(): String? {
     val address = url.trim()
     val texts = listOfNotNull(address, username, category, folder) + pathMappings.flatMap { listOf(it.client, it.server) }
-    val limits = listOf(metadataLimitMinutes, startLimitMinutes, stalledLimitMinutes)
+    val limits = listOf(metadataLimit, startLimit, stalledLimit)
     return when {
         type == null -> {
             "The type of the client isn't known"
@@ -64,8 +65,12 @@ internal fun DownloadClientSettings.findProblem(): String? {
             "Path mappings need the complete paths of both folders"
         }
 
-        ratioGoal?.let { it.isFinite() && it >= 0 } == false || (seedMinutesGoal ?: 0) < 0 || limits.any { it < 1 } -> {
-            "The goals and time limits must be positive"
+        ratioGoal?.let { it.isFinite() && it >= 0 } == false || (seedMinutesGoal ?: 0) < 0 -> {
+            "The goals must be positive"
+        }
+
+        limits.any { it < DOWNLOAD_CLIENT_LIMIT_MIN } -> {
+            "Wait at least ${DOWNLOAD_CLIENT_LIMIT_MIN.inWholeSeconds} seconds before a download is given up"
         }
 
         else -> {

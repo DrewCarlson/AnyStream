@@ -55,9 +55,9 @@ class DownloadClientDaoTest :
             seedMinutesGoal = null,
             seeds = true,
             seedsPrivate = true,
-            metadataLimitMinutes = 30,
-            startLimitMinutes = 360,
-            stalledLimitMinutes = 1440,
+            metadataLimitMinutes = 30.0,
+            startLimitMinutes = 360.0,
+            stalledLimitMinutes = 1440.0,
             removesFinished = true,
             createdAt = start + index.minutes,
         )
@@ -75,6 +75,15 @@ class DownloadClientDaoTest :
             dao.delete(client.id) shouldBe true
             dao.delete(client.id) shouldBe false
             dao.findAll().shouldBeEmpty()
+        }
+
+        test("limits can be parts of a minute, and those from before are read as they were") {
+            val dao = DownloadClientDao(db)
+            val client = client(1, DownloadClientType.QBITTORRENT).copy(metadataLimitMinutes = 0.5, startLimitMinutes = 45 / 60.0)
+            dao.save(client)
+            dao.find(client.id) shouldBe client
+            db.execute("UPDATE download_client SET metadata_limit_minutes = 30, stalled_limit_minutes = 7")
+            dao.find(client.id) shouldBe client.copy(metadataLimitMinutes = 30.0, stalledLimitMinutes = 7.0)
         }
 
         test("one client is enabled for each protocol") {
