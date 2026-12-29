@@ -109,7 +109,8 @@ internal fun ActivityPage(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var openedTask by rememberSaveable { mutableStateOf<String?>(null) }
+    var openedTask by rememberSaveable { mutableStateOf(model.firstTaskId) }
+    LaunchedEffect(openedTask) { model.onTaskShown(openedTask) }
     var reviewedGroup by rememberSaveable { mutableStateOf<String?>(null) }
     var isPausing by rememberSaveable { mutableStateOf(false) }
     val snapshot = model.snapshot
@@ -160,6 +161,7 @@ internal fun ActivityPage(
         TaskSheet(
             task = task,
             status = task.shownStatus(),
+            items = model.taskItems,
             pauseAction = pauseAction(isPaused, onPause = { isPausing = true }, onResume = model.onResume).takeIf { model.canPause },
             onCancel = { model.onCancel(task) },
             onTryNow = { model.onTryNow(task) },
@@ -170,6 +172,7 @@ internal fun ActivityPage(
     if (isPausing) PauseSheet(model.onPause, onDismiss = { isPausing = false })
     model.titleFinder?.let { TitleFinderSheet(it) }
     model.failures?.let { FailuresSheet(it) }
+    model.entryItems?.let { EntrySheet(it) }
 }
 
 private fun pauseAction(
@@ -418,8 +421,12 @@ private fun RecentRow(
         problem = activity.details.takeIf { activity.hasProblem },
         isFirst = isFirst,
     ) {
-        activity.onShowFailures?.let { onShowFailures ->
-            RowButton("Show files", onShowFailures, label = "Show files: ${activity.title}")
+        // There is only room for one, and its sheet leads to the files that failed.
+        val showItems = activity.onShowItems
+        val showFailures = activity.onShowFailures
+        when {
+            showItems != null -> RowButton("Details", showItems, label = "Details: ${activity.title}")
+            showFailures != null -> RowButton("Show files", showFailures, label = "Show files: ${activity.title}")
         }
     }
 }

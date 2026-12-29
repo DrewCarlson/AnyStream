@@ -31,7 +31,9 @@ import anystream.presentation.server.ActivityIcon
 import anystream.presentation.server.ActivityText
 import anystream.presentation.server.activityCard
 import anystream.presentation.server.finishedAgo
+import anystream.presentation.server.rememberCurrentText
 import anystream.presentation.server.rememberNow
+import anystream.screens.settings.taskAddress
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.H3
 import org.jetbrains.compose.web.dom.Section
@@ -69,7 +71,7 @@ internal fun CardGroup(
     }
 }
 
-/** What the server does, in short. Each row leads to the page with everything. */
+/** What the server does, in short. Each row leads to everything about it. */
 @Composable
 internal fun ActivityCard() {
     activityCard(LocalAnyStreamClient.current)?.let { ActivityCard(it) }
@@ -124,9 +126,10 @@ private fun CardRow(
     icon: ActivityIcon,
     title: String,
     detail: String? = null,
+    address: String = ACTIVITY_PAGE,
     end: @Composable () -> Unit = {},
 ) {
-    CardLink(ACTIVITY_PAGE, { classes("as-activity-card-row", "is-${icon.name.lowercase()}") }) {
+    CardLink(address, { classes("as-activity-card-row", "is-${icon.name.lowercase()}") }) {
         Span({ classes("as-activity-indicator") }) { BiIcon(icon.icon) }
         Div({ classes("as-activity-item-text") }) {
             Div { Text(title) }
@@ -139,21 +142,24 @@ private fun CardRow(
 @Composable
 private fun TaskRow(task: ActivityTask) {
     val status = task.statusText { it.toPlannedTime() }
+    val address = if (task.hasItems) taskAddress(task.id) else ACTIVITY_PAGE
+    val current = rememberCurrentText(task)
     when (task.state) {
         ActivityState.WAITING -> {
-            CardRow(ActivityIcon.WAITING, task.title, status)
+            CardRow(ActivityIcon.WAITING, task.title, status, address)
         }
 
         ActivityState.DONE -> {
-            CardRow(ActivityIcon.DONE, task.title, status)
+            CardRow(ActivityIcon.DONE, task.title, status, address)
         }
 
         ActivityState.RUNNING, null -> {
             val progress = task.progress
-            CardLink(ACTIVITY_PAGE, { classes("as-activity-card-row") }) {
+            CardLink(address, { classes("as-activity-card-row") }) {
                 Span({ classes("as-activity-indicator") }) { ProgressRing(progress) }
                 Div({ classes("as-activity-item-text") }) {
                     Div { Text(task.title) }
+                    if (current != null) Div({ classes("as-activity-item-detail", "text-truncate") }) { Text(current) }
                     if (status != null) Div({ classes("as-activity-item-detail") }) { Text(status) }
                     Div({
                         classes("as-activity-bar")

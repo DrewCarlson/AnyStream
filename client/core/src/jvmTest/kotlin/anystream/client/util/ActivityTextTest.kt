@@ -24,6 +24,8 @@ import anystream.models.ProblemCode
 import anystream.models.RunCause
 import anystream.models.UserId
 import anystream.models.api.ActivityHistoryEntry
+import anystream.models.api.ActivityItem
+import anystream.models.api.ActivityItemState
 import anystream.models.api.ActivityKind
 import anystream.models.api.ActivityResult
 import anystream.models.api.ActivityState
@@ -72,6 +74,34 @@ class ActivityTextTest :
                 entry(1, ActivityKind.LOUDNESS),
             ).withFailedFiles() shouldBe setOf(4L, 3L)
             entry(1, ActivityKind.SCAN, failed = 0, result = ActivityResult.CANCELLED).title shouldBe "Scan of Movies canceled"
+        }
+
+        test("a single title is named with its library") {
+            val item =
+                ActivityItem(
+                    "Northbound",
+                    "S1 · E2 · Pilot",
+                    mediaKind = MediaKind.TV,
+                    libraryName = "Anime",
+                    state = ActivityItemState.DONE,
+                )
+            item.place shouldBe "TV · Anime"
+            item.copy(libraryName = "TV").place shouldBe "TV"
+            val start = Instant.fromEpochSeconds(0)
+            val entry = ActivityHistoryEntry(
+                id = 1,
+                kind = ActivityKind.METADATA,
+                result = ActivityResult.DONE,
+                done = 1,
+                startedAt = start,
+                finishedAt = start,
+            )
+            entry.detail() shouldBe "1 title"
+            entry.copy(itemCount = 1, item = item).detail() shouldBe "Northbound · S1 · E2 · Pilot · TV · Anime"
+            // The others aren't known.
+            entry.copy(done = 3, itemCount = 1, item = item).detail() shouldBe "3 titles"
+            entry.copy(kind = ActivityKind.SCAN, libraryName = "Anime", added = 1, item = item).detail() shouldBe
+                "Northbound · S1 · E2 · Pilot · 1 added"
         }
 
         test("downloads and imports say what they wait for") {

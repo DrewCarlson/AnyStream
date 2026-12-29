@@ -17,24 +17,34 @@
  */
 package anystream.activity
 
+import anystream.db.BackgroundFailure
+import anystream.db.BackgroundFailureDao
+import anystream.db.WorkTarget
+import anystream.db.WorkTargetDao
+import anystream.db.WorkTargetInfo
 import anystream.jobs.BackgroundState
 import anystream.jobs.BackgroundWork
 import anystream.jobs.DownloadConversions
+import anystream.jobs.FinishedFile
 import anystream.jobs.LoudnessScheduler
 import anystream.jobs.MarkerScheduler
 import anystream.jobs.PreparedVersionScheduler
 import anystream.jobs.PreviewScheduler
+import anystream.models.MediaLinkId
+import anystream.models.api.ActivityItemState
 import anystream.models.api.ActivityKind
 import anystream.models.api.ActivityState
 import anystream.models.api.ActivityWaitingReason
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
 class BackgroundSourceTest :
@@ -54,6 +64,15 @@ class BackgroundSourceTest :
             downloads = mockk<DownloadConversions> { every { state } returns downloadState },
             work = mockk<BackgroundWork> { every { isWaitingForProcessor } returns isProcessorBusy },
             pause = mockk<BackgroundPause> { every { state } returns pauseState },
+            targets = mockk<WorkTargetDao> {
+                coEvery { describe(any()) } answers {
+                    firstArg<Collection<WorkTarget>>().associateWith { WorkTargetInfo("Title of ${(it as WorkTarget.File).id}") }
+                }
+            },
+            failures = mockk<BackgroundFailureDao> {
+                val failure = BackgroundFailure(MediaLinkId("b"), "/b.mkv", "Movies", "Damaged", time)
+                coEvery { find(ActivityKind.PREVIEWS) } returns listOf(failure)
+            },
         )
 
         beforeTest {
@@ -83,6 +102,29 @@ class BackgroundSourceTest :
                 waiting shouldBe ActivityWaitingReason.PAUSED
                 waitingUntil shouldBe time
             }
+        }
+
+        test("the files of a task are those that it works on and those that it has finished") {
+            source.findItems("previews") shouldBe null
+            previewState.value = BackgroundState(
+                done = 2,
+                total = 10,
+                current = listOf("c.mkv"),
+                currentFiles = listOf(MediaLinkId("c")),
+                startedAt = time,
+                finished = listOf(
+                    FinishedFile(MediaLinkId("before"), true, time - 1.minutes),
+                    FinishedFile(MediaLinkId("a"), true, time + 1.minutes),
+                    FinishedFile(MediaLinkId("b"), false, time + 2.minutes),
+                ),
+            )
+            val items = source.findItems("previews").orEmpty()
+            items.map { it.title to it.state } shouldBe listOf(
+                "Title of c" to ActivityItemState.RUNNING,
+                "Title of b" to ActivityItemState.FAILED,
+                "Title of a" to ActivityItemState.DONE,
+            )
+            items.map { it.message } shouldBe listOf(null, "Damaged", null)
         }
 
         test("only work that lacks space can be tried right away") {

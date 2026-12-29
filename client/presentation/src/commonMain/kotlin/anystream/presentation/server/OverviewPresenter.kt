@@ -41,6 +41,8 @@ import kotlinx.coroutines.delay
 data class OverviewProps(
     val lastLoaded: LastLoaded = LastLoaded(),
     val onPageClicked: (OverviewPage) -> Unit = {},
+    /** Leads to everything about a task. */
+    val onTaskClicked: (id: String) -> Unit = {},
     /** Leads to everything about a stream. */
     val onPlayingClicked: (PlaybackSessionId) -> Unit = {},
 )
@@ -56,6 +58,7 @@ data class OverviewModel(
     /** At the top, empty when all is well. Nothing else on the page says it again. */
     val attention: List<AttentionItem> = emptyList(),
     val onPageClicked: (OverviewPage) -> Unit = {},
+    val onTaskClicked: (id: String) -> Unit = {},
 ) : ScreenModel
 
 data class OverviewRow(
@@ -132,5 +135,6 @@ fun serverOverview(
         },
         attention = attention,
         onPageClicked = props.onPageClicked,
+        onTaskClicked = props.onTaskClicked,
     )
 }

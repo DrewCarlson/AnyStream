@@ -27,6 +27,9 @@ import anystream.models.ProblemCode
 import anystream.models.api.ActivityFailure
 import anystream.models.api.ActivityHistoryEntry
 import anystream.models.api.ActivityHistoryPage
+import anystream.models.api.ActivityItem
+import anystream.models.api.ActivityItemState
+import anystream.models.api.ActivityItemsResponse
 import anystream.models.api.ActivityKind
 import anystream.models.api.ActivityPauseRequest
 import anystream.models.api.ActivityResult
@@ -47,6 +50,7 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import io.ktor.http.HttpMethod
 import io.ktor.http.content.TextContent
 import kotlinx.coroutines.flow.StateFlow
@@ -116,6 +120,51 @@ class ActivityPresentationTest :
                 server.sendsNow(ActivitySnapshot(1))
                 outdated.onRetry()
                 models.awaitActivity { it.snapshot != null }.isServerOutdated shouldBe false
+            }
+        }
+
+        test("the titles of a task and of finished work are shown") {
+            val server = FakeServer()
+            val task = scan.copy(kind = ActivityKind.METADATA, id = "metadata", done = 1, current = listOf("Northbound"))
+            val running = ActivityItem("Northbound", mediaKind = MediaKind.TV, libraryName = "Shows", state = ActivityItemState.RUNNING)
+            val done = running.copy(title = "Dune", state = ActivityItemState.DONE, finishedAt = epoch)
+            val entry =
+                ActivityHistoryEntry(
+                    7,
+                    ActivityKind.METADATA,
+                    result = ActivityResult.DONE,
+                    done = 1,
+                    startedAt = epoch,
+                    finishedAt = epoch,
+                )
+            server.sendsNow(ActivitySnapshot(1, listOf(task)))
+            server.bodies[HISTORY] =
+                { json.encodeToString(ActivityHistoryPage(listOf(entry.copy(itemCount = 1, item = done), entry.copy(id = 6)))) }
+            server.missing += "/api/activity/tasks/metadata/items"
+            open(server, Permission.ConfigureSystem) { models ->
+                val loaded = models.awaitActivity { it.snapshot != null && it.recent.size == 2 }
+                loaded.taskItems.shouldBeNull()
+                loaded.onTaskShown("metadata")
+                // An older server only knows the present names.
+                val names = models.awaitActivity { it.taskItems?.groups != null }.taskItems!!
+                names.groups!!.single().run { title to items.map { it.title } } shouldBe ("Running" to listOf("Northbound"))
+
+                server.missing.clear()
+                server.bodies["/api/activity/tasks/metadata/items"] = { json.encodeToString(ActivityItemsResponse(listOf(running, done))) }
+                models
+                    .awaitActivity { it.taskItems?.groups?.size == 2 }
+                    .taskItems!!
+                    .groups!!
+                    .map { it.title to it.items.single() } shouldBe listOf("Running" to running, "Finished" to done)
+
+                server.bodies["/api/activity/history/7/items"] = { json.encodeToString(ActivityItemsResponse(listOf(done))) }
+                loaded.recent.map { it.onShowItems != null } shouldBe listOf(true, false)
+                loaded.recent.first().details shouldContain "Dune"
+                loaded.recent.first().onShowItems!!()
+                val shown = models.awaitActivity { it.entryItems?.items?.groups != null }.entryItems!!
+                shown.items.isShortened shouldBe false
+                shown.onDismiss()
+                models.awaitActivity { it.entryItems == null }
             }
         }
 

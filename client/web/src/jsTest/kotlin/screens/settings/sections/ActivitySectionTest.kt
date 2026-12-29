@@ -35,6 +35,9 @@ import anystream.models.ProblemCode
 import anystream.models.api.ActivityFailure
 import anystream.models.api.ActivityHistoryEntry
 import anystream.models.api.ActivityHistoryPage
+import anystream.models.api.ActivityItem
+import anystream.models.api.ActivityItemState
+import anystream.models.api.ActivityItemsResponse
 import anystream.models.api.ActivityKind
 import anystream.models.api.ActivityPauseRequest
 import anystream.models.api.ActivityResult
@@ -160,6 +163,41 @@ class ActivitySectionTest {
             waitUntil { "POST /api/activity/tasks/metadata/retry" in server.requests }
             assertContains(server.requests, "POST /api/activity/tasks/metadata/retry")
         }
+
+    @Test
+    fun aTaskShowsWhatItWorksOn(): TestResult {
+        val item = ActivityItem("Northbound", "S1 · E2", "n.mkv", MediaKind.TV, "Anime", ActivityItemState.RUNNING)
+        val items = listOf(
+            item,
+            item.copy(title = "Dredge", detail = null, state = ActivityItemState.FAILED, message = "Can't be read", finishedAt = now),
+            item.copy(title = "Tide", state = ActivityItemState.DONE, finishedAt = now),
+        )
+        server.bodies["/api/activity/tasks/previews/items"] = json.encodeToString(ActivityItemsResponse(items))
+        return check(ActivitySnapshot(1, listOf(previews))) {
+            assertNotNull(button("Creating preview thumbnails")).click()
+            waitUntil { "Northbound" in text() }
+            assertEquals(listOf("Running", "Failed", "Finished"), root.all("h4").map { it.textContent })
+            assertContains(text(), "Northbound · S1 · E2")
+            assertContains(text(), "TV · Anime")
+            assertContains(text(), "Can't be read")
+        }
+    }
+
+    @Test
+    fun finishedWorkShowsItsTitle(): TestResult {
+        val item =
+            ActivityItem("Dune", mediaKind = MediaKind.MOVIE, libraryName = "Movies", state = ActivityItemState.DONE, finishedAt = now)
+        val refresh = entry(3).copy(kind = ActivityKind.METADATA, libraryName = null, added = 0, done = 1, itemCount = 1, item = item)
+        server.bodies["$HISTORY/3/items"] = json.encodeToString(ActivityItemsResponse(listOf(item)))
+        return check(entries = listOf(refresh, entry(2))) {
+            waitUntil { "Refreshed metadata" in text() }
+            assertContains(text(), "Dune · Movies")
+            assertNull(button("Details: Scanned Library 2"))
+            assertNotNull(button("Details: Refreshed metadata")).click()
+            waitUntil { root.all("h4").isNotEmpty() }
+            assertEquals(listOf("Finished"), root.all("h4").map { it.textContent })
+        }
+    }
 
     @Test
     fun problemsHaveOneAction(): TestResult {

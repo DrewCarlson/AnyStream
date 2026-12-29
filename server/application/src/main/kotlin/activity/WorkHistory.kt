@@ -43,12 +43,15 @@ private val MAX_WORK_PAUSE = 10.minutes
 @SingleIn(ServerScope::class)
 @Inject
 class WorkHistory(
-    source: BackgroundSource,
+    private val source: BackgroundSource,
     private val history: ActivityHistory,
     scope: CoroutineScope,
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
     private val batches = WorkBatches()
+
+    /** Until when the files of each kind are part of an entry. */
+    private val savedUntil = mutableMapOf<ActivityKind, Instant>()
 
     init {
         scope.launch {
@@ -68,8 +71,11 @@ class WorkHistory(
         totals: List<WorkTotals>,
     ) = withContext(NonCancellable) {
         for (entry in batches.update(active, totals, Clock.System.now())) {
+            val kind = checkNotNull(entry.kind)
             try {
-                history.addAutomatic(checkNotNull(entry.kind).name, entry, MAX_WORK_PAUSE)
+                val items = source.findFinished(kind, after = savedUntil[kind] ?: Instant.DISTANT_PAST)
+                savedUntil[kind] = Clock.System.now()
+                history.addAutomatic(kind.name, entry, MAX_WORK_PAUSE, items)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

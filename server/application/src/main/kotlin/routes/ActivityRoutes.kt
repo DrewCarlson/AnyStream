@@ -61,6 +61,7 @@ import anystream.models.RemoteId
 import anystream.models.RemoteIdExtras
 import anystream.models.UserId
 import anystream.models.api.ActiveActivityView
+import anystream.models.api.ActivityItemsResponse
 import anystream.models.api.ActivityKind
 import anystream.models.api.ActivityPauseRequest
 import anystream.models.api.FolderListView
@@ -110,6 +111,7 @@ import anystream.library.jobs.JobState as DaoJobState
  *
  * For everybody who manages the collection:
  * - `/now`                   what the server works on, with [Permission.ManageCollection] only for the libraries
+ * - `/tasks/{id}/items`      its files or titles that are running, waiting or finished
  * - `/tasks/{id}/cancel`     cancels a task
  * - `/tasks/{id}/retry`      tries a waiting task right away
  * - `/folders`               library → folders tree with rollups + active op
@@ -121,6 +123,7 @@ import anystream.library.jobs.JobState as DaoJobState
  *
  * With [Permission.ConfigureSystem]:
  * - `/history`               finished work
+ * - `/history/{id}/items`    the files or titles of it
  * - `/pause`                 pauses and resumes work that isn't urgent
  * - `/failures/{kind}`       files of which something couldn't be prepared
  * - `/failures/{kind}/retry` tries these files again
@@ -160,6 +163,10 @@ class ActivityRoutes(
                         call.respond(activityCenter.snapshot.value.visibleTo(permissions) ?: return@get call.respond(Forbidden))
                     }
                     route("/tasks/{taskId}") {
+                        get("/items") {
+                            val taskId = taskIdOrNull() ?: return@get
+                            call.respond(ActivityItemsResponse(activityCenter.findItems(taskId) ?: return@get call.respond(NotFound)))
+                        }
                         post("/cancel") { changeTask(activityCenter::cancel) }
                         post("/retry") { changeTask(activityCenter::retry) }
                     }
@@ -221,6 +228,10 @@ class ActivityRoutes(
                         val before = call.parameters["before"]?.let { it.toLongOrNull() ?: return@get call.respond(UnprocessableEntity) }
                         call.respond(activityHistory.find(before))
                     }
+                    get("/history/{id}/items") {
+                        val id = call.parameters["id"]?.toLongOrNull() ?: return@get call.respond(UnprocessableEntity)
+                        call.respond(ActivityItemsResponse(activityHistory.findItems(id)))
+                    }
                     put("/pause") {
                         val request = runCatching { call.receive<ActivityPauseRequest>() }.getOrNull()
                             ?: return@put call.respond(UnprocessableEntity)
@@ -248,10 +259,17 @@ class ActivityRoutes(
     }
 
     private suspend fun RoutingContext.changeTask(change: suspend (taskId: String) -> Boolean) {
+        val taskId = taskIdOrNull() ?: return
+        call.respond(if (change(taskId)) NoContent else NotFound)
+    }
+
+    /** Null when the user may not see the task, which was answered then. */
+    private suspend fun RoutingContext.taskIdOrNull(): String? {
         val taskId = call.parameters["taskId"].orEmpty()
         val permissions = call.principal<UserSession>()?.permissions.orEmpty()
-        if (!isLibraryTask(taskId) && !Permission.check(Permission.ConfigureSystem, permissions)) return call.respond(Forbidden)
-        call.respond(if (change(taskId)) NoContent else NotFound)
+        if (isLibraryTask(taskId) || Permission.check(Permission.ConfigureSystem, permissions)) return taskId
+        call.respond(Forbidden)
+        return null
     }
 
     private suspend fun RoutingContext.withFailureKind(block: suspend (ActivityKind) -> Unit) {

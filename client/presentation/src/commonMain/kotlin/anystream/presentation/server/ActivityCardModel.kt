@@ -36,6 +36,7 @@ import anystream.client.util.title
 import anystream.models.Permission
 import anystream.models.ProblemCode
 import anystream.models.api.ActivityHistoryEntry
+import anystream.models.api.ActivityItem
 import anystream.models.api.ActivitySnapshot
 import anystream.models.api.ActivityState
 import anystream.models.api.ActivityTask
@@ -118,19 +119,25 @@ data class ActivityCardModel(
     /** What was done last, like "Scanned Movies · 12 added". */
     val lastLabel: String? get() = last?.let { listOfNotNull(it.title, it.detail()).joinToString(" · ") }
 
-    /** Everything at once for screen readers, without numbers that change all the time. */
-    fun spokenText(formatTime: (Instant) -> String): String {
-        val shown = tasks.map { task ->
-            val status = if (task.state == ActivityState.RUNNING || task.state == null) "running" else task.statusText(formatTime)
-            listOfNotNull(task.title, status).joinToString()
-        }
-        val quiet = quietTitle.takeIf { isQuiet }
-        return (listOfNotNull(ActivityText.TITLE, attention) + shown + listOfNotNull(moreLabel, quiet)).joinToString(". ")
+    /** For screen readers, without numbers that change all the time. */
+    fun spokenText(
+        task: ActivityTask,
+        formatTime: (Instant) -> String,
+    ): String {
+        val status = if (task.state == ActivityState.RUNNING || task.state == null) "running" else task.statusText(formatTime)
+        return listOfNotNull(task.title, status).joinToString()
     }
+
+    /** Everything except the [tasks] at once for screen readers. */
+    val spokenText: String
+        get() = listOfNotNull(ActivityText.TITLE, attention, moreLabel, quietTitle.takeIf { isQuiet }).joinToString(". ")
 }
 
 /** Like "10 minutes ago". */
 fun ActivityHistoryEntry.finishedAgo(now: Instant): String = finishedAt.toTimeAgo(now)
+
+/** Null when it isn't finished. */
+fun ActivityItem.finishedAgo(now: Instant): String? = finishedAt?.toTimeAgo(now)
 
 /**
  * Null as long as the server doesn't tell what it does, which older ones never do.

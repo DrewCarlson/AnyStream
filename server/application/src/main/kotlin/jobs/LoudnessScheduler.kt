@@ -81,7 +81,7 @@ class LoudnessScheduler(
             launch { work.pauseState.drop(1).collect { queue.onObstacleChanged() } }
             queue.run(work.maxFiles) {
                 work.run {
-                    queue.processNext { track -> queue.reading(fileNameOf(track.filePath)) { process(track) } }
+                    queue.processNext { track -> queue.reading(fileNameOf(track.filePath), track.id) { process(track) } }
                 }
             }
         }
@@ -108,7 +108,7 @@ class LoudnessScheduler(
             dao.save(track.id, version, ANALYZER_VERSION, loudness)
             if (problem == null) {
                 failures.delete(ActivityKind.LOUDNESS, listOf(track.id))
-                queue.count(track.id, isSuccessful = true)
+                queue.count(track.id, isSuccessful = true, track.id)
             } else {
                 logger.warn("Can't find out how loud {} is: {}", track.filePath, problem.message)
                 saveFailure(track, version, problem)
@@ -128,7 +128,7 @@ class LoudnessScheduler(
         problem: Exception,
     ) {
         val isNew = failures.save(ActivityKind.LOUDNESS, track.id, version, problem.message)
-        if (isNew) queue.count(track.id, isSuccessful = false)
+        if (isNew) queue.count(track.id, isSuccessful = false, track.id)
     }
 
     /** Also when the file was replaced. */

@@ -22,6 +22,7 @@ import anystream.acquisition.importing.CopyActivity
 import anystream.db.AcquisitionDao
 import anystream.db.ActivityHistoryDao
 import anystream.db.TestLibrary
+import anystream.db.WorkTargetDao
 import anystream.db.bindForTest
 import anystream.db.bindPooledTestDatabase
 import anystream.db.createAcquisition
@@ -64,7 +65,7 @@ class AcquisitionSourceTest :
 
         val copies by bindForTest({ CopyActivity() })
 
-        fun createSource() = AcquisitionSource(states, dao, history, copies, Clock.System, scope)
+        fun createSource() = AcquisitionSource(states, dao, history, copies, WorkTargetDao(db), Clock.System, scope)
 
         suspend fun add(
             id: String,

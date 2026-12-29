@@ -134,9 +134,9 @@ private class Fixture(
         coEvery { countDueTitles(any()) } returns 0
         coEvery { hasNewFiles(any(), any()) } answers { this@Fixture.hasNewFiles }
     }
-    private val historyDao = mockk<ActivityHistoryDao> { coEvery { add(capture(entries), any()) } returns 1 }
+    private val historyDao = mockk<ActivityHistoryDao> { coEvery { add(capture(entries), any(), any()) } returns 1 }
     val source =
-        RunSource(jobDao, activityQueries, runQueries, mockk(), ActivityHistory(historyDao), scope.backgroundScope).apply {
+        RunSource(jobDao, activityQueries, runQueries, mockk(), ActivityHistory(historyDao), mockk(), scope.backgroundScope).apply {
             clock = object : Clock {
                 override fun now() = RUN_START + scope.currentTime.milliseconds
             }

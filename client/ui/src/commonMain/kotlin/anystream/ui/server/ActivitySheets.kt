@@ -19,34 +19,60 @@ package anystream.ui.server
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import anystream.client.util.name
+import anystream.client.util.place
+import anystream.client.util.problemText
 import anystream.client.util.title
 import anystream.models.api.ActivityFailure
+import anystream.models.api.ActivityItem
+import anystream.models.api.ActivityItemState
 import anystream.models.api.ActivityState
 import anystream.models.api.ActivityTask
+import anystream.presentation.server.ActivityEntryItems
 import anystream.presentation.server.ActivityFailures
+import anystream.presentation.server.ActivityItemGroup
+import anystream.presentation.server.ActivityItemsModel
 import anystream.presentation.server.AttentionGroup
 import anystream.presentation.server.PauseLength
 import anystream.presentation.server.canBePaused
+import anystream.presentation.server.finishedAgo
+import anystream.presentation.server.rememberNow
 import anystream.ui.components.BottomSheet
 import anystream.ui.components.MenuAction
 import anystream.ui.components.MenuRow
 import anystream.ui.components.SheetTitle
+import anystream.ui.components.icon
 import anystream.ui.settings.LoadingRows
 import anystream.ui.settings.RetryMessage
 import anystream.ui.settings.SettingsMessage
@@ -55,12 +81,16 @@ import anystream.ui.util.scrollsWithKeys
 import anystream.ui.util.takesFocus
 
 private const val SHOWN_FAILURES = 50
+private const val SHOWN_ITEMS = 10
+private const val MORE_ITEMS = 50
+private val ITEM_HEIGHT = 52.dp
 
 /** @param pauseAction null for those who can't pause anything. */
 @Composable
 internal fun TaskSheet(
     task: ActivityTask,
     status: String?,
+    items: ActivityItemsModel?,
     pauseAction: MenuAction?,
     onCancel: () -> Unit,
     onTryNow: () -> Unit,
@@ -83,7 +113,6 @@ internal fun TaskSheet(
         ) {
             SheetTitle(task.title, status)
             TaskProgress(task, Modifier.padding(horizontal = Space.l))
-            CurrentFiles(task.current)
         }
         actions.forEachIndexed { index, action ->
             key(action.label) {
@@ -98,33 +127,87 @@ internal fun TaskSheet(
                 )
             }
         }
+        if (items != null) Column { ActivityItemRows(items) }
     }
 }
 
-private class MostLines {
-    var count = 0
-}
-
-/** Keeps its height when there are fewer for a moment, or the actions below would jump. */
+/** What some finished work was about. */
 @Composable
-private fun CurrentFiles(files: List<String>) {
-    val lines = remember { MostLines() }
-    lines.count = maxOf(lines.count, files.size)
-    if (lines.count == 0) return
-    Column(
-        modifier = Modifier.padding(horizontal = Space.l).padding(top = Space.m),
-        verticalArrangement = Arrangement.spacedBy(Space.xs),
-    ) {
-        Text("Now", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-        repeat(lines.count) { index ->
-            Text(
-                text = files.getOrNull(index).orEmpty(),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+internal fun EntrySheet(model: ActivityEntryItems) {
+    BottomSheet(model.onDismiss) {
+        // Without failed files nothing else could have the focus.
+        val showFailures = model.onShowFailures
+        Column(Modifier.fillMaxWidth().takesFocus(showFailures == null).scrollsWithKeys()) { SheetTitle(model.title, model.details) }
+        if (showFailures != null) {
+            MenuRow(
+                label = "Show failed files",
+                icon = Icons.Rounded.ErrorOutline,
+                onClick = {
+                    model.onDismiss()
+                    showFailures()
+                },
+                modifier = Modifier.takesFocus(),
             )
         }
+        Column { ActivityItemRows(model.items) }
+    }
+}
+
+@Composable
+private fun ColumnScope.ActivityItemRows(model: ActivityItemsModel) {
+    val groups = model.groups
+    when {
+        groups == null && model.hasFailed -> RetryMessage("Couldn't load the details.", model.onRetry)
+        groups == null -> LoadingRows(count = 2)
+        groups.isEmpty() -> SettingsMessage(ActivityItemsModel.NONE, Modifier.padding(horizontal = Space.xs))
+        else -> groups.forEach { group -> key(group.title) { ItemGroup(group) } }
+    }
+    if (model.isShortened) SettingsMessage(ActivityItemsModel.SHORTENED, Modifier.padding(horizontal = Space.xs))
+}
+
+@Composable
+private fun ColumnScope.ItemGroup(group: ActivityItemGroup) {
+    var shown by rememberSaveable { mutableIntStateOf(SHOWN_ITEMS) }
+    Text(
+        text = group.title,
+        modifier = Modifier.padding(horizontal = Space.l).padding(top = Space.m, bottom = Space.xxs).semantics { heading() },
+        style = MaterialTheme.typography.titleMedium,
+    )
+    group.items.take(shown).forEach { ItemRow(it) }
+    // Otherwise everything below would jump between two of them.
+    repeat(group.rows - group.items.size) { Spacer(Modifier.height(ITEM_HEIGHT)) }
+    if (group.items.size > shown) MenuRow("Show more", icon = null, onClick = { shown += MORE_ITEMS })
+}
+
+@Composable
+private fun ItemRow(item: ActivityItem) {
+    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    val now = rememberNow()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .scrollsWithKeys()
+            .semantics(mergeDescendants = true) {}
+            .heightIn(min = ITEM_HEIGHT)
+            .padding(horizontal = Space.l, vertical = Space.xs),
+        horizontalArrangement = Arrangement.spacedBy(Space.m),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = item.mediaKind?.icon ?: Icons.AutoMirrored.Rounded.InsertDriveFile,
+            contentDescription = null,
+            modifier = Modifier.size(20.dp),
+            tint = secondary,
+        )
+        Column(Modifier.weight(1f)) {
+            Text(item.name, style = MaterialTheme.typography.bodyMedium)
+            val fileName = item.fileName.takeIf { item.state == ActivityItemState.FAILED }
+            listOfNotNull(item.place, fileName).joinToString(" · ").ifEmpty { null }?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = secondary)
+            }
+            item.problemText?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+        }
+        item.finishedAgo(now)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = secondary) }
     }
 }
 

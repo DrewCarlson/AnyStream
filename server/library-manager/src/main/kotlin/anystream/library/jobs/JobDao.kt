@@ -510,6 +510,17 @@ data class ActivityTouched(
     val files: Set<MediaLinkId>,
     /** The final results of those [runs] that ended with this, which can be deleted right afterwards. */
     val settledRuns: List<OperationSummaryRow> = emptyList(),
+    val endedJobs: List<EndedJob> = emptyList(),
+)
+
+/** @property problem also of one that is done, but couldn't solve everything. */
+data class EndedJob(
+    val runId: JobId,
+    val stage: Stage,
+    val targetKind: TargetKind,
+    val targetId: String,
+    val state: JobState,
+    val problem: JobProblem? = null,
 )
 
 /**

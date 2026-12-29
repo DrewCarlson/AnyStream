@@ -21,6 +21,7 @@ import anystream.db.ActivityHistoryDao
 import anystream.di.ServerScope
 import anystream.models.api.ActivityHistoryEntry
 import anystream.models.api.ActivityHistoryPage
+import anystream.models.api.ActivityItem
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -62,18 +63,25 @@ class ActivityHistory(
         )
     }
 
-    suspend fun add(entry: ActivityHistoryEntry) {
+    /** Those of an entry in the order in which they are shown. */
+    suspend fun findItems(id: Long): List<ActivityItem> = dao.findItems(id).inOrder()
+
+    suspend fun add(
+        entry: ActivityHistoryEntry,
+        items: List<ActivityItem> = emptyList(),
+    ) {
         lock.withLock {
-            dao.add(entry)
+            dao.add(entry, items = items)
             onChanged()
         }
     }
 
-    /** Adds the numbers of [entry] to those of the last one with the same [key], when it ended at most [maxPause] before. */
+    /** Adds the numbers and [items] of [entry] to those of the last one with the same [key], when it ended at most [maxPause] before. */
     internal suspend fun addAutomatic(
         key: String,
         entry: ActivityHistoryEntry,
         maxPause: Duration,
+        items: List<ActivityItem> = emptyList(),
     ) {
         lock.withLock {
             val last = automatic.remove(key)?.takeIf {
@@ -82,7 +90,7 @@ class ActivityHistory(
                     entry.finishedAt - it.startedAt <= MAX_BATCH_TIME
             }
             val all = last?.plus(entry) ?: entry
-            automatic[key] = all.copy(id = dao.add(all, replacedId = last?.id))
+            automatic[key] = all.copy(id = dao.add(all, replacedId = last?.id, items))
             onChanged()
         }
     }

@@ -18,7 +18,9 @@
 package anystream.models.api
 
 import anystream.models.LibraryId
+import anystream.models.MediaKind
 import anystream.models.MediaLinkId
+import anystream.models.ProblemCode
 import anystream.models.TolerantEnumSerializer
 import kotlinx.serialization.Serializable
 import kotlin.time.Instant
@@ -59,6 +61,8 @@ data class ActivityTask(
     val total: Int? = null,
     /** Files or titles that are processed right now, at most four. */
     val current: List<String> = emptyList(),
+    /** The same ones with what else is known about them. Empty from older servers. */
+    val currentItems: List<ActivityItem> = emptyList(),
     /** Can be null although it waits, when only newer versions know the reason. */
     @Serializable(with = ActivityWaitingReasonSerializer::class)
     val waiting: ActivityWaitingReason? = null,
@@ -74,6 +78,9 @@ data class ActivityTask(
     val shownProgress: Float? = null,
     val startedAt: Instant,
 ) {
+    /** Whether there are details of the single files or titles. */
+    val hasItems: Boolean get() = kind != null && kind != ActivityKind.SERVER_TASK
+
     val left: Int? get() = total?.let { (it - done).coerceAtLeast(0) }
 
     /** From 0 to 1. */
@@ -136,6 +143,43 @@ data class ActivityHistoryEntry(
     val failed: Int = 0,
     val startedAt: Instant,
     val finishedAt: Instant,
+    /** How many of its files or titles are still known, 0 for everything older servers did. */
+    val itemCount: Int = 0,
+    /** The only one of them, null when there are more. */
+    val item: ActivityItem? = null,
+)
+
+/** A file or title that some work is about. */
+@Serializable
+data class ActivityItem(
+    /** The name of the file when nothing else is known about it. */
+    val title: String,
+    /** Which part of the title it is, like an episode. */
+    val detail: String? = null,
+    /** Null when it is the [title], or not about a file. */
+    val fileName: String? = null,
+    @Serializable(with = MediaKindSerializer::class)
+    val mediaKind: MediaKind? = null,
+    /** All of them when the title is in several. */
+    val libraryName: String? = null,
+    /** Null when only newer versions know it. */
+    @Serializable(with = ActivityItemStateSerializer::class)
+    val state: ActivityItemState?,
+    @Serializable(with = ProblemCodeSerializer::class)
+    val problem: ProblemCode? = null,
+    /** What went wrong, for whoever looks for the reason. */
+    val message: String? = null,
+    /** When it was finished. */
+    val finishedAt: Instant? = null,
+)
+
+/** In the order in which they are shown. */
+enum class ActivityItemState { RUNNING, WAITING, FAILED, DONE }
+
+/** The items of a task or of an entry of the history, in the order of their state. Of the finished ones only the last. */
+@Serializable
+data class ActivityItemsResponse(
+    val items: List<ActivityItem> = emptyList(),
 )
 
 enum class ActivityResult { DONE, FAILED, CANCELLED }
@@ -160,6 +204,12 @@ data class ActivityFailure(
 )
 
 internal object ActivityKindSerializer : TolerantEnumSerializer<ActivityKind>(ActivityKind.entries)
+
+internal object ActivityItemStateSerializer : TolerantEnumSerializer<ActivityItemState>(ActivityItemState.entries)
+
+internal object MediaKindSerializer : TolerantEnumSerializer<MediaKind>(MediaKind.entries)
+
+internal object ProblemCodeSerializer : TolerantEnumSerializer<ProblemCode>(ProblemCode.entries)
 
 internal object ActivityStateSerializer : TolerantEnumSerializer<ActivityState>(ActivityState.entries)
 

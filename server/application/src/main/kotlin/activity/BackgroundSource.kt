@@ -17,6 +17,9 @@
  */
 package anystream.activity
 
+import anystream.db.BackgroundFailureDao
+import anystream.db.WorkTarget
+import anystream.db.WorkTargetDao
 import anystream.di.ServerScope
 import anystream.jobs.BackgroundState
 import anystream.jobs.BackgroundWork
@@ -25,6 +28,8 @@ import anystream.jobs.LoudnessScheduler
 import anystream.jobs.MarkerScheduler
 import anystream.jobs.PreparedVersionScheduler
 import anystream.jobs.PreviewScheduler
+import anystream.models.api.ActivityItem
+import anystream.models.api.ActivityItemState
 import anystream.models.api.ActivityKind
 import anystream.models.api.ActivityState
 import anystream.models.api.ActivityTask
@@ -51,6 +56,8 @@ class BackgroundSource(
     private val downloads: DownloadConversions,
     work: BackgroundWork,
     pause: BackgroundPause,
+    private val targets: WorkTargetDao,
+    private val failures: BackgroundFailureDao,
 ) : ActivitySource {
     private val states: Flow<List<Pair<ActivityKind, BackgroundState>>> =
         combine(listOf(previews.state, markers.state, loudness.state, preparedVersions.state, downloads.state)) { states ->
@@ -78,6 +85,36 @@ class BackgroundSource(
         states
             .map { states -> states.map { (kind, state) -> WorkTotals(kind, state.succeeded, state.failed) } }
             .distinctUntilChanged()
+
+    override suspend fun findItems(taskId: String): List<ActivityItem>? {
+        val kind = tasks.first().find { it.id == taskId }?.kind ?: return null
+        val state = states.first().first { (ofKind) -> ofKind == kind }.second
+        val startedAt = state.startedAt ?: return null
+        val infos = targets.describe(state.currentFiles.map { WorkTarget.File(it) })
+        val current = state.currentFiles.mapNotNull { infos[WorkTarget.File(it)]?.toItem(ActivityItemState.RUNNING) }
+        return current + findFinished(kind, after = startedAt).reversed()
+    }
+
+    /** The last files that were finished [after] then, the oldest first. */
+    suspend fun findFinished(
+        kind: ActivityKind,
+        after: Instant,
+    ): List<ActivityItem> {
+        val state = states.first().first { (ofKind) -> ofKind == kind }.second
+        // The same file can fail again and again.
+        val files = state.finished
+            .filter { it.finishedAt >= after }
+            .associateBy { it.id }
+            .values
+        if (files.isEmpty()) return emptyList()
+        val infos = targets.describe(files.map { WorkTarget.File(it.id) })
+        val messages = if (files.all { it.isSuccessful }) emptyMap() else failures.find(kind).associate { it.mediaLinkId to it.message }
+        return files.mapNotNull { file ->
+            val itemState = if (file.isSuccessful) ActivityItemState.DONE else ActivityItemState.FAILED
+            val message = messages[file.id].takeUnless { file.isSuccessful }
+            infos[WorkTarget.File(file.id)]?.toItem(itemState, message = message, finishedAt = file.finishedAt)
+        }
+    }
 
     /** Only what waits for space can be tried right away, everything else goes on by itself. */
     override suspend fun retry(taskId: String): Boolean {
@@ -126,5 +163,7 @@ internal fun mergeStates(
         startedAt = busy.mapNotNull { it.startedAt }.minOrNull(),
         succeeded = versions.succeeded + downloads.succeeded,
         failed = versions.failed + downloads.failed,
+        currentFiles = busy.flatMap { it.currentFiles },
+        finished = (versions.finished + downloads.finished).sortedBy { it.finishedAt },
     )
 }

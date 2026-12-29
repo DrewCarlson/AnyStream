@@ -138,7 +138,12 @@ class SqliteJobDao(
             scope.block().also {
                 // They can be deleted before anybody could read them.
                 val settledRuns = scope.runs.settledRuns.mapNotNull { run -> scope.runs.summary(run) }
-                touched = ActivityTouched(scope.touchedRuns + scope.runs.settledRuns, scope.touchedFiles.toSet(), settledRuns)
+                touched = ActivityTouched(
+                    runs = scope.touchedRuns + scope.runs.settledRuns,
+                    files = scope.touchedFiles.toSet(),
+                    settledRuns = settledRuns,
+                    endedJobs = scope.endedJobs.toList(),
+                )
             }
         }
         touched?.takeIf { it.runs.isNotEmpty() || it.files.isNotEmpty() }?.let {
@@ -166,6 +171,7 @@ class SqliteJobDao(
         val runs = LibraryRunStore(tx)
         val touchedRuns = mutableSetOf<JobId>()
         val touchedFiles = mutableSetOf<MediaLinkId>()
+        val endedJobs = mutableListOf<EndedJob>()
 
         suspend fun job(id: JobId): JobRow? =
             tx
@@ -368,7 +374,7 @@ class SqliteJobDao(
             val failedJob = job.copy(state = JobState.FAILED)
             failed(failedJob, problem, null, now)
             failDependents(failedJob, problem, now)
-            finish(failedJob, now)
+            finish(failedJob, now, problem)
         }
 
         /** Its other images are complete, so the whole title would only be loaded again after months. */
@@ -415,7 +421,7 @@ class SqliteJobDao(
                 val failedChild = child.copy(state = JobState.FAILED)
                 if (inherited != null) failed(failedChild, inherited, null, now)
                 failDependents(failedChild, inherited ?: problem, now)
-                finish(failedChild, now)
+                finish(failedChild, now, inherited ?: problem)
             }
         }
 
@@ -603,7 +609,9 @@ class SqliteJobDao(
         suspend fun finish(
             job: JobRow,
             now: Long,
+            problem: JobProblem? = null,
         ) {
+            endedJobs += EndedJob(job.runId, job.stage, job.targetKind, job.targetId, job.state, problem)
             if (job.targetKind == TargetKind.MEDIA_LINK) {
                 runs.finishFiles(job.runId, listOf(MediaLinkId(job.targetId)), cancelled = job.state == JobState.CANCELLED)
             }
@@ -854,7 +862,7 @@ class SqliteJobDao(
             setState(job, to, now, error = null)
             val finished = job.copy(state = to)
             if (to == JobState.DONE) succeeded(finished, result, now) else failDependents(finished, null, now)
-            finish(finished, now)
+            finish(finished, now, result.problem)
         }
     }
 
@@ -987,7 +995,7 @@ class SqliteJobDao(
                     val problem = JobProblem(ProblemCode.INTERNAL, "Processing was interrupted")
                     failed(failedJob, problem, null, now)
                     failDependents(failedJob, problem, now)
-                    finish(failedJob, now)
+                    finish(failedJob, now, problem)
                 }
             }
             stale.size
@@ -1142,6 +1150,10 @@ class SqliteJobDao(
         }) { it.substringAfterLast('/').substringAfterLast('\\') }
         load(TargetKind.METADATA, { ids ->
             db.select(METADATA.ID, METADATA.TITLE).from(METADATA).where(METADATA.ID.`in`(ids.map(::MetadataId)))
+        })
+        // The first time, a title is only known by its remote id.
+        load(TargetKind.METADATA, { ids ->
+            db.select(METADATA.REMOTE_ID, METADATA.TITLE).from(METADATA).where(METADATA.REMOTE_ID.`in`(ids))
         })
         load(TargetKind.DIRECTORY, { ids ->
             db.select(DIRECTORY.ID, DIRECTORY.FILE_PATH).from(DIRECTORY).where(DIRECTORY.ID.`in`(ids.map(::DirectoryId)))

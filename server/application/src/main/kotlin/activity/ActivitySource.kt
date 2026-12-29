@@ -17,6 +17,7 @@
  */
 package anystream.activity
 
+import anystream.models.api.ActivityItem
 import anystream.models.api.ActivityKind
 import anystream.models.api.ActivityTask
 import kotlinx.coroutines.flow.Flow
@@ -25,6 +26,9 @@ import kotlinx.coroutines.flow.Flow
 interface ActivitySource {
     /** What has to be done right now, also while it waits. Empty when nothing is left. [ActivityCenter] keeps it steady. */
     val tasks: Flow<List<ActivityTask>>
+
+    /** The files or titles of a task: all that it works on, and the last ones that are finished. Null when there is no such task. */
+    suspend fun findItems(taskId: String): List<ActivityItem>? = null
 
     /** Returns null when there is no such task, or it can't be cancelled. */
     suspend fun cancel(taskId: String): CancelResult? = null

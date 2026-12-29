@@ -25,6 +25,8 @@ import anystream.models.Permission
 import anystream.models.ProblemCode
 import anystream.models.api.ActivityFailure
 import anystream.models.api.ActivityHistoryPage
+import anystream.models.api.ActivityItemState
+import anystream.models.api.ActivityItemsResponse
 import anystream.models.api.ActivityKind
 import anystream.models.api.ActivityPauseRequest
 import anystream.models.api.ActivityResult
@@ -191,6 +193,15 @@ class ActivityIntegrationTest :
                 (scan.done > 0) shouldBe true
                 scan.added shouldBe 0
                 scan.result shouldBe ActivityResult.DONE
+                val file = client
+                    .get("/api/activity/history/${scan.id}/items") { withSession(admin) }
+                    .body<ActivityItemsResponse>()
+                    .items
+                    .single()
+                file shouldBe scan.item
+                file.run { Triple(title, mediaKind, libraryName) } shouldBe
+                    Triple("$UNMATCHED - S01E01 - Pilot.mkv", MediaKind.TV, library.name)
+                file.run { state to problem } shouldBe (ActivityItemState.FAILED to ProblemCode.NO_MATCH)
                 // The movie can't be read in this environment, and nothing is known about the show.
                 awaitValue("the files that need attention") {
                     client
@@ -211,11 +222,15 @@ class ActivityIntegrationTest :
                 client.get("/api/activity/active") { withSession(manager) }.status shouldBe HttpStatusCode.Forbidden
                 client.get("/api/activity/operations") { withSession(manager) }.status shouldBe HttpStatusCode.Forbidden
                 client.get("/api/activity/failures/PREVIEWS") { withSession(manager) }.status shouldBe HttpStatusCode.Forbidden
+                client.get("/api/activity/history/${scan.id}/items") { withSession(manager) }.status shouldBe HttpStatusCode.Forbidden
+                client.get("/api/activity/tasks/scan:gone/items") { withSession(manager) }.status shouldBe HttpStatusCode.NotFound
+                client.get("/api/activity/tasks/previews/items") { withSession(manager) }.status shouldBe HttpStatusCode.Forbidden
                 client.post("/api/activity/tasks/scan:gone/cancel") { withSession(manager) }.status shouldBe HttpStatusCode.NotFound
                 client.post("/api/activity/tasks/previews/cancel") { withSession(manager) }.status shouldBe HttpStatusCode.Forbidden
 
                 val viewer = signupInvited(admin, "viewer")
                 client.get("/api/activity/now") { withSession(viewer) }.status shouldBe HttpStatusCode.Forbidden
+                client.get("/api/activity/tasks/metadata/items") { withSession(viewer) }.status shouldBe HttpStatusCode.Forbidden
                 client.post("/api/activity/tasks/metadata/retry") { withSession(viewer) }.status shouldBe HttpStatusCode.Forbidden
             }
         }

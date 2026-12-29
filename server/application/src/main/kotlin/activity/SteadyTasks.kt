@@ -117,7 +117,10 @@ internal class SteadyTasks {
                 val isNew = (isStopping && newTask.canCancel) || (endedAt != null && time - endedAt >= SHORT_GAP)
                 if (isNew) isCancelled = false
             }
-            task = newTask.copy(current = newTask.current.take(MAX_CURRENT))
+            task = newTask.copy(
+                current = newTask.current.take(MAX_CURRENT),
+                currentItems = newTask.currentItems.take(MAX_CURRENT),
+            )
             if (task.state != ActivityState.WAITING) {
                 waitsSince = null
                 isLongWait = false
@@ -215,6 +218,7 @@ private fun ActivityTask.toDone() =
         state = ActivityState.DONE,
         done = total ?: done,
         current = emptyList(),
+        currentItems = emptyList(),
         secondsLeft = null,
         canCancel = false,
         shownProgress = null,

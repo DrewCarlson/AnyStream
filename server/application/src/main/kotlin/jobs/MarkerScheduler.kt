@@ -143,7 +143,7 @@ class MarkerScheduler(
         val pending = episodes.filter { it.fileVersion != null && it.comparedAs != it.titleId }
         if (pending.isEmpty() || !compareEpisodes(episodes, pending)) return
         // The others are counted already.
-        pending.filter { it.id !in scanned }.forEach { queue.count(it.titleId, isSuccessful = true) }
+        pending.filter { it.id !in scanned }.forEach { queue.count(it.titleId, isSuccessful = true, it.id) }
     }
 
     /** @return false when the user has turned it off meanwhile, the rest follows once it is on again. */
@@ -151,7 +151,7 @@ class MarkerScheduler(
         all { file ->
             work.runUnlessPaused {
                 if (!isEnabled()) return@runUnlessPaused false
-                queue.reading(fileNameOf(file.filePath)) {
+                queue.reading(fileNameOf(file.filePath), file.id) {
                     try {
                         process(file)
                     } catch (e: CancellationException) {
@@ -196,9 +196,9 @@ class MarkerScheduler(
     ) {
         if (problem == null) {
             failures.delete(ActivityKind.MARKERS, listOf(file.id))
-            queue.count(file.titleId, isSuccessful = true)
+            queue.count(file.titleId, isSuccessful = true, file.id)
         } else if (failures.save(ActivityKind.MARKERS, file.id, version, problem.message)) {
-            queue.count(file.titleId, isSuccessful = false)
+            queue.count(file.titleId, isSuccessful = false, file.id)
         }
     }
 

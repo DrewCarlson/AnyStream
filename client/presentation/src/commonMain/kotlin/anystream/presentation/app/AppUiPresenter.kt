@@ -787,6 +787,7 @@ class AppUiPresenter(
                 overviewPagePresenter.model(
                     OverviewPageProps(
                         page = route.page,
+                        taskId = route.taskId,
                         lastLoaded = lastLoaded,
                         onSettingClicked = { router.pushRoute(Routes.SettingsPage(it.page, PlaceRequest(it.id))) },
                         onForbidden = { router.closeDeleted(route, list = Routes.Settings) },
@@ -861,6 +862,7 @@ class AppUiPresenter(
                 OverviewProps(
                     lastLoaded = lastLoaded,
                     onPageClicked = { router.pushRoute(Routes.Overview(it)) },
+                    onTaskClicked = { router.pushRoute(Routes.Overview(OverviewPage.ACTIVITY, taskId = it)) },
                     onPlayingClicked = { router.pushRoute(Routes.PlayingDetails(it)) },
                 ),
             )

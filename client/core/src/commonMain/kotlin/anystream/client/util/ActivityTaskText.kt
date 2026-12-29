@@ -18,6 +18,8 @@
 package anystream.client.util
 
 import anystream.models.api.ActivityHistoryEntry
+import anystream.models.api.ActivityItem
+import anystream.models.api.ActivityItemState
 import anystream.models.api.ActivityKind
 import anystream.models.api.ActivityResult
 import anystream.models.api.ActivitySnapshot
@@ -106,6 +108,28 @@ fun ActivitySnapshot.mainTask(): ActivityTask? =
 
 fun attentionText(count: Int): String = if (count == 1) "1 file needs attention" else "${formatCount(count)} files need attention"
 
+/** Like "Northbound · S1 · E2 · Pilot". */
+val ActivityItem.name: String get() = listOfNotNull(title, detail).joinToString(" · ")
+
+/** What kind of media it is and in which library, like "TV · Anime". Only once when the library is called like its kind. */
+val ActivityItem.place: String? get() = listOfNotNull(mediaKind?.libraryName, libraryName).distinct().joinToString(" · ").ifEmpty { null }
+
+/** What is wrong with it, null when nothing is known about it. */
+val ActivityItem.problemText: String? get() = problem?.text()?.title ?: message
+
+val ActivityItemState.title: String
+    get() = when (this) {
+        ActivityItemState.RUNNING -> "Running"
+        ActivityItemState.WAITING -> "Waiting"
+        ActivityItemState.FAILED -> "Failed"
+        ActivityItemState.DONE -> "Finished"
+    }
+
+/** One of those that are processed right now, like "Dune · Movies". */
+val ActivityTask.currentText: String?
+    get() = currentItems.firstOrNull()?.let { listOfNotNull(it.name, it.place.takeIf { libraryName == null }).joinToString(" · ") }
+        ?: current.firstOrNull()
+
 val ActivityHistoryEntry.title: String
     get() {
         val isDone = result != ActivityResult.FAILED && result != ActivityResult.CANCELLED
@@ -128,12 +152,14 @@ val ActivityHistoryEntry.title: String
         }
     }
 
-/** Like "12 added · 1 removed", null when there is nothing to tell. */
+/** Like "12 added · 1 removed" or "Dune · Movies", null when there is nothing to tell. */
 fun ActivityHistoryEntry.detail(): String? {
     val changes = listOf(added to "added", updated to "updated", removed to "removed")
         .filter { it.first > 0 }
         .map { (count, verb) -> "${formatCount(count)} $verb" }
-    val amount = if (changes.isEmpty() && done > 0) listOf(countOf(done, kind)) else changes
+    // Of a single one the name says more than the number.
+    val only = item?.takeIf { done + failed <= 1 }?.let { listOfNotNull(it.name, it.place.takeIf { libraryName == null }) }.orEmpty()
+    val amount = only + if (only.isEmpty() && changes.isEmpty() && done > 0) listOf(countOf(done, kind)) else changes
     val failures = if (failed > 0 && (done > 0 || !isBackgroundKind(kind))) listOf("${formatCount(failed)} failed") else emptyList()
     return (amount + failures).joinToString(" · ").ifEmpty { null }
 }

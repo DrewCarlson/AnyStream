@@ -25,6 +25,7 @@ import anystream.models.LibraryId
 import anystream.models.RunCause
 import anystream.models.Stage
 import anystream.models.api.ActivityHistoryEntry
+import anystream.models.api.ActivityItem
 import anystream.models.api.ActivityKind
 import anystream.models.api.ActivityResult
 import anystream.models.api.ActivityState
@@ -59,6 +60,7 @@ internal data class RunState(
     val waits: Map<JobId, Instant> = emptyMap(),
     /** The names of files, folders and titles that are processed right now. */
     val current: Map<JobId, List<String>> = emptyMap(),
+    val currentItems: Map<JobId, List<ActivityItem>> = emptyMap(),
     /** Files without an active run that are tried again later. */
     val later: LaterAttempt? = null,
     /** How many titles are refreshed in the next minutes. */
@@ -161,8 +163,8 @@ internal class RunBatches {
     }
 
     private fun batchOf(run: OperationSummaryRow): Batch {
-        val isScan = run.kind != OperationKind.REFRESH_METADATA && run.kind != OperationKind.REFETCH_IMAGES
-        val id = if (isScan) scanTaskId(run.libraryId) else METADATA_TASK
+        val isScan = run.isScan
+        val id = run.taskId
         return batches.getOrPut(id) {
             Batch(
                 id = id,
@@ -202,6 +204,7 @@ internal class RunBatches {
             done = if (batch.isTotalKnown) processed else found,
             total = found.takeIf { batch.isTotalKnown },
             current = working.flatMap { state.current[it.rootJobId].orEmpty() }.distinct(),
+            currentItems = working.flatMap { state.currentItems[it.rootJobId].orEmpty() }.distinct(),
             canCancel = findCancellable(batch.id).isNotEmpty(),
             isRequested = working.any { it.cause == RunCause.USER },
             startedAt = batch.startedAt,
@@ -238,6 +241,7 @@ internal class RunBatches {
             done = batch?.takeIf { total != null }?.run { processed + open.values.sumOf { it.finishedTitles } } ?: 0,
             total = total,
             current = (working + artwork).flatMap { state.current[it.rootJobId].orEmpty() }.distinct(),
+            currentItems = (working + artwork).flatMap { state.currentItems[it.rootJobId].orEmpty() }.distinct(),
             waiting = ActivityWaitingReason.PROVIDER.takeIf { isWaiting },
             waitingUntil = waitingUntil.takeIf { isWaiting },
             canCancel = findCancellable(METADATA_TASK).isNotEmpty(),
@@ -356,6 +360,11 @@ private class Batch(
             finishedAt = finishedAt,
         )
 }
+
+internal val OperationSummaryRow.isScan: Boolean
+    get() = kind != OperationKind.REFRESH_METADATA && kind != OperationKind.REFETCH_IMAGES
+
+internal val OperationSummaryRow.taskId: String get() = if (isScan) scanTaskId(libraryId) else METADATA_TASK
 
 /** Its files are complete already. */
 private val OperationSummaryRow.isFetchingArtwork: Boolean

@@ -170,18 +170,23 @@ class PreparedVersionScheduler(
         updateState()
     }
 
-    private suspend fun updateState(result: Boolean? = null) =
-        meterLock.withLock {
-            val left = lastId?.let { dao.countQueued(it) } ?: 0
-            val obstacle = obstacle
-            meter.update(
-                left = left,
-                current = listOfNotNull(current?.takeIf { obstacle == null }?.fileName),
-                waiting = obstacle?.reason,
-                waitingUntil = obstacle?.until,
-                result = result,
-            )
-        }
+    private suspend fun updateState(
+        result: Boolean? = null,
+        file: MediaLinkId? = null,
+    ) = meterLock.withLock {
+        val left = lastId?.let { dao.countQueued(it) } ?: 0
+        val obstacle = obstacle
+        val shown = current?.takeIf { obstacle == null }
+        meter.update(
+            left = left,
+            current = listOfNotNull(shown?.fileName),
+            currentFiles = listOfNotNull(shown?.mediaLinkId),
+            waiting = obstacle?.reason,
+            waitingUntil = obstacle?.until,
+            result = result,
+            file = file,
+        )
+    }
 
     /** Null without a limit. */
     suspend fun fetchMaxBytes(): Long? =
@@ -242,7 +247,7 @@ class PreparedVersionScheduler(
             }
             started
         }
-        updateState(finished.result)
+        updateState(finished.result, finished.mediaLinkId)
     }
 
     private suspend fun prepare(version: QueuedVersion) {

@@ -26,6 +26,7 @@ import anystream.presentation.settings.things.ThingKind
 import anystream.routing.OverviewPage
 import app.softwork.routingcompose.Router
 import io.ktor.http.decodeURLPart
+import io.ktor.http.encodeURLParameter
 import io.ktor.http.encodeURLPathPart
 import kotlinx.browser.window
 import org.w3c.dom.events.Event
@@ -55,8 +56,13 @@ fun thingAddress(
     id: String,
 ): String = thingAddress(kind.page, kind, id)
 
+internal const val TASK_PARAMETER = "task"
+
 /** @param page null for the overview itself. */
 fun overviewAddress(page: OverviewPage? = null): String = settingsAddress("overview") + page?.let { "/${it.path}" }.orEmpty()
+
+/** The activity, with everything about a task. */
+fun taskAddress(id: String): String = "${overviewAddress(OverviewPage.ACTIVITY)}?$TASK_PARAMETER=${id.encodeURLParameter()}"
 
 /** @param query without the question mark. */
 fun filesAddress(query: String = ""): String = overviewAddress(OverviewPage.FILES) + if (query.isEmpty()) "" else "?$query"

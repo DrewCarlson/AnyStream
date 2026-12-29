@@ -280,6 +280,8 @@ sealed class Routes {
     @Serializable
     data class Overview(
         val page: OverviewPage,
+        /** Of the activity, the task that is shown at first. */
+        val taskId: String? = null,
     ) : Routes() {
         override val path: String = "settings/overview/${page.path}"
     }

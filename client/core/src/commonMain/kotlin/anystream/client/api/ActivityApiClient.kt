@@ -24,6 +24,8 @@ import anystream.models.MediaLinkId
 import anystream.models.ProblemCode
 import anystream.models.api.ActivityFailure
 import anystream.models.api.ActivityHistoryPage
+import anystream.models.api.ActivityItem
+import anystream.models.api.ActivityItemsResponse
 import anystream.models.api.ActivityKind
 import anystream.models.api.ActivityPauseRequest
 import anystream.models.api.ActivitySnapshot
@@ -60,6 +62,20 @@ class ActivityApiClient(
     /** Finished work, the newest first. */
     suspend fun history(before: Long? = null): ActivityHistoryPage =
         core.http.get("/api/activity/history") { if (before != null) parameter("before", before) }.bodyOrThrow()
+
+    /** The files or titles of a task, with the last finished ones. */
+    suspend fun taskItems(id: String): List<ActivityItem> =
+        core.http
+            .get("/api/activity/tasks/${id.encodeURLPathPart()}/items")
+            .bodyOrThrow<ActivityItemsResponse>()
+            .items
+
+    /** The files or titles of finished work. */
+    suspend fun historyItems(id: Long): List<ActivityItem> =
+        core.http
+            .get("/api/activity/history/$id/items")
+            .bodyOrThrow<ActivityItemsResponse>()
+            .items
 
     suspend fun cancelTask(id: String) = core.http.post("/api/activity/tasks/${id.encodeURLPathPart()}/cancel").orThrow()
 

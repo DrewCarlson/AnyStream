@@ -36,6 +36,8 @@ import dev.zacsweers.metro.SingleIn
 
 data class OverviewPageProps(
     val page: OverviewPage,
+    /** Of the activity, the task that is shown at first. */
+    val taskId: String? = null,
     val lastLoaded: LastLoaded = LastLoaded(),
     val onSettingClicked: (SettingLink) -> Unit = {},
     /** The user can't see the page any more, so it has to be left for the list of settings. */
@@ -72,6 +74,7 @@ class OverviewPagePresenter(
                     } else {
                         null
                     },
+                    firstTaskId = props.taskId,
                     onSettingClicked = props.onSettingClicked,
                 )
             }

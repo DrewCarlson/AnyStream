@@ -62,16 +62,17 @@ class ActivityCardModelTest :
                 summary.shouldBeNull()
                 moreLabel.shouldBeNull()
                 isQuiet shouldBe false
-                spokenText { "" } shouldBe "Activity. Scanning Movies, running"
+                spokenText(tasks.single()) { "" } shouldBe "Scanning Movies, running"
+                spokenText shouldBe "Activity"
             }
         }
 
         test("it tells when nothing is to do, is paused or needs attention") {
             card().run {
                 isQuiet shouldBe true
-                spokenText { "" } shouldBe "Activity. Up to date"
+                spokenText shouldBe "Activity. Up to date"
             }
-            ActivityCardModel(ActivitySnapshot(1, isPaused = true)).spokenText { "" } shouldBe "Activity. Background work is paused"
+            ActivityCardModel(ActivitySnapshot(1, isPaused = true)).spokenText shouldBe "Activity. Background work is paused"
             ActivityCardModel(ActivitySnapshot(1, attentionCount = 14)).run {
                 isQuiet shouldBe false
                 attention shouldBe "14 files need attention"
@@ -84,7 +85,7 @@ class ActivityCardModelTest :
                 isQuiet shouldBe true
                 quietTitle shouldBe "Nothing is running"
                 quietDetail.shouldBeNull()
-                spokenText { "" } shouldBe "Activity. Nothing is running"
+                spokenText shouldBe "Activity. Nothing is running"
             }
             ActivityCardModel(ActivitySnapshot(1, isPaused = true), needsAttention = true).quietTitle shouldBe "Background work is paused"
         }

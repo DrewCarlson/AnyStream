@@ -977,6 +977,10 @@
       "POST /api/activity/tasks/{taskId}/retry": {
         "summary": "Try a waiting task again right away"
       },
+      "GET /api/activity/tasks/{taskId}/items": {
+        "summary": "Files or titles of a task that are running, waiting or finished",
+        "response": "ActivityItemsResponse"
+      },
       "PUT /api/activity/pause": {
         "summary": "Pause or resume background work",
         "body": "ActivityPauseRequest"
@@ -987,6 +991,10 @@
           "before": "integer: Limit to entries before this ID"
         },
         "response": "ActivityHistoryPage"
+      },
+      "GET /api/activity/history/{id}/items": {
+        "summary": "Files or titles of finished work",
+        "response": "ActivityItemsResponse"
       },
       "GET /api/activity/failures/{kind}": {
         "summary": "Files for which previews, markers or the loudness couldn't be created",

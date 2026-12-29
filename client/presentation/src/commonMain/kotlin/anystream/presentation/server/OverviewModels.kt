@@ -50,7 +50,15 @@ data class ActivityModel(
     val titleFinder: TitleFinderModel? = null,
     /** What is shown in a sheet, or null. */
     val failures: ActivityFailures? = null,
+    /** Of the task that is shown in a sheet, see [onTaskShown]. */
+    val taskItems: ActivityItemsModel? = null,
+    /** What is shown in a sheet, or null. */
+    val entryItems: ActivityEntryItems? = null,
+    /** The task whose sheet is open at first. */
+    val firstTaskId: String? = null,
     val feedback: ServerFeedback = ServerFeedback(),
+    /** Null when none is shown any more. */
+    val onTaskShown: (id: String?) -> Unit = {},
     val onCancel: (ActivityTask) -> Unit = {},
     val onTryNow: (ActivityTask) -> Unit = {},
     val onSettingClicked: (SettingLink) -> Unit = {},
@@ -123,6 +131,18 @@ data class RecentActivity(
     val hasProblem: Boolean = false,
     /** Null when there are no files that could be tried again. */
     val onShowFailures: (() -> Unit)? = null,
+    /** Null when the server doesn't know what it was about. */
+    val onShowItems: (() -> Unit)? = null,
+)
+
+/** What some finished work was about. */
+data class ActivityEntryItems(
+    val title: String,
+    val details: String,
+    val items: ActivityItemsModel,
+    /** See [RecentActivity.onShowFailures]. */
+    val onShowFailures: (() -> Unit)? = null,
+    val onDismiss: () -> Unit = {},
 )
 
 /** Files of which something couldn't be prepared. */

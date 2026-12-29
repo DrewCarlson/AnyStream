@@ -106,7 +106,12 @@ internal fun OverviewScreen(
             if (hasAttention) AttentionCard(model.attention, model.onPageClicked)
             model.playing?.let { NowPlayingCards(it, PlayingText.TITLE, PlayingText.NOTHING, isFirst = hasCards && !hasAttention) }
             model.activity?.let {
-                ActivityCard(it, onClick = { model.onPageClicked(OverviewPage.ACTIVITY) }, isFirst = !hasCards && !hasAttention)
+                ActivityCard(
+                    model = it,
+                    onClick = { model.onPageClicked(OverviewPage.ACTIVITY) },
+                    onTaskClick = { task -> model.onTaskClicked(task.id) },
+                    isFirst = !hasCards && !hasAttention,
+                )
             }
             if (model.pages.isNotEmpty()) {
                 val isCompact = windowSize == WindowSize.COMPACT

@@ -81,14 +81,16 @@ class NowPlayingCardsTest :
             ScreenFixture {
                 val playing = PlayingModel(listOf(session, cover), onOpen = { opened += it })
                 val activity = ActivityCardModel(ActivitySnapshot(1, listOf(scan)))
-                OverviewScreen(OverviewModel(playing, activity, onPageClicked = { opened += it }), {})
+                OverviewScreen(OverviewModel(playing, activity, onPageClicked = { opened += it }, onTaskClicked = { opened += it }), {})
             }.use { screen ->
                 screen.names shouldContain "2 streams · 2 transcoding"
                 screen.focused shouldBe spokenShow
                 screen.press(Key.DirectionCenter)
-                screen.moveTo("Activity. Scanning Movies, running", Key.DirectionDown)
+                screen.moveTo("Scanning Movies, running", Key.DirectionDown)
                 screen.press(Key.DirectionCenter)
-                opened shouldBe listOf(session.id, OverviewPage.ACTIVITY)
+                screen.moveTo("Activity", Key.DirectionDown)
+                screen.press(Key.DirectionCenter)
+                opened shouldBe listOf(session.id, "scan", OverviewPage.ACTIVITY)
             }
         }
 

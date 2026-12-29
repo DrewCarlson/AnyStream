@@ -176,15 +176,18 @@ button.as-activity-task-main {
 
 .as-activity-actions { display: flex; gap: var(--as-space-8); margin-left: auto; padding: var(--as-space-8) var(--as-space-12) var(--as-space-8) 0; }
 
-.as-activity-files {
-  --as-file-height: 26px;
-  min-height: calc(var(--as-files) * var(--as-file-height));
-  margin: 0;
-  padding: 0 var(--as-space-12) var(--as-space-12) 44px;
-  box-sizing: content-box;
-  color: var(--as-color-text-secondary);
+.as-activity-items {
+  --as-item-height: 48px;
+  padding: var(--as-space-8) var(--as-space-12) var(--as-space-12) 44px;
   font-size: var(--as-text-detail);
-  li { height: var(--as-file-height); line-height: var(--as-file-height); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .as-text-warning { color: #ffb347; }
+  h4 { margin: var(--as-space-12) 0 var(--as-space-4); color: var(--as-color-text-secondary); font-size: var(--as-text-detail); font-weight: 600; }
+  h4:first-child { margin-top: 0; }
+  ul { min-height: calc(var(--as-rows, 0) * var(--as-item-height)); margin: 0; }
+  li { display: flex; align-items: center; gap: var(--as-space-12); min-height: var(--as-item-height); padding: var(--as-space-4) 0; }
+  li > .bi { flex-shrink: 0; width: 20px; color: var(--as-color-text-secondary); font-size: 16px; line-height: 1; text-align: center; }
+  p { margin: var(--as-space-8) 0 0; }
+  p:first-child { margin-top: 0; }
 }
 
 // ── Page in the settings ────────────────────────────────────────

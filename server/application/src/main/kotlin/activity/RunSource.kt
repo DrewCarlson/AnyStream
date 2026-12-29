@@ -18,14 +18,18 @@
 package anystream.activity
 
 import anystream.commands.JobId
+import anystream.db.MAX_ACTIVITY_ITEMS
+import anystream.db.WorkTargetDao
 import anystream.di.ServerScope
+import anystream.library.jobs.EndedJob
 import anystream.library.jobs.JobDao
-import anystream.library.jobs.JobRow
 import anystream.library.jobs.OperationSummaryRow
 import anystream.library.jobs.TargetKind
 import anystream.library.observability.ActivityQueries
 import anystream.library.problems.ProblemGroupActions
 import anystream.models.ProblemCode
+import anystream.models.api.ActivityItem
+import anystream.models.api.ActivityItemState
 import anystream.models.api.ActivityKind
 import anystream.models.api.ActivityResult
 import anystream.models.api.ActivityTask
@@ -48,11 +52,13 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import org.slf4j.LoggerFactory
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 /** Every changed file is a change of its run. */
 private val UPDATE_INTERVAL = 1.seconds
@@ -74,24 +80,34 @@ class RunSource(
     private val runQueries: RunQueries,
     private val problemGroupActions: ProblemGroupActions,
     private val history: ActivityHistory,
+    private val targets: WorkTargetDao,
     scope: CoroutineScope,
 ) : ActivitySource {
     private val logger = LoggerFactory.getLogger(this::class.java)
     private val batches = RunBatches()
+    private val items = ActivityItemLog()
     private val lock = Mutex()
 
     /** Runs that ended since the last update. They can be deleted before it. */
     private val settled = ConcurrentHashMap<JobId, OperationSummaryRow>()
-    private val wakeups = Channel<Unit>(Channel.CONFLATED)
-    private val current = MutableStateFlow(emptyList<ActivityTask>())
 
-    override val tasks: StateFlow<List<ActivityTask>> = current.asStateFlow()
+    /** Those that aren't part of [items] yet. */
+    private val endedJobs = ConcurrentLinkedQueue<EndedJob>()
+
+    /** Those of runs that weren't known the last time, because they had just started. */
+    private var earlierJobs = emptyList<EndedJob>()
+    private val wakeups = Channel<Unit>(Channel.CONFLATED)
+    private val mutableTasks = MutableStateFlow(emptyList<ActivityTask>())
+
+    override val tasks: StateFlow<List<ActivityTask>> = mutableTasks.asStateFlow()
 
     internal var clock: Clock = Clock.System
 
     init {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             jobDao.activityChanges.collect { change ->
+                // Before their runs, which are forgotten once they are known.
+                endedJobs += change.endedJobs
                 change.settledRuns.forEach { settled[it.rootJobId] = it }
                 wakeups.trySend(Unit)
             }
@@ -126,15 +142,18 @@ class RunSource(
             val gone = (batches.openRuns - activeIds - settledRuns.keys).mapNotNull { jobDao.operationSummary(it) }
             // Others are working on something, which is the case for almost all of them.
             val idle = active.filter { it.runningCount == 0 || it.rootJobId in batches.findWaiting() }.map { it.rootJobId }
+            collectItems(active + settledRuns.values + gone, now)
+            val current = findCurrent(isNeeded = active.isNotEmpty())
             val state = RunState(
                 active = active,
                 ended = settledRuns.values.filter { it.rootJobId !in activeIds } + gone,
                 waits = runQueries.findWaits(idle),
-                current = if (active.isEmpty()) emptyMap() else findCurrent(),
+                current = current.mapValues { (_, jobs) -> jobs.mapNotNull { it.label } },
+                currentItems = current.mapValues { (_, jobs) -> jobs.mapNotNull { it.item } },
                 later = runQueries.findLaterAttempt(now),
                 dueTitles = if (batches.isRefreshingBySchedule) runQueries.countDueTitles(now) else 0,
             )
-            current.value = batches.update(state, now)
+            mutableTasks.value = batches.update(state, now)
             // Not before, so that they are still there when something couldn't be read. Those that ended after the active
             // ones were read are used the next time.
             settled -= settledRuns.keys - activeIds
@@ -142,16 +161,67 @@ class RunSource(
             batches.checkAgainIn
         }
 
-    private suspend fun findCurrent(): Map<JobId, List<String>> {
-        val jobs = jobDao.runningJobs()
-        val labels = jobDao.targetLabels(jobs)
+    private class CurrentJob(
+        val label: String?,
+        val item: ActivityItem?,
+    )
+
+    private suspend fun findCurrent(isNeeded: Boolean): Map<JobId, List<CurrentJob>> {
         // The first job of a run for a whole library has only the name of the library, which is known already.
+        val jobs = if (isNeeded) jobDao.runningJobs().filter { it.targetKind != TargetKind.LIBRARY } else emptyList()
+        if (jobs.isEmpty()) return emptyMap()
+        val labels = jobDao.targetLabels(jobs)
+        val infos = targets.describe(jobs.mapNotNull { workTargetOf(it.targetKind, it.targetId) })
         return jobs
-            .filter { it.targetKind != TargetKind.LIBRARY }
-            .groupBy(JobRow::rootJobId) { labels[it.id] }
-            .mapNotNull { (runId, names) -> runId?.let { it to names.filterNotNull() } }
-            .toMap()
+            .groupBy { it.rootJobId ?: it.id }
+            .mapValues { (_, jobsOfRun) ->
+                jobsOfRun.map { job ->
+                    val item = infos[workTargetOf(job.targetKind, job.targetId)]?.toItem(ActivityItemState.RUNNING)
+                    CurrentJob(labels[job.id] ?: item?.title, item)
+                }
+            }
     }
+
+    /** Remembers what the [runs] have finished, while the names can still be found. */
+    private suspend fun collectItems(
+        runs: List<OperationSummaryRow>,
+        now: Instant,
+    ) {
+        val byId = runs.associateBy { it.rootJobId }
+        val new = generateSequence { endedJobs.poll() }.toList()
+        val (known, unknown) = (earlierJobs + new).partition { it.runId in byId }
+        earlierJobs = unknown - earlierJobs.toSet()
+        // More of a task aren't kept anyway.
+        val ended = known
+            .filter { it.isItem(byId.getValue(it.runId).isScan) }
+            .groupBy { byId.getValue(it.runId).taskId }
+            .mapValues { (_, jobs) -> jobs.takeLast(MAX_ACTIVITY_ITEMS) }
+        if (ended.isEmpty()) return
+        val infos = targets.describe(ended.values.flatten().mapNotNull { workTargetOf(it.targetKind, it.targetId) })
+        ended.forEach { (taskId, jobs) ->
+            for (job in jobs) {
+                val target = workTargetOf(job.targetKind, job.targetId) ?: continue
+                val problem = job.problem.takeIf { job.itemState != ActivityItemState.DONE }
+                val item = infos[target]?.toItem(job.itemState, problem?.code, problem?.message, finishedAt = now) ?: continue
+                items.add(taskId, target, job.stage, item)
+            }
+        }
+    }
+
+    override suspend fun findItems(taskId: String): List<ActivityItem>? =
+        lock.withLock {
+            val task = mutableTasks.value.find { it.id == taskId }
+            val finished = items.find(taskId)
+            if (task == null && finished.isEmpty()) return null
+            val waiting = if (taskId == METADATA_TASK) {
+                val waitingFor = runQueries.findWaitingTargets(batches.findWaiting(), clock.now())
+                val infos = targets.describe(waitingFor)
+                waitingFor.mapNotNull { infos[it]?.toItem(ActivityItemState.WAITING) }
+            } else {
+                emptyList()
+            }
+            (task?.currentItems.orEmpty() + waiting + finished).distinctBy { listOf(it.title, it.detail, it.fileName, it.libraryName) }
+        }
 
     private suspend fun save(batch: FinishedBatch) {
         val entry = batch.entry
@@ -159,12 +229,15 @@ class RunSource(
             val isWorthTelling = batch.isRequested ||
                 entry.result == ActivityResult.FAILED ||
                 (if (entry.kind == ActivityKind.SCAN) batch.hasChanges || hasNewFiles(batch) else entry.done > 0 || entry.failed > 0)
+            // Also when nobody has to know about them.
+            val itemsOfBatch = items.take(batch.taskId)
             if (!isWorthTelling) return
             if (batch.isRequested) {
-                history.add(entry)
+                history.add(entry, itemsOfBatch)
             } else {
                 // Some titles are outdated almost every minute.
-                history.addAutomatic(batch.taskId, entry, maxPause = if (entry.kind == ActivityKind.SCAN) MAX_SCAN_PAUSE else 1.days)
+                val maxPause = if (entry.kind == ActivityKind.SCAN) MAX_SCAN_PAUSE else 1.days
+                history.addAutomatic(batch.taskId, entry, maxPause, itemsOfBatch)
             }
         } catch (e: CancellationException) {
             throw e
@@ -182,13 +255,13 @@ class RunSource(
         runs.forEach { activityQueries.cancelOperation(it) }
         return lock.withLock {
             batches.markCancelled(runs)
-            current.update { shown -> shown.map { if (it.id == taskId) it.copy(canCancel = false) else it } }
+            mutableTasks.update { shown -> shown.map { if (it.id == taskId) it.copy(canCancel = false) else it } }
             if (batches.hasOtherWork(taskId)) CancelResult.PART else CancelResult.ALL
         }
     }
 
     override suspend fun retry(taskId: String): Boolean {
-        if (taskId != METADATA_TASK || current.value.none { it.id == taskId && it.canRetry }) return false
+        if (taskId != METADATA_TASK || mutableTasks.value.none { it.id == taskId && it.canRetry }) return false
         val runs = lock.withLock { batches.findWaiting() }
         if (runs.isNotEmpty()) runQueries.startNow(runs, clock.now())
         problemGroupActions.retryAll(ProblemCode.WAITING_FOR_DETAILS, libraryId = null, rootId = null, userId = null)

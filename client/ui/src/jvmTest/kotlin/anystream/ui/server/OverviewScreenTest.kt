@@ -25,7 +25,10 @@ import anystream.models.PlaybackSessionId
 import anystream.models.PreparedVersionState
 import anystream.models.UserId
 import anystream.models.UserPublic
+import anystream.models.api.ActivityKind
 import anystream.models.api.ActivitySnapshot
+import anystream.models.api.ActivityState
+import anystream.models.api.ActivityTask
 import anystream.models.api.HealthCheck
 import anystream.models.api.HealthStatus
 import anystream.presentation.prepared.PreparedVersionModel
@@ -57,6 +60,7 @@ import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.floats.shouldBeGreaterThan
 import io.kotest.matchers.floats.shouldBeGreaterThanOrEqual
 import io.kotest.matchers.shouldBe
+import kotlin.time.Instant
 
 /** Also what isn't the first text of a row. */
 private val ScreenFixture.texts: List<String>
@@ -115,6 +119,23 @@ class OverviewScreenTest :
                 screen.texts shouldContainAll listOf("Server overview", "Nothing is playing", "4.2 TB free")
                 // It isn't told twice, and not all is well.
                 screen.names.none { "Up to date" in it } shouldBe true
+            }
+        }
+
+        test("each task leads to its details, and the rest of the card to all activity") {
+            val opened = mutableListOf<Any>()
+            val start = Instant.fromEpochSeconds(0)
+            val scan = ActivityTask("scan", ActivityKind.SCAN, state = ActivityState.RUNNING, libraryName = "Movies", startedAt = start)
+            val previews = scan.copy(id = "previews", kind = ActivityKind.PREVIEWS)
+            val card = ActivityCardModel(ActivitySnapshot(1, listOf(scan, previews)), showsAttention = false)
+            val model = OverviewModel(activity = card, onPageClicked = { opened += it }, onTaskClicked = { opened += it })
+            ScreenFixture { OverviewScreen(model, {}) }.use { screen ->
+                screen.focused shouldBe "Scanning Movies, running"
+                screen.press(Key.DirectionDown)
+                screen.press(Key.DirectionCenter)
+                screen.press(Key.DirectionDown)
+                screen.press(Key.DirectionCenter)
+                opened shouldBe listOf("previews", OverviewPage.ACTIVITY)
             }
         }
 

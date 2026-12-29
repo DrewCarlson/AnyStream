@@ -42,9 +42,12 @@ import anystream.models.api.ActivityPauseRequest
 import anystream.models.api.ActivitySnapshot
 import anystream.models.api.ActivityState
 import anystream.routing.OverviewPage
+import anystream.screens.settings.TASK_PARAMETER
 import anystream.screens.settings.overview.OverviewPageFrame
 import io.ktor.client.call.NoTransformationFoundException
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.Url
+import kotlinx.browser.window
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.web.attributes.ButtonType
@@ -160,8 +163,9 @@ private fun ActivityOverview(
             Text("Everything is up to date")
         }
     }
-    if (running.isNotEmpty()) ActivityGroup("Running") { ActivityTaskList(running, "Running") }
-    if (waiting.isNotEmpty()) ActivityGroup("Waiting") { ActivityTaskList(waiting, "Waiting") }
+    val opened = remember { Url(window.location.href).parameters[TASK_PARAMETER] }
+    if (running.isNotEmpty()) ActivityGroup("Running") { ActivityTaskList(running, "Running", opened) }
+    if (waiting.isNotEmpty()) ActivityGroup("Waiting") { ActivityTaskList(waiting, "Waiting", opened) }
     if (snapshot.attentionCount > 0) ActivityProblems(snapshot)
     // The server only shows it to those who configure it.
     if (canConfigure) RecentActivity(snapshot.historyAt)

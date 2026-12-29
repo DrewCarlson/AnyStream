@@ -22,12 +22,16 @@ import anystream.acquisition.AcquisitionStates
 import anystream.acquisition.importing.CopyActivity
 import anystream.acquisition.tracking.isOnlyKept
 import anystream.db.AcquisitionDao
+import anystream.db.WorkTarget
+import anystream.db.WorkTargetDao
 import anystream.di.ServerScope
 import anystream.models.AcquisitionRow
 import anystream.models.AcquisitionState
 import anystream.models.AcquisitionWaitingReason
 import anystream.models.ContentAccess
 import anystream.models.api.ActivityHistoryEntry
+import anystream.models.api.ActivityItem
+import anystream.models.api.ActivityItemState
 import anystream.models.api.ActivityKind
 import anystream.models.api.ActivityResult
 import anystream.models.api.ActivityState
@@ -54,6 +58,7 @@ import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 private const val DOWNLOAD_TASK = "downloads"
 private const val IMPORT_TASK = "imports"
@@ -80,6 +85,7 @@ class AcquisitionSource(
     private val dao: AcquisitionDao,
     private val history: ActivityHistory,
     private val copies: CopyActivity,
+    private val targets: WorkTargetDao,
     private val clock: Clock,
     scope: CoroutineScope,
 ) : ActivitySource {
@@ -121,25 +127,60 @@ class AcquisitionSource(
             null
         }
 
-    private suspend fun findTasks(): List<ActivityTask> {
+    /** Those that are loading, and those that are imported. */
+    private suspend fun findActive(): Pair<List<AcquisitionRow>, List<AcquisitionRow>> {
         val rows = dao.findEntries(ContentAccess.All, LOADING + AcquisitionState.IMPORTING).map { it.acquisition }
         val (imports, downloads) = rows.partition { it.state == AcquisitionState.IMPORTING }
         // Nothing happens to it until somebody resumes it or it has sources again.
         val active = downloads.filter {
             it.clientState != ClientDownloadState.PAUSED && it.waitingReason != AcquisitionWaitingReason.CLIENT_PAUSED && !it.isOnlyKept
         }
+        return active to imports
+    }
+
+    override suspend fun findItems(taskId: String): List<ActivityItem>? {
+        if (taskId != DOWNLOAD_TASK && taskId != IMPORT_TASK) return null
+        val (downloads, imports) = findActive()
+        val rows = (if (taskId == IMPORT_TASK) imports else downloads).ifEmpty { return null }
+        return rows.sortedBy { it.createdAt }.toItems { if (it.isRunning) ActivityItemState.RUNNING else ActivityItemState.WAITING }
+    }
+
+    private val AcquisitionRow.isRunning: Boolean get() = waitingReason == null || copies.find(id) != null
+
+    private suspend fun List<AcquisitionRow>.toItems(
+        finishedAt: Instant? = null,
+        stateOf: (AcquisitionRow) -> ActivityItemState,
+    ): List<ActivityItem> {
+        val titles = targets.describe(mapNotNull { row -> row.metadataId?.let { WorkTarget.Title(it.value) } })
+        val libraries = targets.findLibraries()
+        return map { row ->
+            val info = row.metadataId?.let { titles[WorkTarget.Title(it.value)] }
+            val library = row.libraryId?.let { libraries[it] }
+            ActivityItem(
+                title = row.title ?: row.releaseTitle,
+                fileName = row.releaseTitle.takeIf { row.title != null },
+                mediaKind = info?.mediaKind ?: library?.second,
+                libraryName = library?.first ?: info?.libraryName,
+                state = stateOf(row),
+                finishedAt = finishedAt,
+            )
+        }
+    }
+
+    private suspend fun findTasks(): List<ActivityTask> {
+        val (active, imports) = findActive()
         return listOfNotNull(
             active.toTask(DOWNLOAD_TASK, ActivityKind.DOWNLOAD)?.copy(shownProgress = active.findProgress()),
             imports.toTask(IMPORT_TASK, ActivityKind.IMPORT)?.copy(shownProgress = imports.findCopyProgress()),
         )
     }
 
-    private fun List<AcquisitionRow>.toTask(
+    private suspend fun List<AcquisitionRow>.toTask(
         id: String,
         kind: ActivityKind,
     ): ActivityTask? {
         if (isEmpty()) return null
-        val running = filter { it.waitingReason == null || copies.find(it.id) != null }
+        val running = filter { it.isRunning }
         return ActivityTask(
             id = id,
             kind = kind,
@@ -150,6 +191,7 @@ class AcquisitionSource(
                 .map { it.title ?: it.releaseTitle }
                 .distinct()
                 .take(MAX_CURRENT),
+            currentItems = running.sortedBy { it.createdAt }.take(MAX_CURRENT).toItems { ActivityItemState.RUNNING },
             waiting = if (running.isEmpty()) firstNotNullOfOrNull { it.waitingReason?.toActivity() } else null,
             startedAt = minOf { it.createdAt },
         )
@@ -194,7 +236,8 @@ class AcquisitionSource(
             finishedAt = maxOf(clock.now(), startedAt),
         )
         try {
-            history.addAutomatic("${kind.name}-${entry.result}", entry, MAX_PAUSE)
+            val items = listOf(row).toItems(entry.finishedAt) { if (isDone) ActivityItemState.DONE else ActivityItemState.FAILED }
+            history.addAutomatic("${kind.name}-${entry.result}", entry, MAX_PAUSE, items)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

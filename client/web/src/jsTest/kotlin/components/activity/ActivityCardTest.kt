@@ -104,14 +104,18 @@ class ActivityCardTest {
 
     @Test
     fun theFirstTasksAreShownWithTheirProgress() =
-        check(ActivitySnapshot(1, (1..3).map { scan.copy(id = "$it", state = ActivityState.WAITING) } + scan)) {
+        check(
+            ActivitySnapshot(1, (1..3).map { scan.copy(id = "$it", state = ActivityState.WAITING) } + scan.copy(current = listOf("Dune"))),
+        ) {
             assertContains(text(), "1 running · 3 waiting")
             assertContains(text(), "384 of 1,284 files")
             assertContains(text(), "29%")
             assertContains(text(), "1 more waiting")
             assertEquals(1, root.all(".as-activity-bar").size)
+            assertContains(text(), "Dune")
             root.all("a").first { it.getAttribute("aria-label") == "Show all activity" }.click()
-            assertEquals(listOf(ACTIVITY_PAGE), router.opened)
+            root.all("a").first { "384 of" in it.textContent.orEmpty() }.click()
+            assertEquals(listOf(ACTIVITY_PAGE, "$ACTIVITY_PAGE?task=scan%3Amovies"), router.opened)
         }
 
     @Test

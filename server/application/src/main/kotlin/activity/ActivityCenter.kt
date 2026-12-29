@@ -20,6 +20,7 @@ package anystream.activity
 import anystream.di.ServerScope
 import anystream.library.jobs.JobDao
 import anystream.models.Permission
+import anystream.models.api.ActivityItem
 import anystream.models.api.ActivitySnapshot
 import anystream.models.api.ActivityTask
 import dev.zacsweers.metro.Inject
@@ -121,6 +122,9 @@ class ActivityCenter internal constructor(
 
     /** Returns false when there is no such task, or it doesn't wait for another attempt. */
     suspend fun retry(taskId: String): Boolean = sources.any { it.retry(taskId) }
+
+    /** Null when there is no such task, or it isn't about files or titles. */
+    suspend fun findItems(taskId: String): List<ActivityItem>? = sources.firstNotNullOfOrNull { it.findItems(taskId) }?.inOrder()
 
     private suspend fun collect(source: ActivitySource) =
         source.tasks

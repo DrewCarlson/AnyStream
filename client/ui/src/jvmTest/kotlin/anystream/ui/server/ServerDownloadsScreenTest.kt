@@ -67,7 +67,8 @@ class ServerDownloadsScreenTest :
                 control = DownloadControl.PAUSE,
                 onControl = { calls += "pause" },
             )
-            ScreenFixture(hasTabs = false) { ServerDownloadsScreen(ServerDownloadsScreenModel(listOf(own), listOf(other)), {}) }.use { screen ->
+            val model = ServerDownloadsScreenModel(listOf(own), listOf(other))
+            ScreenFixture(hasTabs = false) { ServerDownloadsScreen(model, {}) }.use { screen ->
                 screen.names shouldNotContain "Backup"
                 screen.click("Other downloads (1)")
                 screen.names shouldContain "Backup"
@@ -76,7 +77,8 @@ class ServerDownloadsScreenTest :
                 calls shouldBe listOf("pause")
             }
             // Nothing else is on the page that a remote could go to.
-            ScreenFixture(hasTabs = false) { ServerDownloadsScreen(ServerDownloadsScreenModel(emptyList(), listOf(other)), {}) }.use { screen ->
+            val foreign = ServerDownloadsScreenModel(emptyList(), listOf(other))
+            ScreenFixture(hasTabs = false) { ServerDownloadsScreen(foreign, {}) }.use { screen ->
                 screen.names shouldContain "Nothing is downloading"
                 screen.focused shouldBe "Other downloads (1)"
             }

@@ -17,6 +17,7 @@
  */
 package anystream.jobs
 
+import anystream.models.MediaLinkId
 import anystream.models.api.ActivityWaitingReason
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
@@ -114,7 +115,7 @@ internal class BackgroundQueue<T : Any>(
 
     private val meter = WorkMeter()
     private val stateLock = Any()
-    private var current = emptyList<String>()
+    private var current = emptyList<Pair<String, MediaLinkId?>>()
     private var obstacle: ActivityWaitingReason? = null
 
     /** When the remaining items are tried again after too many failures. */
@@ -219,21 +220,24 @@ internal class BackgroundQueue<T : Any>(
     /** Shows the name of a [file] while it is processed. */
     suspend fun <R> reading(
         file: String,
+        id: MediaLinkId? = null,
         block: suspend () -> R,
     ): R {
-        change { current = current + file }
+        val shown = file to id
+        change { current = current + shown }
         try {
             return block()
         } finally {
-            change { current = current - file }
+            change { current = current - shown }
         }
     }
 
-    /** Counts a file of the item [id], which is processed at the moment. */
+    /** Counts a [file] of the item [id], which is processed at the moment. */
     fun count(
         id: Any,
         isSuccessful: Boolean,
-    ) = change(isSuccessful) { active[id]?.run { counted = minOf(counted + 1, amount) } }
+        file: MediaLinkId? = null,
+    ) = change(isSuccessful, file) { active[id]?.run { counted = minOf(counted + 1, amount) } }
 
     private fun activate(item: T) {
         val id = idOf(item)
@@ -335,19 +339,22 @@ internal class BackgroundQueue<T : Any>(
     /** Tells others about the new state, in the order of the changes. */
     private fun change(
         result: Boolean? = null,
+        file: MediaLinkId? = null,
         block: () -> Unit = {},
     ) = synchronized(stateLock) {
         block()
         meter.update(
             left = active.values.sumOf { it.amount - it.counted } +
                 entries.values.sumOf { if (it.check == Check.PENDING) it.amount else 0 },
-            current = current,
+            current = current.map { (name) -> name },
+            currentFiles = current.mapNotNull { (_, id) -> id },
             waiting = obstacle ?: retryAt?.let { ActivityWaitingReason.SCHEDULE },
             waitingUntil = retryAt.takeIf { obstacle == null },
             isTotalKnown = isMeasured,
             // The files of an item can all be counted before it is finished.
             canFindMore = active.isNotEmpty() || entries.values.any { it.check == Check.UNKNOWN },
             result = result,
+            file = file,
         )
     }
 }

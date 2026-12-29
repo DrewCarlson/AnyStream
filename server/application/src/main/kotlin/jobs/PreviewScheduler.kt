@@ -153,7 +153,7 @@ class PreviewScheduler(
 
     private suspend fun processVideo(video: MediaLink) {
         try {
-            video.readVersion()?.let { version -> queue.reading(video.filename) { generate(video, version) } }
+            video.readVersion()?.let { version -> queue.reading(video.filename, video.id) { generate(video, version) } }
         } finally {
             synchronized(requests) { requests.remove(video.id) }
         }
@@ -212,7 +212,7 @@ class PreviewScheduler(
                 if (video.readVersion() == version) {
                     store.finish(video.id, version, isSuccessful = true)
                     failures.delete(ActivityKind.PREVIEWS, listOf(video.id))
-                    queue.count(video.id, isSuccessful = true)
+                    queue.count(video.id, isSuccessful = true, video.id)
                 }
             } catch (e: PreviewException) {
                 logger.warn("No pictures for seeking in {}: {}", video.filePath, e.message)
@@ -238,7 +238,7 @@ class PreviewScheduler(
         problem: Exception,
     ) {
         val isNew = failures.save(ActivityKind.PREVIEWS, video.id, version, problem.message)
-        if (isNew) queue.count(video.id, isSuccessful = false)
+        if (isNew) queue.count(video.id, isSuccessful = false, video.id)
     }
 
     private fun MediaLink.path(): Path = fs.getPath(checkNotNull(filePath))

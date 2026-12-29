@@ -202,22 +202,27 @@ class DownloadConversions(
         wakeUps.trySend(Unit)
     }
 
-    private suspend fun updateState(result: Boolean? = null) =
-        meterLock.withLock {
-            val running = current
-            // Also while it looks whether there is enough by now.
-            val isWaitingForSpace = lackingSpace.isNotEmpty() && (running == null || running.id in lackingSpace)
-            meter.update(
-                left = (lastId?.let { dao.findQueuedIds(it) }.orEmpty() + lackingSpace).size,
-                current = listOfNotNull(running?.takeIf { it.obstacle == null && !isWaitingForSpace }?.fileName),
-                waiting = when {
-                    isWaitingForSpace -> ActivityWaitingReason.DISK_FULL
-                    running?.obstacle != null -> ActivityWaitingReason.TRANSCODING
-                    else -> null
-                },
-                result = result,
-            )
-        }
+    private suspend fun updateState(
+        result: Boolean? = null,
+        file: MediaLinkId? = null,
+    ) = meterLock.withLock {
+        val running = current
+        // Also while it looks whether there is enough by now.
+        val isWaitingForSpace = lackingSpace.isNotEmpty() && (running == null || running.id in lackingSpace)
+        val shown = running?.takeIf { it.obstacle == null && !isWaitingForSpace }
+        meter.update(
+            left = (lastId?.let { dao.findQueuedIds(it) }.orEmpty() + lackingSpace).size,
+            current = listOfNotNull(shown?.fileName),
+            currentFiles = listOfNotNull(shown?.mediaLinkId),
+            waiting = when {
+                isWaitingForSpace -> ActivityWaitingReason.DISK_FULL
+                running?.obstacle != null -> ActivityWaitingReason.TRANSCODING
+                else -> null
+            },
+            result = result,
+            file = file,
+        )
+    }
 
     /** Deletes all files that wait for their device, which orders them again when it still wants them. */
     suspend fun deleteReady() {
@@ -295,7 +300,7 @@ class DownloadConversions(
             }
             started
         }
-        updateState(finished.result)
+        updateState(finished.result, finished.mediaLinkId)
     }
 
     private suspend fun prepare(

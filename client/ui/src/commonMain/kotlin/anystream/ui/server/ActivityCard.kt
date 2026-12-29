@@ -43,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -59,6 +60,7 @@ import anystream.presentation.server.ActivityIcon
 import anystream.presentation.server.ActivityMenuText
 import anystream.presentation.server.ActivityText
 import anystream.presentation.server.finishedAgo
+import anystream.presentation.server.rememberCurrentText
 import anystream.presentation.server.rememberNow
 import anystream.ui.settings.ICON_LINE
 import anystream.ui.settings.pages.settingRowHeight
@@ -77,26 +79,48 @@ private val CARD_ROW_HEIGHT = 60.dp
 /** Of a ring that turns, or doesn't for those who want less motion. */
 private const val UNKNOWN_PROGRESS = 0.3f
 
-/** What the server does, in short. All of it leads to the page with everything. */
+/** What the server does, in short. A task leads to its details, everything else to the page with all of it. */
 @Composable
 internal fun ActivityCard(
     model: ActivityCardModel,
     onClick: () -> Unit,
+    onTaskClick: (ActivityTask) -> Unit,
     modifier: Modifier = Modifier,
     isFirst: Boolean = false,
 ) {
     val clockTime = rememberClockTime()
-    val spokenText = model.spokenText(clockTime)
     CardSection(ActivityText.TITLE, model.summary, modifier) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .keepsFocus(isFirst)
-                .focusShape(Corners.medium)
-                .background(MaterialTheme.colorScheme.surfaceContainer)
-                .clickable(onClickLabel = "Show all activity", role = Role.Button, onClick = onClick),
-        ) { Column(Modifier.clearAndSetSemantics { contentDescription = spokenText }) { CardRows(model) } }
+        Column(Modifier.fillMaxWidth().clip(Corners.medium).background(MaterialTheme.colorScheme.surfaceContainer)) {
+            model.tasks.forEachIndexed { index, task ->
+                key(task.id) {
+                    CardPart(
+                        spokenText = model.spokenText(task, clockTime),
+                        clickLabel = "Show details",
+                        onClick = { onTaskClick(task) },
+                        isFirst = isFirst && index == 0,
+                    ) { TaskRow(task) }
+                }
+            }
+            CardPart(model.spokenText, "Show all activity", onClick, isFirst = isFirst && model.tasks.isEmpty()) { CardRows(model) }
+        }
     }
+}
+
+@Composable
+private fun CardPart(
+    spokenText: String,
+    clickLabel: String,
+    onClick: () -> Unit,
+    isFirst: Boolean,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .keepsFocus(isFirst)
+            .focusShape(Corners.medium)
+            .clickable(onClickLabel = clickLabel, role = Role.Button, onClick = onClick),
+    ) { Column(Modifier.clearAndSetSemantics { contentDescription = spokenText }, content = content) }
 }
 
 @Composable
@@ -111,8 +135,8 @@ private fun ColumnScope.CardRows(model: ActivityCardModel) {
             )
         }
     }
-    model.tasks.forEach { task -> key(task.id) { TaskRow(task) } }
-    model.moreLabel?.let { QuietText(it, Modifier.padding(start = Space.m + INDICATOR_SIZE + Space.m, bottom = Space.s)) }
+    val more = model.moreLabel ?: ActivityText.SHOW_ALL.takeIf { model.tasks.isNotEmpty() && model.attention == null && model.last == null }
+    more?.let { QuietText(it, Modifier.padding(start = Space.m + INDICATOR_SIZE + Space.m, top = Space.s, bottom = Space.s)) }
     if (model.isQuiet) {
         CardRow(
             title = model.quietTitle,
@@ -164,6 +188,7 @@ private fun TaskRow(task: ActivityTask) {
     CardRow(
         title = task.title,
         detail = task.statusText(clockTime),
+        current = rememberCurrentText(task),
         indicator = {
             when (task.state) {
                 ActivityState.WAITING -> StateIcon(ActivityIcon.WAITING)
@@ -182,6 +207,7 @@ private fun CardRow(
     title: String,
     detail: String?,
     indicator: @Composable () -> Unit,
+    current: String? = null,
     below: @Composable () -> Unit = {},
     end: @Composable () -> Unit = {},
 ) {
@@ -193,6 +219,7 @@ private fun CardRow(
         indicator()
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
+            if (current != null) QuietText(current, maxLines = 1)
             if (detail != null) QuietText(detail)
             below()
         }

@@ -137,6 +137,8 @@ internal fun activity(
     LaunchedEffect(content, canConfigure) { if (canConfigure) content.keepHistoryUpToDate() }
     val history by content.history.state.collectAsState()
     var failed by remember { mutableStateOf<ActivityHistoryEntry?>(null) }
+    var opened by remember { mutableStateOf<ActivityHistoryEntry?>(null) }
+    var shownTask by remember { mutableStateOf<String?>(null) }
     val now = Clock.System.now()
     val withFailedFiles = history.items.withFailedFiles()
 
@@ -161,14 +163,34 @@ internal fun activity(
         // Without the permission they are only left out.
         hasAttentionFailed = files.hasFailed && !files.isForbidden,
         recent = history.items.map { entry ->
-            entry.toRecentActivity(now).copy(onShowFailures = if (entry.id in withFailedFiles) ({ failed = entry }) else null)
+            entry.toRecentActivity(now).copy(
+                onShowFailures = if (entry.id in withFailedFiles) ({ failed = entry }) else null,
+                onShowItems = if (entry.itemCount > 0) ({ opened = entry }) else null,
+            )
         },
         hasMoreRecent = history.hasMore,
         hasRecentFailed = history.failed,
         canPause = canConfigure,
         titleFinder = files.titleFinder,
         failures = failed?.let { entry -> key(entry.id) { failures(client, entry, actions, onDismiss = { failed = null }) } },
+        taskItems = content.snapshot.value
+            ?.tasks
+            ?.find { it.id == shownTask && it.hasItems }
+            ?.let { task -> key(task.id) { activityItems(client, task) } },
+        entryItems = opened?.let { entry ->
+            key(entry.id) {
+                val shown = entry.toRecentActivity(now)
+                ActivityEntryItems(
+                    title = shown.title,
+                    details = shown.details,
+                    items = activityItems(client, entry),
+                    onShowFailures = if (entry.id in withFailedFiles) ({ failed = entry }) else null,
+                    onDismiss = { opened = null },
+                )
+            }
+        },
         feedback = actions.feedback,
+        onTaskShown = { shownTask = it },
         onCancel = { task -> change("Couldn't cancel this. Try again.") { client.activity.cancelTask(task.id) } },
         onTryNow = { task -> change("Couldn't try this now. Try again.") { client.activity.retryTask(task.id) } },
         onPause = { length ->

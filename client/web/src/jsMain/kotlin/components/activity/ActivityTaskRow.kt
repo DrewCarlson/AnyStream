@@ -18,10 +18,8 @@
 package anystream.components.activity
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -31,6 +29,7 @@ import anystream.client.util.title
 import anystream.models.api.ActivityKind
 import anystream.models.api.ActivityState
 import anystream.models.api.ActivityTask
+import anystream.presentation.server.activityItems
 import org.jetbrains.compose.web.attributes.ButtonType
 import org.jetbrains.compose.web.attributes.disabled
 import org.jetbrains.compose.web.attributes.type
@@ -59,21 +58,22 @@ internal val ActivityKind?.icon: String
 internal fun ActivityTaskList(
     tasks: List<ActivityTask>,
     label: String,
+    openedId: String? = null,
 ) {
     Ul({
         classes("list-unstyled", "as-activity-tasks")
         attr("aria-label", label)
-    }) { tasks.forEach { task -> key(task.id) { ActivityTaskRow(task) } } }
+    }) { tasks.forEach { task -> key(task.id) { ActivityTaskRow(task, isFirstOpen = task.id == openedId) } } }
 }
 
-/** Keeps its height when the numbers change. Shows the current files when it is pressed. */
+/** Keeps its height when the numbers change. Shows what it is about when it is pressed. */
 @Composable
-private fun ActivityTaskRow(task: ActivityTask) {
+private fun ActivityTaskRow(
+    task: ActivityTask,
+    isFirstOpen: Boolean,
+) {
     val statusId = remember { "activity-status-${Random.nextInt(Int.MAX_VALUE)}" }
-    var isOpen by remember { mutableStateOf(false) }
-    // Between two files there can be fewer or none, for which nothing should move.
-    var mostFiles by remember { mutableIntStateOf(task.current.size) }
-    LaunchedEffect(task.current.size) { mostFiles = maxOf(mostFiles, task.current.size) }
+    var isOpen by remember { mutableStateOf(isFirstOpen) }
 
     Li({
         classes("as-activity-task")
@@ -81,7 +81,7 @@ private fun ActivityTaskRow(task: ActivityTask) {
         if (task.state == ActivityState.DONE) classes("is-done")
     }) {
         Div({ classes("as-activity-task-row") }) {
-            if (mostFiles > 0) {
+            if (task.hasItems) {
                 Button({
                     classes("as-activity-task-main")
                     type(ButtonType.Button)
@@ -99,13 +99,7 @@ private fun ActivityTaskRow(task: ActivityTask) {
             }
             TaskActions(task)
         }
-        if (isOpen && mostFiles > 0) {
-            Ul({
-                classes("list-unstyled", "as-activity-files")
-                attr("aria-label", "Files in progress")
-                style { property("--as-files", "$mostFiles") }
-            }) { task.current.forEach { file -> Li { Text(file) } } }
-        }
+        if (isOpen && task.hasItems) ActivityItemList(activityItems(LocalAnyStreamClient.current, task))
     }
 }
 

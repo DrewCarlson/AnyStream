@@ -320,7 +320,15 @@ private fun SmallIcon(
 internal fun QuietText(
     text: String,
     modifier: Modifier = Modifier,
-) = Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    maxLines: Int = Int.MAX_VALUE,
+) = Text(
+    text = text,
+    modifier = modifier,
+    style = MaterialTheme.typography.bodySmall,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    maxLines = maxLines,
+    overflow = TextOverflow.Ellipsis,
+)
 
 @Composable
 internal fun PlayingAvatars(session: PlayingSession) {

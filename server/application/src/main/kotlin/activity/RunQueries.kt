@@ -19,6 +19,7 @@ package anystream.activity
 
 import anystream.commands.JobId
 import anystream.db.SettingsDao
+import anystream.db.WorkTarget
 import anystream.db.isPresent
 import anystream.db.tables.references.DIRECTORY
 import anystream.db.tables.references.JOB
@@ -28,6 +29,7 @@ import anystream.db.tables.references.METADATA
 import anystream.db.util.fetchCountAsync
 import anystream.di.ServerScope
 import anystream.library.jobs.JobState
+import anystream.library.jobs.TargetKind
 import anystream.models.LibraryId
 import anystream.models.MediaKind
 import anystream.models.MediaType
@@ -38,6 +40,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.reactive.awaitFirstOrNull
+import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
 import kotlin.time.Duration.Companion.hours
@@ -136,10 +139,44 @@ class RunQueries(
             .from(MEDIA_LINK_PROBLEM)
             .join(MEDIA_LINK)
             .on(MEDIA_LINK.ID.eq(MEDIA_LINK_PROBLEM.MEDIA_LINK_ID))
-            .where(
-                MEDIA_LINK_PROBLEM.CODE.eq(ProblemCode.WAITING_FOR_DETAILS.name),
-                MEDIA_LINK_PROBLEM.RETRY_AT.le((now + MAX_LATER).toEpochMilliseconds()),
-                // Its run continues with the file otherwise.
+            .where(isTriedLater(now))
+            .awaitFirstOrNull()
+            ?.let { (retryAt, firstAt) -> retryAt?.let { LaterAttempt(it.toInstant(), (firstAt ?: it).toInstant()) } }
+
+    /** What the [runs] wait for, and the files of [findLaterAttempt]. */
+    internal suspend fun findWaitingTargets(
+        runs: Collection<JobId>,
+        now: Instant,
+    ): List<WorkTarget> {
+        val ofRuns = runs.chunked(MAX_VALUES).flatMap { ids ->
+            db
+                .select(JOB.TARGET_KIND, JOB.TARGET_ID)
+                .from(JOB)
+                .where(JOB.ROOT_JOB_ID.`in`(ids.map { it.value.toInt() }), JOB.STATE.eq(JobState.PENDING.name), JOB.LAST_ERROR.isNotNull)
+                .limit(MAX_WAITING)
+                .fetchAsync()
+                .await()
+                .mapNotNull { (kind, id) -> workTargetOf(TargetKind.valueOf(kind!!), id!!) }
+        }
+        val later = db
+            .selectDistinct(MEDIA_LINK_PROBLEM.MEDIA_LINK_ID)
+            .from(MEDIA_LINK_PROBLEM)
+            .join(MEDIA_LINK)
+            .on(MEDIA_LINK.ID.eq(MEDIA_LINK_PROBLEM.MEDIA_LINK_ID))
+            .where(isTriedLater(now))
+            .limit(MAX_WAITING)
+            .fetchAsync()
+            .await()
+            .map { WorkTarget.File(it.value1()!!) }
+        return (ofRuns + later).distinct().take(MAX_WAITING)
+    }
+
+    private fun isTriedLater(now: Instant): Condition =
+        MEDIA_LINK_PROBLEM.CODE
+            .eq(ProblemCode.WAITING_FOR_DETAILS.name)
+            .and(MEDIA_LINK_PROBLEM.RETRY_AT.le((now + MAX_LATER).toEpochMilliseconds()))
+            // Its run continues with the file otherwise.
+            .and(
                 DSL.notExists(
                     DSL
                         .selectOne()
@@ -149,9 +186,7 @@ class RunQueries(
                             JOB.STATE.`in`(JobState.PENDING.name, JobState.RUNNING.name),
                         ),
                 ),
-                isPresent(),
-            ).awaitFirstOrNull()
-            ?.let { (retryAt, firstAt) -> retryAt?.let { LaterAttempt(it.toInstant(), (firstAt ?: it).toInstant()) } }
+            ).and(isPresent())
 
     /** How many titles [anystream.metadata.core.RefreshScheduler] refreshes in the next minutes. */
     suspend fun countDueTitles(now: Instant): Int {
@@ -198,5 +233,6 @@ class RunQueries(
         /** SQLite limits the number of values in a statement. */
         const val MAX_VALUES = 500
         const val MAX_JOBS = 1000
+        const val MAX_WAITING = 50
     }
 }

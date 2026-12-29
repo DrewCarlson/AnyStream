@@ -36,6 +36,7 @@ import anystream.client.util.withFailedFiles
 import anystream.components.ErrorBar
 import anystream.components.LinkedText
 import anystream.components.LocalToaster
+import anystream.components.activity.ActivityItemList
 import anystream.components.activity.BiIcon
 import anystream.components.activity.rememberActivityRequests
 import anystream.components.activity.toFinishedTime
@@ -43,6 +44,7 @@ import anystream.components.media.count
 import anystream.models.api.ActivityHistoryEntry
 import anystream.models.api.ActivityKind
 import anystream.models.api.ActivityResult
+import anystream.presentation.server.activityItems
 import anystream.screens.settings.fileAddress
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.web.attributes.ButtonType
@@ -107,6 +109,8 @@ private fun RecentRow(
     failedKind: ActivityKind?,
 ) {
     var isOpen by remember { mutableStateOf(false) }
+    val hasDetails = entry.itemCount > 0
+    var showsDetails by remember { mutableStateOf(false) }
     val hasProblem = entry.failed > 0 || entry.result == ActivityResult.FAILED
     Li {
         Div({ classes("as-activity-item") }) {
@@ -119,6 +123,15 @@ private fun RecentRow(
                 Div { Text(entry.title) }
                 entry.detail()?.let { Div({ classes("as-activity-item-detail") }) { Text(it) } }
             }
+            if (hasDetails) {
+                Button({
+                    classes("as-btn-ghost", "flex-shrink-0")
+                    type(ButtonType.Button)
+                    attr("aria-label", "Details: ${entry.title}")
+                    attr("aria-expanded", showsDetails.toString())
+                    onClick { showsDetails = !showsDetails }
+                }) { Text("Details") }
+            }
             if (failedKind != null) {
                 Button({
                     classes("as-btn-secondary", "flex-shrink-0")
@@ -130,6 +143,7 @@ private fun RecentRow(
             }
             Span({ classes("as-activity-item-detail", "text-nowrap") }) { Text(entry.finishedAt.toFinishedTime()) }
         }
+        if (showsDetails) ActivityItemList(activityItems(LocalAnyStreamClient.current, entry))
         if (isOpen && failedKind != null) FailedFiles(failedKind) { isOpen = false }
     }
 }

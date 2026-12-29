@@ -21,15 +21,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
+import anystream.models.MediaKind
+import anystream.models.api.ActivityItem
+import anystream.models.api.ActivityItemState
 import anystream.models.api.ActivityKind
 import anystream.models.api.ActivitySnapshot
 import anystream.models.api.ActivityState
 import anystream.models.api.ActivityTask
 import anystream.models.api.ActivityWaitingReason
+import anystream.presentation.server.ActivityEntryItems
+import anystream.presentation.server.ActivityItemGroup
+import anystream.presentation.server.ActivityItemsModel
 import anystream.presentation.server.ActivityModel
 import anystream.presentation.server.AttentionAction
 import anystream.presentation.server.AttentionGroup
 import anystream.presentation.server.PauseLength
+import anystream.presentation.server.RecentActivity
 import anystream.ui.ScreenFixture
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContain
@@ -64,6 +71,9 @@ class ActivityPageTest :
                 ActivityModel(
                     snapshot = ActivitySnapshot(1, listOf(scan, previews, metadata), attentionCount = 31),
                     canPause = true,
+                    taskItems = ActivityItemsModel(
+                        listOf(ActivityItemGroup("Running", listOf(ActivityItem("Two.mkv", state = ActivityItemState.RUNNING)))),
+                    ),
                     onCancel = { done += "cancel ${it.id}" },
                     onTryNow = { done += "try ${it.id}" },
                     onPause = { done += "pause $it" },
@@ -99,6 +109,43 @@ class ActivityPageTest :
                 screen.advance(800.milliseconds)
                 screen.names shouldContain "Refreshing metadata"
                 screen.names shouldNotContain "Try now"
+            }
+        }
+
+        test("finished work shows its titles, and a task can be opened from elsewhere") {
+            val shown = mutableListOf<String?>()
+            val item = ActivityItem("Dune", mediaKind = MediaKind.MOVIE, libraryName = "4K", state = ActivityItemState.DONE)
+            val items = ActivityItemsModel(listOf(ActivityItemGroup("Finished", listOf(item))))
+            var model by mutableStateOf(
+                ActivityModel(ActivitySnapshot(1, listOf(metadata)), firstTaskId = metadata.id, onTaskShown = {
+                    shown +=
+                        it
+                }),
+            )
+            model = model.copy(
+                recent = listOf(
+                    RecentActivity(1, "Refreshed metadata", "2 titles", onShowItems = {
+                        model =
+                            model.copy(
+                                entryItems = ActivityEntryItems("Refreshed metadata", "2 titles", items, onShowFailures = {
+                                    shown +=
+                                        "failures"
+                                }),
+                            )
+                    }),
+                ),
+            )
+            ScreenFixture(isTelevision = false, hasTabs = false) { OverviewPageScreen(model, {}, {}) }.use { screen ->
+                screen.names shouldContain "Try now"
+                shown shouldBe listOf(metadata.id)
+                screen.click("Try now")
+                screen.advance(800.milliseconds)
+                shown.last() shouldBe null
+                screen.click("Details: Refreshed metadata")
+                screen.advance(800.milliseconds)
+                screen.names.any { "Dune" in it } shouldBe true
+                screen.click("Show failed files")
+                shown.last() shouldBe "failures"
             }
         }
 
