@@ -18,12 +18,12 @@
 package anystream.db
 
 import anystream.db.tables.references.USER_MUSIC_PREFERENCES
+import anystream.db.util.awaitFirstOrNull
 import anystream.models.LoudnessMode
 import anystream.models.MusicPreferences
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import kotlin.time.Duration.Companion.seconds
 
 class MusicPreferencesDaoTest :

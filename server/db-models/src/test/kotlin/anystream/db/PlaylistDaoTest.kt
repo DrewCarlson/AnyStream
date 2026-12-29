@@ -20,6 +20,7 @@ package anystream.db
 import anystream.db.tables.references.USER
 import anystream.db.tables.references.USER_LIST
 import anystream.db.tables.references.USER_LIST_ITEM
+import anystream.db.util.awaitFirstOrNull
 import anystream.models.ContentAccess
 import anystream.models.MetadataId
 import anystream.models.UserId
@@ -31,7 +32,6 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 
 class PlaylistDaoTest :
     FunSpec({

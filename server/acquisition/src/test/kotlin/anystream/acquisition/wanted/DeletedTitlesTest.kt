@@ -24,12 +24,12 @@ import anystream.db.bindFileSystem
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.db.tables.references.MEDIA_LINK
+import anystream.db.util.awaitFirstOrNull
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 
 class DeletedTitlesTest :
     FunSpec({

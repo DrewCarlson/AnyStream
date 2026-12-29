@@ -22,6 +22,7 @@ import anystream.db.tables.references.MARKER_SCAN
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.MEDIA_LINK_EPISODE
 import anystream.db.tables.references.METADATA
+import anystream.db.util.awaitFirstOrNull
 import anystream.di.ServerScope
 import anystream.models.Descriptor
 import anystream.models.LifecycleState
@@ -33,10 +34,8 @@ import anystream.models.MetadataId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
 import org.jooq.impl.DSL.`when`
-import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.time.Duration.Companion.milliseconds
 
 /** A film or an episode, and what is known about its markers. */

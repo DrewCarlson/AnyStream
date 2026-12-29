@@ -28,6 +28,7 @@ import anystream.db.tables.records.MetadataRecord
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.METADATA_FIELD_SOURCE
 import anystream.db.toStoredNames
+import anystream.db.transactionCoroutine
 import anystream.di.ServerScope
 import anystream.models.MediaKind
 import anystream.models.Metadata
@@ -82,24 +83,22 @@ class MetadataEditor(
             text?.let { field.clean(it) ?: return EditResult.Invalid(field) }
         }
         return writer.titleLocks.withLock(db.findLockId(title)) {
-            withContext(Dispatchers.IO) {
-                db.transactionResult { configuration ->
-                    val tx = DSL.using(configuration)
-                    val row = tx.fetchOne(METADATA, METADATA.ID.eq(title.id)) ?: return@transactionResult EditResult.NotFound
-                    val locks = tx.findLocks(title.id)
-                    val own = tx.findOwnFields(row)
-                    val names = row.title to row.originalTitle
-                    val changed = values.mapNotNull { (field, value) ->
-                        tx.change(row, own, field, value, locks[field])?.let { field to it.value }
-                    }
-                    tx.storeBookFields(row, changed.toMap())
-                    tx.storeMusicFields(row, changed.toMap())
-                    // Books and music are looked up by these.
-                    val isRenamed = MediaField.ISBN in values || names != row.title to row.originalTitle
-                    if (row.mediaKind in LOOKED_UP_KINDS && isRenamed) row.nextRefreshAt = null
-                    row.update()
-                    EditResult.Changed
+            db.transactionCoroutine { configuration ->
+                val tx = DSL.using(configuration)
+                val row = tx.fetchOne(METADATA, METADATA.ID.eq(title.id)) ?: return@transactionCoroutine EditResult.NotFound
+                val locks = tx.findLocks(title.id)
+                val own = tx.findOwnFields(row)
+                val names = row.title to row.originalTitle
+                val changed = values.mapNotNull { (field, value) ->
+                    tx.change(row, own, field, value, locks[field])?.let { field to it.value }
                 }
+                tx.storeBookFields(row, changed.toMap())
+                tx.storeMusicFields(row, changed.toMap())
+                // Books and music are looked up by these.
+                val isRenamed = MediaField.ISBN in values || names != row.title to row.originalTitle
+                if (row.mediaKind in LOOKED_UP_KINDS && isRenamed) row.nextRefreshAt = null
+                row.update()
+                EditResult.Changed
             }
         }
     }

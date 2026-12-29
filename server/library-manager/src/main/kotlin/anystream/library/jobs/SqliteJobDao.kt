@@ -36,8 +36,13 @@ import anystream.db.tables.references.MEDIA_LINK_CHANGE
 import anystream.db.tables.references.MEDIA_LINK_EPISODE
 import anystream.db.tables.references.MEDIA_LINK_PROBLEM
 import anystream.db.tables.references.METADATA
+import anystream.db.transactionCoroutine
+import anystream.db.util.awaitFirst
+import anystream.db.util.awaitFirstOrNull
 import anystream.db.util.awaitFirstOrNullInto
 import anystream.db.util.awaitInto
+import anystream.db.util.awaitRows
+import anystream.db.util.awaitSingle
 import anystream.db.util.fetchCountAsync
 import anystream.db.util.intoType
 import anystream.di.ServerScope
@@ -67,9 +72,6 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.reactive.awaitFirst
-import kotlinx.coroutines.reactive.awaitFirstOrNull
-import kotlinx.coroutines.reactive.awaitSingle
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.yield
@@ -83,7 +85,6 @@ import org.jooq.impl.DSL.inline
 import org.jooq.impl.DSL.max
 import org.jooq.impl.DSL.select
 import org.jooq.impl.SQLDataType
-import org.jooq.kotlin.coroutines.transactionCoroutine
 
 /**
  * SQLite-backed [JobDao]. See [JobDao] for the contract.
@@ -114,7 +115,6 @@ class SqliteJobDao(
     constructor(db: DSLContext) : this(db, anystream.db.LibraryDao(db), anystream.db.MediaLinkDao(db))
 
     private val runReader = LibraryRunStore(db)
-    private val settings = SettingsDao(db)
     private val compaction = Mutex()
 
     private val changes = MutableSharedFlow<ActivityTouched>(
@@ -560,9 +560,7 @@ class SqliteJobDao(
                 .set(JOB_SEQUENCE.NEXT_ID, JOB_SEQUENCE.NEXT_ID.plus(rows.size))
                 .where(JOB_SEQUENCE.ID.eq(1))
                 .returningResult(JOB_SEQUENCE.NEXT_ID.minus(rows.size))
-                .fetchAsync()
-                .await()
-                .single()
+                .awaitRows { it.single() }
                 .value1()!!
             val runId = root ?: JobId(firstId.toLong())
             val records = rows.mapIndexed { index, row ->
@@ -701,9 +699,7 @@ class SqliteJobDao(
                 .set(JOB_SEQUENCE.NEXT_ID, JOB_SEQUENCE.NEXT_ID.plus(1))
                 .where(JOB_SEQUENCE.ID.eq(1))
                 .returningResult(JOB_SEQUENCE.NEXT_ID.minus(1))
-                .fetchAsync()
-                .await()
-                .single()
+                .awaitRows { it.single() }
                 .value1()!!
             val cancelled = row.rootJobId?.let { runs.isCancelRequested(it) } == true
             val state = if (cancelled) JobState.CANCELLED else JobState.PENDING
@@ -890,7 +886,7 @@ class SqliteJobDao(
             } else if (!terminal && job.attemptCount < minOf(job.maxAttempts, maxAttempts)) {
                 // attemptCount is 1-based (incremented at claim). First retry
                 // uses schedule[0], so index by (attemptCount - 1).
-                val next = retryAt ?: (now + computeBackoffMs((job.attemptCount - 1).coerceAtLeast(0)))
+                val next = retryAt ?: (now + tx.computeBackoffMs((job.attemptCount - 1).coerceAtLeast(0)))
                 retry(job, reported, error, next, job.attemptCount, now)
             } else {
                 end(job, error, reported, now)
@@ -1341,8 +1337,10 @@ class SqliteJobDao(
             .toMap()
     }
 
-    override suspend fun findProblem(id: Long): ItemProblemRow? =
-        db
+    override suspend fun findProblem(id: Long): ItemProblemRow? = db.findProblem(id)
+
+    private suspend fun DSLContext.findProblem(id: Long): ItemProblemRow? =
+        this
             .selectFrom(MEDIA_LINK_PROBLEM)
             .where(MEDIA_LINK_PROBLEM.ID.eq(id.toInt()))
             .awaitFirstOrNull()
@@ -1374,7 +1372,7 @@ class SqliteJobDao(
         now: Long,
     ): Boolean =
         transaction {
-            val problem = findProblem(id)?.takeUnless { it.code.blocking } ?: return@transaction false
+            val problem = tx.findProblem(id)?.takeUnless { it.code.blocking } ?: return@transaction false
             tx
                 .deleteFrom(MEDIA_LINK_PROBLEM)
                 .where(MEDIA_LINK_PROBLEM.ID.eq(id.toInt()))
@@ -1509,8 +1507,8 @@ class SqliteJobDao(
         return "$dirPath/${record.value2()!!.value}"
     }
 
-    private suspend fun computeBackoffMs(attempt: Int): Long {
-        val delays = settings.get(ServerSettings.RetryDelays)
+    private suspend fun DSLContext.computeBackoffMs(attempt: Int): Long {
+        val delays = SettingsDao(this).get(ServerSettings.RetryDelays)
         return delays[attempt.coerceIn(0, delays.lastIndex)].inWholeMilliseconds
     }
 

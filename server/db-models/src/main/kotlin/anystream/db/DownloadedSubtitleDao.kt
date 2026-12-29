@@ -20,6 +20,7 @@ package anystream.db
 import anystream.db.tables.references.DOWNLOADED_SUBTITLE
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.SUBTITLE_SEARCH
+import anystream.db.util.awaitFirstOrNull
 import anystream.db.util.awaitInto
 import anystream.di.ServerScope
 import anystream.models.Descriptor
@@ -31,7 +32,6 @@ import anystream.models.api.DownloadedSubtitle
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
 import kotlin.time.Clock
 import kotlin.time.Instant

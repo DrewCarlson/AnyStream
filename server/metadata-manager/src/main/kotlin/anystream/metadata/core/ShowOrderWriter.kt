@@ -22,6 +22,7 @@ import anystream.db.FILE_PROVIDER
 import anystream.db.saveAppliedOrder
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.SHOW_ORDER
+import anystream.db.transactionCoroutine
 import anystream.metadata.core.api.ProviderId
 import anystream.metadata.core.api.ProviderRecord
 import anystream.models.MediaKind
@@ -30,8 +31,6 @@ import anystream.models.MetadataId
 import anystream.models.RemoteId
 import anystream.models.api.DEFAULT_EPISODE_ORDER
 import anystream.util.ObjectId
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import org.jooq.DSLContext
 import kotlin.time.Instant
 
@@ -76,10 +75,7 @@ internal class ShowOrderWriter(
         showId: MetadataId,
         providerId: ProviderId,
         now: Instant,
-    ): ArrangedShow =
-        withContext(Dispatchers.IO) {
-            db.transactionResult { configuration -> configuration.dsl().arrange(record, showId, providerId, now) }
-        }
+    ): ArrangedShow = db.transactionCoroutine { configuration -> configuration.dsl().arrange(record, showId, providerId, now) }
 
     private fun DSLContext.arrange(
         record: ProviderRecord.TvShow,

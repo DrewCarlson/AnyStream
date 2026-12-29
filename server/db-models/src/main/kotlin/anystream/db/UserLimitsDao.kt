@@ -20,6 +20,7 @@ package anystream.db
 import anystream.db.tables.records.UserLimitsRecord
 import anystream.db.tables.references.USER
 import anystream.db.tables.references.USER_LIMITS
+import anystream.db.util.awaitFirstOrNull
 import anystream.db.util.fetchCountAsync
 import anystream.di.ServerScope
 import anystream.models.UserId
@@ -27,9 +28,7 @@ import anystream.models.UserStreamLimits
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
-import org.jooq.kotlin.coroutines.transactionCoroutine
 
 /** How much users can stream, see [UserStreamLimits]. */
 @SingleIn(ServerScope::class)

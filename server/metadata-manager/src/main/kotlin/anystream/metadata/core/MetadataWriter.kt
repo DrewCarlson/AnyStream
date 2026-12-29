@@ -24,6 +24,7 @@ import anystream.db.findMinimumAge
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.METADATA_FIELD_SOURCE
 import anystream.db.tables.references.SHOW_ORDER
+import anystream.db.util.awaitFirstOrNull
 import anystream.di.ServerScope
 import anystream.metadata.core.api.ProviderId
 import anystream.metadata.core.api.ProviderImageSource
@@ -435,8 +436,7 @@ class MetadataWriter(
                 .update(METADATA)
                 .set(METADATA.REMOTE_ID, remoteId.canonical)
                 .where(METADATA.ID.eq(id))
-                .executeAsync()
-                .await()
+                .awaitFirstOrNull()
         }
         // The show has its other episodes behind the last season of an order, where the number of a file means nothing.
         val needsTitle = findAppliedOrder(showId) != null
@@ -632,8 +632,7 @@ class MetadataWriter(
             .set(METADATA.PROVIDER_ID, providerId.value)
             .set(METADATA.LAST_REFRESHED_AT, epochSeconds(now))
             .set(METADATA.NEXT_REFRESH_AT, nextRefreshAt)
-            .executeAsync()
-            .await()
+            .awaitFirstOrNull()
     }
 
     private suspend fun updateRow(
@@ -688,8 +687,7 @@ class MetadataWriter(
                     }
                 },
             ).where(METADATA.ID.eq(id))
-            .executeAsync()
-            .await()
+            .awaitFirstOrNull()
         db.updateProviderValues(
             id,
             locked,
@@ -748,8 +746,7 @@ class MetadataWriter(
                 .set(METADATA_FIELD_SOURCE.PROVIDER_ID, providerId.value)
                 .set(METADATA_FIELD_SOURCE.REVISION, revision)
                 .set(METADATA_FIELD_SOURCE.UPDATED_AT, ts)
-                .executeAsync()
-                .await()
+                .awaitFirstOrNull()
         }
     }
 

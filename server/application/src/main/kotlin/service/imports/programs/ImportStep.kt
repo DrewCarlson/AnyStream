@@ -27,6 +27,7 @@ import anystream.db.tables.references.IMPORT_SOURCE
 import anystream.db.tables.references.MEDIA_LINK_RELEASE
 import anystream.db.tables.references.WANTED_ITEM
 import anystream.db.tables.references.WANTED_VERSION
+import anystream.db.util.awaitFirstOrNull
 import anystream.models.ImportRecordKind
 import anystream.models.ImportSourceId
 import anystream.models.MediaLink
@@ -37,7 +38,6 @@ import anystream.models.ReleaseOrigin
 import anystream.models.SuggestReason
 import anystream.models.WantedFileState
 import anystream.models.WantedVersionRow
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.impl.DSL.noCondition

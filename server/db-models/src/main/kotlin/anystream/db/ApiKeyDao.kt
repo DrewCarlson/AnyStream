@@ -20,6 +20,7 @@ package anystream.db
 import anystream.db.tables.records.ApiKeyRecord
 import anystream.db.tables.references.API_KEY
 import anystream.db.tables.references.USER
+import anystream.db.util.awaitFirstOrNull
 import anystream.db.util.awaitFirstOrNullInto
 import anystream.db.util.awaitInto
 import anystream.di.ServerScope
@@ -27,7 +28,6 @@ import anystream.models.ApiKey
 import anystream.models.UserId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
 import kotlin.time.Instant
 

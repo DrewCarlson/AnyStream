@@ -23,6 +23,7 @@ import anystream.db.tables.references.RELEASE_FEED
 import anystream.db.tables.references.TAG
 import anystream.db.tables.references.TITLE_SEARCH_INFO
 import anystream.db.tables.references.WANTED_VERSION
+import anystream.db.util.awaitFirstOrNull
 import anystream.db.util.awaitInto
 import anystream.di.ServerScope
 import anystream.models.MetadataId
@@ -30,7 +31,6 @@ import anystream.models.ReleaseFeedRow
 import anystream.models.TagType
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
 
 private const val KNOWN_ID_COUNT = 500

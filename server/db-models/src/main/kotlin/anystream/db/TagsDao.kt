@@ -27,6 +27,7 @@ import anystream.db.tables.references.METADATA_CREDIT
 import anystream.db.tables.references.METADATA_GENRE
 import anystream.db.tables.references.TAG
 import anystream.db.util.*
+import anystream.db.util.awaitFirstOrNull
 import anystream.di.ServerScope
 import anystream.models.CastCredit
 import anystream.models.ContentAccess
@@ -44,7 +45,6 @@ import anystream.util.ObjectId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
 import org.jooq.impl.DSL.coalesce
 

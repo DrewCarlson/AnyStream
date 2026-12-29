@@ -26,6 +26,7 @@ import anystream.db.tables.references.JOB
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.MEDIA_LINK_PROBLEM
 import anystream.db.tables.references.METADATA
+import anystream.db.util.awaitFirstOrNull
 import anystream.db.util.fetchCountAsync
 import anystream.di.ServerScope
 import anystream.library.jobs.JobState
@@ -39,7 +40,6 @@ import anystream.settings.ServerSettings
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.impl.DSL

@@ -19,9 +19,9 @@ package anystream.db
 
 import anystream.db.tables.references.CALENDAR_FEED
 import anystream.db.tables.references.USER
+import anystream.db.util.awaitFirstOrNull
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 
 class CalendarFeedDaoTest :
     FunSpec({

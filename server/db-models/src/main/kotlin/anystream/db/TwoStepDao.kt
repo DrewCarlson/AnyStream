@@ -19,15 +19,14 @@ package anystream.db
 
 import anystream.db.tables.references.USER_RECOVERY_CODE
 import anystream.db.tables.references.USER_TWO_STEP
+import anystream.db.util.awaitFirstOrNull
 import anystream.db.util.fetchCountAsync
 import anystream.di.ServerScope
 import anystream.models.UserId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
-import org.jooq.kotlin.coroutines.transactionCoroutine
 
 /** The secrets and recovery codes of users who enter a code after their password. */
 @SingleIn(ServerScope::class)

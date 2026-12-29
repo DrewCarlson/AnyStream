@@ -19,6 +19,7 @@ package anystream.db
 
 import anystream.db.tables.references.USER
 import anystream.db.tables.references.USER_LIST_SHARE
+import anystream.db.util.awaitFirstOrNull
 import anystream.models.AuthSource
 import anystream.models.ContentAccess
 import anystream.models.MetadataId
@@ -32,7 +33,6 @@ import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 
 class PlaylistShareDaoTest :
     FunSpec({

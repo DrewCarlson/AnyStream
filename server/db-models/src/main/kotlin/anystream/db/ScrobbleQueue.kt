@@ -23,13 +23,13 @@ import anystream.db.tables.references.SCROBBLE
 import anystream.db.tables.references.SCROBBLE_ACCOUNT
 import anystream.db.tables.references.SHOW_ORDER
 import anystream.db.tables.references.WATCHED_MEDIA
+import anystream.db.util.awaitFirstOrNull
 import anystream.models.MediaLinkId
 import anystream.models.MediaType
 import anystream.models.MetadataId
 import anystream.models.UserId
 import anystream.models.api.ScrobbleService
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.SerialName

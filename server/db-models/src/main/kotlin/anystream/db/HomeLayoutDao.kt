@@ -18,6 +18,7 @@
 package anystream.db
 
 import anystream.db.tables.references.USER_HOME_LAYOUT
+import anystream.db.util.awaitFirstOrNull
 import anystream.di.ServerScope
 import anystream.models.UserId
 import anystream.models.api.HomeRow
@@ -25,12 +26,10 @@ import anystream.models.api.HomeRowType
 import anystream.models.api.PinnedRowId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import org.jooq.DSLContext
-import org.jooq.kotlin.coroutines.transactionCoroutine
 import org.slf4j.LoggerFactory
 
 /** Titles aren't stored, as they can change with every version. */

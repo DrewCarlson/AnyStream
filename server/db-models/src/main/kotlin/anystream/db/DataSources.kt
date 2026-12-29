@@ -17,10 +17,24 @@
  */
 package anystream.db
 
+import anystream.db.converter.JooqConverterProvider
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.asExecutor
+import org.jooq.DSLContext
+import org.jooq.ExecuteListener
+import org.jooq.ExecutorProvider
+import org.jooq.SQLDialect
+import org.jooq.impl.DSL
+import org.jooq.impl.DefaultConfiguration
 import org.sqlite.SQLiteConfig
 import org.sqlite.SQLiteDataSource
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import javax.sql.DataSource
 
 /**
@@ -46,6 +60,40 @@ fun createDataSource(databaseUrl: String): DataSource {
             minimumIdle = 1
         },
     )
+}
+
+/**
+ * Queries and transactions have threads of their own, so that they go on whatever else the server does.
+ *
+ * @param queries leaves a connection for the current transaction.
+ */
+fun createDatabase(
+    dataSource: DataSource,
+    vararg listeners: ExecuteListener,
+    queries: CoroutineDispatcher = databaseThreads("database-query", MAX_CONNECTIONS - 1),
+    transactions: CoroutineDispatcher = databaseThreads("database-transaction", 1),
+): DSLContext {
+    val executor = queries.asExecutor()
+    val configuration = DefaultConfiguration().apply {
+        setDataSource(dataSource)
+        setSQLDialect(SQLDialect.SQLITE)
+        set(JooqConverterProvider())
+        set(ExecutorProvider { executor })
+        setExecuteListener(*listeners)
+        data(WRITE_QUEUE, WriteQueue(transactions))
+    }
+    return DSL.using(configuration)
+}
+
+/** They end after a while without work. */
+private fun databaseThreads(
+    name: String,
+    count: Int,
+): CoroutineDispatcher {
+    val number = AtomicInteger()
+    return ThreadPoolExecutor(count, count, 10, TimeUnit.SECONDS, LinkedBlockingQueue()) { work ->
+        Thread(work, "$name-${number.incrementAndGet()}").apply { isDaemon = true }
+    }.apply { allowCoreThreadTimeOut(true) }.asCoroutineDispatcher()
 }
 
 private const val BUSY_TIMEOUT_MS = 30_000

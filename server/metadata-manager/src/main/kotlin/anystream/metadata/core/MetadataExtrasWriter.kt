@@ -31,6 +31,7 @@ import anystream.db.tables.references.METADATA_GENRE
 import anystream.db.tables.references.METADATA_RATING
 import anystream.db.tables.references.METADATA_RECOMMENDATION
 import anystream.db.tables.references.TAG
+import anystream.db.transactionCoroutine
 import anystream.metadata.core.api.ProviderAlias
 import anystream.metadata.core.api.ProviderCollection
 import anystream.metadata.core.api.ProviderRating
@@ -47,10 +48,8 @@ import anystream.models.TitleReleaseDateRow
 import anystream.models.TitleSearchInfoRow
 import anystream.models.api.MediaField
 import anystream.util.ObjectId
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -187,9 +186,7 @@ internal class MetadataExtrasWriter(
 
     private suspend fun transaction(block: (DSLContext) -> Unit) =
         mutex.withLock {
-            withContext(Dispatchers.IO) {
-                db.transaction { configuration -> block(DSL.using(configuration)) }
-            }
+            db.transactionCoroutine { configuration -> block(DSL.using(configuration)) }
         }
 
     private fun DSLContext.replaceGenres(

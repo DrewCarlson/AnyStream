@@ -20,6 +20,7 @@ package anystream.metadata.core
 import anystream.db.tables.records.MetadataCreditRecord
 import anystream.db.tables.references.METADATA_CREDIT
 import anystream.db.tables.references.TAG
+import anystream.db.transactionCoroutine
 import anystream.metadata.core.api.ProviderCredit
 import anystream.metadata.core.api.ProviderCreditType
 import anystream.models.CreditJob
@@ -28,10 +29,8 @@ import anystream.models.MetadataId
 import anystream.models.TagId
 import anystream.models.TagType
 import anystream.util.ObjectId
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
 
@@ -43,49 +42,47 @@ internal class MetadataCreditsWriter(
         metadataId: MetadataId,
         credits: List<ProviderCredit>,
     ) = mutex.withLock {
-        withContext(Dispatchers.IO) {
-            db.transaction { configuration ->
-                val tx = DSL.using(configuration)
-                tx.deleteFrom(METADATA_CREDIT).where(METADATA_CREDIT.METADATA_ID.eq(metadataId)).execute()
-                val rows = credits
-                    .mapIndexedNotNull { index, credit ->
-                        if (credit.personName.isBlank()) return@mapIndexedNotNull null
-                        val job = CreditJob.entries.firstOrNull { it.name.equals(credit.job?.replace(' ', '_'), ignoreCase = true) }
-                        if (credit.type == ProviderCreditType.CREW && job == null) return@mapIndexedNotNull null
-                        val identity = if (credit.personTmdbId != null) {
-                            TAG.TMDB_ID.eq(credit.personTmdbId)
-                        } else {
-                            TAG.TMDB_ID.isNull.and(TAG.NAME.eq(credit.personName))
-                        }
-                        val existing = tx
-                            .selectFrom(TAG)
-                            .where(TAG.TYPE.eq(TagType.PERSON))
-                            .and(identity)
-                            .fetchAny()
-                        val personId = existing?.id ?: TagId(ObjectId.next())
-                        tx
-                            .insertInto(TAG)
-                            .set(TAG.ID, personId)
-                            .set(TAG.TYPE, TagType.PERSON)
-                            .set(TAG.NAME, credit.personName)
-                            .set(TAG.TMDB_ID, credit.personTmdbId)
-                            .set(TAG.PROFILE_IMAGE_URL, credit.profileImageUrl?.takeIf(String::isNotBlank) ?: existing?.profileImageUrl)
-                            .onConflict(TAG.ID)
-                            .doUpdate()
-                            .set(TAG.NAME, credit.personName)
-                            .set(TAG.PROFILE_IMAGE_URL, credit.profileImageUrl?.takeIf(String::isNotBlank) ?: existing?.profileImageUrl)
-                            .execute()
-                        MetadataCreditRecord(
-                            personId = personId,
-                            metadataId = metadataId,
-                            type = if (credit.type == ProviderCreditType.CAST) CreditType.CAST else CreditType.CREW,
-                            character = if (credit.type == ProviderCreditType.CAST) credit.character.orEmpty() else null,
-                            order = if (credit.type == ProviderCreditType.CAST) credit.order ?: index else null,
-                            job = if (credit.type == ProviderCreditType.CREW) job else null,
-                        )
-                    }.distinctBy { listOf(it.personId, it.type, it.character, it.job) }
-                if (rows.isNotEmpty()) tx.batchInsert(rows).execute()
-            }
+        db.transactionCoroutine { configuration ->
+            val tx = DSL.using(configuration)
+            tx.deleteFrom(METADATA_CREDIT).where(METADATA_CREDIT.METADATA_ID.eq(metadataId)).execute()
+            val rows = credits
+                .mapIndexedNotNull { index, credit ->
+                    if (credit.personName.isBlank()) return@mapIndexedNotNull null
+                    val job = CreditJob.entries.firstOrNull { it.name.equals(credit.job?.replace(' ', '_'), ignoreCase = true) }
+                    if (credit.type == ProviderCreditType.CREW && job == null) return@mapIndexedNotNull null
+                    val identity = if (credit.personTmdbId != null) {
+                        TAG.TMDB_ID.eq(credit.personTmdbId)
+                    } else {
+                        TAG.TMDB_ID.isNull.and(TAG.NAME.eq(credit.personName))
+                    }
+                    val existing = tx
+                        .selectFrom(TAG)
+                        .where(TAG.TYPE.eq(TagType.PERSON))
+                        .and(identity)
+                        .fetchAny()
+                    val personId = existing?.id ?: TagId(ObjectId.next())
+                    tx
+                        .insertInto(TAG)
+                        .set(TAG.ID, personId)
+                        .set(TAG.TYPE, TagType.PERSON)
+                        .set(TAG.NAME, credit.personName)
+                        .set(TAG.TMDB_ID, credit.personTmdbId)
+                        .set(TAG.PROFILE_IMAGE_URL, credit.profileImageUrl?.takeIf(String::isNotBlank) ?: existing?.profileImageUrl)
+                        .onConflict(TAG.ID)
+                        .doUpdate()
+                        .set(TAG.NAME, credit.personName)
+                        .set(TAG.PROFILE_IMAGE_URL, credit.profileImageUrl?.takeIf(String::isNotBlank) ?: existing?.profileImageUrl)
+                        .execute()
+                    MetadataCreditRecord(
+                        personId = personId,
+                        metadataId = metadataId,
+                        type = if (credit.type == ProviderCreditType.CAST) CreditType.CAST else CreditType.CREW,
+                        character = if (credit.type == ProviderCreditType.CAST) credit.character.orEmpty() else null,
+                        order = if (credit.type == ProviderCreditType.CAST) credit.order ?: index else null,
+                        job = if (credit.type == ProviderCreditType.CREW) job else null,
+                    )
+                }.distinctBy { listOf(it.personId, it.type, it.character, it.job) }
+            if (rows.isNotEmpty()) tx.batchInsert(rows).execute()
         }
     }
 }

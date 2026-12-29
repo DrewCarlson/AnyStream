@@ -23,6 +23,7 @@ import anystream.db.SettingsDao
 import anystream.db.tables.references.JOB
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.REQUESTED_LOOKUP
+import anystream.db.util.awaitFirstOrNull
 import anystream.di.ServerScope
 import anystream.models.MediaKind
 import anystream.models.MediaType
@@ -119,8 +120,7 @@ class RefreshScheduler(
                 .update(METADATA)
                 .set(METADATA.NEXT_REFRESH_AT, nowEpochMillis + RETRY_DELAY.inWholeMilliseconds)
                 .where(METADATA.ID.eq(id))
-                .executeAsync()
-                .await()
+                .awaitFirstOrNull()
             try {
                 val acceptance = sink.submit(LibraryCommand.RefreshMetadata(target, RefreshDepth.SELF_ONLY))
                 if (acceptance is CommandAcceptance.Rejected) {

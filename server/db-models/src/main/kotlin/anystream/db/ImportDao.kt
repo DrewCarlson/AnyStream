@@ -30,6 +30,7 @@ import anystream.db.tables.references.USER_LIST
 import anystream.db.tables.references.USER_LIST_ITEM
 import anystream.db.tables.references.USER_RATING
 import anystream.db.tables.references.WATCHED_MEDIA
+import anystream.db.util.awaitFirstOrNull
 import anystream.db.util.awaitInto
 import anystream.di.ServerScope
 import anystream.models.Descriptor
@@ -44,12 +45,10 @@ import anystream.util.ObjectId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.impl.DSL.coalesce
 import org.jooq.impl.DSL.excluded
-import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Instant
@@ -210,7 +209,7 @@ class ImportDao(
             }
             if (!isPreview) {
                 deletePositions(outdated)
-                if (new.isNotEmpty()) batchInsert(new.values.map { PlaybackStateRecord(it) }).executeAsync().await()
+                if (new.isNotEmpty()) batchInsert(new.values.map { PlaybackStateRecord(it) }).execute()
                 remember(userId, serverId, POSITION, storable)
             }
             new.size

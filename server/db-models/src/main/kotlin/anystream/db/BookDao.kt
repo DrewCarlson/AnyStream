@@ -22,6 +22,7 @@ import anystream.db.tables.references.BOOK_TITLE
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.READING_STATE
+import anystream.db.util.awaitFirstOrNull
 import anystream.di.ServerScope
 import anystream.models.ContentAccess
 import anystream.models.LibraryId
@@ -42,7 +43,6 @@ import anystream.models.api.ReadingProgress
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import org.jooq.Condition

@@ -26,6 +26,7 @@ import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.SHOW_ORDER
 import anystream.db.tables.references.USER
 import anystream.db.tables.references.WANTED_VERSION
+import anystream.db.util.awaitFirstOrNull
 import anystream.models.AcquisitionId
 import anystream.models.AcquisitionReplacedFileRow
 import anystream.models.AcquisitionRow
@@ -66,7 +67,6 @@ import io.kotest.matchers.types.shouldBeInstanceOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import kotlinx.coroutines.withContext
 import org.jooq.DSLContext
 import kotlin.time.Duration.Companion.days

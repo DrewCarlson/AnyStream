@@ -22,6 +22,7 @@ import anystream.db.tables.records.ReleaseProviderStatusRecord
 import anystream.db.tables.references.RELEASE_PROVIDER
 import anystream.db.tables.references.RELEASE_PROVIDER_REQUEST
 import anystream.db.tables.references.RELEASE_PROVIDER_STATUS
+import anystream.db.util.awaitFirstOrNull
 import anystream.db.util.awaitFirstOrNullInto
 import anystream.db.util.awaitInto
 import anystream.db.util.fetchCountAsync
@@ -32,7 +33,6 @@ import anystream.models.ReleaseProviderStatusRow
 import anystream.models.RequestPurpose
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
 import kotlin.time.Instant
 

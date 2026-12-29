@@ -19,6 +19,7 @@ package anystream.metadata.core
 
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.METADATA_FIELD_SOURCE
+import anystream.db.util.awaitFirstOrNull
 import anystream.models.Metadata
 import anystream.models.MetadataId
 import anystream.models.api.MediaField
@@ -71,8 +72,7 @@ internal suspend fun DSLContext.updateProviderValues(
         update(METADATA_FIELD_SOURCE)
             .set(METADATA_FIELD_SOURCE.PROVIDER_VALUE, values[field])
             .where(METADATA_FIELD_SOURCE.METADATA_ID.eq(id), METADATA_FIELD_SOURCE.FIELD_NAME.eq(field.key))
-            .executeAsync()
-            .await()
+            .awaitFirstOrNull()
     }
 }
 

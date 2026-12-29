@@ -18,16 +18,15 @@
 package anystream.db
 
 import anystream.db.tables.references.SETTING
+import anystream.db.util.awaitFirstOrNull
 import anystream.db.util.awaitInto
 import anystream.di.ServerScope
 import anystream.settings.Setting
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
 import org.jooq.impl.DSL.greatest
 import org.jooq.impl.DSL.`val`
-import org.jooq.kotlin.coroutines.transactionCoroutine
 
 /** Which rules files were matched with. It is kept by the server and no setting to change. */
 const val MATCHING_VERSION_SETTING = "libraries.matching_version"

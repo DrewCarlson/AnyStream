@@ -24,6 +24,7 @@ import anystream.db.tables.references.BOOK_DETAILS_AUTHOR
 import anystream.db.tables.references.BOOK_TITLE
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.REQUESTED_LOOKUP
+import anystream.db.util.awaitFirstOrNull
 import anystream.di.ServerScope
 import anystream.models.ContentAccess
 import anystream.models.MetadataId
@@ -32,11 +33,9 @@ import anystream.models.api.BookAuthor
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import kotlinx.serialization.json.Json
 import org.jooq.DSLContext
 import org.jooq.impl.DSL.coalesce
-import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.time.Clock
 import kotlin.time.Instant
 

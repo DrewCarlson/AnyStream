@@ -92,9 +92,7 @@ class WorkerSupervisor(
                 repeat(pool) { index ->
                     val worker = AdaptedWorker(template, "${stage.name.lowercase()}-${index + 1}")
                     val loop = WorkerLoop(worker, queue, scanInflightCap = scanInflightCap)
-                    // jOOQ's transactionCoroutine blocks the calling thread waiting on a
-                    // reactive subscription. Running on Dispatchers.IO keeps that block
-                    // off the CPU pool where Default-thread starvation would deadlock.
+                    // They read files.
                     launched += scope.launch(Dispatchers.IO) { loop.run() }
                 }
             }

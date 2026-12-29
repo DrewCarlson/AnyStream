@@ -21,6 +21,7 @@ import anystream.db.tables.records.MonitoredEpisodeRecord
 import anystream.db.tables.records.MonitoredSeasonRecord
 import anystream.db.tables.references.MONITORED_EPISODE
 import anystream.db.tables.references.MONITORED_SEASON
+import anystream.db.util.awaitFirstOrNull
 import anystream.db.util.awaitInto
 import anystream.di.ServerScope
 import anystream.models.MetadataId
@@ -28,9 +29,7 @@ import anystream.models.MonitoredEpisodeRow
 import anystream.models.MonitoredSeasonRow
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
-import org.jooq.kotlin.coroutines.transactionCoroutine
 
 /** The seasons and episodes of a show that differ from its rule. */
 class StoredChoices(

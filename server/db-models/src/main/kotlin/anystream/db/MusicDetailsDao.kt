@@ -19,6 +19,7 @@ package anystream.db
 
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.MUSIC_DETAILS
+import anystream.db.util.awaitFirstOrNull
 import anystream.db.util.awaitInto
 import anystream.di.ServerScope
 import anystream.models.Metadata
@@ -26,10 +27,7 @@ import anystream.models.MetadataId
 import anystream.models.api.MediaField
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.reactive.awaitFirstOrNull
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
@@ -178,18 +176,16 @@ class MusicDetailsDao(
     private suspend fun update(
         id: MetadataId,
         findValues: (DSLContext) -> Map<MediaField, String?>,
-    ) = withContext(Dispatchers.IO) {
-        db.transaction { configuration ->
-            val tx = DSL.using(configuration)
-            val row = tx.fetchOne(METADATA, METADATA.ID.eq(id)) ?: return@transaction
-            val before = row.intoMap()
-            val values = tx.withoutLocked(id, findValues(tx))
-            if (MediaField.OVERVIEW in values) row.overview = values[MediaField.OVERVIEW]
-            tx.storeMusicFields(row, values)
-            if (row.intoMap() != before) {
-                row.updatedAt = Clock.System.now()
-                row.update()
-            }
+    ) = db.transactionCoroutine { configuration ->
+        val tx = DSL.using(configuration)
+        val row = tx.fetchOne(METADATA, METADATA.ID.eq(id)) ?: return@transactionCoroutine
+        val before = row.intoMap()
+        val values = tx.withoutLocked(id, findValues(tx))
+        if (MediaField.OVERVIEW in values) row.overview = values[MediaField.OVERVIEW]
+        tx.storeMusicFields(row, values)
+        if (row.intoMap() != before) {
+            row.updatedAt = Clock.System.now()
+            row.update()
         }
     }
 

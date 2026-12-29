@@ -19,6 +19,7 @@ package anystream.db
 
 import anystream.db.tables.references.USER_TITLE_TRACKS
 import anystream.db.tables.references.USER_TRACK_PREFERENCES
+import anystream.db.util.awaitFirstOrNull
 import anystream.di.ServerScope
 import anystream.json
 import anystream.models.MetadataId
@@ -26,7 +27,6 @@ import anystream.models.TrackPreferences
 import anystream.models.UserId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import kotlinx.serialization.SerializationException
 import org.jooq.DSLContext
 import org.slf4j.LoggerFactory

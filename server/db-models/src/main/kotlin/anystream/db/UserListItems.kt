@@ -19,12 +19,12 @@ package anystream.db
 
 import anystream.db.tables.references.USER_LIST
 import anystream.db.tables.references.USER_LIST_ITEM
+import anystream.db.util.awaitFirstOrNull
 import anystream.db.util.awaitInto
 import anystream.models.MetadataId
 import anystream.models.UserId
 import anystream.models.UserListId
 import anystream.util.ObjectId
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
 import org.jooq.impl.DSL.coalesce
 import org.jooq.impl.DSL.max

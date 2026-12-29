@@ -19,9 +19,9 @@ package anystream.db
 
 import anystream.db.tables.references.SESSION
 import anystream.db.tables.references.USER
+import anystream.db.util.awaitFirstOrNull
 import anystream.models.SessionId
 import anystream.models.UserId
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.Condition
 import org.jooq.DSLContext
 

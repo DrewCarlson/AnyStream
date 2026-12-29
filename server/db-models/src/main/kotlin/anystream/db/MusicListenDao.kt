@@ -21,6 +21,7 @@ import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.METADATA_GENRE
 import anystream.db.tables.references.MUSIC_LISTEN
+import anystream.db.util.awaitFirstOrNull
 import anystream.di.ServerScope
 import anystream.models.ContentAccess
 import anystream.models.LibraryId
@@ -33,7 +34,6 @@ import anystream.models.api.MusicTrack
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Field
@@ -42,7 +42,6 @@ import org.jooq.impl.DSL.count
 import org.jooq.impl.DSL.max
 import org.jooq.impl.DSL.select
 import org.jooq.impl.DSL.`val`
-import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.random.Random
 import kotlin.time.Clock
 import kotlin.time.Duration

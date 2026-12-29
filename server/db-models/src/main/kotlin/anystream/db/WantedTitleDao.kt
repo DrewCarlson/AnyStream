@@ -25,6 +25,7 @@ import anystream.db.tables.references.SHOW_ORDER
 import anystream.db.tables.references.WANTED_ITEM
 import anystream.db.tables.references.WANTED_TITLE
 import anystream.db.tables.references.WANTED_VERSION
+import anystream.db.util.awaitFirstOrNull
 import anystream.db.util.awaitFirstOrNullInto
 import anystream.db.util.awaitInto
 import anystream.db.util.fetchCountAsync
@@ -48,13 +49,11 @@ import anystream.models.api.WantedKey
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Field
 import org.jooq.impl.DSL.noCondition
 import org.jooq.impl.DSL.select
-import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days

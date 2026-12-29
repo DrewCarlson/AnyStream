@@ -22,6 +22,8 @@ import anystream.db.tables.references.INVITE_CODE
 import anystream.db.tables.references.INVITE_USE
 import anystream.db.tables.references.USER
 import anystream.db.util.*
+import anystream.db.util.awaitFirst
+import anystream.db.util.awaitFirstOrNull
 import anystream.di.ServerScope
 import anystream.models.ContentAccess
 import anystream.models.InviteCode
@@ -31,14 +33,11 @@ import anystream.models.UserId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.reactive.awaitFirst
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.impl.DSL.coalesce
 import org.jooq.impl.DSL.noCondition
 import org.jooq.impl.DSL.value
-import org.jooq.kotlin.coroutines.transactionCoroutine
 import org.slf4j.LoggerFactory
 import kotlin.time.Clock
 import kotlin.time.Instant

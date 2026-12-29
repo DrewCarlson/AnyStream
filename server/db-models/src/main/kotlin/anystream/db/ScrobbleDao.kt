@@ -20,6 +20,7 @@ package anystream.db
 import anystream.db.tables.records.ScrobbleAccountRecord
 import anystream.db.tables.references.SCROBBLE
 import anystream.db.tables.references.SCROBBLE_ACCOUNT
+import anystream.db.util.awaitFirstOrNull
 import anystream.db.util.awaitInto
 import anystream.di.ServerScope
 import anystream.models.ScrobbleAccount
@@ -28,7 +29,6 @@ import anystream.models.api.ScrobbleService
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.impl.DSL.count

@@ -17,13 +17,42 @@
  */
 package anystream.db.util
 
+import anystream.db.isTransaction
+import anystream.db.writeQueue
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.reactive.awaitFirst
-import kotlinx.coroutines.reactive.awaitFirstOrNull
-import kotlinx.coroutines.reactive.awaitSingle
+import kotlinx.coroutines.withContext
 import org.jooq.*
 import org.jooq.impl.UpdatableRecordImpl
 import org.reactivestreams.Publisher
+import kotlinx.coroutines.reactive.awaitFirst as awaitFirstHere
+import kotlinx.coroutines.reactive.awaitFirstOrNull as awaitFirstOrNullHere
+import kotlinx.coroutines.reactive.awaitSingle as awaitSingleHere
+
+/** A query blocks the thread that it runs on, so that isn't the one of the caller. */
+private suspend fun <T> Publisher<*>.onDatabaseThread(block: suspend () -> T): T {
+    val configuration = (this as? Query)?.configuration()
+    // The transaction already has a thread.
+    if (configuration == null || configuration.isTransaction) return block()
+    if (isWrite) return configuration.writeQueue.withTurn(block)
+    return withContext(configuration.executorProvider().provide().asCoroutineDispatcher()) { block() }
+}
+
+private val Publisher<*>.isWrite: Boolean
+    get() = this is RowCountQuery || this is InsertResultStep<*> || this is UpdateResultStep<*> || this is DeleteResultStep<*>
+
+/** All rows, turned into something else by [transform]. */
+suspend fun <R : Record, T> ResultQuery<R>.awaitRows(transform: (Result<R>) -> T): T {
+    val configuration = configuration()
+    if (configuration == null || configuration.isTransaction || !isWrite) return fetchAsync().thenApplyAsync(transform).await()
+    return transform(configuration.writeQueue.withTurn { fetch() })
+}
+
+suspend fun <T> Publisher<T>.awaitFirst(): T = onDatabaseThread { awaitFirstHere() }
+
+suspend fun <T> Publisher<T>.awaitFirstOrNull(): T? = onDatabaseThread { awaitFirstOrNullHere() }
+
+suspend fun <T> Publisher<T>.awaitSingle(): T = onDatabaseThread { awaitSingleHere() }
 
 suspend inline fun <reified R : UpdatableRecordImpl<R>, reified T> DSLContext.newRecordAsync(
     table: Table<R>,
@@ -47,11 +76,11 @@ suspend fun <R : Record> DSLContext.fetchCountAsync(
 }
 
 suspend inline fun <reified K, reified V, R : Record> SelectWhereStep<R>.awaitIntoMap(): Map<K, V> {
-    return fetchAsync().thenApplyAsync { it.intoMap(K::class.java, V::class.java) }.await()
+    return awaitRows { it.intoMap(K::class.java, V::class.java) }
 }
 
 suspend inline fun <reified T> ResultQuery<out Record>.awaitInto(): List<T> {
-    return fetchAsync().thenApplyAsync { it.into(T::class.java) }.await()
+    return awaitRows { it.into(T::class.java) }
 }
 
 suspend inline fun <reified T> Publisher<out Record>.awaitFirstOrNullInto(): T? {

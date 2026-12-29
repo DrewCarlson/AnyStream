@@ -18,11 +18,11 @@
 package anystream.db
 
 import anystream.db.tables.references.CALENDAR_FEED
+import anystream.db.util.awaitFirstOrNull
 import anystream.di.ServerScope
 import anystream.models.UserId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
 
 /** The secrets that let calendar apps read the upcoming episodes of a user without a login. */

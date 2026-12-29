@@ -22,13 +22,13 @@ import anystream.db.tables.references.PLAYBACK_HISTORY
 import anystream.db.tables.references.USER
 import anystream.db.tables.references.VIEWING_LIMIT
 import anystream.db.tables.references.VIEWING_TIME
+import anystream.db.util.awaitFirstOrNull
 import anystream.di.ServerScope
 import anystream.models.UserId
 import anystream.models.api.ViewingLimits
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import kotlinx.datetime.LocalDate
 import org.jooq.DSLContext
 import org.jooq.impl.DSL.coalesce

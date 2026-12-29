@@ -28,6 +28,8 @@ import anystream.db.tables.references.LIBRARY_RUN_STAGE
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.MEDIA_LINK_CHANGE
 import anystream.db.tables.references.MEDIA_LINK_PROBLEM
+import anystream.db.util.awaitFirstOrNull
+import anystream.db.util.awaitRows
 import anystream.db.util.fetchCountAsync
 import anystream.models.DirectoryId
 import anystream.models.ItemChangeKind
@@ -39,7 +41,6 @@ import anystream.models.RunCause
 import anystream.models.Stage
 import anystream.models.UserId
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Field
@@ -294,9 +295,7 @@ internal class LibraryRunStore(
             .and(LIBRARY_RUN_ITEM.OUTCOME.eq(ItemOutcome.PENDING.name))
             .andNot(hasActiveJobs)
             .returningResult(LIBRARY_RUN_ITEM.OUTCOME)
-            .fetchAsync()
-            .await()
-            .map { ItemOutcome.valueOf(it.value1()!!) }
+            .awaitRows { rows -> rows.map { ItemOutcome.valueOf(it.value1()!!) } }
         countOutcomes(id, List(outcomes.size) { ItemOutcome.PENDING }, outcomes)
     }
 

@@ -18,13 +18,13 @@
 package anystream.db
 
 import anystream.db.tables.references.USER_MUSIC_PREFERENCES
+import anystream.db.util.awaitFirstOrNull
 import anystream.di.ServerScope
 import anystream.json
 import anystream.models.MusicPreferences
 import anystream.models.UserId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import kotlinx.serialization.SerializationException
 import org.jooq.DSLContext
 import org.slf4j.LoggerFactory

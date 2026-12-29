@@ -19,13 +19,13 @@ package anystream.db
 
 import anystream.db.tables.records.ServerPluginRecord
 import anystream.db.tables.references.SERVER_PLUGIN
+import anystream.db.util.awaitFirstOrNull
 import anystream.db.util.awaitFirstOrNullInto
 import anystream.db.util.awaitInto
 import anystream.di.ServerScope
 import anystream.models.ServerPlugin
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
 
 @SingleIn(ServerScope::class)

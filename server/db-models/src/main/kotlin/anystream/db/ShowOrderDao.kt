@@ -18,6 +18,7 @@
 package anystream.db
 
 import anystream.db.tables.references.SHOW_ORDER
+import anystream.db.util.awaitFirstOrNull
 import anystream.db.util.fetchCountAsync
 import anystream.di.ServerScope
 import anystream.models.Metadata
@@ -26,7 +27,6 @@ import anystream.models.api.EpisodeOrderSource
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json

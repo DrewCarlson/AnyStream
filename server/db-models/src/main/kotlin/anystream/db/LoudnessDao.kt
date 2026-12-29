@@ -20,6 +20,7 @@ package anystream.db
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.MUSIC_LOUDNESS
+import anystream.db.util.awaitFirstOrNull
 import anystream.di.ServerScope
 import anystream.models.Descriptor
 import anystream.models.LifecycleState
@@ -31,7 +32,6 @@ import anystream.models.TrackLoudness
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
 import kotlin.math.log10
 import kotlin.math.pow

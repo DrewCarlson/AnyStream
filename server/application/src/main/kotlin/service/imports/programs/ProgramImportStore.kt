@@ -43,6 +43,8 @@ import anystream.db.tables.references.TITLE_RELEASE_DATE
 import anystream.db.tables.references.TITLE_SEARCH_INFO
 import anystream.db.tables.references.WANTED_TITLE
 import anystream.db.tables.references.WANTED_VERSION
+import anystream.db.transactionCoroutine
+import anystream.db.util.awaitFirstOrNull
 import anystream.db.util.awaitFirstOrNullInto
 import anystream.db.util.awaitInto
 import anystream.di.ServerScope
@@ -76,12 +78,10 @@ import anystream.models.api.ProgramSelection
 import anystream.util.ObjectId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.encodeToString
 import org.jooq.DSLContext
-import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.time.Instant
 
 private const val VALUES_AT_ONCE = 1000

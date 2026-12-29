@@ -33,6 +33,8 @@ import anystream.db.tables.references.QUALITY_PROFILE
 import anystream.db.tables.references.WANTED_ITEM
 import anystream.db.tables.references.WANTED_TITLE
 import anystream.db.tables.references.WANTED_VERSION
+import anystream.db.transactionCoroutine
+import anystream.db.util.awaitFirstOrNull
 import anystream.db.util.awaitFirstOrNullInto
 import anystream.db.util.awaitInto
 import anystream.db.util.fetchCountAsync
@@ -49,10 +51,8 @@ import anystream.models.WantedTitleRow
 import anystream.models.WantedVersionRow
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
 import org.jooq.impl.DSL.noCondition
-import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.time.Instant
 
 private const val FILES_AT_ONCE = 500

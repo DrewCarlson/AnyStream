@@ -19,6 +19,8 @@ package anystream.db
 
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.USER_RATING
+import anystream.db.util.awaitFirst
+import anystream.db.util.awaitFirstOrNull
 import anystream.db.util.awaitFirstOrNullInto
 import anystream.db.util.fetchCountAsync
 import anystream.di.ServerScope
@@ -29,8 +31,6 @@ import anystream.models.MetadataId
 import anystream.models.UserId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import kotlinx.coroutines.reactive.awaitFirst
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
 import org.jooq.impl.DSL.avg
 import org.jooq.impl.DSL.count

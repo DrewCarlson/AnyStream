@@ -20,6 +20,8 @@ package anystream.metadata.core
 import anystream.commands.WorkerOutcome
 import anystream.db.tables.records.MetadataImageRecord
 import anystream.db.tables.references.METADATA_IMAGE
+import anystream.db.util.awaitFirst
+import anystream.db.util.awaitFirstOrNull
 import anystream.db.util.isWithinPath
 import anystream.di.DATA_PATH
 import anystream.di.ServerScope
@@ -165,8 +167,7 @@ class MetadataImageStore(
                     .set(METADATA_IMAGE.LOCAL_PATH, DSL.coalesce(DSL.value(localPath), METADATA_IMAGE.LOCAL_PATH))
                     .set(METADATA_IMAGE.LOCAL_READ_AT, DSL.coalesce(DSL.value(localReadAt), METADATA_IMAGE.LOCAL_READ_AT))
                     .set(METADATA_IMAGE.CREDIT, DSL.coalesce(DSL.value(credit), METADATA_IMAGE.CREDIT))
-                    .executeAsync()
-                    .await()
+                    .awaitFirstOrNull()
                 WorkerOutcome.Success(path)
             } catch (e: Throwable) {
                 currentCoroutineContext().ensureActive()
@@ -250,8 +251,7 @@ class MetadataImageStore(
                 .update(METADATA_IMAGE)
                 .set(METADATA_IMAGE.SELECTED, if (hash == null) DSL.falseCondition() else METADATA_IMAGE.CONTENT_HASH.eq(hash))
                 .where(METADATA_IMAGE.METADATA_ID.eq(metadataId), METADATA_IMAGE.IMAGE_TYPE.eq(imageType.name))
-                .executeAsync()
-                .await()
+                .awaitFirstOrNull()
             true
         }
 
@@ -272,8 +272,7 @@ class MetadataImageStore(
                 .where(isImage(image))
                 .and(METADATA_IMAGE.SOURCE.eq(LOCAL_IMAGE.value))
                 .and(METADATA_IMAGE.SELECTED.isFalse)
-                .executeAsync()
-                .await()
+                .awaitFirst()
             if (deleted > 0) {
                 deleteFiles(image)
             } else {
@@ -285,8 +284,7 @@ class MetadataImageStore(
                     ).setNull(METADATA_IMAGE.LOCAL_PATH)
                     .setNull(METADATA_IMAGE.LOCAL_READ_AT)
                     .where(isImage(image))
-                    .executeAsync()
-                    .await()
+                    .awaitFirstOrNull()
             }
         }
 
@@ -302,8 +300,7 @@ class MetadataImageStore(
                 db
                     .deleteFrom(METADATA_IMAGE)
                     .where(isImage(image))
-                    .executeAsync()
-                    .await()
+                    .awaitFirstOrNull()
                 deleteFiles(image)
             }
     }

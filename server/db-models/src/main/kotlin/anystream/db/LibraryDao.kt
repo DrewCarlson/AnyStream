@@ -26,6 +26,8 @@ import anystream.db.tables.references.REMOVED_LIBRARY_FOLDER
 import anystream.db.tables.references.SKIPPED_FILE
 import anystream.db.tables.references.THEME_MUSIC
 import anystream.db.util.*
+import anystream.db.util.awaitFirst
+import anystream.db.util.awaitFirstOrNull
 import anystream.di.ServerScope
 import anystream.models.ContentAccess
 import anystream.models.Directory
@@ -38,13 +40,10 @@ import anystream.util.ObjectId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.reactive.awaitFirst
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
 import org.jooq.impl.DSL.exists
 import org.jooq.impl.DSL.select
 import org.jooq.impl.DSL.selectOne
-import org.jooq.kotlin.coroutines.transactionCoroutine
 
 /** The default MediaKind's to create Libraries for in a new AnyStream instance */
 private val DEFAULT_LIBRARIES = listOf(MediaKind.MOVIE, MediaKind.TV, MediaKind.MUSIC, MediaKind.AUDIOBOOK, MediaKind.BOOK)
@@ -113,11 +112,7 @@ class LibraryDao(
                 name = mediaKind.libraryName,
             )
         }
-        return db
-            .batchInsert(inserts)
-            .executeAsync()
-            .await()
-            .isNotEmpty()
+        return db.transactionCoroutine { it.dsl().batchInsert(inserts).execute() }.isNotEmpty()
     }
 
     /**

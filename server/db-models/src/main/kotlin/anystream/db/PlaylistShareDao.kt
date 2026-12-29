@@ -20,6 +20,7 @@ package anystream.db
 import anystream.db.tables.references.USER
 import anystream.db.tables.references.USER_LIST
 import anystream.db.tables.references.USER_LIST_SHARE
+import anystream.db.util.awaitFirstOrNull
 import anystream.db.util.awaitInto
 import anystream.di.ServerScope
 import anystream.models.UserId
@@ -30,12 +31,10 @@ import anystream.models.api.PlaylistRight
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.impl.DSL.lower
 import org.jooq.impl.DSL.select
-import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.time.Clock
 
 /**

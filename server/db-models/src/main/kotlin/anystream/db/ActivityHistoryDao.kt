@@ -21,6 +21,8 @@ import anystream.db.tables.records.ActivityHistoryItemRecord
 import anystream.db.tables.records.ActivityHistoryRecord
 import anystream.db.tables.references.ACTIVITY_HISTORY
 import anystream.db.tables.references.ACTIVITY_HISTORY_ITEM
+import anystream.db.util.awaitFirstOrNull
+import anystream.db.util.awaitRows
 import anystream.di.ServerScope
 import anystream.models.ProblemCode
 import anystream.models.api.ActivityHistoryEntry
@@ -31,7 +33,6 @@ import anystream.models.api.ActivityResult
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
 import org.jooq.impl.DSL.case_
 import org.jooq.impl.DSL.count
@@ -40,7 +41,6 @@ import org.jooq.impl.DSL.max
 import org.jooq.impl.DSL.noCondition
 import org.jooq.impl.DSL.select
 import org.jooq.impl.DSL.selectOne
-import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
@@ -85,9 +85,7 @@ class ActivityHistoryDao(
                 .set(ACTIVITY_HISTORY.STARTED_AT, entry.startedAt.toEpochMilliseconds())
                 .set(ACTIVITY_HISTORY.FINISHED_AT, entry.finishedAt.toEpochMilliseconds())
                 .returningResult(ACTIVITY_HISTORY.ID)
-                .fetchAsync()
-                .await()
-                .single()
+                .awaitRows { it.single() }
                 .value1()!!
                 .toLong()
             if (replacedId != null) {

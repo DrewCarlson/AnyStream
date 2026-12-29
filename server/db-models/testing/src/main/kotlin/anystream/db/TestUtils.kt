@@ -17,7 +17,6 @@
  */
 package anystream.db
 
-import anystream.db.converter.JooqConverterProvider
 import anystream.models.AuthSource
 import anystream.models.User
 import anystream.models.UserId
@@ -27,12 +26,7 @@ import com.google.common.jimfs.Jimfs
 import io.kotest.core.spec.Spec
 import io.kotest.matchers.booleans.shouldBeTrue
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.asExecutor
 import org.jooq.DSLContext
-import org.jooq.ExecutorProvider
-import org.jooq.SQLDialect
-import org.jooq.impl.DSL
-import org.jooq.impl.DefaultConfiguration
 import org.jooq.tools.jdbc.SingleConnectionDataSource
 import org.sqlite.SQLiteConfig
 import org.sqlite.javax.SQLiteConnectionPoolDataSource
@@ -100,7 +94,7 @@ fun Spec.bindPooledTestDatabase(): ReadOnlyProperty<Nothing?, DSLContext> {
             directory = createTempDirectory("anystream-db")
             dataSource = createDataSource("jdbc:sqlite:${directory.resolve("test.db")}")
             runMigrations(dataSource).shouldBeTrue()
-            createTestContext(dataSource)
+            createDatabase(dataSource)
         },
         cleanup = {
             (dataSource as AutoCloseable).close()
@@ -122,18 +116,9 @@ fun createTestDatabase(): Pair<Connection, DSLContext> {
         }.connection
     val dataSource = SingleConnectionDataSource(connection)
     runMigrations(dataSource).shouldBeTrue()
-    return connection to createTestContext(dataSource)
+    // Tests with virtual time would go on while another thread has a query.
+    return connection to createDatabase(dataSource, queries = Dispatchers.Unconfined, transactions = Dispatchers.Unconfined)
 }
-
-private fun createTestContext(dataSource: DataSource): DSLContext =
-    DSL.using(
-        DefaultConfiguration().apply {
-            setDataSource(dataSource)
-            setSQLDialect(SQLDialect.SQLITE)
-            set(JooqConverterProvider())
-            set(ExecutorProvider { Dispatchers.IO.asExecutor() })
-        },
-    )
 
 fun createUserObject(index: Int = 0): User {
     return User(

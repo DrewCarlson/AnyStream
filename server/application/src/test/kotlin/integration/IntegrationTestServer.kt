@@ -21,8 +21,8 @@ import anystream.ServerGraph
 import anystream.acquisition.download.DownloadClientFactory
 import anystream.config.AnyStreamConfig
 import anystream.config.getPath
-import anystream.db.converter.JooqConverterProvider
 import anystream.db.createDataSource
+import anystream.db.createDatabase
 import anystream.db.runMigrations
 import anystream.db.tables.references.JOB
 import anystream.json
@@ -66,9 +66,6 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.jooq.DSLContext
-import org.jooq.SQLDialect
-import org.jooq.impl.DSL
-import org.jooq.impl.DefaultConfiguration
 import java.nio.file.FileSystem
 import java.nio.file.FileSystems
 import java.nio.file.Files
@@ -143,13 +140,7 @@ fun integrationTest(
     )
 
     val dataSource = createDataSource(databaseUrl)
-    val db = DSL.using(
-        DefaultConfiguration().apply {
-            setDataSource(dataSource)
-            setSQLDialect(SQLDialect.SQLITE)
-            set(JooqConverterProvider())
-        },
-    )
+    val db = createDatabase(dataSource)
 
     try {
         check(runMigrations(databaseUrl))

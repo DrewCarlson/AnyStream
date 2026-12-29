@@ -19,6 +19,7 @@ package anystream.db
 
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.SHOW_FOLLOW
+import anystream.db.util.awaitFirstOrNull
 import anystream.di.ServerScope
 import anystream.models.ContentAccess
 import anystream.models.MediaType
@@ -28,7 +29,6 @@ import anystream.models.api.UpcomingEpisode
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone

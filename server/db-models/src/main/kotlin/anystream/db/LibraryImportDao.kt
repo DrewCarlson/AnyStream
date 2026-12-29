@@ -24,6 +24,7 @@ import anystream.db.tables.references.LIBRARY_IMPORT_CHECK
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.METADATA_COLLECTION
 import anystream.db.tables.references.METADATA_COLLECTION_ITEM
+import anystream.db.util.awaitFirstOrNull
 import anystream.db.util.awaitFirstOrNullInto
 import anystream.db.util.awaitInto
 import anystream.di.ServerScope
@@ -34,9 +35,7 @@ import anystream.models.LibraryImportRow
 import anystream.models.MetadataId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
-import org.jooq.kotlin.coroutines.transactionCoroutine
 
 /** How imported files are named. Nothing is imported into a library that isn't in here. */
 @SingleIn(ServerScope::class)

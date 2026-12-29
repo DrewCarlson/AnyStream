@@ -21,15 +21,13 @@ import anystream.db.tables.records.UserPermissionRecord
 import anystream.db.tables.records.UserRecord
 import anystream.db.tables.references.*
 import anystream.db.util.*
+import anystream.db.util.awaitFirstOrNull
 import anystream.di.ServerScope
 import anystream.models.*
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import kotlinx.coroutines.future.await
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
 import org.jooq.impl.DSL.select
-import org.jooq.kotlin.coroutines.transactionCoroutine
 import org.slf4j.LoggerFactory
 import kotlin.time.Clock
 
@@ -339,9 +337,7 @@ class UserDao(
         deleteFrom(USER_PERMISSION)
             .where(USER_PERMISSION.USER_ID.eq(userId))
             .awaitFirstOrNull()
-        batchInsert(permissions.map { UserPermissionRecord(userId, it) })
-            .executeAsync()
-            .await()
+        batchInsert(permissions.map { UserPermissionRecord(userId, it) }).execute()
         endLogins(userId)
         // Otherwise they could become one again.
         if (Permission.Global !in permissions) deleteInvites(userId)
@@ -478,8 +474,6 @@ internal suspend fun DSLContext.insertUser(
         USER,
         UserRecord(user.copy(disabled = false, permissionsManaged = false, loginVersion = 0)),
     )
-    batchInsert(permissions.map { UserPermissionRecord(newUser.id, it) })
-        .executeAsync()
-        .await()
+    batchInsert(permissions.map { UserPermissionRecord(newUser.id, it) }).execute()
     return newUser
 }

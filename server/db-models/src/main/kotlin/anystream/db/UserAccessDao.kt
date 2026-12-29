@@ -22,6 +22,7 @@ import anystream.db.tables.references.USER
 import anystream.db.tables.references.USER_ACCESS
 import anystream.db.tables.references.USER_LIBRARY
 import anystream.db.tables.references.USER_PERMISSION
+import anystream.db.util.awaitFirstOrNull
 import anystream.db.util.fetchCountAsync
 import anystream.di.ServerScope
 import anystream.models.ContentAccess
@@ -33,7 +34,6 @@ import anystream.models.intersection
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Field
@@ -42,7 +42,6 @@ import org.jooq.impl.DSL.noCondition
 import org.jooq.impl.DSL.select
 import org.jooq.impl.DSL.selectOne
 import org.jooq.impl.DSL.`val`
-import org.jooq.kotlin.coroutines.transactionCoroutine
 
 /** What users can see, see [ContentAccess]. */
 @SingleIn(ServerScope::class)

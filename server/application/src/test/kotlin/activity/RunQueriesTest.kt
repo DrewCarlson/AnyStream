@@ -23,6 +23,7 @@ import anystream.db.TestLibrary
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.db.tables.references.METADATA
+import anystream.db.util.awaitFirstOrNull
 import anystream.library.jobs.JobProblem
 import anystream.library.jobs.NewJobRow
 import anystream.library.jobs.SqliteJobDao
@@ -37,7 +38,6 @@ import io.kotest.matchers.maps.shouldBeEmpty
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes

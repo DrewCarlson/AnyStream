@@ -18,6 +18,7 @@
 package anystream.db
 
 import anystream.db.tables.references.USER_TRACK_PREFERENCES
+import anystream.db.util.awaitFirstOrNull
 import anystream.models.AudioTrack
 import anystream.models.MediaKind
 import anystream.models.MediaType
@@ -29,7 +30,6 @@ import anystream.models.TrackPreferences
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
 import kotlin.time.Clock
 

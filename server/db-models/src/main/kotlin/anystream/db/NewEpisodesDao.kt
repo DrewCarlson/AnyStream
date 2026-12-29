@@ -23,6 +23,8 @@ import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.NEW_EPISODES_STATE
 import anystream.db.tables.references.SHOW_FOLLOW
 import anystream.db.tables.references.WATCHED_MEDIA
+import anystream.db.util.awaitFirstOrNull
+import anystream.db.util.awaitSingle
 import anystream.db.util.fetchCountAsync
 import anystream.di.ServerScope
 import anystream.models.ContentAccess
@@ -34,8 +36,6 @@ import anystream.models.api.NewEpisodesResponse
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.reactive.awaitFirstOrNull
-import kotlinx.coroutines.reactive.awaitSingle
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Field
@@ -45,7 +45,6 @@ import org.jooq.impl.DSL.min
 import org.jooq.impl.DSL.notExists
 import org.jooq.impl.DSL.select
 import org.jooq.impl.DSL.selectOne
-import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant

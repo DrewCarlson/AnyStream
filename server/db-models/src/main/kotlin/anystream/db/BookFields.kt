@@ -30,8 +30,6 @@ import anystream.models.TagId
 import anystream.models.TagType
 import anystream.models.api.MediaField
 import anystream.util.ObjectId
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
@@ -106,9 +104,7 @@ internal suspend fun DSLContext.updateBook(
     text: BookText,
 ) {
     val fields = text.toFields(findBookDetails(bookId)?.takeIf { it.workId != null })
-    withContext(Dispatchers.IO) {
-        transaction { configuration -> DSL.using(configuration).updateBook(bookId, fields) }
-    }
+    transactionCoroutine { configuration -> DSL.using(configuration).updateBook(bookId, fields) }
 }
 
 private fun DSLContext.updateBook(

@@ -23,6 +23,7 @@ import anystream.db.tables.references.METADATA_COLLECTION
 import anystream.db.tables.references.METADATA_COLLECTION_ITEM
 import anystream.db.tables.references.TITLE_COLLECTION
 import anystream.db.tables.references.TITLE_COLLECTION_ITEM
+import anystream.db.util.awaitFirstOrNull
 import anystream.db.util.awaitInto
 import anystream.db.util.fetchCountAsync
 import anystream.di.ServerScope
@@ -40,7 +41,6 @@ import anystream.util.ObjectId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.impl.DSL.coalesce
@@ -49,7 +49,6 @@ import org.jooq.impl.DSL.inline
 import org.jooq.impl.DSL.max
 import org.jooq.impl.DSL.noCondition
 import org.jooq.impl.DSL.select
-import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.time.Clock
 
 private const val POSTER_COUNT = 4

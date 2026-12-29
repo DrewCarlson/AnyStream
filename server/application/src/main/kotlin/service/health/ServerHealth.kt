@@ -25,6 +25,7 @@ import anystream.config.AnyStreamConfig
 import anystream.db.AcquisitionDao
 import anystream.db.LibraryDao
 import anystream.db.SettingsDao
+import anystream.db.util.awaitFirstOrNull
 import anystream.di.ServerScope
 import anystream.models.ContentAccess
 import anystream.models.api.DownloadClientCheck
@@ -51,7 +52,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.plus
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
 import org.slf4j.LoggerFactory
 import java.nio.file.FileSystem

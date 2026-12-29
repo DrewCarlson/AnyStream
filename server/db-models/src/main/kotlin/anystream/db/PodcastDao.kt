@@ -21,6 +21,8 @@ import anystream.db.tables.references.PODCAST
 import anystream.db.tables.references.PODCAST_EPISODE
 import anystream.db.tables.references.PODCAST_EPISODE_STATE
 import anystream.db.tables.references.PODCAST_SUBSCRIPTION
+import anystream.db.util.awaitFirst
+import anystream.db.util.awaitFirstOrNull
 import anystream.di.ServerScope
 import anystream.models.ContentAccess
 import anystream.models.MediaLinkId
@@ -38,8 +40,6 @@ import anystream.util.ObjectId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.reactive.awaitFirst
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.Json
@@ -52,7 +52,6 @@ import org.jooq.impl.DSL.falseCondition
 import org.jooq.impl.DSL.noCondition
 import org.jooq.impl.DSL.select
 import org.jooq.impl.DSL.substring
-import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.math.roundToInt
 import kotlin.time.Clock
 import kotlin.time.Duration

@@ -39,7 +39,6 @@ import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Record7
 import org.jooq.ResultQuery
-import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.time.Instant
 
 private val SHOW = METADATA.`as`("show")

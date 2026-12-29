@@ -25,6 +25,7 @@ import anystream.db.tables.references.METADATA_CREDIT
 import anystream.db.tables.references.METADATA_GENRE
 import anystream.db.tables.references.METADATA_RATING
 import anystream.db.tables.references.METADATA_RECOMMENDATION
+import anystream.db.util.awaitFirstOrNull
 import anystream.db.util.awaitInto
 import anystream.models.ContentAccess
 import anystream.models.CreditJob
@@ -38,7 +39,6 @@ import anystream.models.RelatedTitles
 import anystream.models.ShowStatus
 import anystream.models.toMovieModel
 import anystream.models.toTvShowModel
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.impl.DSL

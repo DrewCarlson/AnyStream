@@ -27,6 +27,7 @@ import anystream.db.bindTestDatabase
 import anystream.db.createUserObject
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.PLAYBACK_HISTORY
+import anystream.db.util.awaitFirst
 import anystream.models.AuthSource
 import anystream.models.ContentAccess
 import anystream.models.MetadataId
@@ -48,7 +49,6 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
-import kotlinx.coroutines.reactive.awaitFirst
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes

@@ -27,6 +27,7 @@ import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.RELEASE_SEARCH
 import anystream.db.tables.references.WANTED_ITEM
 import anystream.db.tables.references.WANTED_VERSION
+import anystream.db.util.awaitFirstOrNull
 import anystream.db.util.awaitFirstOrNullInto
 import anystream.db.util.awaitInto
 import anystream.db.util.fetchCountAsync
@@ -47,7 +48,6 @@ import anystream.models.api.WantedKey
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.impl.DSL.count
@@ -55,7 +55,6 @@ import org.jooq.impl.DSL.field
 import org.jooq.impl.DSL.min
 import org.jooq.impl.DSL.select
 import org.jooq.impl.DSL.`when`
-import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.time.Instant
 
 /** So many values are in one query at most. */

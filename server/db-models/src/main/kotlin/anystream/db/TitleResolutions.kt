@@ -19,6 +19,7 @@ package anystream.db
 
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.STREAM_ENCODING
+import anystream.db.util.awaitFirstOrNull
 import anystream.models.ContentAccess
 import anystream.models.HDR_TRANSFERS
 import anystream.models.LibraryId
@@ -26,7 +27,6 @@ import anystream.models.MetadataId
 import anystream.models.StreamEncodingType
 import anystream.models.VideoResolution
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Record1

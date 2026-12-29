@@ -22,6 +22,7 @@ import anystream.data.UserMediaStateQueries
 import anystream.data.WatchingQueries
 import anystream.db.tables.references.DIRECTORY
 import anystream.db.tables.references.LIBRARY
+import anystream.db.util.awaitFirstOrNull
 import anystream.models.ContentAccess
 import anystream.models.CreditType
 import anystream.models.LibraryId
@@ -44,7 +45,6 @@ import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import kotlin.time.Duration.Companion.minutes
 
 class ContentAccessTest :

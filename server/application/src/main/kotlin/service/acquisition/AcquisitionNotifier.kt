@@ -28,10 +28,8 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.seconds
 
@@ -52,10 +50,14 @@ class AcquisitionNotifier(
     scope: CoroutineScope,
 ) {
     init {
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            // What changes in the meantime becomes one more notification.
-            val changes = merge(states.changes, wantedItems.changes, wantedDownloads.changes, automation.changes).map { }
-            changes.conflate().collect {
+        // What changes in the meantime becomes one more notification.
+        val changed = Channel<Unit>(Channel.CONFLATED)
+        // They listen before anything can change.
+        listOf(states.changes, wantedItems.changes, wantedDownloads.changes, automation.changes).forEach { changes ->
+            scope.launch(start = CoroutineStart.UNDISPATCHED) { changes.collect { changed.send(Unit) } }
+        }
+        scope.launch {
+            for (change in changed) {
                 bus.emit(Notification.AcquisitionsChanged)
                 delay(MIN_INTERVAL)
             }

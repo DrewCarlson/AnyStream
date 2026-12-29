@@ -38,8 +38,8 @@ import anystream.db.MetadataDao
 import anystream.db.SettingsDao
 import anystream.db.TitleChanges
 import anystream.db.UserDao
-import anystream.db.converter.JooqConverterProvider
 import anystream.db.createDataSource
+import anystream.db.createDatabase
 import anystream.di.DATA_PATH
 import anystream.di.ServerScope
 import anystream.di.TRANSCODE_PATH
@@ -108,14 +108,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.fromHttpToGmtDate
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.asExecutor
 import org.jooq.DSLContext
-import org.jooq.ExecuteListenerProvider
-import org.jooq.ExecutorProvider
-import org.jooq.SQLDialect
-import org.jooq.impl.DSL
-import org.jooq.impl.DefaultConfiguration
 import java.nio.file.FileSystem
 import java.nio.file.FileSystems
 import java.nio.file.Path
@@ -315,16 +308,7 @@ interface ServerGraph {
     fun provideDb(
         dataSource: DataSource,
         titleChanges: TitleChanges,
-    ): DSLContext {
-        val dbConfig = DefaultConfiguration().apply {
-            setDataSource(dataSource)
-            setSQLDialect(SQLDialect.SQLITE)
-            set(JooqConverterProvider())
-            set(ExecutorProvider { Dispatchers.IO.asExecutor() })
-            set(ExecuteListenerProvider { titleChanges })
-        }
-        return DSL.using(dbConfig)
-    }
+    ): DSLContext = createDatabase(dataSource, titleChanges)
 
     @SingleIn(ServerScope::class)
     @Provides

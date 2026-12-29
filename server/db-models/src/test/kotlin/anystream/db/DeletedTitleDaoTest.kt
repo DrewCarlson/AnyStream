@@ -19,6 +19,7 @@ package anystream.db
 
 import anystream.db.tables.references.DELETED_TITLE
 import anystream.db.tables.references.MEDIA_LINK
+import anystream.db.util.awaitFirstOrNull
 import anystream.models.Descriptor
 import anystream.models.MediaKind
 import anystream.models.MediaLinkId
@@ -28,7 +29,6 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.maps.shouldBeEmpty
 import io.kotest.matchers.shouldBe
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 
 class DeletedTitleDaoTest :
     FunSpec({

@@ -22,6 +22,7 @@ import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.RELEASE_ORDER
 import anystream.db.tables.references.WANTED_TITLE
 import anystream.db.tables.references.WANTED_VERSION
+import anystream.db.util.awaitFirstOrNull
 import anystream.db.util.awaitFirstOrNullInto
 import anystream.db.util.awaitInto
 import anystream.db.util.fetchCountAsync
@@ -32,10 +33,8 @@ import anystream.models.Namesake
 import anystream.models.ReleaseOrderRow
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
 import org.jooq.impl.DSL.select
-import org.jooq.kotlin.coroutines.transactionCoroutine
 
 /** How sites count the episodes of wanted shows. It goes with the show. */
 @SingleIn(ServerScope::class)

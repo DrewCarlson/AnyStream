@@ -41,6 +41,8 @@ import anystream.db.tables.references.READING_STATE
 import anystream.db.tables.references.RECYCLED_FILE
 import anystream.db.tables.references.STREAM_ENCODING
 import anystream.db.util.*
+import anystream.db.util.awaitFirst
+import anystream.db.util.awaitFirstOrNull
 import anystream.db.util.awaitFirstOrNullInto
 import anystream.di.ServerScope
 import anystream.models.AcquisitionId
@@ -67,14 +69,11 @@ import anystream.models.UserId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.reactive.awaitFirst
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Field
 import org.jooq.impl.DSL
 import org.jooq.impl.DSL.length
-import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -178,7 +177,7 @@ class MediaLinkDao(
 
     suspend fun insertStreamDetails(streams: List<StreamEncoding>) {
         val records = streams.map { StreamEncodingRecord(it) }
-        db.batchInsert(records).executeAsync().await()
+        db.transactionCoroutine { it.dsl().batchInsert(records).execute() }
     }
 
     suspend fun countStreamDetails(mediaLinkId: MediaLinkId): Int {
@@ -1142,7 +1141,7 @@ class MediaLinkDao(
                 .set(MEDIA_LINK.MODIFIED_AT, it.modifiedAt)
                 .where(MEDIA_LINK.ID.eq(it.mediaLinkId))
         }
-        db.batch(updates).executeAsync().await()
+        db.transactionCoroutine { it.dsl().batch(updates).execute() }
     }
 
     /** A file that became an extra, or isn't one anymore, forgets its title. Its position belonged to that. */

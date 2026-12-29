@@ -28,6 +28,8 @@ import anystream.db.tables.references.METADATA_NFO
 import anystream.db.tables.references.METADATA_RATING
 import anystream.db.tables.references.SHOW_ORDER
 import anystream.db.tables.references.TAG
+import anystream.db.transactionCoroutine
+import anystream.db.util.awaitFirstOrNull
 import anystream.db.util.isWithinPath
 import anystream.di.ServerScope
 import anystream.metadata.core.MetadataWriter
@@ -118,8 +120,7 @@ class NfoMetadata(
                 .set(METADATA_NFO.SIZE_BYTES, nfo.sizeBytes)
                 .set(METADATA_NFO.MODIFIED_AT, nfo.modifiedAt)
                 .set(METADATA_NFO.CONTENT, content)
-                .executeAsync()
-                .await()
+                .awaitFirstOrNull()
             when {
                 old == nfo.title -> {
                     NfoChange.NONE
@@ -141,8 +142,7 @@ class NfoMetadata(
         db
             .deleteFrom(METADATA_NFO)
             .where(METADATA_NFO.METADATA_ID.eq(id))
-            .executeAsync()
-            .await()
+            .awaitFirstOrNull()
     }
 
     private suspend fun apply(
@@ -155,8 +155,8 @@ class NfoMetadata(
         db.updateProviderValues(title.id, locked, values)
         val isMovie = title.mediaType == MediaType.MOVIE
         val isRoot = isMovie || title.mediaType == MediaType.TV_SHOW
-        withContext(Dispatchers.IO) {
-            val row = db.fetchOne(METADATA, METADATA.ID.eq(title.id)) ?: return@withContext
+        db.transactionCoroutine { configuration ->
+            val row = configuration.dsl().fetchOne(METADATA, METADATA.ID.eq(title.id)) ?: return@transactionCoroutine
             values.filterKeys { it !in locked }.forEach { (field, value) -> row.store(field, value) }
             if (title.mediaType != MediaType.TV_SEASON) {
                 if (title.mediaType != MediaType.TV_SHOW) nfo.runtimeMinutes?.let { row.runtime = it.minutes }
@@ -292,16 +292,14 @@ class NfoMetadata(
         libraryId: LibraryId,
         isWritten: Boolean,
     ) {
-        withContext(Dispatchers.IO) {
-            if (isWritten) {
-                db
-                    .insertInto(LIBRARY_NFO)
-                    .set(LIBRARY_NFO.LIBRARY_ID, libraryId)
-                    .onConflictDoNothing()
-                    .execute()
-            } else {
-                db.deleteFrom(LIBRARY_NFO).where(LIBRARY_NFO.LIBRARY_ID.eq(libraryId)).execute()
-            }
+        if (isWritten) {
+            db
+                .insertInto(LIBRARY_NFO)
+                .set(LIBRARY_NFO.LIBRARY_ID, libraryId)
+                .onConflictDoNothing()
+                .awaitFirstOrNull()
+        } else {
+            db.deleteFrom(LIBRARY_NFO).where(LIBRARY_NFO.LIBRARY_ID.eq(libraryId)).awaitFirstOrNull()
         }
     }
 

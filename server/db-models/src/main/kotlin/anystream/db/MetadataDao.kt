@@ -30,6 +30,7 @@ import anystream.db.tables.references.TAG
 import anystream.db.tables.references.USER_RATING
 import anystream.db.tables.references.WATCHED_MEDIA
 import anystream.db.util.*
+import anystream.db.util.awaitFirstOrNull
 import anystream.db.util.awaitFirstOrNullInto
 import anystream.di.ServerScope
 import anystream.models.ContentAccess
@@ -52,7 +53,6 @@ import anystream.util.isRemoteId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
@@ -70,7 +70,6 @@ import org.jooq.impl.DSL.noCondition
 import org.jooq.impl.DSL.select
 import org.jooq.impl.DSL.selectOne
 import org.jooq.impl.DSL.`val`
-import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
@@ -587,10 +586,8 @@ class MetadataDao(
     }
 
     suspend fun insertMetadata(metadata: List<Metadata>) {
-        db
-            .batchInsert(metadata.map { MetadataRecord(it) })
-            .executeAsync()
-            .await()
+        val records = metadata.map { MetadataRecord(it) }
+        db.transactionCoroutine { it.dsl().batchInsert(records).execute() }
     }
 
     /** Find the canonical row by its provider-scoped remote id (e.g. `wire:movie:77`). */

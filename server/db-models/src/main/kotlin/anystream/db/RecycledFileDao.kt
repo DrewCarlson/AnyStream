@@ -23,6 +23,7 @@ import anystream.db.tables.references.ACQUISITION_FILE
 import anystream.db.tables.references.ACQUISITION_REPLACED_FILE
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.RECYCLED_FILE
+import anystream.db.util.awaitFirstOrNull
 import anystream.db.util.awaitFirstOrNullInto
 import anystream.db.util.awaitInto
 import anystream.di.ServerScope
@@ -32,10 +33,8 @@ import anystream.models.RecycledFileId
 import anystream.models.RecycledFileRow
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
 import org.jooq.impl.DSL.select
-import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.time.Instant
 
 /** The files in the recycle bins of the libraries. */

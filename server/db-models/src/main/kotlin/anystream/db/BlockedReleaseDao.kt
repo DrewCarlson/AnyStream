@@ -20,6 +20,7 @@ package anystream.db
 import anystream.db.tables.records.BlockedReleaseRecord
 import anystream.db.tables.references.BLOCKED_RELEASE
 import anystream.db.tables.references.METADATA
+import anystream.db.util.awaitFirstOrNull
 import anystream.db.util.awaitInto
 import anystream.di.ServerScope
 import anystream.models.AcquisitionReason
@@ -30,12 +31,10 @@ import anystream.models.MetadataId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.impl.DSL.noCondition
 import org.jooq.impl.DSL.selectOne
-import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.time.Instant
 
 /** @property title of the movie or show, null when the release is blocked for all of them. */

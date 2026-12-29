@@ -20,6 +20,8 @@ package anystream.db
 import anystream.db.tables.records.DownloadConversionRecord
 import anystream.db.tables.references.DOWNLOAD_CONVERSION
 import anystream.db.tables.references.MEDIA_LINK
+import anystream.db.util.awaitFirstOrNull
+import anystream.db.util.awaitSingle
 import anystream.db.util.fetchCountAsync
 import anystream.di.ServerScope
 import anystream.models.MediaLinkId
@@ -28,8 +30,6 @@ import anystream.models.VideoQuality
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.reactive.awaitFirstOrNull
-import kotlinx.coroutines.reactive.awaitSingle
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.impl.DSL.field
@@ -38,7 +38,6 @@ import org.jooq.impl.DSL.not
 import org.jooq.impl.DSL.sum
 import org.jooq.impl.DSL.table
 import org.jooq.impl.SQLDataType
-import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.time.Clock
 import kotlin.time.Instant
 

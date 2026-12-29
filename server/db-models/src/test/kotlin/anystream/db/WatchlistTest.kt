@@ -22,6 +22,7 @@ import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.USER
 import anystream.db.tables.references.USER_LIST
 import anystream.db.tables.references.USER_LIST_ITEM
+import anystream.db.util.awaitFirstOrNull
 import anystream.models.ContentAccess
 import anystream.models.MediaKind
 import anystream.models.MetadataId
@@ -29,7 +30,6 @@ import anystream.models.UserId
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
-import kotlinx.coroutines.reactive.awaitFirstOrNull
 
 class WatchlistTest :
     FunSpec({

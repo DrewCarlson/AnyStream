@@ -507,6 +507,8 @@ class UserService(
             val canLink = !queries.hasIdentity(existingUser.id) &&
                 (existingUser.authSource != AuthSource.INTERNAL || provider.linkByUsername)
             if (!canLink) {
+                // Another login of the same person has just created it.
+                if (queries.fetchUserByIdentity(identity.issuer, identity.subject) != null) return loginWithOidc(identity)
                 logger.warn("Denied OIDC login: username belongs to user {}, which is not linked to it.", existingUser.id)
                 return OidcLoginResult.Denied(OidcLoginError.USERNAME_TAKEN)
             }

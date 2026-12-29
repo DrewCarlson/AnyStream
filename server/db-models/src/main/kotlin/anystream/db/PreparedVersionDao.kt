@@ -21,6 +21,8 @@ import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.MEDIA_LINK_EPISODE
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.PREPARED_VERSION
+import anystream.db.util.awaitFirstOrNull
+import anystream.db.util.awaitSingle
 import anystream.db.util.fetchCountAsync
 import anystream.di.ServerScope
 import anystream.models.MediaLinkId
@@ -31,8 +33,6 @@ import anystream.models.api.PreparedVersionView
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.reactive.awaitFirstOrNull
-import kotlinx.coroutines.reactive.awaitSingle
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.impl.DSL.count
