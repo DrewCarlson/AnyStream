@@ -48,6 +48,8 @@ class Profile(
     val limits: ContentAccess? = null,
     /** The name of the user whose household this account was added to. Null for that user and the profiles they manage. */
     val addedTo: String? = null,
+    /** Another one after each change of the PIN, so that devices forget the one before. Null without one and for older servers. */
+    val pinVersion: String? = null,
 )
 
 @Poko
@@ -115,7 +117,7 @@ class SwitchProfileBody(
     val pin: String? = null,
 )
 
-/** The session before has ended. */
+/** The session before has ended, unless it is of the same user. */
 @Serializable
 class SwitchProfileResponse(
     val token: String,

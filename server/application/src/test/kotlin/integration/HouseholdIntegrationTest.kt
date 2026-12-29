@@ -143,6 +143,32 @@ class HouseholdIntegrationTest :
             }
         }
 
+        test("the own PIN is checked without another session, and each PIN has its version") {
+            integrationTest {
+                val viewer = signupInvited(signupAdmin(), "viewer")
+                val viewerId = currentUserId(viewer)
+                getProfiles(viewer).single().pinVersion.shouldBeNull()
+                setPin(viewer, viewerId, "1234") shouldBe HttpStatusCode.OK
+                val version = getProfiles(viewer).single().pinVersion.shouldNotBeNull()
+                val socket = openNotifications(viewer)
+
+                switchProfile(viewer, viewerId).status shouldBe HttpStatusCode.Forbidden
+                switchProfile(viewer, viewerId, "0000").status shouldBe HttpStatusCode.Forbidden
+                val confirmed = switchProfile(viewer, viewerId, "1234").body<SwitchProfileResponse>()
+                confirmed.token shouldBe viewer
+                confirmed.user.id shouldBe viewerId
+                confirmed.permissions shouldBe getSessionPermissions(viewer)
+                socket.closeReason.isCompleted shouldBe false
+                getDevices(viewer) shouldHaveSize 1
+                getProfiles(viewer).single().pinVersion shouldBe version
+
+                setPin(viewer, viewerId, "1234") shouldBe HttpStatusCode.OK
+                getProfiles(viewer).single().pinVersion.shouldNotBeNull() shouldNotBe version
+                repeat(11) { switchProfile(viewer, viewerId, "0000") }
+                switchProfile(viewer, viewerId, "1234").status shouldBe HttpStatusCode.TooManyRequests
+            }
+        }
+
         test("a managed profile doesn't get to a manager without a PIN") {
             integrationTest {
                 val admin = signupAdmin()

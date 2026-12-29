@@ -49,10 +49,22 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.security.MessageDigest
 import kotlin.time.Clock
 import kotlin.time.Duration
 
+private const val PIN_VERSION_LENGTH = 16
 private val PROFILE_PERMISSIONS = setOf(Permission.ViewCollection)
+
+/** Of the hash, whose salt nobody else knows, so it says nothing about the PIN. */
+private val User.pinVersion: String?
+    get() = pinHash?.let { hash ->
+        MessageDigest
+            .getInstance("SHA-256")
+            .digest(hash.encodeToByteArray())
+            .toHexString()
+            .take(PIN_VERSION_LENGTH)
+    }
 
 sealed class SwitchProfileResult {
     class Switched(
@@ -116,6 +128,7 @@ class HouseholdService(
                         user = it.toPublic(),
                         hasPin = it.pinHash != null,
                         addedTo = it.joinedHouseholdId?.let { id -> userDao.fetchUser(id) }?.displayName,
+                        pinVersion = it.pinVersion,
                     )
                 }
             }
@@ -133,6 +146,7 @@ class HouseholdService(
             hasPin = user.pinHash != null,
             access = userAccessDao.findAccess(user.id, PROFILE_PERMISSIONS),
             limits = userAccessDao.fetchLimits(user.id),
+            pinVersion = user.pinVersion,
         )
 
     /** @return the user that [session] can change: themself and the profiles they manage, but nobody from a managed profile. */
@@ -269,7 +283,10 @@ class HouseholdService(
         return isDeleted
     }
 
-    /** Replaces the session [sessionId] with one of [userId], who is in the same household. */
+    /**
+     * Replaces the session [sessionId] with one of [userId], who is in the same household. For its own user it only checks the
+     * PIN, and the session stays.
+     */
     suspend fun switchProfile(
         sessionId: SessionId,
         session: UserSession,
@@ -312,6 +329,9 @@ class HouseholdService(
             return SwitchProfileResult.PinRequired
         }
 
+        if (target.id == current.id) {
+            return SwitchProfileResult.Switched(SwitchProfileResponse(sessionId.value, target.toPublic(), session.permissions))
+        }
         val token = sessionStorage.replace(sessionId, login, device) ?: return SwitchProfileResult.NotFound
         return SwitchProfileResult.Switched(SwitchProfileResponse(token.value, target.toPublic(), login.permissions))
     }
