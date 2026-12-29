@@ -22,20 +22,27 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
+import anystream.client.together.GROUP_START_FAILED
+import anystream.client.together.GROUP_START_TIME
 import anystream.client.together.TogetherClient
+import anystream.client.together.emptyInviteText
 import anystream.client.together.fullTitle
 import anystream.client.together.label
 import anystream.client.together.positionAfter
 import anystream.client.together.status
+import anystream.client.together.toInvite
 import anystream.components.LocalToaster
 import anystream.components.RangeInput
 import anystream.models.MediaLinkId
+import anystream.models.UserId
 import anystream.models.api.DeviceId
+import anystream.models.api.OnlineUser
 import anystream.models.api.PlayerCommand
 import anystream.models.api.RemoteDevice
 import anystream.models.api.RemotePlayer
@@ -44,14 +51,19 @@ import anystream.util.formatted
 import anystream.util.shareLink
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import org.jetbrains.compose.web.attributes.InputType
 import org.jetbrains.compose.web.attributes.max
 import org.jetbrains.compose.web.attributes.min
+import org.jetbrains.compose.web.attributes.placeholder
 import org.jetbrains.compose.web.attributes.selected
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.H6
 import org.jetbrains.compose.web.dom.I
+import org.jetbrains.compose.web.dom.Input
 import org.jetbrains.compose.web.dom.Label
 import org.jetbrains.compose.web.dom.Option
 import org.jetbrains.compose.web.dom.Select
@@ -114,28 +126,59 @@ private fun WatchTogether(
     offer: PlayOffer?,
     onClose: () -> Unit,
 ) {
-    val toaster = LocalToaster.current
-    if (group == null) {
-        if (offer == null) return
-        Title("Watch together")
-        Row("Start a group", "bi-people", "Everyone watches in sync. Invite others after you start") {
-            together.createGroup(offer.mediaLinkId, offer.position())
-            onClose()
+    var hasStarted by remember { mutableStateOf(false) }
+    when {
+        group != null -> {
+            CurrentGroup(together, group, isNew = hasStarted, onClose)
         }
-        return
+
+        offer != null -> {
+            StartGroup(together) {
+                hasStarted = together.createGroup(offer.mediaLinkId, offer.position())
+                hasStarted
+            }
+        }
     }
-    Title("Watching together")
+}
+
+/** @param onStart returns whether the server was asked. */
+@Composable
+private fun StartGroup(
+    together: TogetherClient,
+    onStart: () -> Boolean,
+) {
+    var isStarting by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(isStarting) {
+        if (!isStarting) return@LaunchedEffect
+        // Tells why there is no group.
+        problem = withTimeoutOrNull(GROUP_START_TIME) { together.notices.first() } ?: GROUP_START_FAILED
+        isStarting = false
+    }
+    Title("Watch together")
+    Row("Start a group", "bi-people", if (isStarting) "Starting…" else problem ?: "Everyone watches in sync") {
+        if (!isStarting) {
+            problem = null
+            isStarting = onStart()
+            if (!isStarting) problem = GROUP_START_FAILED
+        }
+    }
+}
+
+/** @param isNew the button that has started it had the focus. */
+@Composable
+private fun CurrentGroup(
+    together: TogetherClient,
+    group: WatchGroup,
+    isNew: Boolean,
+    onClose: () -> Unit,
+) {
+    val toaster = LocalToaster.current
+    Title("Watching together", takesFocus = isNew)
     group.members.forEach { member -> Row(member.label, "bi-person", member.status) }
     LaunchedEffect(group.members.size) { together.findUsers() }
     val users by together.onlineUsers.collectAsState()
-    var invited by remember { mutableStateOf(emptySet<String>()) }
-    users.orEmpty().forEach { user ->
-        Row("Invite ${user.name}", "bi-person-plus", "Invited".takeIf { user.id.value in invited }) {
-            together.invite(user.id)
-            invited = invited + user.id.value
-        }
-    }
-    if (users?.isEmpty() == true) Div({ classes("as-together-text") }) { Text("No one else who can watch this is online.") }
+    InviteUsers(users, together::invite)
     together.groupUrl(group)?.let { url ->
         Row("Share an invite", "bi-share") { shareLink("Watch ${group.title} together", url, toaster) }
     }
@@ -143,6 +186,37 @@ private fun WatchTogether(
         together.leaveGroup()
         onClose()
     }
+}
+
+/** @param users null until they are known. */
+@Composable
+private fun InviteUsers(
+    users: List<OnlineUser>?,
+    onInvite: (UserId) -> Unit,
+) {
+    var name by remember { mutableStateOf("") }
+    var invited by remember { mutableStateOf(emptySet<UserId>()) }
+    Div({ classes("as-together-search") }) {
+        Input(InputType.Search) {
+            classes("form-control")
+            value(name)
+            placeholder("Invite by name")
+            attr("aria-label", "Invite by name")
+            attr("autocomplete", "off")
+            onInput { name = it.value }
+        }
+    }
+    if (users == null) return
+    val shown = users.toInvite(name)
+    shown.forEach { user ->
+        key(user.id.value) {
+            Row("Invite ${user.name}", "bi-person-plus", "Invited".takeIf { user.id in invited }) {
+                onInvite(user.id)
+                invited = invited + user.id
+            }
+        }
+    }
+    if (shown.isEmpty()) Div({ classes("as-together-text") }) { Text(users.emptyInviteText(name)) }
 }
 
 @Composable
@@ -321,8 +395,19 @@ private fun ControlButton(
 }
 
 @Composable
-private fun Title(text: String) {
-    H6 { Text(text) }
+private fun Title(
+    text: String,
+    takesFocus: Boolean = false,
+) {
+    H6({
+        if (takesFocus) {
+            attr("tabindex", "-1")
+            ref { element ->
+                element.focus()
+                onDispose { }
+            }
+        }
+    }) { Text(text) }
 }
 
 /** @param onClick null for something that is only read. */

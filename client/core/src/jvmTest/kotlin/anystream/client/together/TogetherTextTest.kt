@@ -19,13 +19,16 @@ package anystream.client.together
 
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.UserId
 import anystream.models.api.DeviceId
 import anystream.models.api.GroupMember
+import anystream.models.api.OnlineUser
 import anystream.models.api.RemoteDevice
 import anystream.models.api.RemotePlayer
 import anystream.models.api.WatchGroup
 import anystream.models.api.WatchGroupId
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.minutes
@@ -71,6 +74,16 @@ class TogetherTextTest :
             device.status shouldBe "Android TV"
             device.copy(player = player).status shouldBe "Playing Show · S1 E2"
             device.copy(player = player.copy(isPlaying = false, subtitle = null)).status shouldBe "Paused Show"
+        }
+
+        test("a few are suggested for an invitation, and all others are found by their name") {
+            val users = listOf("Emil", "Anna", "Ben", "Hannah", "Carla").map { OnlineUser(UserId(it), it) }
+            users.toInvite(" ").map { it.name } shouldBe listOf("Emil", "Anna", "Ben", "Hannah")
+            users.toInvite(" ANNA ").map { it.name } shouldBe listOf("Anna", "Hannah")
+            users.toInvite("carl").map { it.name } shouldBe listOf("Carla")
+            users.toInvite("Zoe").shouldBeEmpty()
+            users.emptyInviteText("Zoe") shouldBe "No one online with this name can watch this."
+            emptyList<OnlineUser>().emptyInviteText("Zoe") shouldBe "No one else who can watch this is online."
         }
 
         test("the position moves on until the end, but not while the player waits") {

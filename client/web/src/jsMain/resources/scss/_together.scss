@@ -1,6 +1,7 @@
 .as-together {
   h6 { margin: 16px 12px 8px; }
   h6:first-child { margin-top: 4px; }
+  h6:focus { outline: 0; }
   .form-range { padding: 0 12px; }
 }
 // The rows are wider than their text, which has to be in line with the title of the dialog.
@@ -23,6 +24,7 @@
 button.as-together-row:hover, button.as-together-row:focus-visible { background: rgba(255, 255, 255, .1); }
 .as-together-text { padding: 0; font-size: 13px; opacity: .7; }
 .as-together > .as-together-text { padding: 0 12px; }
+.as-together-search { padding: 8px 12px; }
 .as-together-buttons { display: flex; justify-content: center; gap: 12px; margin: 8px 0; .as-player-button { font-size: 28px; } }
 .as-together-choice { display: block; padding: 8px 12px; }
 

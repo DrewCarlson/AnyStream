@@ -68,6 +68,7 @@ private const val SESSION_CHECK_INTERVAL = 2
 /** A device that doesn't take its messages for so long is as good as gone. */
 private const val MAX_PENDING_EVENTS = 256
 private const val GROUP_ID_BYTES = 12
+private const val MAX_COMPANIONS = 20
 
 private val POSITIONS = ZERO..1000.hours
 
@@ -137,6 +138,9 @@ class DeviceHub(
     private val devices = LinkedHashMap<DeviceKey, ConnectedDevice>()
     private val groups = LinkedHashMap<WatchGroupId, GroupTimeline>()
     private val memberships = HashMap<DeviceKey, Membership>()
+
+    /** Who each user was in a group with, the last one is the most recent. */
+    private val companions = HashMap<UserId, LinkedHashSet<UserId>>()
 
     /** Players that none of the connected devices has reported. */
     private var otherSessions = emptyMap<UserId, List<OtherSession>>()
@@ -375,12 +379,30 @@ class DeviceHub(
                 if (group == null || file == null) return refuse(device, GROUP_GONE)
                 if (group[device.key] != null) return sendGroup(group)
                 removeFromGroup(device.key)
+                group.keys
+                    .map { it.userId }
+                    .distinct()
+                    .forEach { rememberCompanions(it, device.key.userId) }
                 group.join(device.key, GroupTimeline.Member(name, device.name, file), time)
                 memberships[device.key] = Membership(group, device.session)
                 sendGroup(group)
                 notifyOthers(group, device.key, "$name joined")
             }
         }
+
+    private fun rememberCompanions(
+        one: UserId,
+        other: UserId,
+    ) {
+        if (one == other) return
+        listOf(one to other, other to one).forEach { (user, companion) ->
+            companions.getOrPut(user, ::LinkedHashSet).run {
+                remove(companion)
+                add(companion)
+                if (size > MAX_COMPANIONS) remove(first())
+            }
+        }
+    }
 
     /** The group that the device already has goes on. */
     private fun refuse(
@@ -418,17 +440,22 @@ class DeviceHub(
         gone.forEach { member -> group.keys.forEach { devices[it]?.send(DeviceEvent.Notice("${member.name} left")) } }
     }
 
+    /** Those who are online and can see the title, first who watched together with the user before. */
     private suspend fun findUsers(device: ConnectedDevice): List<OnlineUser> {
-        val (metadataId, sessions) = lock.withLock {
+        val (metadataId, sessions, recent) = lock.withLock {
             val group = groupOf(device.key) ?: return emptyList()
             val members = group.keys.map { it.userId }
-            group.title.metadataId to devices.values
+            val others = devices.values
                 .map { it.session }
                 .distinctBy { it.userId }
                 .filter { it.userId !in members }
+            Triple(group.title.metadataId, others, companions[device.key.userId]?.toList().orEmpty())
         }
         val users = sessions.filter { findFile(it, metadataId) != null }.map { it.userId }
-        return queries.fetchUsersByIds(users).map { OnlineUser(it.id, it.displayName) }.sortedBy { it.name.lowercase() }
+        return queries
+            .fetchUsersByIds(users)
+            .map { OnlineUser(it.id, it.displayName) }
+            .sortedWith(compareByDescending<OnlineUser> { recent.indexOf(it.id) }.thenBy { it.name.lowercase() })
     }
 
     private suspend fun invite(

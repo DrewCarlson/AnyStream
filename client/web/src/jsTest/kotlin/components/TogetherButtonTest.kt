@@ -25,12 +25,18 @@ import anystream.client.json
 import anystream.components.together.PlayOffer
 import anystream.components.together.TogetherButton
 import anystream.models.MediaLinkId
+import anystream.models.MetadataId
+import anystream.models.UserId
 import anystream.models.api.DeviceEvent
 import anystream.models.api.DeviceId
 import anystream.models.api.DeviceRequest
+import anystream.models.api.GroupMember
+import anystream.models.api.OnlineUser
 import anystream.models.api.PlayerCommand
 import anystream.models.api.RemoteDevice
 import anystream.models.api.RemotePlayer
+import anystream.models.api.WatchGroup
+import anystream.models.api.WatchGroupId
 import anystream.settle
 import anystream.waitUntil
 import io.ktor.websocket.Frame
@@ -47,6 +53,9 @@ import kotlinx.serialization.encodeToString
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Text
 import org.jetbrains.compose.web.renderComposable
+import org.w3c.dom.EventInit
+import org.w3c.dom.HTMLInputElement
+import org.w3c.dom.events.Event
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContains
@@ -55,6 +64,18 @@ import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.minutes
 
 private val FILE = MediaLinkId("file")
+private val GROUP = WatchGroup(
+    id = WatchGroupId("0a1b2c3d4e"),
+    metadataId = MetadataId("movie"),
+    mediaLinkId = FILE,
+    title = "Movie",
+    revision = 1,
+    position = 5.minutes,
+    time = 0,
+    isPlaying = true,
+    isMoving = false,
+    members = listOf(GroupMember("Anna", isYou = true)),
+)
 
 class TogetherButtonTest {
     private val root = document.createElement("div").also { document.body!!.appendChild(it) }
@@ -77,12 +98,18 @@ class TogetherButtonTest {
         }
     }
 
-    private fun connectWith(device: RemoteDevice) {
+    private fun connectWith(
+        device: RemoteDevice,
+        answer: (DeviceRequest) -> DeviceEvent? = { null },
+    ) {
         server.onDevices = {
             incoming.send(Frame.Text(json.encodeToString<DeviceEvent>(DeviceEvent.DevicesChanged(listOf(device)))))
             outgoing.receive() // token
             for (frame in outgoing) {
-                if (frame is Frame.Text) requests += json.decodeFromString<DeviceRequest>(frame.readText())
+                if (frame !is Frame.Text) continue
+                val request = json.decodeFromString<DeviceRequest>(frame.readText())
+                requests += request
+                answer(request)?.let { incoming.send(Frame.Text(json.encodeToString(it))) }
             }
         }
     }
@@ -127,10 +154,55 @@ class TogetherButtonTest {
             assertNull(root.querySelector("dialog"))
             click("Open")
             click("Start a group")
-            assertNull(root.querySelector("dialog"))
+            waitUntil { requests.size == 3 }
             assertEquals(
                 listOf(DeviceRequest.Control(DeviceId("tv"), PlayerCommand.Open(FILE)), DeviceRequest.CreateGroup(FILE)),
                 requests.filter { it !is DeviceRequest.Hello },
             )
+        }
+
+    @Test
+    fun aNewGroupGoesOnToInviteOthers() =
+        runTest {
+            val names = listOf("Ben", "Carla", "Dana", "Emil", "Finn", "Greta")
+            connectWith(RemoteDevice(DeviceId("tv"), "TV")) { request ->
+                when (request) {
+                    is DeviceRequest.CreateGroup -> DeviceEvent.GroupChanged(GROUP)
+                    is DeviceRequest.FindUsers -> DeviceEvent.UsersFound(names.map { OnlineUser(UserId(it), it) })
+                    else -> null
+                }
+            }
+            show()
+            click("Open")
+            click("Start a group")
+
+            fun invites() = root.all("button").mapNotNull { it.textContent }.filter { it.startsWith("Invite ") }
+            waitUntil { invites().isNotEmpty() }
+            assertEquals("Watching together", document.activeElement?.textContent)
+            assertEquals(names.take(4).map { "Invite $it" }, invites())
+
+            val search = root.querySelector("input") as HTMLInputElement
+            search.value = " gre"
+            search.dispatchEvent(Event("input", EventInit(bubbles = true)))
+            waitUntil { invites() == listOf("Invite Greta") }
+            click("Invite Greta")
+            waitUntil { DeviceRequest.Invite(UserId("Greta")) in requests }
+            waitUntil { invites() == listOf("Invite GretaInvited") }
+
+            search.value = "Zoe"
+            search.dispatchEvent(Event("input", EventInit(bubbles = true)))
+            waitUntil { "No one online with this name can watch this." in root.textContent.orEmpty() }
+        }
+
+    @Test
+    fun itIsToldWhyThereIsNoGroup() =
+        runTest {
+            connectWith(RemoteDevice(DeviceId("tv"), "TV")) { request ->
+                if (request is DeviceRequest.CreateGroup) DeviceEvent.GroupChanged(null, "This title isn't available") else null
+            }
+            show()
+            click("Open")
+            click("Start a group")
+            waitUntil { "This title isn't available" in root.querySelector("dialog")?.textContent.orEmpty() }
         }
 }

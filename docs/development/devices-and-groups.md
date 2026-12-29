@@ -5,9 +5,9 @@ The messages are `DeviceRequest` and `DeviceEvent` in `client/data-models`. The 
 second `Hello` with an id that the app keeps while it runs. Both sides ignore messages that they don't know. Apps only
 show the features once the server has answered, so nothing appears for a server without this address.
 
-On the server, `DeviceHub` knows the connected devices and groups. Nothing is stored. It passes commands only between
-devices of the same user, and looks up the files of a title for each member with their own content access. The access of
-members is checked again every 10 seconds.
+On the server, `DeviceHub` knows the connected devices and groups, and who was in a group with whom. Nothing is stored.
+It passes commands only between devices of the same user, and looks up the files of a title for each member with their
+own content access. The access of members is checked again every 10 seconds.
 
 A member gets the version of the file that the others have, or the one they would play when they can't see it. Extras can
 be sent to another device, but a group can't watch them. Music isn't shown on other devices. Every household profile has

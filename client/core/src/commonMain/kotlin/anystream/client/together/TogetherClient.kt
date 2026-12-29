@@ -75,6 +75,7 @@ private val FIRST_RETRY = 1.seconds
 
 /** Older servers don't know the address. */
 private val MAX_RETRY = 60.seconds
+private val FIND_USERS_INTERVAL = 5.seconds
 private const val MAX_WAITING_REQUESTS = 64
 
 /** Something that the user, another device of the user or the group wants to see here. Every request is a new object. */
@@ -134,7 +135,7 @@ class TogetherClient internal constructor(
     val group: StateFlow<WatchGroup?> = _group.asStateFlow()
     val invitation: StateFlow<GroupInvitation?> = _invitation.asStateFlow()
 
-    /** Who can be invited, null until [findUsers] was answered. */
+    /** Who can be invited, null until [findUsers] was answered. For [toInvite]. */
     val onlineUsers: StateFlow<List<OnlineUser>?> = _onlineUsers.asStateFlow()
 
     /** The app has to open a player for it, and [finishOpening] then. */
@@ -376,8 +377,12 @@ class TogetherClient internal constructor(
         send(DeviceRequest.LeaveGroup(group.id))
     }
 
-    fun findUsers() {
-        send(DeviceRequest.FindUsers)
+    /** Keeps [onlineUsers] up to date until it is cancelled. */
+    suspend fun findUsers(): Nothing {
+        while (true) {
+            send(DeviceRequest.FindUsers)
+            delay(FIND_USERS_INTERVAL)
+        }
     }
 
     fun invite(user: UserId) {

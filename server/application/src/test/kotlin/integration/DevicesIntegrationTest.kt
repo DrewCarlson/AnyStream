@@ -329,6 +329,32 @@ class DevicesIntegrationTest :
             }
         }
 
+        test("those who watched together before are the first who can be invited") {
+            integrationTest {
+                val admin = signupAdmin()
+                TestLibrary(db).addMovie("movie")
+                val file = fileOf("movie")
+                val (anna, _, carl, dora) = listOf("anna", "bert", "carl", "dora").map { name ->
+                    connect(signupInvited(admin, name, ContentAccess.All), name)
+                }
+
+                suspend fun findUsers(): List<String> {
+                    anna.send(DeviceRequest.FindUsers)
+                    return anna.await<DeviceEvent.UsersFound>().users.map { it.name }
+                }
+                anna.send(DeviceRequest.CreateGroup(file))
+                val id = anna.awaitGroup().id
+                findUsers() shouldContainExactly listOf("bert", "carl", "dora")
+                listOf(carl, dora).forEach { device ->
+                    device.send(DeviceRequest.JoinGroup(id))
+                    anna.awaitGroup { it.members.size == 2 }
+                    device.send(DeviceRequest.LeaveGroup(id))
+                    anna.awaitGroup { it.members.size == 1 }
+                }
+                findUsers() shouldContainExactly listOf("dora", "carl", "bert")
+            }
+        }
+
         test("only another group or title ends the membership in a group") {
             integrationTest {
                 val admin = signupAdmin()

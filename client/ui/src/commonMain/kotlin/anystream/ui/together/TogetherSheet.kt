@@ -41,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -48,17 +49,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import anystream.client.AnyStreamClient
+import anystream.client.together.GROUP_START_FAILED
+import anystream.client.together.GROUP_START_TIME
 import anystream.client.together.TogetherClient
+import anystream.client.together.emptyInviteText
 import anystream.client.together.label
 import anystream.client.together.status
+import anystream.client.together.toInvite
 import anystream.models.MediaLinkId
+import anystream.models.UserId
 import anystream.models.api.DeviceId
+import anystream.models.api.OnlineUser
 import anystream.models.api.OtherSession
 import anystream.models.api.PlayerCommand
 import anystream.models.api.RemoteDevice
@@ -66,12 +74,16 @@ import anystream.models.api.WatchGroup
 import anystream.ui.components.BottomSheet
 import anystream.ui.components.SecondaryLabelColor
 import anystream.ui.components.SheetTitle
+import anystream.ui.manage.SearchField
 import anystream.ui.theme.Corners
 import anystream.ui.util.focusShape
 import anystream.ui.util.rememberLinkSharing
 import anystream.ui.util.takesFocus
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration
 
 /**
@@ -106,9 +118,20 @@ internal fun TogetherSheet(
         }
         val currentGroup = group
         if (currentGroup != null) {
-            CurrentGroup(together, currentGroup, onDismiss)
+            LaunchedEffect(currentGroup.members.size) { together.findUsers() }
+            val users by together.onlineUsers.collectAsState()
+            CurrentGroup(
+                group = currentGroup,
+                users = users,
+                url = together.groupUrl(currentGroup),
+                onInvite = together::invite,
+                onLeave = {
+                    together.leaveGroup()
+                    onDismiss()
+                },
+            )
         } else if (offer != null) {
-            StartGroup(together, offer, onDismiss)
+            StartGroup(together.notices, onStart = { together.createGroup(offer.mediaLinkId, offer.position()) })
         }
         DeviceList(
             client = client,
@@ -121,53 +144,59 @@ internal fun TogetherSheet(
     }
 }
 
+/**
+ * The sheet goes on with the [CurrentGroup] once the server has made it.
+ *
+ * @param notices tell why there is none.
+ * @param onStart returns whether the server was asked.
+ */
 @Composable
-private fun StartGroup(
-    together: TogetherClient,
-    offer: PlayOffer,
-    onDismiss: () -> Unit,
+internal fun StartGroup(
+    notices: Flow<String>,
+    onStart: () -> Boolean,
 ) {
+    var isStarting by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(isStarting) {
+        if (!isStarting) return@LaunchedEffect
+        problem = withTimeoutOrNull(GROUP_START_TIME) { notices.first() } ?: GROUP_START_FAILED
+        isStarting = false
+    }
     Column {
         SheetTitle("Watch together")
         SheetRow(
             label = "Start a group",
             icon = Icons.Default.Group,
-            detail = "Everyone watches in sync. Invite others after you start",
+            detail = if (isStarting) "Starting…" else problem ?: "Everyone watches in sync",
             onClick = {
-                together.createGroup(offer.mediaLinkId, offer.position())
-                onDismiss()
+                if (!isStarting) {
+                    problem = null
+                    isStarting = onStart()
+                    if (!isStarting) problem = GROUP_START_FAILED
+                }
             },
             modifier = Modifier.takesFocus(),
         )
     }
 }
 
+/**
+ * @param users who can be invited, null until they are known.
+ * @param url for others to join, null while it isn't known.
+ */
 @Composable
-private fun CurrentGroup(
-    together: TogetherClient,
+internal fun CurrentGroup(
     group: WatchGroup,
-    onDismiss: () -> Unit,
+    users: List<OnlineUser>?,
+    url: String?,
+    onInvite: (UserId) -> Unit,
+    onLeave: () -> Unit,
 ) {
     Column {
         SheetTitle("Watching together")
         group.members.forEach { member -> SheetRow(member.label, Icons.Default.Person, detail = member.status) }
-        LaunchedEffect(group.members.size) { together.findUsers() }
-        val users by together.onlineUsers.collectAsState()
-        var invited by remember { mutableStateOf(emptySet<String>()) }
-        users.orEmpty().forEach { user ->
-            SheetRow(
-                label = "Invite ${user.name}",
-                icon = Icons.Default.PersonAdd,
-                detail = if (user.id.value in invited) "Invited" else null,
-                onClick = {
-                    together.invite(user.id)
-                    invited = invited + user.id.value
-                },
-            )
-        }
-        if (users?.isEmpty() == true) SheetText("No one else who can watch this is online.")
+        InviteUsers(users, onInvite)
         val sharing = rememberLinkSharing()
-        val url = together.groupUrl(group)
         if (sharing != null && url != null) {
             var message by remember { mutableStateOf<String?>(null) }
             SheetRow(
@@ -188,13 +217,42 @@ private fun CurrentGroup(
             label = "Leave group",
             icon = Icons.AutoMirrored.Filled.Logout,
             detail = "The others keep watching",
-            onClick = {
-                together.leaveGroup()
-                onDismiss()
-            },
-            modifier = Modifier.takesFocus(),
+            onClick = onLeave,
         )
     }
+}
+
+@Composable
+private fun InviteUsers(
+    users: List<OnlineUser>?,
+    onInvite: (UserId) -> Unit,
+) {
+    val keyboard = LocalSoftwareKeyboardController.current
+    var name by remember { mutableStateOf("") }
+    var invited by remember { mutableStateOf(emptySet<UserId>()) }
+    SearchField(
+        label = "Invite by name",
+        initialText = "",
+        onChange = { name = it },
+        onSearch = { keyboard?.hide() },
+        modifier = Modifier.takesFocus(),
+    )
+    if (users == null) return
+    val shown = users.toInvite(name)
+    shown.forEach { user ->
+        key(user.id.value) {
+            SheetRow(
+                label = "Invite ${user.name}",
+                icon = Icons.Default.PersonAdd,
+                detail = if (user.id in invited) "Invited" else null,
+                onClick = {
+                    onInvite(user.id)
+                    invited = invited + user.id
+                },
+            )
+        }
+    }
+    if (shown.isEmpty()) SheetText(users.emptyInviteText(name))
 }
 
 @Composable

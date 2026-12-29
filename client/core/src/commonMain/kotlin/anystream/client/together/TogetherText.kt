@@ -18,11 +18,18 @@
 package anystream.client.together
 
 import anystream.models.api.GroupMember
+import anystream.models.api.OnlineUser
 import anystream.models.api.RemoteDevice
 import anystream.models.api.RemotePlayer
 import anystream.models.api.WatchGroup
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
+import kotlin.time.Duration.Companion.seconds
+
+/** How long the server can take for a new group. */
+val GROUP_START_TIME = 10.seconds
+const val GROUP_START_FAILED = "Couldn't start a group. Try again."
+private const val MAX_SUGGESTIONS = 4
 
 /** Null while nobody has to wait. */
 val WatchGroup.waitingText: String?
@@ -43,6 +50,14 @@ val GroupMember.status: String
         isReady -> "Watching"
         else -> "Loading"
     }
+
+/** Without a [name] only a few of them are suggested. */
+fun List<OnlineUser>.toInvite(name: String): List<OnlineUser> =
+    if (name.isBlank()) take(MAX_SUGGESTIONS) else filter { it.name.contains(name.trim(), ignoreCase = true) }
+
+/** When there is nobody [toInvite]. */
+fun List<OnlineUser>.emptyInviteText(name: String): String =
+    if (isEmpty() || name.isBlank()) "No one else who can watch this is online." else "No one online with this name can watch this."
 
 val RemotePlayer.fullTitle: String get() = listOfNotNull(title.ifEmpty { "Something" }, subtitle).joinToString(" · ")
 

@@ -260,8 +260,9 @@ internal fun TitleFinderSheet(model: TitleFinderModel) {
     }
 }
 
+/** For a sheet. */
 @Composable
-private fun SearchField(
+internal fun SearchField(
     label: String,
     initialText: String,
     onChange: (String) -> Unit,

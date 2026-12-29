@@ -495,8 +495,9 @@ You only see and control devices where you're signed in with the same profile. M
 Users of the same server can watch a title in sync, each with their own quality, audio track, and subtitles:
 
 1. Open the devices button on the title's page or in the player, and choose **Start a group**.
-2. Open it again to invite people who are online or to share an invite link. Only users with access to the title can
-   join, and they always decide for themselves whether to join.
+2. Invite others right there, or later with the same button. A few people who are online are suggested, starting with those you
+   watched together with since the server started. Everyone else who is online can be found by name, and you can share an invite
+   link. Only users with access to the title can join, and they always decide for themselves whether to join.
 
 Everyone in the group can pause, seek, and choose another title for the whole group. If someone's player has to load,
 the others wait up to 30 seconds and then continue without it. Players speed up or slow down slightly to stay in sync,

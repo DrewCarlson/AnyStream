@@ -168,6 +168,7 @@ sealed interface DeviceEvent {
     @Serializable
     @SerialName("group.users")
     data class UsersFound(
+        /** Those who watched together with the user before are first. */
         val users: List<OnlineUser>,
     ) : DeviceEvent
 
