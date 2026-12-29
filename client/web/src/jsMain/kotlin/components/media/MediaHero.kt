@@ -36,6 +36,7 @@ import anystream.models.api.MovieResponse
 import anystream.models.api.SeasonResponse
 import anystream.playerMediaLinkId
 import anystream.presentation.manage.ManagedTitle
+import anystream.presentation.media.KnownTitle
 import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.media.PlayModel
 import anystream.presentation.media.STANDARD_EDITION
@@ -45,9 +46,10 @@ import anystream.presentation.requests.acquisition
 import anystream.presentation.server.goesOn
 import anystream.presentation.server.text
 import anystream.screens.PLAYLIST_ICON
+import anystream.screens.WaitingTitle
 import anystream.screens.settings.fileAddress
+import anystream.screens.waitingTitle
 import anystream.startOver
-import anystream.state.LocalMediaImageVersions
 import anystream.util.clockTimeAfter
 import anystream.util.findAppLink
 import anystream.util.formatted
@@ -93,7 +95,7 @@ internal fun MediaHero(
     Section({ classes("as-media-hero", "is-title") }) {
         MediaBackButton()
         Div({ classes("as-media-hero-content") }) {
-            Div({ classes("as-media-poster") }) { MediaArtwork(details.posterId, "poster", "", 600) }
+            Div({ classes("as-media-poster") }) { MediaArtwork(details.posterId, "poster", "", 600, model.earlierPictures?.posterUrl) }
             Div({ classes("as-media-heading") }) {
                 if (details.response is EpisodeResponse || details.response is SeasonResponse) {
                     LinkedText("/media/${details.rootId}", attrs = { classes("as-media-parent") }) { Text(details.item.contentTitle) }
@@ -136,7 +138,12 @@ internal fun MediaHero(
                             Text(if (linked == null) play.label else "Play from ${linked.formatted()}")
                         }
                     }
-                    if (play == null && status.isPlayExpected) ExpectedPlayButton()
+                    if (play == null && status.isPlayExpected) {
+                        PlayWhenReadyButton {
+                            val id = details.item.mediaId.value
+                            waitingTitle.value = WaitingTitle(KnownTitle(id, details.response, model.earlierPictures), isStored = true)
+                        }
+                    }
                     status.ask?.takeIf { it.isMain && download == null }?.let { AskButton(it) }
                     if (download != null) {
                         Button({
@@ -419,40 +426,4 @@ internal fun MediaIcon(name: String) {
         classes("bi", "bi-$name")
         attr("aria-hidden", "true")
     })
-}
-
-@Composable
-internal fun MediaArtwork(
-    id: MetadataId,
-    type: String,
-    description: String,
-    width: Int,
-) {
-    val client = LocalAnyStreamClient.current
-    val version = LocalMediaImageVersions.current.version(id, ImageType.fromLegacyString(type) ?: ImageType.POSTER)
-    val url = client.images.buildImageUrl(type, id, width) + if (version > 0L) "&t=$version" else ""
-    var failed by remember(url) { mutableStateOf(false) }
-    if (failed) {
-        Div({
-            classes("as-media-artwork-fallback")
-            attr("role", "img")
-            attr("aria-label", description.ifBlank { "No artwork" })
-        }) {
-            if (type != "backdrop") MediaIcon("film")
-        }
-    } else {
-        // The handler belongs to one address.
-        key(url) {
-            Img(url, description) {
-                if (type == "backdrop") attr("fetchpriority", "high") else attr("loading", "lazy")
-                ref { element ->
-                    element.onerror = { _, _, _, _, _ ->
-                        failed = true
-                        null
-                    }
-                    onDispose { element.onerror = null }
-                }
-            }
-        }
-    }
 }

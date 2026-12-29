@@ -66,6 +66,7 @@ import anystream.ui.requests.RequestButton
 import anystream.ui.requests.RequestDialogs
 import anystream.ui.requests.TitleStatus
 import anystream.ui.requests.WithdrawQuestion
+import anystream.ui.requests.hasMainButton
 import anystream.ui.requests.menuActions
 import anystream.ui.theme.Space
 import anystream.ui.util.hasWideDetails
@@ -82,11 +83,14 @@ internal fun NewTitleScreen(
     onRequestsClick: () -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onPlayWhenReady: () -> Unit = {},
 ) {
     val hadSkeleton = remember { model !is NewTitleScreenModel.Loaded }
     when (model) {
         is NewTitleScreenModel.Loaded -> {
-            key(model.details.mediaId) { NewTitleDetails(model, onRequestsClick, onBackClick, modifier.fadesIn(hadSkeleton)) }
+            key(model.details.mediaId) {
+                NewTitleDetails(model, onRequestsClick, onBackClick, modifier.fadesIn(hadSkeleton), onPlayWhenReady)
+            }
         }
 
         NewTitleScreenModel.Loading -> {
@@ -111,6 +115,7 @@ private fun NewTitleDetails(
     onRequestsClick: () -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onPlayWhenReady: () -> Unit = {},
 ) {
     val details = remember(model.details, model.genres) { model.details.copy(genres = model.genres.ifEmpty { model.details.genres }) }
     val messages = remember { SnackbarHostState() }
@@ -130,13 +135,12 @@ private fun NewTitleDetails(
             item(key = "header") {
                 TitleHeader(
                     details = details,
-                    // Phones have no room for the poster.
-                    backdropUrl = model.backdropUrl ?: model.posterUrl.takeUnless { isWide },
-                    posterUrl = model.posterUrl,
+                    backdropUrl = model.pictures.wideUrl(isWide),
+                    posterUrl = model.pictures.posterUrl,
                     isWide = isWide,
                     onMetadataClick = {},
                     scrollOffset = { if (state.firstVisibleItemIndex == 0) state.firstVisibleItemScrollOffset else 0 },
-                ) { NewTitleActions(model, isWide, onTrailerClick, onRequestsClick) }
+                ) { NewTitleActions(model, isWide, onTrailerClick, onRequestsClick, onPlayWhenReady) }
             }
             if (!isWide && details.hasSummary) item(key = "summary") { MediaSummary(details, content.padding(top = Space.m)) }
             if (model.seasons.isNotEmpty()) {
@@ -161,19 +165,20 @@ private fun NewTitleActions(
     isWide: Boolean,
     onTrailerClick: (url: String) -> Unit,
     onRequestsClick: () -> Unit,
+    onPlayWhenReady: () -> Unit,
 ) {
     val status = model.status
     var isMenuOpen by rememberSaveable { mutableStateOf(false) }
     var isWithdrawing by rememberSaveable { mutableStateOf(false) }
     val menu = status.menuActions(model.onChooseRelease) { isWithdrawing = true }
-    val hasMainButton = status.ask?.isMain == true
+    val hasMainButton = status.hasMainButton
     Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
         TitleStatus(status, onRequestsClick)
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(Space.m),
             verticalArrangement = Arrangement.spacedBy(Space.xs),
         ) {
-            RequestButton(status, if (isWide) Modifier.width(220.dp) else Modifier.fillMaxWidth())
+            RequestButton(status, onPlayWhenReady, if (isWide) Modifier.width(220.dp) else Modifier.fillMaxWidth())
             Row {
                 val trailerUrl = model.details.trailerUrl
                 if (trailerUrl != null) {

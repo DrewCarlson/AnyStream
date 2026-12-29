@@ -42,12 +42,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import anystream.models.api.MediaRequest
-import anystream.presentation.requests.AskModel
 import anystream.presentation.requests.RequestReleasesModel
 import anystream.presentation.requests.TitleStatusModel
 import anystream.presentation.requests.withdrawQuestion
@@ -61,7 +61,7 @@ import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.focusHighlight
 import anystream.ui.util.keepsFocus
 
-/** How a title gets here. The progress and what somebody has answered are below the text. */
+/** How a title gets here, and what somebody has answered. */
 @Composable
 internal fun TitleStatus(
     status: TitleStatusModel,
@@ -69,7 +69,12 @@ internal fun TitleStatus(
     modifier: Modifier = Modifier,
 ) {
     val text = status.text
-    if (text != null) StatusLines(text, status.detail, status.progress, modifier.widthIn(max = 480.dp).fillMaxWidth())
+    val progress = status.progress
+    if (progress != null) {
+        TitleProgressPanel(progress, modifier.padding(vertical = Space.xs))
+    } else if (text != null) {
+        StatusLines(text, status.detail, progress = null, modifier.widthIn(max = 480.dp).fillMaxWidth())
+    }
     status.requestedBy?.let { requestedBy ->
         // Its text starts below the one of the status.
         TextButton(
@@ -102,42 +107,42 @@ internal fun StatusLines(
 @Composable
 internal fun RequestButton(
     status: TitleStatusModel,
+    onPlayWhenReady: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val ask = status.ask?.takeIf { it.isMain }
     if (status.isPlayExpected) {
-        ExpectedPlayButton(modifier)
+        MainButton("Play when ready", Icons.Rounded.PlayArrow, onPlayWhenReady, modifier)
     } else if (ask != null) {
-        AskButton(ask, modifier)
+        val label = if (ask.isSending) "Sending…" else ask.label
+        MainButton(label, Icons.Rounded.CloudDownload, ask.onClick, modifier, isEnabled = !ask.isSending)
     }
 }
 
-/** Requests or downloads the title. It keeps the focus while it is sent. */
+/** It keeps the focus while something is sent. */
 @Composable
-private fun AskButton(
-    ask: AskModel,
+private fun MainButton(
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    isEnabled: Boolean = true,
 ) {
     Button(
-        onClick = { if (!ask.isSending) ask.onClick() },
+        onClick = { if (isEnabled) onClick() },
         modifier = modifier
             .heightIn(min = 48.dp)
             .focusHighlight(isFirst = true)
-            .semantics { if (ask.isSending) disabled() },
+            .semantics { if (!isEnabled) disabled() },
     ) {
-        Icon(Icons.Rounded.CloudDownload, contentDescription = null)
-        Text(if (ask.isSending) "Sending…" else ask.label, Modifier.padding(start = Space.xs))
+        Icon(icon, contentDescription = null)
+        Text(label, Modifier.padding(start = Space.xs))
     }
 }
 
-/** For a title that is on its way, so that nobody looks for the button. */
-@Composable
-private fun ExpectedPlayButton(modifier: Modifier = Modifier) {
-    Button(onClick = {}, enabled = false, modifier = modifier.heightIn(min = 48.dp)) {
-        Icon(Icons.Rounded.PlayArrow, contentDescription = null)
-        Text("Play", Modifier.padding(start = Space.xs))
-    }
-}
+/** Whether [RequestButton] shows something. */
+internal val TitleStatusModel.hasMainButton: Boolean
+    get() = isPlayExpected || ask?.isMain == true
 
 /**
  * What the menu of a title has for its request.

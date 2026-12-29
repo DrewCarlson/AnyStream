@@ -224,9 +224,9 @@ class ImageRoutes(
         call.respondPath(imageScaler.scale(cover, width))
     }
 
-    /** Other users can have access. */
+    /** Other users can have access, and the picture of a new title comes a moment later. */
     private suspend fun RoutingContext.respondNotFound() {
-        call.response.header(HttpHeaders.CacheControl, "private")
+        call.response.header(HttpHeaders.CacheControl, "no-store")
         call.respond(NotFound)
     }
 }

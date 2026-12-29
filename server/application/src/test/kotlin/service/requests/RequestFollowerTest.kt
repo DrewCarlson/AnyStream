@@ -47,11 +47,13 @@ import anystream.models.UserId
 import anystream.models.WantedSearchResult
 import anystream.models.api.AcquisitionProblem
 import anystream.models.api.ApproveRequestsBody
+import anystream.models.api.LoadingEpisodes
 import anystream.models.api.MediaRequest
 import anystream.models.api.TitleAcquisition
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.floats.plusOrMinus
 import io.kotest.matchers.ints.shouldBeInRange
 import io.kotest.matchers.nulls.shouldBeNull
@@ -338,6 +340,25 @@ class RequestFollowerTest :
                         state shouldBe RequestState.STARTING
                     }
                     see(id).progress shouldBe RequestProgress.SEARCHING
+                }
+            }
+
+            test("which episodes are loading") {
+                with(fixture) {
+                    addShow("show", seasons = mapOf(1 to 4))
+                    addFile("show-s1e1", "show")
+                    val id = add(
+                        createMediaRequest(LEA, "tmdb:tv:show")
+                            .copy(mediaKind = MediaKind.TV, season = 1, state = RequestState.STARTING, grantedAt = now),
+                    )
+                    starts.start(setOf(id))
+                    see(id).loading.shouldBeEmpty()
+                    load(stored(id), listOf("show-s1e1", "show-s1e2", "show-s1e3"))
+                    follower.look(id)
+                    see(id).run {
+                        progress shouldBe RequestProgress.DOWNLOADING
+                        loading shouldBe listOf(LoadingEpisodes(1, listOf(2, 3)))
+                    }
                 }
             }
 

@@ -40,6 +40,8 @@ import anystream.models.api.TvShowResponse
 import anystream.presentation.account.count
 import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
+import anystream.presentation.media.KnownTitle
+import anystream.presentation.media.TitlePictures
 import anystream.presentation.media.inViewingOrder
 import anystream.presentation.media.toDetails
 import dev.zacsweers.metro.AppScope
@@ -47,6 +49,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 
@@ -58,7 +61,7 @@ data class NewTitleScreenProps(
     /** See [TitleStatusProps.hasOwnDownloads]. */
     val hasOwnDownloads: Boolean = false,
     /** The server has the title by now, so its page replaces this one. It's loaded already, for [anystream.presentation.media.MediaScreenProps]. */
-    val onStored: (MediaLookupResponse) -> Unit = {},
+    val onStored: (KnownTitle) -> Unit = {},
     val onRequestSent: () -> Unit = {},
 )
 
@@ -123,23 +126,31 @@ class NewTitleScreenPresenter(
             ),
         )
         val storedId = details.mediaId.takeIf { it != MetadataId(props.remoteId) } ?: status.request?.metadataId
+        var addedId by remember { mutableStateOf<MetadataId?>(null) }
+        val pageId = addedId ?: storedId
         // The list of releases stays open until the user closes it, also when nothing else can be chosen by then.
         var chosenId by remember { mutableStateOf<Int?>(null) }
         val canLeave = props.isVisible && chosenId == null
-        LaunchedEffect(storedId, reloads, canLeave) {
-            if (!canLeave) return@LaunchedEffect
-            // It fails for a title that the user can't see yet, then this page stays.
-            storedId?.let { id -> attempt { client.library.lookupMedia(id) } }?.let { onStored(it) }
+        val pictures = response.pictures
+        val request by rememberUpdatedState(status.request)
+        LaunchedEffect(pageId, reloads, canLeave) {
+            if (!canLeave || pageId == null) return@LaunchedEffect
+            var stored = attempt { client.library.lookupMedia(pageId) }
+            // It fails for a title that the user can't see yet, then this page stays. Nothing else would ask for one that was just added.
+            while (stored == null && addedId != null) {
+                delay(LOADING_INTERVAL)
+                stored = attempt { client.library.lookupMedia(pageId) }
+            }
+            stored?.let { onStored(KnownTitle(pageId.value, it, pictures, request)) }
         }
 
         val requestId = status.request?.id?.takeIf { status.canChooseRelease }
-        val extras = response.extras
         return NewTitleScreenModel.Loaded(
             response = response,
             details = details,
-            posterUrl = extras.posterUrl,
-            backdropUrl = extras.backdropUrl,
-            genres = extras.genreNames,
+            remoteId = props.remoteId,
+            pictures = pictures,
+            genres = response.extras.genreNames,
             status = status,
             seasons = remember(response) {
                 (response as? TvShowResponse)
@@ -148,6 +159,7 @@ class NewTitleScreenPresenter(
                     .inViewingOrder()
                     .map(TvSeason::toNewSeason)
             },
+            onAdded = { addedId = it },
             onChooseRelease = requestId?.let { { chosenId = it } },
             releases = chosenId?.let { id ->
                 requestReleasesPresenter.model(RequestReleasesProps(setOf(id), details.title, onClose = { chosenId = null }))
@@ -166,6 +178,9 @@ private val MediaLookupResponse.extras: MediaExtras
         is TvShowResponse -> extras
         else -> null
     } ?: MediaExtras()
+
+private val MediaLookupResponse.pictures: TitlePictures
+    get() = extras.run { TitlePictures(posterUrl, backdropUrl) }
 
 private fun TvSeason.toNewSeason() =
     NewSeason(

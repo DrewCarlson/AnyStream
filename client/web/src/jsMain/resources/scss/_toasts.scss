@@ -20,6 +20,8 @@ dialog > .as-toast-stack {
   left: max(20px, env(safe-area-inset-left));
   @media (max-width: 767px) { top: max(20px, env(safe-area-inset-top)); bottom: auto; }
 }
+// This one has its text there.
+dialog.as-waiting > .as-toast-stack { inset: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) auto auto; }
 
 .as-toast {
   --toast-accent: #8bb9ed;

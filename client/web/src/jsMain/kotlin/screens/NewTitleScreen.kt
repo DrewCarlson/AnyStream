@@ -32,8 +32,8 @@ import anystream.components.LocalToaster
 import anystream.components.OverflowMenu
 import anystream.components.SectionHeader
 import anystream.components.activity.BiIcon
+import anystream.components.media.Artwork
 import anystream.components.media.AskButton
-import anystream.components.media.ExpectedPlayButton
 import anystream.components.media.MediaBackButton
 import anystream.components.media.MediaDetails
 import anystream.components.media.MediaHeroSkeleton
@@ -41,6 +41,7 @@ import anystream.components.media.MediaIcon
 import anystream.components.media.MediaPageError
 import anystream.components.media.MediaRatings
 import anystream.components.media.MediaSummary
+import anystream.components.media.PlayWhenReadyButton
 import anystream.components.media.TitleStatusLine
 import anystream.components.media.TrailerLink
 import anystream.components.media.rememberRequestMenu
@@ -48,6 +49,7 @@ import anystream.models.MediaKind
 import anystream.models.MetadataId
 import anystream.models.Permission
 import anystream.models.api.TvShowResponse
+import anystream.presentation.media.KnownTitle
 import anystream.presentation.releases.NewTitle
 import anystream.presentation.releases.NewTitlesModel
 import anystream.presentation.releases.NewTitlesPresenter
@@ -212,18 +214,17 @@ private fun NewTitlePage(
     val canAdd = canAddTitles()
     var isAdding by remember { mutableStateOf(false) }
     val menu = rememberRequestMenu(status)
-    var isBackdropMissing by remember(model.backdropUrl) { mutableStateOf(false) }
     Div({ classes("as-media-page") }) {
         Div({
             classes("as-media-backdrop")
             attr("aria-hidden", "true")
         }) {
-            model.backdropUrl?.takeIf { !isBackdropMissing }?.let { RemoteImage(it) { isBackdropMissing = true } }
+            Artwork(url = null, "backdrop", "", model.pictures.backdropUrl)
         }
         Section({ classes("as-media-hero", "is-title") }) {
             MediaBackButton()
             Div({ classes("as-media-hero-content") }) {
-                Div({ classes("as-media-poster") }) { HeroPoster(model.posterUrl) }
+                Div({ classes("as-media-poster") }) { Artwork(url = null, "poster", "", model.pictures.posterUrl) }
                 Div({ classes("as-media-heading") }) {
                     H1 { Text(details.title) }
                     Div({ classes("as-media-meta") }) {
@@ -250,7 +251,10 @@ private fun NewTitlePage(
                             }
 
                             status.isPlayExpected -> {
-                                ExpectedPlayButton()
+                                PlayWhenReadyButton {
+                                    waitingTitle.value =
+                                        WaitingTitle(KnownTitle(remoteId, model.response, model.pictures), isStored = false)
+                                }
                             }
 
                             else -> {
@@ -272,7 +276,10 @@ private fun NewTitlePage(
             confirmLabel = "Add to library",
             form = VersionForm.NewTitle(if (show == null) MediaKind.MOVIE else MediaKind.TV, remoteId, show?.seasons.orEmpty()),
             onNotSearched = { toaster.show(it) },
-            onSaved = { router.navigate("/media/${it.metadataId}", replace = true) },
+            onSaved = {
+                isAdding = false
+                model.onAdded(it.metadataId)
+            },
             onClose = { isAdding = false },
         )
     }
@@ -302,17 +309,3 @@ private fun NewSeasons(seasons: List<NewSeason>) {
 }
 
 private const val SEASONS_TITLE = "new-seasons-title"
-
-@Composable
-private fun HeroPoster(url: String?) {
-    var isMissing by remember(url) { mutableStateOf(false) }
-    if (url == null || isMissing) {
-        Div({
-            classes("as-media-artwork-fallback")
-            attr("role", "img")
-            attr("aria-label", "No artwork")
-        }) { MediaIcon("film") }
-    } else {
-        RemoteImage(url) { isMissing = true }
-    }
-}

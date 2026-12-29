@@ -104,6 +104,7 @@ import anystream.presentation.problem.ProblemReportsScreenPresenter
 import anystream.presentation.profile.ProfilesScreenPresenter
 import anystream.presentation.releases.ReleaseListPresenter
 import anystream.presentation.requests.NewTitleScreenPresenter
+import anystream.presentation.requests.PlayWhenReadyPresenter
 import anystream.presentation.requests.RequestReleasesPresenter
 import anystream.presentation.requests.RequestReviewPresenter
 import anystream.presentation.requests.RequestsScreenPresenter
@@ -787,6 +788,7 @@ internal fun appUiPresenter(
         allSettingsPresenter = AllSettingsPresenter(client, SettingsPresenter(client), things, downloads),
         savedScreenPresenter = SavedScreenPresenter(downloads),
         newTitleScreenPresenter = NewTitleScreenPresenter(client, TitleStatusPresenter(client), requestReleases),
+        playWhenReadyPresenter = PlayWhenReadyPresenter(client, TitleStatusPresenter(client)),
         requestsScreenPresenter = RequestsScreenPresenter(client),
         requestsToReviewPresenter = RequestsToReviewPresenter(client, RequestReviewPresenter(client), requestReleases),
         serverDownloadsPresenter = ServerDownloadsPresenter(client),

@@ -93,7 +93,7 @@ data class MediaScreenProps(
     val onPlayFrom: (MediaLinkId, UserListId) -> Unit = { _, _ -> },
     val onDownloadsClicked: () -> Unit = {},
     /** What another page has loaded of it a moment ago. */
-    val storedTitle: MediaLookupResponse? = null,
+    val storedTitle: KnownTitle? = null,
     /** Whether [MediaScreenModel.Loaded.status] is needed. */
     val hasStatus: Boolean = true,
     val onRequestSent: () -> Unit = {},
@@ -144,7 +144,7 @@ class MediaScreenPresenter(
         val keptSeasons = remember { kept?.seasons ?: KeptSeasons() }
         var state by remember {
             mutableStateOf(
-                kept?.state ?: props.storedTitle?.let { DataState.Loaded(it, changes.revision) } ?: DataState.Loading,
+                kept?.state ?: props.storedTitle?.let { DataState.Loaded(it.response, changes.revision) } ?: DataState.Loading,
             )
         }
         var isUpToDate by remember { mutableStateOf(false) }
@@ -334,6 +334,7 @@ class MediaScreenPresenter(
                     season = seasonEpisodes?.let { keptSeasons.loaded[it.season.id]?.response },
                     canPlay = play != null,
                     lastLoaded = props.lastLoaded.at("status"),
+                    knownRequest = props.storedTitle?.request,
                     onReload = onNewFiles,
                     onRequestSent = props.onRequestSent,
                 ),
@@ -362,6 +363,8 @@ class MediaScreenPresenter(
             previousEpisode = (response as? EpisodeResponse)?.previousEpisode,
             nextEpisode = (response as? EpisodeResponse)?.nextEpisode,
             details = details,
+            earlierPictures = props.storedTitle?.pictures,
+            earlierRequest = props.storedTitle?.request,
             userStates = userStates,
             isWatched = userStates[details.mediaId]?.isWatched.takeIf { response.hasWatchedState(details.mediaId) },
             onSetWatched = if (canMark) onSetWatched else null,

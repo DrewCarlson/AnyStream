@@ -21,6 +21,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import anystream.client.json
+import anystream.models.AcquisitionId
+import anystream.models.AcquisitionState
 import anystream.models.MediaExtras
 import anystream.models.MediaKind
 import anystream.models.MetadataId
@@ -33,10 +35,12 @@ import anystream.models.ShowStatus
 import anystream.models.api.CreateRequestBody
 import anystream.models.api.EpisodesOffer
 import anystream.models.api.MediaLookupResponse
+import anystream.models.api.MovieResponse
 import anystream.models.api.RequestError
 import anystream.models.api.RequestOptions
 import anystream.models.api.SeasonOffer
 import anystream.models.api.SeenRequestsBody
+import anystream.models.api.TitleAcquisition
 import anystream.models.api.TvShowResponse
 import anystream.presentation.FakeServer
 import anystream.presentation.awaitModel
@@ -82,6 +86,21 @@ class TitleStatusPresenterTest :
             all: EpisodesOffer? = EpisodesOffer(5, 48),
             canRequest: Boolean = true,
         ) = answer(OPTIONS, RequestOptions(canRequest, latestSeason = latest, allEpisodes = all))
+
+        test("the page of a stored title starts with what the page before has shown") {
+            val requests = FakeRequests()
+            val known = request(7, SHOW, kind = MediaKind.TV, season = 5)
+            val props = TitleStatusProps(SHOW, theShow, canPlay = false, knownRequest = known)
+            requests.show(props = props) { models ->
+                (models.value as TitleStatusModel).isPlayExpected shouldBe true
+                requests.server.answer(
+                    OPTIONS,
+                    RequestOptions(true, allEpisodes = EpisodesOffer(5, 48), request = known),
+                )
+                // Also what else can be requested.
+                models.awaitModel<TitleStatusModel> { it.ask != null }.request shouldBe known
+            }
+        }
 
         test("the latest season of a show is requested unless the user wants all of it") {
             val requests = FakeRequests()
@@ -265,7 +284,7 @@ class TitleStatusPresenterTest :
                 delay(31.seconds)
                 asked() shouldBe 2
                 requests.server.answer("$REQUESTS/1", request(progress = RequestProgress.DOWNLOADING, fraction = 0.5f))
-                models.awaitModel<TitleStatusModel> { it.progress == 0.5f }.text shouldBe "Downloading · 50%"
+                models.awaitModel<TitleStatusModel> { it.progress?.fraction == 0.5f }.text shouldBe "Downloading · 50%"
                 val before = asked()
                 delay(10.seconds)
                 asked() shouldBe before + 3
@@ -313,6 +332,40 @@ class TitleStatusPresenterTest :
                 delay(1.seconds)
             }
             server.sent<SeenRequestsBody>(HttpMethod.Put, "$REQUESTS/seen").first() shouldBe SeenRequestsBody(setOf(1), start)
+        }
+
+        test("whoever manages downloads can wait for one without a request") {
+            val requests = FakeRequests()
+            requests.server.answer("$REQUESTS/titles/m/options", RequestOptions(true))
+
+            fun props(state: AcquisitionState) =
+                TitleStatusProps(
+                    "m",
+                    MovieResponse(movie("m").movie, acquisition = TitleAcquisition(state, 0.5f, acquisitionId = AcquisitionId("a"))),
+                    canPlay = false,
+                    hasOwnDownloads = true,
+                )
+            requests.show(Permission.ManageTorrents, props = props(AcquisitionState.DOWNLOADING)) { models ->
+                models.awaitModel<TitleStatusModel>().run {
+                    isPlayExpected shouldBe true
+                    progress?.percent shouldBe "50%"
+                }
+            }
+            requests.show(Permission.ManageTorrents, props = props(AcquisitionState.NEEDS_ATTENTION)) { models ->
+                models.awaitModel<TitleStatusModel>().isPlayExpected shouldBe false
+            }
+        }
+
+        test("nobody waits for a title that isn't released") {
+            val requests = FakeRequests()
+            val waiting = request(progress = RequestProgress.NOT_RELEASED)
+            requests.server.answer("$REQUESTS/titles/wire:movie:1/options", RequestOptions(true, request = waiting))
+            requests.show(props = TitleStatusProps("wire:movie:1", movie("wire:movie:1"), canPlay = false)) { models ->
+                models.awaitModel<TitleStatusModel> { it.request != null }.run {
+                    isPlayExpected shouldBe false
+                    progress?.label shouldBe "Not released yet"
+                }
+            }
         }
 
         test("the open season is loaded again, and what is shown stays meanwhile") {

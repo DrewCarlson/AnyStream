@@ -62,6 +62,8 @@ class MediaRequest(
     /** How much is downloaded, from 0 to 1. Null when it isn't known. */
     val fraction: Float? = null,
     val secondsLeft: Long? = null,
+    /** Which episodes are loading at the moment. Empty for movies and older servers. */
+    val loading: List<LoadingEpisodes> = emptyList(),
     /** How many episodes were released. 0 for movies and as long as they aren't known, like the others. */
     val dueCount: Int = 0,
     /** How many of them can be played. */

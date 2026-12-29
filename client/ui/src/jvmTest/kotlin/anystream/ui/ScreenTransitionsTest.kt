@@ -64,6 +64,9 @@ class ScreenTransitionsTest :
             ScreenChange.of(screen("home", "show", "episode"), screen("home")) shouldBe ScreenChange.CLOSE
             ScreenChange.of(screen("libraries", "movies"), screen("libraries", "shows")) shouldBe ScreenChange.SWITCH
             ScreenChange.of(screen("home", "show"), screen("search", tab = Routes.Search)) shouldBe ScreenChange.SWITCH
+            val stored = OpenScreen("movies", listOf("libraries", "movies"), Routes.Home, isContinued = true)
+            ScreenChange.of(screen("libraries", "title"), stored) shouldBe ScreenChange.CONTINUE
+            ScreenChange.of(screen("libraries"), stored) shouldBe ScreenChange.OPEN
             ScreenChange.of(screen("home"), screen("home", "player")) shouldBe ScreenChange.START_PLAYER
             ScreenChange.of(screen("home", "player"), screen("home")) shouldBe ScreenChange.END_PLAYER
         }

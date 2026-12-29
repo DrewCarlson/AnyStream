@@ -89,7 +89,7 @@ internal fun requestMessage(
     }
     val news = own?.news.orEmpty()
     val notice = remember(news, shown) { shown?.let(news::toNotice) } ?: return null
-    if (openRoute is Routes.Player || openRoute == Routes.Requests || openRoute == notice.opens) return null
+    if (Routes.isPlayer(openRoute) || openRoute == Routes.Requests || openRoute == notice.opens) return null
     return RequestMessage(
         notice = notice,
         onShown = { told(notice.until) },

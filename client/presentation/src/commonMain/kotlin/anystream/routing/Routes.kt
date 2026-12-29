@@ -300,6 +300,16 @@ sealed class Routes {
         override val path: String = "title/$remoteId"
     }
 
+    /** Waits for a title that is on its way, and plays it. */
+    @Serializable
+    data class PlayWhenReady(
+        /** Of the server, or of the metadata provider for one that the server doesn't have. */
+        val titleId: String,
+        val isStored: Boolean,
+    ) : Routes() {
+        override val path: String = "play-when-ready/$titleId"
+    }
+
     /** What the user has requested. */
     @Serializable
     data object Requests : Routes() {
@@ -341,6 +351,9 @@ sealed class Routes {
         /** TVs also have a tab for each library. Elsewhere libraries open on top of one of the [TABS]. */
         fun isTab(route: Routes): Boolean = isFirstPage(route) || (route is Library && route.genre == null)
 
+        /** Whether it fills the screen and plays by itself, now or in a moment. */
+        fun isPlayer(route: Routes?): Boolean = route is Player || route is PlayWhenReady
+
         /** What is open above [Settings] when [route] is shown, it is the last one. Null for one that isn't part of them. */
         fun settingsPath(route: Routes): List<Routes>? =
             when (route) {
@@ -380,6 +393,7 @@ sealed class Routes {
                 is Overview,
                 PairingScanner,
                 is Person,
+                is PlayWhenReady,
                 is Player,
                 is PlayingDetails,
                 is Playlist,

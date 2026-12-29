@@ -50,7 +50,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
@@ -66,12 +65,13 @@ import anystream.models.PersonalRating
 import anystream.presentation.media.MediaDetailsModel
 import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.media.RatingModel
-import anystream.ui.components.MediaImage
+import anystream.presentation.media.TitlePictures
 import anystream.ui.components.POSTER_ASPECT_RATIO
 import anystream.ui.components.Skeleton
 import anystream.ui.components.SkeletonBox
 import anystream.ui.components.SkeletonRow
 import anystream.ui.components.SkeletonText
+import anystream.ui.components.TitlePicture
 import anystream.ui.generated.resources.Res
 import anystream.ui.generated.resources.tmdb_small
 import anystream.ui.theme.Corners
@@ -88,10 +88,6 @@ import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin
 import anystream.ui.util.scrollsWithKeys
 import anystream.ui.util.windowSize
-import coil3.compose.AsyncImage
-import coil3.compose.LocalPlatformContext
-import coil3.request.ImageRequest
-import coil3.request.crossfade
 import org.jetbrains.compose.resources.painterResource
 
 /** What the header leaves free for the backdrop above it. The play button still has to be in sight. */
@@ -120,6 +116,7 @@ internal fun MediaHeader(
     onShowDevices: (() -> Unit)?,
     onMetadataClick: (metadataId: MetadataId) -> Unit,
     onRequestsClick: () -> Unit,
+    onPlayWhenReady: () -> Unit,
     scrollOffset: () -> Int = { 0 },
 ) {
     val details = model.details
@@ -131,12 +128,13 @@ internal fun MediaHeader(
         details = details,
         backdropUrl = images.url("backdrop", details.showId ?: details.mediaId, 1280),
         posterUrl = images.url("poster", posterId, 300),
+        earlierPictures = model.earlierPictures,
         isWide = isWide,
         onMetadataClick = onMetadataClick,
         badges = file?.badges.orEmpty(),
         personalRating = model.personalRating?.value,
         scrollOffset = scrollOffset,
-    ) { MediaActions(model, isWide, onPlayClick, onTrailerClick, share, onShowDevices, onRequestsClick) }
+    ) { MediaActions(model, isWide, onPlayClick, onTrailerClick, share, onShowDevices, onRequestsClick, onPlayWhenReady) }
 }
 
 /**
@@ -151,13 +149,14 @@ internal fun TitleHeader(
     posterUrl: String?,
     isWide: Boolean,
     onMetadataClick: (metadataId: MetadataId) -> Unit,
+    earlierPictures: TitlePictures? = null,
     badges: List<String> = emptyList(),
     personalRating: Int? = null,
     scrollOffset: () -> Int = { 0 },
     actions: @Composable () -> Unit,
 ) {
     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-        Backdrop(backdropUrl, isWide, scrollOffset)
+        Backdrop(backdropUrl, earlierPictures?.wideUrl(isWide), isWide, scrollOffset)
         Row(
             modifier = Modifier
                 .contentWidth()
@@ -166,10 +165,14 @@ internal fun TitleHeader(
             horizontalArrangement = Arrangement.spacedBy(Space.l),
         ) {
             if (isWide) {
-                MediaImage(
-                    urls = remember(posterUrl) { listOfNotNull(posterUrl) },
-                    title = "",
-                    modifier = Modifier.width(headerPosterWidth).aspectRatio(POSTER_ASPECT_RATIO).clip(Corners.small),
+                TitlePicture(
+                    url = posterUrl,
+                    earlierUrl = earlierPictures?.posterUrl,
+                    modifier = Modifier
+                        .width(headerPosterWidth)
+                        .aspectRatio(POSTER_ASPECT_RATIO)
+                        .clip(Corners.small)
+                        .background(CardColor),
                 )
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.m)) {
@@ -188,12 +191,12 @@ internal fun TitleHeader(
 @Composable
 private fun Backdrop(
     url: String?,
+    earlierUrl: String?,
     isWide: Boolean,
     scrollOffset: () -> Int,
 ) {
     val background = MaterialTheme.colorScheme.background
     val hasMotion = !prefersReducedMotion() && !LocalKeyFocus.current.isTelevision
-    val context = LocalPlatformContext.current
     // In short windows the text starts close to the top.
     val topAlpha = if (isShortWindow) 0.6f else 0.2f
     val height = if (isWide && !isShortWindow) 480.dp else 340.dp
@@ -203,19 +206,7 @@ private fun Backdrop(
             .height(height)
             .then(if (hasMotion) Modifier.graphicsLayer { translationY = scrollOffset() * BACKDROP_LAG } else Modifier),
     ) {
-        AsyncImage(
-            model = remember(context, url) {
-                ImageRequest
-                    .Builder(context)
-                    .data(url)
-                    .crossfade(Motion.SCREEN)
-                    .build()
-            },
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            alignment = Alignment.TopCenter,
-            modifier = Modifier.fillMaxSize(),
-        )
+        TitlePicture(url, earlierUrl, Modifier.fillMaxSize(), fadeMillis = Motion.SCREEN, alignment = Alignment.TopCenter)
         Spacer(
             Modifier.fillMaxSize().drawWithCache {
                 val fromBottom = Brush.verticalGradient(
@@ -237,6 +228,9 @@ private fun Backdrop(
         )
     }
 }
+
+/** For the backdrop. Phones have no room for the poster. */
+internal fun TitlePictures.wideUrl(isWide: Boolean): String? = backdropUrl ?: posterUrl.takeUnless { isWide }
 
 /** How much of the scrolling the backdrop stays behind. */
 private const val BACKDROP_LAG = 0.3f

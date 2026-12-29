@@ -191,13 +191,23 @@ class RequestTelevisionTest :
             }
         }
 
-        test("a title is requested with the first press, and the focus goes to what is left") {
+        test("a title is requested with the first press, and the focus stays at what waits for it") {
             var model by mutableStateOf(newTitle)
             model = newTitle.copy(status = newTitle.status.copy(ask = ask.copy(onClick = { model = model.copy(status = downloading) })))
             ScreenFixture { NewTitleScreen(model, {}, {}) }.use { screen ->
                 screen.focused shouldBe "Request"
                 screen.press(Key.DirectionCenter)
-                screen.focused shouldBe "Watch trailer"
+                screen.focused shouldBe "Play when ready"
+            }
+        }
+
+        test("the screen that waits for a title only has a way back") {
+            var backs = 0
+            ScreenFixture(hasTabs = false) { PlayWhenReadyScreen(waiting, { backs++ }) }.use { screen ->
+                screen.names shouldContain "Downloading · 43% · Season 2 · Episodes 3–5 · 12 min left · 2 of 10 episodes are here"
+                screen.focused shouldBe "Back"
+                screen.press(Key.DirectionCenter)
+                backs shouldBe 1
             }
         }
 

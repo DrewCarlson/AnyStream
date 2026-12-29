@@ -48,11 +48,11 @@ import anystream.models.api.MovieResponse
 import anystream.models.api.RequestOptions
 import anystream.models.api.RequestToReview
 import anystream.models.api.SeasonResponse
+import anystream.models.api.TitleAcquisition
 import anystream.models.api.TvShowResponse
 import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
 import anystream.presentation.server.ServerActions
-import anystream.presentation.server.shownProgress
 import anystream.presentation.server.text
 import anystream.presentation.settings.pages.startToFinish
 import anystream.presentation.settings.things.ThingQuestion
@@ -83,6 +83,8 @@ data class TitleStatusProps(
     /** Whether the page has something to play. */
     val canPlay: Boolean,
     val lastLoaded: LastLoaded = LastLoaded(),
+    /** That the page before has shown, until the server answers. */
+    val knownRequest: MediaRequest? = null,
     /** Browsers tell it here, the apps stop [anystream.client.api.NotificationsClient] in the background. */
     val isVisible: Boolean = true,
     /** Whether the page has other ways to get the title for those who manage downloads. */
@@ -104,10 +106,11 @@ class TitleStatusPresenter(
     private class TitleRequest(
         private val client: AnyStreamClient,
         private val titleId: String,
+        known: MediaRequest?,
     ) {
         var options by mutableStateOf<RequestOptions?>(null)
             private set
-        var request by mutableStateOf<MediaRequest?>(null)
+        var request by mutableStateOf(known)
 
         suspend fun load() {
             // Older servers have none.
@@ -118,7 +121,7 @@ class TitleStatusPresenter(
 
         /** Only the request, as long as it can change. */
         suspend fun refresh() {
-            val former = request?.takeIf { it.isActive } ?: return load()
+            val former = request?.takeIf { it.isActive && options != null } ?: return load()
             val current = try {
                 client.requests.get(former.id)
             } catch (e: CancellationException) {
@@ -147,7 +150,8 @@ class TitleStatusPresenter(
         val onReload by rememberUpdatedState(props.onReload)
 
         val title = remember(props.titleId) {
-            props.lastLoaded.content as? TitleRequest ?: TitleRequest(client, props.titleId).also { props.lastLoaded.content = it }
+            props.lastLoaded.content as? TitleRequest
+                ?: TitleRequest(client, props.titleId, props.knownRequest).also { props.lastLoaded.content = it }
         }
         // Nothing more can be requested of a movie that is here.
         val canBeRequested = kind == MediaKind.TV || (kind == MediaKind.MOVIE && !props.canPlay)
@@ -215,15 +219,26 @@ class TitleStatusPresenter(
             MediaKind.TV -> choices.any { it.isEnabled }
             else -> false
         }
-        val status = request?.shownStatus(props, rows.find { request.id in it.ids }.takeIf { isManager })
+        val row = rows.find { request?.id in it.ids }.takeIf { isManager }
+        // Whoever manages downloads is the administrator who has to look into it.
+        val issue = row
+            ?.issue
+            ?.takeIf { request?.progress == RequestProgress.PROBLEM }
+            ?.text(row.requesters, row.status, row.request.mediaKind)
+        val status = request?.shownStatus(props, issue)
         if (kind != null) MarkSeen(props.titleId, request, isStatusShown = status != null, isWatched)
         LaunchedEffect(canAsk) { if (!canAsk) isAskingAboutDeleted = false }
         val acquisition = response.acquisition
+        val progress = when {
+            status == null -> acquisition?.toTitleProgress(props.canPlay)
+            else -> request.toTitleProgress(acquisition.hasFailed, issue)
+        }
+        val isPlayExpected = kind != null && !props.canPlay && canWait(request, isRunning, acquisition)
         return TitleStatusModel(
             text = if (status != null) status.text else availabilityOf(acquisition, response.wantedStatus, props.canPlay),
             detail = status?.detail,
-            progress = if (status != null) status.progress else acquisition?.takeIf { it.text(props.canPlay) != null }?.shownProgress,
-            isPlayExpected = !props.canPlay && (isRunning || request?.progress == RequestProgress.READY),
+            progress = progress,
+            isPlayExpected = isPlayExpected,
             request = request,
             ask = if (!canAsk) {
                 null
@@ -231,7 +246,7 @@ class TitleStatusPresenter(
                 AskModel(
                     label = verb,
                     menuLabel = if (kind == MediaKind.TV) "$verb episodes" else verb,
-                    isMain = !props.canPlay && !isRunning,
+                    isMain = !props.canPlay && !isRunning && !isPlayExpected,
                     isSending = actions.isRunning,
                     onClick = {
                         when {
@@ -280,16 +295,27 @@ class TitleStatusPresenter(
     /** Null when the page says more without it. */
     private fun MediaRequest.shownStatus(
         props: TitleStatusProps,
-        row: RequestToReview?,
+        issue: String?,
     ): RequestStatus? {
         val isShown = isRunning || (!props.canPlay && !props.response.isDownloading(props.season))
         if (!isShown) return null
-        // Whoever manages downloads is the administrator who has to look into it.
-        val issue = row?.issue?.takeIf { progress == RequestProgress.PROBLEM }?.text(row.requesters, row.status, mediaKind)
-        if (issue != null) return RequestStatus(issue)
-        val state = props.response.acquisition?.state
-        return status(hasFailed = state == AcquisitionState.FAILED || state == AcquisitionState.CANCELLED)
+        return if (issue != null) RequestStatus(issue) else status(hasFailed = props.response.acquisition.hasFailed)
     }
+
+    private val TitleAcquisition?.hasFailed: Boolean
+        get() = this?.state == AcquisitionState.FAILED || this?.state == AcquisitionState.CANCELLED
+
+    /** Nobody waits for the day when a title comes out. A download can also be one that somebody has started without a request. */
+    private fun canWait(
+        request: MediaRequest?,
+        isRunning: Boolean,
+        acquisition: TitleAcquisition?,
+    ): Boolean =
+        when (request?.progress) {
+            RequestProgress.READY -> true
+            RequestProgress.NOT_RELEASED -> false
+            else -> isRunning || acquisition?.toTitleProgress()?.isBusy == true
+        }
 
     /** The open requests for the title, also of others. */
     @Composable

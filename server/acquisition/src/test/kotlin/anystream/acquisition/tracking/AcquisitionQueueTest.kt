@@ -53,6 +53,7 @@ import anystream.models.WantedItemRow
 import anystream.models.api.AcquisitionAction
 import anystream.models.api.AcquisitionProblem
 import anystream.models.api.AcquisitionTarget
+import anystream.models.api.LoadingEpisodes
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -556,11 +557,16 @@ class AcquisitionQueueTest :
                     it.acquisitionId.shouldBeNull()
                     it.isComplete shouldBe false
                 }
+                found.getValue(ids[0]).episodes shouldBe listOf(LoadingEpisodes(1, listOf(1, 2)))
+                found.getValue(ids[1]).episodes.shouldBeEmpty()
                 dao.update(id) { it.copy(completedAt = clock.now()) }
                 queue.findForTitles(ids, ContentAccess.All, canManage = false).values.forEach { it.isComplete shouldBe true }
                 // One that the library has already.
                 dao.setItemState(id, listOf(MetadataId("show-s1e1")), AcquisitionItemState.IMPORTED)
-                queue.findForTitles(ids, ContentAccess.All, canManage = true).keys shouldBe setOf(ids[0], ids[2])
+                queue.findForTitles(ids, ContentAccess.All, canManage = true).run {
+                    keys shouldBe setOf(ids[0], ids[2])
+                    getValue(ids[0]).episodes shouldBe listOf(LoadingEpisodes(1, listOf(2)))
+                }
                 queue.remove(id, withFiles = true, isBlocked = false, everybody)
                 queue.findForTitles(ids, ContentAccess.All, canManage = true).shouldBeEmpty()
             }

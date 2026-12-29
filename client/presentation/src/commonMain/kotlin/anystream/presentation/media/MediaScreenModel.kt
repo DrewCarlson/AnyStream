@@ -27,6 +27,7 @@ import anystream.models.PersonalRating
 import anystream.models.TvSeason
 import anystream.models.UserMediaState
 import anystream.models.api.MediaLookupResponse
+import anystream.models.api.MediaRequest
 import anystream.presentation.collection.CollectionPickerModel
 import anystream.presentation.core.ScreenModel
 import anystream.presentation.downloads.DownloadActionModel
@@ -67,6 +68,10 @@ sealed interface MediaScreenModel : ScreenModel {
         val previousEpisode: Episode? = null,
         val nextEpisode: Episode? = null,
         val details: MediaDetailsModel = response.toDetails(),
+        /** Of the page that was here before, until the server has its own. */
+        val earlierPictures: TitlePictures? = null,
+        /** Like [earlierPictures], see [anystream.presentation.requests.TitleStatusProps.knownRequest]. */
+        val earlierRequest: MediaRequest? = null,
         /** What the user has watched, for all titles that are shown. Empty for older servers. */
         val userStates: Map<MetadataId, UserMediaState> = emptyMap(),
         /** Null when the title can't be marked as watched. */

@@ -28,7 +28,6 @@ import anystream.models.MetadataId
 import anystream.models.Permission
 import anystream.models.TagId
 import anystream.models.UserId
-import anystream.models.api.MediaLookupResponse
 import anystream.presentation.audiobook.AudiobookGroupKey
 import anystream.presentation.audiobook.AudiobookLibraryScreenPresenter
 import anystream.presentation.audiobook.AudiobookLibraryScreenProps
@@ -74,11 +73,11 @@ import anystream.presentation.library.LibrarySession
 import anystream.presentation.library.LibrarySessions
 import anystream.presentation.library.WatchlistScreenPresenter
 import anystream.presentation.library.WatchlistScreenProps
+import anystream.presentation.media.KnownTitle
 import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.media.MediaScreenPresenter
 import anystream.presentation.media.MediaScreenProps
 import anystream.presentation.media.WatchedChanges
-import anystream.presentation.media.toDetails
 import anystream.presentation.music.AlbumScreenPresenter
 import anystream.presentation.music.ArtistScreenPresenter
 import anystream.presentation.music.MusicDetailsProps
@@ -107,8 +106,11 @@ import anystream.presentation.problem.ProblemReportsScreenPresenter
 import anystream.presentation.problem.ProblemReportsScreenProps
 import anystream.presentation.profile.ProfilesScreenPresenter
 import anystream.presentation.profile.ProfilesScreenProps
+import anystream.presentation.requests.NewTitleScreenModel
 import anystream.presentation.requests.NewTitleScreenPresenter
 import anystream.presentation.requests.NewTitleScreenProps
+import anystream.presentation.requests.PlayWhenReadyPresenter
+import anystream.presentation.requests.PlayWhenReadyProps
 import anystream.presentation.requests.RequestsScreenPresenter
 import anystream.presentation.requests.RequestsScreenProps
 import anystream.presentation.requests.RequestsToReviewPresenter
@@ -189,7 +191,10 @@ private class Sessions(
     val search = SearchSession()
 
     /** That the page of a title has just found, so that its new page doesn't start from a spinner. */
-    var storedTitle: Pair<MetadataId, MediaLookupResponse>? = null
+    var storedTitle: KnownTitle? = null
+
+    /** That was open last, for what comes above its page. */
+    var openTitle: KnownTitle? = null
     val libraries = LibrarySessions(client.librarySelections, userId)
     val music = MusicLibrarySessions(client.librarySelections, userId)
     val audiobooks = AudiobookSessions()
@@ -255,6 +260,7 @@ class AppUiPresenter(
     private val allSettingsPresenter: AllSettingsPresenter,
     private val savedScreenPresenter: SavedScreenPresenter,
     private val newTitleScreenPresenter: NewTitleScreenPresenter,
+    private val playWhenReadyPresenter: PlayWhenReadyPresenter,
     private val requestsScreenPresenter: RequestsScreenPresenter,
     private val requestsToReviewPresenter: RequestsToReviewPresenter,
     private val serverDownloadsPresenter: ServerDownloadsPresenter,
@@ -347,6 +353,18 @@ class AppUiPresenter(
             )
         }
 
+        SideEffect {
+            when (screen) {
+                is MediaScreenModel.Loaded -> {
+                    sessions.openTitle = KnownTitle(screen.details.mediaId.value, screen.response, screen.earlierPictures)
+                }
+
+                is NewTitleScreenModel.Loaded -> {
+                    sessions.openTitle = KnownTitle(screen.remoteId, screen.response, screen.pictures)
+                }
+            }
+        }
+
         // Its search and what is typed stay while the pages of it change.
         val hasSettings = userId != null && screens.stack.any { Routes.settingsPath(it) != null }
         val settings = if (hasSettings) allSettingsPresenter.model(AllSettingsProps()) else null
@@ -407,7 +425,7 @@ class AppUiPresenter(
             val request = openRequest?.takeIf { canOpen } ?: return@LaunchedEffect
             val route = Routes.Player(request.mediaLinkId)
             when ((currentRoute as? Routes.Player)?.mediaLinkId) {
-                null -> router.pushRoute(route)
+                null -> if (currentRoute is Routes.PlayWhenReady) router.replaceTop(route) else router.pushRoute(route)
                 request.mediaLinkId -> Unit
                 else -> router.replaceTop(route)
             }
@@ -425,7 +443,7 @@ class AppUiPresenter(
             screen = screen,
             userId = screenUserId,
             showTabs = !Routes.isOnboardingRoute(currentRoute) &&
-                currentRoute !is Routes.Player &&
+                !Routes.isPlayer(currentRoute) &&
                 currentRoute !is Routes.ReadBook &&
                 currentRoute != Routes.PairingScanner,
             selectedTab = screens.tab,
@@ -492,7 +510,7 @@ class AppUiPresenter(
         val canOpen = isSignedIn && !Routes.isOnboardingRoute(currentRoute)
         LaunchedEffect(link, canOpen) {
             if (!canOpen) return@LaunchedEffect
-            if (currentRoute is Routes.Player) router.popCurrentRoute()
+            if (Routes.isPlayer(currentRoute)) router.popCurrentRoute()
             router.pushRoute(Routes.Details(link.metadataId))
             if (link.isPlaying) currentOnPlay(link.metadataId)
             link.groupId?.let(client.together::askToJoin)
@@ -550,7 +568,7 @@ class AppUiPresenter(
                         onPlay = { router.pushRoute(Routes.Player(it)) },
                         onPlayFrom = { file, listId -> router.pushRoute(Routes.Player(file, listId)) },
                         onDownloadsClicked = { router.pushRoute(Routes.Saved) },
-                        storedTitle = sessions.storedTitle?.takeIf { it.first == route.metadataId }?.second,
+                        storedTitle = sessions.storedTitle?.takeIf { it.mediaId == route.metadataId },
                         // The web page loads its title and season on its own.
                         hasStatus = props.externalRoute == null,
                         onRequestSent = props.onRequestSent,
@@ -803,12 +821,23 @@ class AppUiPresenter(
                         isVisible = props.isVisible,
                         // The web client has a form for all of it.
                         hasOwnDownloads = props.externalRoute != null,
-                        onStored = { response ->
-                            val id = response.toDetails().mediaId
-                            sessions.storedTitle = id to response
-                            router.replaceTop(Routes.Details(id))
+                        onStored = { title ->
+                            sessions.storedTitle = title
+                            router.replaceTop(Routes.Details(title.mediaId))
                         },
                         onRequestSent = props.onRequestSent,
+                    ),
+                )
+            }
+
+            is Routes.PlayWhenReady -> {
+                playWhenReadyPresenter.model(
+                    PlayWhenReadyProps(
+                        titleId = route.titleId,
+                        isStored = route.isStored,
+                        known = sessions.openTitle?.takeIf { it.id == route.titleId },
+                        isVisible = props.isVisible,
+                        onPlay = { router.replaceTop(Routes.Player(it)) },
                     ),
                 )
             }

@@ -19,10 +19,11 @@
 }
 .as-media-backdrop {
   position: absolute; inset: 0 0 auto; height: clamp(480px, 76dvh, 860px); z-index: -1; overflow: hidden; pointer-events: none;
-  img { width: 100%; height: 100%; object-fit: cover; object-position: center 20%; opacity: .7; }
+  img { width: 100%; height: 100%; object-fit: cover; object-position: center 20%; }
+  .as-artwork { opacity: .7; }
   &::after { content: ''; position: absolute; inset: 0; background: linear-gradient(0deg, #0b0d0f 0%, rgba(11,13,15,.7) 32%, rgba(11,13,15,.1) 75%), linear-gradient(90deg, rgba(11,13,15,.92) 0%, rgba(11,13,15,.6) 45%, rgba(11,13,15,0) 80%); }
 }
-.as-media-page-plain .as-media-backdrop { height: 420px; img { opacity: .35; } }
+.as-media-page-plain .as-media-backdrop { height: 420px; .as-artwork { opacity: .35; } }
 .as-media-back {
   border: 0; border-radius: 50%; width: 44px; height: 44px;
   background: rgba(11,13,15,.4); color: #fff; font-size: 20px;
@@ -32,6 +33,11 @@
 .as-media-poster {
   aspect-ratio: 2 / 3; border-radius: var(--as-radius-medium); overflow: hidden; box-shadow: 0 18px 50px #0006;
   img { width: 100%; height: 100%; object-fit: cover; }
+}
+// A new picture appears above the one before it.
+.as-artwork { position: relative; width: 100%; height: 100%;
+  > * { position: absolute; inset: 0; }
+  > img { transition: opacity .3s ease; &.is-loading { opacity: 0; transition: none; } }
 }
 .as-media-artwork-fallback { display: grid; place-items: center; width: 100%; height: 100%; min-height: inherit; background: linear-gradient(145deg, #242933, #111318); color: #626977; font-size: 40px; }
 .as-media-heading {
@@ -66,7 +72,33 @@
   progress { width: 160px; }
 }
 .as-media-availability { color: var(--as-color-text-secondary); margin: var(--as-space-16) 0 0; font-size: var(--as-text-item); }
-.as-media-download .as-download-progress { max-width: 320px; }
+.as-title-progress { max-width: 480px; margin-top: var(--as-space-24); font-size: var(--as-text-item);
+  p { margin: var(--as-space-4) 0 0; color: var(--as-color-text-secondary); overflow-wrap: anywhere; }
+}
+.as-media-heading .as-title-progress.is-busy { min-height: 84px; }
+.as-title-progress-head { display: flex; align-items: center; gap: var(--as-space-8); font-size: 16px; font-weight: 600; }
+.as-title-progress-icon { display: inline-flex; color: var(--as-color-text-secondary); font-size: 18px; &.is-busy { color: var(--as-color-accent); } }
+.as-title-progress-label { flex: 1; min-width: 0; }
+.as-title-progress-percent { font-variant-numeric: tabular-nums; }
+.as-title-progress-bar { height: 6px; margin: var(--as-space-12) 0; border-radius: var(--as-radius-full); background: var(--as-surface-active); overflow: hidden;
+  > div { height: 100%; border-radius: inherit; background: var(--as-color-accent); transition: width .6s ease; }
+  &.is-unknown > div { width: 35%; animation: as-title-progress-move 1.6s ease-in-out infinite; }
+}
+@keyframes as-title-progress-move { from { transform: translateX(-100%); } to { transform: translateX(286%); } }
+
+// Fills the page until a title can be played.
+.as-dialog.as-waiting {
+  width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; border: 0; border-radius: 0; overflow: hidden; background: #0b0d0f;
+  &[open] { display: flex; align-items: flex-end; animation: as-player-appear var(--as-motion-slow); }
+  .as-media-backdrop { height: 100%; z-index: 0; }
+  .as-media-back { position: absolute; left: var(--as-page-margin); top: var(--as-space-16); }
+}
+.as-waiting-content { position: relative; width: 100%; max-height: 100%; padding: 72px var(--as-page-margin) var(--as-space-48); overflow: auto;
+  h1 { max-width: 820px; margin: 0; font-size: clamp(28px, 4vw, 52px); font-weight: 700; line-height: 1.1; letter-spacing: -.02em; overflow-wrap: anywhere; }
+  .spinner-border { margin-top: var(--as-space-24); }
+  .as-title-progress { max-width: 560px; }
+}
+.as-waiting-hint { margin: var(--as-space-24) 0 0; color: var(--as-color-text-secondary); font-size: var(--as-text-item); }
 .as-media-answer { max-width: 60ch; margin: var(--as-space-4) 0 0; font-size: var(--as-text-item); white-space: pre-line; overflow-wrap: anywhere; }
 .as-new-seasons { max-width: 720px; margin: 0; padding: 0; list-style: none;
   li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--as-space-4) var(--as-space-16); padding: var(--as-space-12) 0; font-size: var(--as-text-item); overflow-wrap: anywhere; + li { border-top: 1px solid var(--as-border); } }
@@ -216,7 +248,9 @@
 .as-media-show-all { margin-top: var(--as-space-12); }
 // Rows start where the text of the page does, the cards have a padding of their own.
 .as-media-page .as-shelf { width: 100%; max-width: 1680px; margin: 0 auto; }
-.as-media-page:not(.as-media-page-plain) > :last-child { padding-bottom: max(var(--as-space-48), env(safe-area-inset-bottom)); }
+.as-media-page:not(.as-media-page-plain) > :last-child:not(.as-media-hero) { padding-bottom: max(var(--as-space-48), env(safe-area-inset-bottom)); }
+// Below it, so that nothing moves when more is added to the page.
+.as-media-page > .as-media-hero:last-child { margin-bottom: max(var(--as-space-24), env(safe-area-inset-bottom)); }
 .as-media-heading-loading { width: 100%; max-width: 560px; .as-skeleton-line:first-child { height: 36px; width: 80%; } .as-skeleton-line:last-child { width: 45%; } }
 .as-person-header { width: 100%; max-width: 1600px; margin: 0 auto; display: flex; align-items: center; gap: 28px; min-width: 0;
   > div:last-child { min-width: 0; }
@@ -237,7 +271,8 @@
     &.is-title { min-height: 0; padding-top: 240px; }
   }
   .as-media-backdrop { height: 420px;
-    img { opacity: .85; object-position: 60% top; }
+    .as-artwork { opacity: .85; }
+    img { object-position: 60% top; }
     &::after { background: linear-gradient(0deg, #0b0d0f 0%, rgba(11,13,15,.85) 25%, rgba(11,13,15,.05) 75%); }
   }
   .as-media-back { position: absolute; left: 16px; top: 16px; }

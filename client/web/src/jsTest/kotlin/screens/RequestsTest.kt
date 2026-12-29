@@ -27,8 +27,13 @@ import anystream.client.json
 import anystream.components.SearchDropdown
 import anystream.components.SearchDropdownState
 import anystream.components.YourLists
+import anystream.models.Descriptor
+import anystream.models.DirectoryId
 import anystream.models.MediaExtras
 import anystream.models.MediaKind
+import anystream.models.MediaLink
+import anystream.models.MediaLinkId
+import anystream.models.MediaLinkType
 import anystream.models.MetadataId
 import anystream.models.Movie
 import anystream.models.Permission
@@ -57,6 +62,8 @@ import anystream.models.api.RequestsToReviewResponse
 import anystream.models.api.SearchResponse
 import anystream.models.api.SeasonOffer
 import anystream.models.api.TvShowResponse
+import anystream.playerMediaLinkId
+import anystream.presentation.media.KnownTitle
 import anystream.presentation.media.MediaScreenPresenter
 import anystream.presentation.media.MediaScreenProps
 import anystream.presentation.media.WatchedChanges
@@ -229,13 +236,16 @@ class RequestsTest {
             answerTitle(DUNE, MovieResponse(movie(DUNE)), RequestOptions(canRequest = true, request = sent))
             button("Request").click()
             // The message comes right after the status.
-            waitUntil { "Downloading · 43%" in text() && "Requested" in text() }
-            assertContains(text(), "Downloading · 43%")
+            waitUntil { "43%" in text() && "Requested" in text() }
+            assertEquals("Downloading43%", root.querySelector(".as-title-progress-head")?.textContent)
             assertEquals(DUNE, json.decodeFromString<CreateRequestBody>(server.changes.first()).remoteId)
             assertContains(text(), "Requested")
-            assertTrue(button("Play").disabled)
             assertTrue(buttons("Request").isEmpty())
-            assertEquals(1, root.all(".as-download-progress").size)
+            assertEquals(1, root.all(".as-title-progress-bar").size)
+            button("Play when ready").click()
+            assertEquals(DUNE, waitingTitle.value?.title?.id)
+            assertEquals(false, waitingTitle.value?.isStored)
+            waitingTitle.value = null
 
             choose("More", "Withdraw request")
             assertContains(text(), "Withdraw your request for \"Dune\"?")
@@ -309,7 +319,50 @@ class RequestsTest {
             server.results[REQUESTS] = json.encodeToString(request(metadataId = "dune", progress = RequestProgress.STARTING))
             button("Request").click()
             waitUntil { "Starting the download" in text() }
-            assertTrue(button("Play").disabled)
+            assertEquals(1, buttons("Play when ready").size)
+        }
+
+    @Test
+    fun aRequestedMovieStartsByItself() =
+        runTest {
+            allow()
+            val loading = request(metadataId = "dune", progress = RequestProgress.DOWNLOADING, fraction = 0.43f)
+            answerTitle("dune", MovieResponse(movie("dune")), RequestOptions(canRequest = true, request = loading))
+            server.bodies["$REQUESTS/1"] = json.encodeToString(loading)
+            server.bodies["/api/media/dune"] = json.encodeToString<MediaLookupResponse>(MovieResponse(movie("dune")))
+            try {
+                waitingTitle.value = WaitingTitle(KnownTitle("dune", MovieResponse(movie("dune"))), isStored = true)
+                show { PlayWhenReady() }
+                waitUntil { "43%" in text() }
+                assertEquals("Dune", root.querySelector("dialog h1")?.textContent)
+                assertContains(text(), "Starts playing when it's ready")
+                button("Back").click()
+                waitUntil { root.all("dialog").isEmpty() }
+                assertEquals(null, waitingTitle.value)
+
+                val file = MediaLink(
+                    id = MediaLinkId("file"),
+                    metadataId = MetadataId("dune"),
+                    directoryId = DirectoryId("movies"),
+                    filePath = "/movies/Dune.mkv",
+                    descriptor = Descriptor.VIDEO,
+                    mediaKind = MediaKind.MOVIE,
+                    type = MediaLinkType.LOCAL,
+                    lifecycleState = "READY",
+                    createdAt = start,
+                    updatedAt = start,
+                )
+                val stored = MovieResponse(movie("dune"), mediaLinks = listOf(file))
+                server.bodies["/api/media/dune"] = json.encodeToString<MediaLookupResponse>(stored)
+                waitingTitle.value = WaitingTitle(KnownTitle("dune", MovieResponse(movie("dune"))), isStored = true)
+                waitUntil { playerMediaLinkId.value != null }
+                assertEquals(MediaLinkId("file"), playerMediaLinkId.value)
+                waitUntil { root.all("dialog").isEmpty() }
+                assertEquals(null, waitingTitle.value)
+            } finally {
+                waitingTitle.value = null
+                playerMediaLinkId.value = null
+            }
         }
 
     @Test

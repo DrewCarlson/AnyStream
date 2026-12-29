@@ -36,6 +36,7 @@ import anystream.models.SuggestReason
 import anystream.models.WantedFileState
 import anystream.models.WantedItemRow
 import anystream.models.WantedVersionRow
+import anystream.models.api.LoadingEpisodes
 import anystream.models.api.MediaRequest
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -66,8 +67,9 @@ internal val WAITING_STATES = setOf(RequestState.OPEN, RequestState.STARTING, Re
 /** A movie or episode that was asked for. */
 internal class RequestedItem(
     val id: MetadataId,
-    /** Null for movies. */
+    /** Null for movies, like the [number]. */
     val season: Int?,
+    val number: Int?,
     val runtime: Duration?,
     /** Null when nobody knows. */
     val availableAt: Instant?,
@@ -255,6 +257,7 @@ internal class RequestSituation(
             progress = findProgress(),
             fraction = if (isOver || request.state == RequestState.OPEN) null else findFraction(isShow, running),
             secondsLeft = running.singleOrNull()?.secondsLeft?.takeIf { !isOver && request.state != RequestState.OPEN },
+            loading = if (isShow && areItemsKnown && !isOver) findLoadingEpisodes(running) else emptyList(),
             dueCount = if (isShow && areItemsKnown) due.size else 0,
             hereCount = if (isShow && areItemsKnown) here.size else 0,
             upcomingCount = if (isShow && areItemsKnown) upcoming.size else 0,
@@ -269,6 +272,14 @@ internal class RequestSituation(
             isActive = !isOver && (request.state in WAITING_STATES || isGranted || isComing),
             canWithdraw = canWithdraw,
         )
+    }
+
+    private fun findLoadingEpisodes(running: List<RequestDownload>): List<LoadingEpisodes> {
+        val ids = running.flatMap { it.itemIds }.toSet()
+        return items
+            .filter { !it.isHere && it.id in ids && it.season != null && it.number != null }
+            .groupBy({ it.season!! }, { it.number!! })
+            .map { (season, numbers) -> LoadingEpisodes(season, numbers) }
     }
 
     private fun findFraction(

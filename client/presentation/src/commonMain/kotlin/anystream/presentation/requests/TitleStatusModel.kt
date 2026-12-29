@@ -29,9 +29,9 @@ data class TitleStatusModel(
     val text: String? = null,
     /** Why the request was denied. */
     val detail: String? = null,
-    /** From 0 to 1, null without a progress bar. */
-    val progress: Float? = null,
-    /** Whether a button to play is shown although it doesn't work yet, because the user has requested the title. */
+    /** The same as the [text] in parts, null when nothing is on its way. */
+    val progress: TitleProgress? = null,
+    /** Whether the user can wait for the title, which plays as soon as it's here. */
     val isPlayExpected: Boolean = false,
     /** The last one of the user for the title. */
     val request: MediaRequest? = null,

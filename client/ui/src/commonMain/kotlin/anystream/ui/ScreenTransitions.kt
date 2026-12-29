@@ -48,6 +48,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import anystream.presentation.app.AppUiModel
 import anystream.presentation.books.BookReaderScreenModel
+import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.player.VideoPlayerModel
 import anystream.routing.Routes
 import anystream.ui.theme.Motion
@@ -74,6 +75,8 @@ internal class OpenScreen(
     val isRecordable: Boolean = true,
     /** Whether the list of the settings is beside it. */
     val isBesideList: Boolean = false,
+    /** Whether it shows the same as the one that it replaces. */
+    val isContinued: Boolean = false,
 ) {
     val isPlayer: Boolean get() = key == PLAYER_KEY
 
@@ -90,6 +93,7 @@ internal fun AppUiModel.openScreen(isBesideList: Boolean = false): OpenScreen =
         tab = selectedTab,
         isRecordable = screen !is VideoPlayerModel && screen !is BookReaderScreenModel,
         isBesideList = isBesideList,
+        isContinued = (screen as? MediaScreenModel.Loaded)?.earlierPictures != null,
     )
 
 internal enum class ScreenChange {
@@ -98,6 +102,9 @@ internal enum class ScreenChange {
 
     /** Neither is above the other, like tabs. */
     SWITCH,
+
+    /** The same page with more on it, like that of a title once the server has it. */
+    CONTINUE,
 
     /** Another page of the list beside it, which stays where it is. */
     FADE,
@@ -117,6 +124,7 @@ internal enum class ScreenChange {
                 from.key in to.keys -> OPEN
                 to.key in from.keys -> CLOSE
                 from.isBesideList && to.isBesideList -> FADE
+                to.isContinued && from.keys.dropLast(1) == to.keys.dropLast(1) -> CONTINUE
                 else -> SWITCH
             }
     }
@@ -147,6 +155,12 @@ private fun ScreenChange.toTransform(distance: Int): ContentTransform {
                 initialContentExit = exit,
                 sizeTransform = null,
             )
+        }
+
+        // The old page stays below until the new one covers it.
+        ScreenChange.CONTINUE -> {
+            val exitAtEnd = fadeOut(tween(durationMillis = 1, delayMillis = Motion.STANDARD))
+            ContentTransform(fadeIn(Motion.enter(Motion.STANDARD)), exitAtEnd, targetContentZIndex = 1f, sizeTransform = null)
         }
 
         ScreenChange.FADE -> {

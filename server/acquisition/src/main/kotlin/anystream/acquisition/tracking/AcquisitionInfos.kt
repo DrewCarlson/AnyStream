@@ -29,6 +29,7 @@ import anystream.db.WantedTitleDao
 import anystream.di.ServerScope
 import anystream.models.AcquisitionId
 import anystream.models.AcquisitionItemRow
+import anystream.models.AcquisitionItemState
 import anystream.models.AcquisitionKeptReason
 import anystream.models.AcquisitionReason
 import anystream.models.AcquisitionRow
@@ -42,6 +43,7 @@ import anystream.models.api.AcquisitionAction
 import anystream.models.api.AcquisitionEpisode
 import anystream.models.api.AcquisitionInfo
 import anystream.models.api.ClientDownloadState
+import anystream.models.api.LoadingEpisodes
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 
@@ -178,6 +180,24 @@ class AcquisitionInfos(
                     else -> null
                 }
             }.toMap()
+    }
+
+    /** What each of the downloads still has to bring, in viewing order. Without movies. */
+    internal suspend fun findOpenEpisodes(entries: List<AcquisitionEntry>): Map<AcquisitionId, List<LoadingEpisodes>> {
+        val open = entries.associate { (acquisition, items) ->
+            acquisition.id to items.filter { it.state == AcquisitionItemState.WANTED && it.metadataId != acquisition.metadataId }
+        }
+        val ids = open.values
+            .flatten()
+            .map { it.metadataId }
+            .distinct()
+        if (ids.isEmpty()) return emptyMap()
+        val titles = metadataDao.findAllByIds(ids).associateBy { it.id }
+        return open.mapValues { (_, items) ->
+            findEpisodes(items, titles)
+                .groupBy({ it.season }, { it.number })
+                .map { (season, numbers) -> LoadingEpisodes(season, numbers) }
+        }
     }
 
     private fun findEpisodes(

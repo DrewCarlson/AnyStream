@@ -23,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
+import anystream.models.MediaExtras
 import anystream.models.MediaKind
 import anystream.models.MetadataId
 import anystream.models.Permission
@@ -32,6 +33,7 @@ import anystream.models.UserId
 import anystream.models.UserPublic
 import anystream.models.api.AcquisitionTarget
 import anystream.models.api.MediaLookupResponse
+import anystream.models.api.MovieResponse
 import anystream.models.api.RequestError
 import anystream.models.api.RequestOptions
 import anystream.models.api.RequestTarget
@@ -45,6 +47,7 @@ import anystream.presentation.library.LibrariesScreenModel
 import anystream.presentation.library.LibrariesScreenPresenter
 import anystream.presentation.library.LibrariesScreenProps
 import anystream.presentation.library.LibraryList
+import anystream.presentation.media.KnownTitle
 import anystream.presentation.present
 import anystream.presentation.releases.NewTitlesModel
 import anystream.presentation.releases.NewTitlesPresenter
@@ -327,10 +330,11 @@ class RequestMessagesTest :
             val requests = FakeRequests()
             val server = requests.server
             val waiting = request(progress = RequestProgress.SEARCHING)
-            server.answer<MediaLookupResponse>("$REQUESTS/titles/$TITLE", movie(TITLE, genres = listOf("Drama")))
+            val extras = MediaExtras(genreNames = listOf("Drama"), posterUrl = "https://pictures/poster")
+            server.answer<MediaLookupResponse>("$REQUESTS/titles/$TITLE", MovieResponse(movie(TITLE).movie, extras = extras))
             server.answer("$REQUESTS/titles/$TITLE/options", RequestOptions(true, request = waiting))
             server.answer("$REQUESTS/1", waiting)
-            val stored = mutableListOf<MediaLookupResponse>()
+            val stored = mutableListOf<KnownTitle>()
             val presenter = requests.presenter()
             present({ presenter.model(NewTitleScreenProps(TITLE, onStored = { stored += it })) }) { models ->
                 val page = models.awaitModel<NewTitleScreenModel.Loaded> { it.status.request != null }
@@ -343,7 +347,12 @@ class RequestMessagesTest :
                 models.awaitModel<NewTitleScreenModel.Loaded> { stored.isNotEmpty() || it.status.request?.metadataId != null }
                 delay(1.seconds)
             }
-            stored.first() shouldBe movie("m")
+            stored.first().run {
+                mediaId shouldBe MetadataId("m")
+                response shouldBe movie("m")
+                // Those of the server come later.
+                pictures?.posterUrl shouldBe "https://pictures/poster"
+            }
         }
 
         test("a title that doesn't exist or may not be seen has a page that says so") {
@@ -374,7 +383,7 @@ class RequestMessagesTest :
             server.answer("$REQUESTS/titles/$TITLE/options", RequestOptions(true, request = here))
             server.answer<MediaLookupResponse>("/api/media/m", movie("m"))
             val stored = mutableListOf<MediaLookupResponse>()
-            var props by mutableStateOf(NewTitleScreenProps(TITLE, isVisible = false, onStored = { stored += it }))
+            var props by mutableStateOf(NewTitleScreenProps(TITLE, isVisible = false, onStored = { stored += it.response }))
             val presenter = requests.presenter()
             present({ presenter.model(props) }) { models ->
                 models.awaitModel<NewTitleScreenModel.Loaded> { it.status.request != null }
@@ -407,7 +416,7 @@ class RequestMessagesTest :
             val releases = RequestReleasesPresenter(client, ReleaseListPresenter(client))
             val presenter = NewTitleScreenPresenter(client, TitleStatusPresenter(client), releases)
             val stored = mutableListOf<MediaLookupResponse>()
-            present({ presenter.model(NewTitleScreenProps(TITLE, onStored = { stored += it })) }) { models ->
+            present({ presenter.model(NewTitleScreenProps(TITLE, onStored = { stored += it.response })) }) { models ->
                 models
                     .awaitModel<NewTitleScreenModel.Loaded> { it.onChooseRelease != null }
                     .onChooseRelease

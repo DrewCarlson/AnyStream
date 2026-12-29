@@ -80,6 +80,7 @@ import anystream.presentation.settings.pages.SettingsModel
 import anystream.routing.Routes
 import anystream.routing.WebRouter
 import anystream.screens.*
+import anystream.screens.PlayWhenReady
 import anystream.screens.PlaylistScreen
 import anystream.screens.PlaylistsScreen
 import anystream.screens.PodcastScreen
@@ -610,6 +611,7 @@ private fun RouteBuilder.AppContent(appGraph: JsAppGraph) {
     }
     val metadataId by playerMediaLinkId.collectAsState()
     metadataId?.let { PlayerScreen(it) }
+    PlayWhenReady()
     MusicBar(LocalMusicPlayer.current)
 }
 

@@ -17,9 +17,11 @@
  */
 package anystream.presentation.requests
 
+import anystream.models.MetadataId
 import anystream.models.api.MediaLookupResponse
 import anystream.presentation.core.ScreenModel
 import anystream.presentation.media.MediaDetailsModel
+import anystream.presentation.media.TitlePictures
 import anystream.presentation.media.toDetails
 
 /** The page of a movie or show that isn't in the library. Its pictures come from the metadata provider. */
@@ -29,13 +31,15 @@ sealed interface NewTitleScreenModel : ScreenModel {
     data class Loaded(
         val response: MediaLookupResponse,
         val details: MediaDetailsModel = response.toDetails(),
-        /** Complete addresses. They have to be loaded without a referrer. */
-        val posterUrl: String? = null,
-        val backdropUrl: String? = null,
+        /** Of the metadata provider. */
+        val remoteId: String = details.mediaId.value,
+        val pictures: TitlePictures = TitlePictures(),
         val genres: List<String> = emptyList(),
         val status: TitleStatusModel = TitleStatusModel(),
         /** Of a show, in viewing order. */
         val seasons: List<NewSeason> = emptyList(),
+        /** For those who can add it without a request, its page replaces this one. */
+        val onAdded: (MetadataId) -> Unit = {},
         /** Null for users who can't, and as long as nothing was requested. */
         val onChooseRelease: (() -> Unit)? = null,
         /** Shown while a release is chosen. */

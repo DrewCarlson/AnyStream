@@ -162,7 +162,7 @@ internal class ComposeRouter(
         val others = screens.stacks
             .filterKeys { Routes.isTab(it) }
             // They would start again as soon as the user returns.
-            .mapValues { (_, routes) -> routes.dropLastWhile { it is Routes.Player || it == Routes.PairingScanner } }
+            .mapValues { (_, routes) -> routes.dropLastWhile { Routes.isPlayer(it) || it == Routes.PairingScanner } }
         val tab = stack.first()
         screens = OpenScreens(
             tab = tab,

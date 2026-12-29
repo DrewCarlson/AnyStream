@@ -112,6 +112,7 @@ import anystream.ui.manage.menuActions
 import anystream.ui.requests.RequestButton
 import anystream.ui.requests.TitleStatus
 import anystream.ui.requests.WithdrawQuestion
+import anystream.ui.requests.hasMainButton
 import anystream.ui.requests.menuActions
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Motion
@@ -140,6 +141,7 @@ internal fun MediaActions(
     share: ShareAction?,
     onShowDevices: (() -> Unit)?,
     onRequestsClick: () -> Unit,
+    onPlayWhenReady: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val play = model.play
@@ -168,7 +170,7 @@ internal fun MediaActions(
             verticalArrangement = Arrangement.spacedBy(Space.xs),
         ) {
             val width = if (isWide) Modifier.width(220.dp) else Modifier.fillMaxWidth()
-            if (play != null) PlayButton(play, onPlayClick, width) else status?.let { RequestButton(it, width) }
+            if (play != null) PlayButton(play, onPlayClick, width) else status?.let { RequestButton(it, onPlayWhenReady, width) }
             QuietActions(model, isWide, onPlayClick, onTrailerClick, share, onShowDevices)
         }
         if (hasVersions || download != null) {
@@ -242,7 +244,7 @@ private fun QuietActions(
     onShowDevices: (() -> Unit)?,
 ) {
     val actions = model.quietActions(LocalKeyFocus.current.isTelevision)
-    val hasMainButton = model.play != null || model.status?.ask?.isMain == true
+    val hasMainButton = model.play != null || model.status?.hasMainButton == true
     Row(if (isWide) Modifier else Modifier.fillMaxWidth()) {
         val size = if (isWide) Modifier.width(88.dp) else Modifier.weight(1f)
         actions.forEachIndexed { index, action ->

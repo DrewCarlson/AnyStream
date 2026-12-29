@@ -41,7 +41,7 @@ internal data class SavedScreens(
         ): SavedScreens? {
             if (userId == null || !Routes.isTab(screens.tab)) return null
             val stacks = listOf(screens.stack) + (screens.stacks - screens.tab).values
-            return SavedScreens(userId, stacks.map { stack -> stack.filterNot { it is Routes.Player || it == Routes.PairingScanner } })
+            return SavedScreens(userId, stacks.map { stack -> stack.filterNot { Routes.isPlayer(it) || it == Routes.PairingScanner } })
         }
 
         /** Null when another version of the app has saved it. */

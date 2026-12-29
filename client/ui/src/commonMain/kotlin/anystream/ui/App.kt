@@ -80,12 +80,14 @@ import anystream.presentation.app.AppUiModel
 import anystream.presentation.app.AuthState
 import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.signup.SignupScreenModel
+import anystream.presentation.core.ScreenModel
 import anystream.presentation.home.HomeScreenModel
 import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.music.produceAddToMusicPlaylist
 import anystream.presentation.pairing.PairingScannerScreenModel
 import anystream.presentation.player.VideoPlayerModel
 import anystream.presentation.requests.NewTitleScreenModel
+import anystream.presentation.requests.PlayWhenReadyModel
 import anystream.presentation.settings.pages.SettingsModel
 import anystream.routing.Routes
 import anystream.ui.components.BottomNavigation
@@ -206,7 +208,7 @@ fun App(
     ThemeMusicEffect(client, appUiModel.screen, hasMusic = music?.isRestored == false)
     val isWatching = appUiModel.screen is VideoPlayerModel
     // It goes on while a book is open, where the tabs are hidden.
-    val shownMusic = music.takeUnless { isWatching || appUiModel.screen is PairingScannerScreenModel }
+    val shownMusic = music.takeUnless { appUiModel.screen.fillsWindow }
     val musicSheet = rememberMusicSheetState(hasMusic = shownMusic != null)
     val hasMusicSheet = hasMusicSheet
     LaunchedEffect(isWatching) { if (isWatching) appGraph.musicPlayer.release() }
@@ -486,11 +488,11 @@ private fun Modifier.placeScreen(page: ScreenPage): Modifier {
         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
         .padding(start = page.startWidth, end = page.endMargin, bottom = page.musicHeight)
         .consumeWindowInsets(PaddingValues(bottom = page.musicHeight))
-    return when (page.model.screen) {
-        is VideoPlayerModel, is PairingScannerScreenModel -> this
-        else -> then(sides)
-    }
+    return if (page.model.screen.fillsWindow) this else then(sides)
 }
+
+private val ScreenModel.fillsWindow: Boolean
+    get() = this is VideoPlayerModel || this is PlayWhenReadyModel || this is PairingScannerScreenModel
 
 /** Screens can use Back before this does, for what is open on them. */
 @Composable

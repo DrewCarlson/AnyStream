@@ -70,6 +70,7 @@ import anystream.presentation.podcast.PodcastsScreenModel
 import anystream.presentation.problem.ProblemReportsScreenModel
 import anystream.presentation.profile.ProfilesScreenModel
 import anystream.presentation.requests.NewTitleScreenModel
+import anystream.presentation.requests.PlayWhenReadyModel
 import anystream.presentation.requests.RequestsScreenModel
 import anystream.presentation.requests.RequestsToReviewModel
 import anystream.presentation.search.SearchScreenModel
@@ -116,6 +117,7 @@ import anystream.ui.profile.HistoryScreen
 import anystream.ui.profile.NewEpisodesScreen
 import anystream.ui.profile.ProblemReportsScreen
 import anystream.ui.profile.ProfilesScreen
+import anystream.ui.requests.PlayWhenReadyScreen
 import anystream.ui.requests.RequestsScreen
 import anystream.ui.requests.RequestsToReviewScreen
 import anystream.ui.saved.SavedScreen
@@ -394,7 +396,15 @@ internal fun AppScreen(
                 model = screenModel,
                 onRequestsClick = { appUiModel.navigate(Routes.RequestsToReview) },
                 onBackClick = appUiModel.goBack,
+                onPlayWhenReady = {
+                    val id = (screenModel as? NewTitleScreenModel.Loaded)?.remoteId
+                    if (id != null) appUiModel.navigate(Routes.PlayWhenReady(id, isStored = false))
+                },
             )
+        }
+
+        is PlayWhenReadyModel -> {
+            PlayWhenReadyScreen(screenModel, appUiModel.goBack)
         }
 
         is MediaScreenModel -> {
@@ -411,6 +421,10 @@ internal fun AppScreen(
                 onBackClick = appUiModel.goBack,
                 onShowDevices = onShowDevices,
                 onSceneClick = { mediaLinkId, start -> appUiModel.navigate(Routes.Player(mediaLinkId, startAt = start)) },
+                onPlayWhenReady = {
+                    val id = (screenModel as? MediaScreenModel.Loaded)?.details?.mediaId
+                    if (id != null) appUiModel.navigate(Routes.PlayWhenReady(id.value, isStored = true))
+                },
                 onRequestsClick = { appUiModel.navigate(Routes.RequestsToReview) },
             )
         }

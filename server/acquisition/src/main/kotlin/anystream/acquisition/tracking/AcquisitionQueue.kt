@@ -63,6 +63,7 @@ import anystream.models.api.AcquisitionTarget
 import anystream.models.api.AcquisitionsResponse
 import anystream.models.api.ClientStatus
 import anystream.models.api.DownloadLibrary
+import anystream.models.api.LoadingEpisodes
 import anystream.models.api.TitleAcquisition
 import anystream.util.ObjectId
 import dev.zacsweers.metro.Inject
@@ -171,16 +172,30 @@ class AcquisitionQueue(
                 ),
             )
         val found = HashMap<MetadataId, TitleAcquisition>()
+        val episodes = infos.findOpenEpisodes(entries.filter { it.acquisition.metadataId in wanted })
         for ((acquisition, items) in entries) {
             val open = items.filter { it.state == AcquisitionItemState.WANTED }.map { it.metadataId }
             val titles = (listOfNotNull(acquisition.metadataId) + open).filter { it in wanted && it !in found }
             if (titles.isNotEmpty()) {
                 val described = acquisition.describeForTitle(canManage, otherReleases[acquisition.id])
-                titles.forEach { found[it] = described }
+                titles.forEach { found[it] = if (it == acquisition.metadataId) described.with(episodes[acquisition.id]) else described }
             }
         }
         return found
     }
+
+    private fun TitleAcquisition.with(episodes: List<LoadingEpisodes>?) =
+        TitleAcquisition(
+            state = state,
+            progress = progress,
+            secondsLeft = secondsLeft,
+            acquisitionId = acquisitionId,
+            isComplete = isComplete,
+            reason = reason,
+            otherRelease = otherRelease,
+            isSuperseded = isSuperseded,
+            episodes = episodes.orEmpty(),
+        )
 
     private fun AcquisitionRow.describeForTitle(
         canManage: Boolean,

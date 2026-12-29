@@ -148,7 +148,7 @@ class RequestStatuses(
             if (request.mediaKind == MediaKind.MOVIE) {
                 val row = rows[title.id]
                 val availableAt = if (row == null) title.firstAvailableAt else row.availableAt
-                return listOf(RequestedItem(title.id, null, title.runtime, availableAt, files[title.id], row))
+                return listOf(RequestedItem(title.id, null, null, title.runtime, availableAt, files[title.id], row))
             }
             return episodes[title.id]
                 .orEmpty()
@@ -157,7 +157,7 @@ class RequestStatuses(
                 .map { episode ->
                     val row = rows[episode.id]
                     val availableAt = if (row == null) Availability.ofEpisode(episode.airsAt).at else row.availableAt
-                    RequestedItem(episode.id, episode.season, episode.runtime, availableAt, files[episode.id], row)
+                    RequestedItem(episode.id, episode.season, episode.number, episode.runtime, availableAt, files[episode.id], row)
                 }
         }
     }

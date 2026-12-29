@@ -477,6 +477,14 @@ class AcquisitionError(
     val refusal: Refusal? = null,
 )
 
+/** Those of a season that are in downloads. */
+@Poko
+@Serializable
+class LoadingEpisodes(
+    val season: Int,
+    val numbers: List<Int>,
+)
+
 /** What everybody who can see a title is told about its download. */
 @Poko
 @Serializable
@@ -498,4 +506,6 @@ class TitleAcquisition(
     val otherRelease: OtherReleaseState? = null,
     /** Whether it has no sources and is only kept for its site. */
     val isSuperseded: Boolean = false,
+    /** What is still missing of it. Only for shows, empty for older servers. */
+    val episodes: List<LoadingEpisodes> = emptyList(),
 )

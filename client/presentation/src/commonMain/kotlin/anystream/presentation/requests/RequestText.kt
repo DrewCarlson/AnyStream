@@ -43,8 +43,8 @@ import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Clock
 import kotlin.time.Instant
 
-private const val NEEDS_ADMINISTRATOR = "An administrator needs to look into it."
-private const val NOT_RELEASED = "Not released yet"
+internal const val NEEDS_ADMINISTRATOR = "An administrator needs to look into it."
+internal const val NOT_RELEASED = "Not released yet"
 internal const val ALREADY_IN_LIBRARY = "Already in your library"
 internal const val ALREADY_DECIDED = "Somebody else has already decided about this request."
 internal const val TITLE_NOT_AVAILABLE = "This title isn't available"
@@ -122,7 +122,7 @@ val MediaRequest.shortStatus: String?
         else -> status()?.text?.substringAfter(" · ")
     }
 
-private fun MediaRequest.releaseText(
+internal fun MediaRequest.releaseText(
     now: Instant,
     zone: TimeZone,
 ): String {

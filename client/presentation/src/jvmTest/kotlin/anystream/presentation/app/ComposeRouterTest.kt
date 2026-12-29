@@ -72,6 +72,7 @@ private val allRoutes: List<Routes> = listOf(
     Routes.Overview(OverviewPage.FILES),
     Routes.PairingScanner,
     Routes.Person(TagId("person")),
+    Routes.PlayWhenReady("wire:movie:77", isStored = false),
     player,
     Routes.PlayingDetails(PlaybackSessionId("session")),
     Routes.Playlist(UserListId("list")),

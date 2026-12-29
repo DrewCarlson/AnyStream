@@ -105,6 +105,7 @@ fun MediaScreen(
     onShowDevices: ((mediaLinkId: MediaLinkId) -> Unit)? = null,
     onSceneClick: (mediaLinkId: MediaLinkId, start: Duration) -> Unit = { _, _ -> },
     onRequestsClick: () -> Unit = {},
+    onPlayWhenReady: () -> Unit = {},
 ) {
     // What was open before is there at once.
     val hadSkeleton = remember { model !is MediaScreenModel.Loaded }
@@ -122,6 +123,7 @@ fun MediaScreen(
                     onShowDevices = onShowDevices,
                     onSceneClick = onSceneClick,
                     onRequestsClick = onRequestsClick,
+                    onPlayWhenReady = onPlayWhenReady,
                     modifier = modifier.fadesIn(hadSkeleton),
                 )
             }
@@ -174,6 +176,7 @@ private fun MediaDetails(
     onShowDevices: ((mediaLinkId: MediaLinkId) -> Unit)?,
     onSceneClick: (mediaLinkId: MediaLinkId, start: Duration) -> Unit,
     onRequestsClick: () -> Unit,
+    onPlayWhenReady: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val details = model.details
@@ -243,6 +246,7 @@ private fun MediaDetails(
                     onShowDevices = model.play?.let { play -> onShowDevices?.let { { it(play.mediaLinkId) } } },
                     onMetadataClick = onMetadataClick,
                     onRequestsClick = onRequestsClick,
+                    onPlayWhenReady = onPlayWhenReady,
                     scrollOffset = { if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset else 0 },
                 )
             }

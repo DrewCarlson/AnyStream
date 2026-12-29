@@ -420,7 +420,7 @@ class ReleasesTest {
         val client = server.client
         val releases = RequestReleasesPresenter(client, ReleaseListPresenter(client))
         val presenter = NewTitleScreenPresenter(client, TitleStatusPresenter(client), releases)
-        val props = NewTitleScreenProps(remoteId, hasOwnDownloads = true)
+        val props = NewTitleScreenProps(remoteId, hasOwnDownloads = true, onStored = { router.navigate(it.mediaId.value) })
         show { NewTitleScreen(remoteId, presenter.model(props)) }
     }
 
@@ -430,6 +430,7 @@ class ReleasesTest {
             answer()
             answerPage("wire:movie:77", MovieResponse(movie("wire:movie:77")))
             server.results["/api/wanted"] = json.encodeToString(WantedTitleInfo(MetadataId("added")))
+            server.bodies["/api/media/added"] = json.encodeToString<MediaLookupResponse>(MovieResponse(movie("added")))
             showNewTitle("wire:movie:77")
             waitUntil { buttons("Add to library").isNotEmpty() }
             button("Add to library").click()
@@ -438,7 +439,7 @@ class ReleasesTest {
             assertEquals(1, root.all("dialog select").size)
             root.all("dialog button").single { it.textContent == "Add to library" }.click()
             waitUntil { router.opened.isNotEmpty() }
-            assertEquals(listOf("/media/added"), router.opened)
+            assertEquals(listOf("added"), router.opened)
             assertEquals("wire:movie:77", json.decodeFromString<AddWantedBody>(server.changes.single()).remoteId)
         }
 
@@ -460,7 +461,7 @@ class ReleasesTest {
             val choice = root.all("dialog label").first { "Also the missing ones" in it.textContent.orEmpty() }.querySelector("input")
             assertEquals(true, choice.asDynamic().checked)
             root.all("dialog button").single { it.textContent == "Add to library" }.click()
-            waitUntil { router.opened.isNotEmpty() }
+            waitUntil { root.all("dialog").isEmpty() }
             val body = json.decodeFromString<AddWantedBody>(server.changes.last())
             assertEquals(MonitoringRule.ALL, body.rule)
             assertEquals(true, body.includesMissing)

@@ -268,7 +268,11 @@ class ContentAccessIntegrationTest :
                 val restricted = signupInvited(admin, "restricted", limits)
                 statuses(listOf(visible)) shouldBe HttpStatusCode.OK
                 statuses(hidden) shouldBe HttpStatusCode.NotFound
-                client.get(hidden.first()) { withSession(restricted) }.status shouldBe HttpStatusCode.NotFound
+                client.get(hidden.first()) { withSession(restricted) }.run {
+                    status shouldBe HttpStatusCode.NotFound
+                    // It can be there a moment later.
+                    headers[HttpHeaders.CacheControl] shouldBe "no-store"
+                }
                 client.get(hidden.first()) { withSession(admin) }.status shouldBe HttpStatusCode.OK
             }
         }

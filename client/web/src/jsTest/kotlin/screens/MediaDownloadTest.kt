@@ -126,7 +126,7 @@ class MediaDownloadTest {
         val presenter = MediaScreenPresenter(server.client)
         val props = MediaScreenProps(movie.id, WatchedChanges(server.client, MainScope()))
         composition = renderComposable(root) { FakeApp(server.client, FakeRouter()) { MediaScreen(presenter.model(props)) } }
-        waitUntil { root.querySelector(".as-media-availability") != null }
+        waitUntil { root.querySelector(".as-media-availability, .as-title-progress") != null }
         settle()
     }
 
@@ -227,9 +227,17 @@ class MediaDownloadTest {
     fun viewersSeeHowFarItIs() =
         runTest {
             open(TitleAcquisition(AcquisitionState.DOWNLOADING, progress = 0.45f, secondsLeft = 720))
-            assertContains(text(), "Downloading · 45% · 12 min left")
+            assertEquals(
+                listOf<String?>("Downloading", "45%"),
+                root.all(".as-title-progress-head span").mapNotNull {
+                    it.textContent?.ifEmpty { null }
+                },
+            )
+            assertEquals("12 min left", root.querySelector(".as-title-progress p")?.textContent)
+            assertEquals(1, root.all(".as-title-progress-bar").size)
+            assertEquals(listOf<String?>("Play when ready"), root.all(".as-media-play").map { it.textContent })
             assertFalse("Not in your library" in text())
-            assertTrue(root.all(".as-media-availability a").isEmpty())
+            assertTrue(root.all(".as-title-progress a").isEmpty())
             // They can't do anything about it, so nothing is asked for them.
             assertTrue(server.requests.none { QUEUE in it })
             assertFalse("Add download" in text())
@@ -239,7 +247,7 @@ class MediaDownloadTest {
     fun managersGetToTheirDownloads() =
         runTest {
             open(TitleAcquisition(AcquisitionState.NEEDS_ATTENTION, acquisitionId = AcquisitionId("a")), Permission.ManageTorrents)
-            assertEquals("/downloads", root.all(".as-media-availability a").single().getAttribute("href"))
+            assertEquals("/downloads", root.all(".as-title-progress a").single().getAttribute("href"))
             assertFalse(root.all(".as-media-play").any { it.textContent == "Add download" })
         }
 
@@ -249,8 +257,9 @@ class MediaDownloadTest {
             val state = AcquisitionState.FAILED
             open(TitleAcquisition(state, progress = 0.4f, otherRelease = OtherReleaseState.SEARCHING), Permission.ManageTorrents)
             assertContains(text(), "Looking for another release")
-            assertTrue(root.all(".as-download-progress").isEmpty())
-            assertTrue(root.all(".as-media-play").isEmpty())
+            assertFalse("%" in text())
+            // The next one can be waited for.
+            assertEquals(listOf<String?>("Play when ready"), root.all(".as-media-play").map { it.textContent })
         }
 
     @Test
@@ -265,7 +274,7 @@ class MediaDownloadTest {
             open(stalled, Permission.ManageTorrents)
             assertContains(text(), "No sources")
             assertFalse("Downloading" in text())
-            assertTrue(root.all(".as-download-progress").isEmpty())
+            assertTrue(root.all(".as-title-progress-bar").isEmpty())
             assertEquals(listOf<String?>("Add download"), root.all(".as-media-play").map { it.textContent })
         }
 

@@ -149,6 +149,7 @@ private fun MediaDetailsPage(
             season = season,
             canPlay = play != null,
             lastLoaded = remember { LastLoaded() },
+            knownRequest = model.earlierRequest,
             isVisible = rememberPageVisible(),
             hasOwnDownloads = true,
             onReload = { reloads++ },
@@ -168,7 +169,7 @@ private fun MediaDetailsPage(
             classes("as-media-backdrop")
             attr("aria-hidden", "true")
         }) {
-            MediaArtwork(details.rootId, "backdrop", "", 1920)
+            MediaArtwork(details.rootId, "backdrop", "", 1920, model.earlierPictures?.backdropUrl)
         }
         MediaHero(
             details = details,

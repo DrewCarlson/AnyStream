@@ -44,6 +44,7 @@ import anystream.presentation.requests.AskModel
 import anystream.presentation.requests.DenialModel
 import anystream.presentation.requests.NewSeason
 import anystream.presentation.requests.NewTitleScreenModel
+import anystream.presentation.requests.PlayWhenReadyModel
 import anystream.presentation.requests.RequestAction
 import anystream.presentation.requests.RequestChoice
 import anystream.presentation.requests.RequestFormModel
@@ -54,7 +55,9 @@ import anystream.presentation.requests.RequestRow
 import anystream.presentation.requests.RequestedSeasonModel
 import anystream.presentation.requests.RequestsScreenModel
 import anystream.presentation.requests.RequestsToReviewModel
+import anystream.presentation.requests.TitleProgress
 import anystream.presentation.requests.TitleStatusModel
+import anystream.presentation.requests.TitleStep
 import anystream.presentation.requests.status
 import anystream.ui.movie
 import kotlin.time.Clock
@@ -220,7 +223,7 @@ internal val newTitle = MovieResponse(movie("new")).let { response ->
 
 internal val downloading = TitleStatusModel(
     text = "Downloading · 43% · 12 min left",
-    progress = .43f,
+    progress = TitleProgress(TitleStep.DOWNLOADING, "Downloading", .43f, facts = "12 min left"),
     isPlayExpected = true,
     request = dune,
     onWithdraw = {},
@@ -234,4 +237,15 @@ internal val newTitles = NewTitlesModel(
     isSearching = false,
     failure = null,
     onRetry = {},
+)
+
+internal val waiting = PlayWhenReadyModel(
+    title = "Dune: Prophecy",
+    progress = TitleProgress(
+        TitleStep.DOWNLOADING,
+        "Downloading",
+        .43f,
+        facts = "Season 2 · Episodes 3–5 · 12 min left",
+        note = "2 of 10 episodes are here",
+    ),
 )

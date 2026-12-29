@@ -77,10 +77,11 @@ private fun LongQuestion() = QuestionDialog("Approve?", null, "Automatically", o
 
 class RequestScreensTest :
     FunSpec({
-        test("a title that isn't here is requested with its main button, and Play waits until it's here") {
+        test("a title that isn't here is requested with its main button, and can be waited for then") {
             var clicks = 0
             var model by mutableStateOf(newTitle.copy(status = newTitle.status.copy(ask = ask.copy(onClick = { clicks++ }))))
-            phone { NewTitleScreen(model, {}, {}) }.use { screen ->
+            var waits = 0
+            phone { NewTitleScreen(model, {}, {}, onPlayWhenReady = { waits++ }) }.use { screen ->
                 screen.names shouldContain "Not in your library"
                 screen.names shouldContain "Season 5"
                 screen.names shouldContain "Watch trailer"
@@ -92,7 +93,8 @@ class RequestScreensTest :
                 screen.advance(1.seconds)
                 screen.names shouldContain "Downloading · 43% · 12 min left"
                 screen.names shouldNotContain "Request"
-                screen.isDisabled("Play").shouldBeTrue()
+                screen.click("Play when ready")
+                waits shouldBe 1
             }
         }
 
@@ -136,7 +138,7 @@ class RequestScreensTest :
                 clicks shouldBe 1
             }
             phone { MediaScreen(movieModel.copy(play = null, status = downloading), {}, {}, {}, {}) }.use { screen ->
-                screen.isDisabled("Play").shouldBeTrue()
+                screen.names shouldContain "Play when ready"
                 screen.names shouldContain "Downloading · 43% · 12 min left"
                 screen.names shouldNotContain "Not available in your library"
             }

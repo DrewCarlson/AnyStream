@@ -30,7 +30,9 @@ import anystream.components.DialogError
 import anystream.components.settings.QuestionFrame
 import anystream.presentation.requests.AskModel
 import anystream.presentation.requests.RequestFormModel
+import anystream.presentation.requests.TitleProgress
 import anystream.presentation.requests.TitleStatusModel
+import anystream.presentation.requests.TitleStep
 import anystream.presentation.requests.withdrawQuestion
 import anystream.presentation.server.text
 import anystream.screens.CancelButton
@@ -46,6 +48,7 @@ import org.jetbrains.compose.web.css.width
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.P
+import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
 
 /**
@@ -63,20 +66,19 @@ internal fun TitleStatusLine(
     val acquisition = status.acquisition
     // It can change while somebody looks at it.
     val goesOn = status.request != null || acquisition?.text(canPlay) != null
-    if (text != null && (goesOn || !isExplained)) {
+    val progress = status.progress
+    // Only those who manage downloads get its id, others can't open that page.
+    val address = DownloadsTab.QUEUE.path.takeIf { goesOn && acquisition?.acquisitionId != null }
+    if (progress != null) {
+        TitleProgressView(progress, address)
+    } else if (text != null && (goesOn || !isExplained)) {
         Div({ classes("as-media-download") }) {
             P({
                 classes("as-media-availability")
                 if (goesOn) attr("role", "status")
             }) {
-                // Only those who manage downloads get its id, others can't open that page.
-                if (acquisition?.acquisitionId == null || !goesOn) {
-                    Text(text)
-                } else {
-                    CardLink(DownloadsTab.QUEUE.path, { classes("as-download-link") }) { Text(text) }
-                }
+                if (address == null) Text(text) else CardLink(address, { classes("as-download-link") }) { Text(text) }
             }
-            status.progress?.let { DownloadProgress(it) }
             status.detail?.let { P({ classes("as-media-answer") }) { Text(it) } }
         }
     }
@@ -86,6 +88,49 @@ internal fun TitleStatusLine(
         }
     }
 }
+
+/**
+ * What a title is waiting for, with a bar while something goes on.
+ *
+ * @param address of the page with the download.
+ */
+@Composable
+internal fun TitleProgressView(
+    progress: TitleProgress,
+    address: String? = null,
+) {
+    Div({ classes(listOfNotNull("as-title-progress", "is-busy".takeIf { progress.isBusy })) }) {
+        Div({ classes("as-title-progress-head") }) {
+            Span(
+                { classes(listOfNotNull("as-title-progress-icon", "is-busy".takeIf { progress.isBusy })) },
+            ) { MediaIcon(progress.step.icon) }
+            Span({
+                classes("as-title-progress-label")
+                attr("role", "status")
+            }) {
+                if (address == null) Text(progress.label) else CardLink(address, { classes("as-download-link") }) { Text(progress.label) }
+            }
+            progress.percent?.let { Span({ classes("as-title-progress-percent") }) { Text(it) } }
+        }
+        val fraction = progress.fraction
+        if (fraction != null || progress.isBusy) {
+            Div({
+                classes(listOfNotNull("as-title-progress-bar", "is-unknown".takeIf { fraction == null }))
+                attr("aria-hidden", "true")
+            }) { Div({ if (fraction != null) style { width((fraction * 100).percent) } }) }
+        }
+        listOfNotNull(progress.facts, progress.note).forEach { P { Text(it) } }
+    }
+}
+
+private val TitleStep.icon: String
+    get() = when (this) {
+        TitleStep.WAITING -> "hourglass-split"
+        TitleStep.SEARCHING -> "search"
+        TitleStep.DOWNLOADING -> "cloud-arrow-down-fill"
+        TitleStep.IMPORTING -> "collection-play-fill"
+        TitleStep.PROBLEM -> "exclamation-circle"
+    }
 
 /** @param progress from 0 to 1, which the text next to it says as well. */
 @Composable
@@ -98,14 +143,14 @@ internal fun DownloadProgress(progress: Float) {
 
 /** In place of the button to play, as long as there is no file. */
 @Composable
-internal fun ExpectedPlayButton() {
+internal fun PlayWhenReadyButton(onClick: () -> Unit) {
     Button({
         classes("as-media-play")
         type(ButtonType.Button)
-        disabled()
+        onClick { onClick() }
     }) {
         MediaIcon("play-fill")
-        Text("Play")
+        Text("Play when ready")
     }
 }
 
