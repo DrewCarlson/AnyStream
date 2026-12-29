@@ -1798,7 +1798,7 @@ steady, so components only draw it.</p>
 <h2 id="installed-app-and-service-worker">Installed App and Service Worker</h2>
 <p><code>manifest.json</code>, <code>service-worker.js</code> and <code>offline.html</code> are in <code>client/web/src/jsMain/resources/public</code>.</p>
 <ul>
-<li>The build writes the names of its files and a version made from them into the service worker, see <code>vite.config.js</code>. Those
+<li>The build writes the names of its files and a version made from them into the service worker, see <code>vite.config.mjs</code>. Those
   names change with their content, so the service worker never has to ask whether they are still right.</li>
 <li>Pages always come from the server, so a reload shows a new version at once. The new service worker waits until every tab of
   the old version is closed, then it deletes the files of that version.</li>

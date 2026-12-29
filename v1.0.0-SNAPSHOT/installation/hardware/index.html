@@ -1685,7 +1685,8 @@ package <code>jellyfin-ffmpeg8</code> from its <a href="https://github.com/jelly
 </code></pre></div>
 </li>
 <li>
-<p><strong>Intel</strong> also requires OpenCL to convert some HDR videos. On Debian and Ubuntu, install the package <code>intel-opencl-icd</code>.</p>
+<p><strong>Intel</strong> also requires OpenCL to convert HLG and Dolby Vision. On Debian and Ubuntu, install the package
+  <code>intel-opencl-icd</code>. For Docker, there's an <a href="../docker/#intel-opencl">image that includes it</a>.</p>
 </li>
 <li><strong>NVIDIA</strong> requires the official NVIDIA driver, not Nouveau. Some distributions have separate packages for the video
   libraries, such as <code>libnvcuvid1</code> and <code>libnvidia-encode1</code> on Debian.</li>
@@ -1790,7 +1791,7 @@ paths are those of the Docker image. Otherwise, use your own <code>ffmpeg</code>
 <td><code>/usr/lib/jellyfin-ffmpeg/ffmpeg -hide_banner -encoders</code></td>
 </tr>
 <tr>
-<td>Does OpenCL work on Intel?</td>
+<td>Does OpenCL work on Intel? In Docker, only the image with Intel OpenCL has it</td>
 <td><code>/usr/lib/jellyfin-ffmpeg/ffmpeg -v verbose -init_hw_device vaapi=va:/dev/dri/renderD128 -init_hw_device opencl@va</code></td>
 </tr>
 <tr>

@@ -2607,8 +2607,8 @@ stream use the hardware, open the stream in <strong>Settings &gt; Overview</stro
 <p>NVIDIA cards only convert HDR with <code>jellyfin-ffmpeg</code>. With other builds, the CPU does this after the GPU has scaled the
 video down.</p>
 <p>Intel converts HDR10 to SDR with <code>jellyfin-ffmpeg</code>, and on Linux also with other builds. With OpenCL, the brightness is
-closer to the CPU's result, and HLG works too, as does Dolby Vision on Linux. This requires <code>jellyfin-ffmpeg</code>, and
-<code>intel-opencl-icd</code> on Linux.</p>
+closer to the CPU's result, and HLG works too, as does Dolby Vision on Linux. This requires <code>jellyfin-ffmpeg</code>, and on Linux
+also <code>intel-opencl-icd</code>. For Docker, use the <a href="../installation/docker/#intel-opencl">image with Intel OpenCL</a>.</p>
 <p>For AMD without Docker:</p>
 <ul>
 <li>On Linux, install the Mesa drivers for VAAPI and Vulkan. Some distributions leave out H.264 and HEVC. Fedora, for

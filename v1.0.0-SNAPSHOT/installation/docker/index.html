@@ -503,6 +503,28 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#intel-opencl" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Intel OpenCL
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#several-gpus" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Several GPUs
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#unraid" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1778,6 +1800,28 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#intel-opencl" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Intel OpenCL
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#several-gpus" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Several GPUs
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#unraid" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1852,10 +1896,10 @@
 
 
 <h1 id="docker">Docker</h1>
-<p>A complete Docker image based on Ubuntu (jammy) is available for amd64 and arm64
+<p>A complete Docker image based on Ubuntu 26.04 is available for amd64 and arm64
 at <a href="https://github.com/DrewCarlson/AnyStream/pkgs/container/anystream">ghcr.io/drewcarlson/anystream</a>.</p>
-<p>This image is based on <a href="https://hub.docker.com/r/azul/zulu-openjdk">azul/zulu-openjdk:21-jre-latest</a>
-(<a href="https://github.com/zulu-openjdk/zulu-openjdk/blob/master/ubuntu/21-jre-headless-latest/Dockerfile">Dockerfile</a>).</p>
+<p>This image is based on <a href="https://hub.docker.com/_/eclipse-temurin">eclipse-temurin:21-jre-resolute</a>
+(<a href="https://github.com/adoptium/containers/blob/main/21/jre/ubuntu/resolute/Dockerfile">Dockerfile</a>).</p>
 <p>The image includes FFmpeg (via <a href="https://github.com/jellyfin/jellyfin-ffmpeg">jellyfin-ffmpeg</a>) and runs as a
 non-root user (UID/GID 1000 by default).</p>
 <h3 id="storage-folder">Storage Folder</h3>
@@ -2119,9 +2163,10 @@ computer. There are two ways to set this up:</p>
 <a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a><span class="w">    </span><span class="nt">devices</span><span class="p">:</span>
 <a id="__codelineno-11-5" name="__codelineno-11-5" href="#__codelineno-11-5"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/dev/dri:/dev/dri</span>
 </code></pre></div>
-<p>The image includes the drivers. Its OpenCL driver is older than Intel Arc and Core Ultra, so the CPU may have to
-convert some HDR videos on them. AMD cards convert HDR and burn in subtitles with Vulkan, which doesn't require
-anything else. To use <code>group_add</code> instead:</p>
+<p>The image includes the drivers. AMD cards convert HDR and burn in subtitles with Vulkan, which doesn't require
+anything else. Intel graphics convert HDR10. If you also want them to convert HLG and Dolby Vision, use the
+<a href="#intel-opencl">image with Intel OpenCL</a>.</p>
+<p>To use <code>group_add</code> instead of <code>user: root</code>:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="nt">services</span><span class="p">:</span>
 <a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="w">  </span><span class="nt">anystream</span><span class="p">:</span>
 <a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a><span class="w">    </span><span class="nt">devices</span><span class="p">:</span>
@@ -2179,6 +2224,16 @@ image doesn't include the OpenCL driver for the Mali GPU.</p>
 <p>The encoder is only used if it repeats its headers. With FFmpeg, the Raspberry Pi 4 encoder doesn't, and the
 Raspberry Pi 5 has no encoder.</p>
 </details>
+<h4 id="intel-opencl">Intel OpenCL</h4>
+<p>With the regular image, Intel graphics convert HDR10 to SDR, and the CPU converts HLG and Dolby Vision. There's a larger
+image that includes Intel's OpenCL driver. With it, the GPU converts all of them, and the brightness of HDR10 is closer to
+the CPU's result. It's only available for amd64. Add <code>-intel</code> to the tag to use it:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a><span class="nt">services</span><span class="p">:</span>
+<a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a><span class="w">  </span><span class="nt">anystream</span><span class="p">:</span>
+<a id="__codelineno-16-3" name="__codelineno-16-3" href="#__codelineno-16-3"></a><span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ghcr.io/drewcarlson/anystream:main-intel</span>
+</code></pre></div>
+<p>Releases have <code>latest-intel</code> and tags like <code>1.0.0-intel</code>. You can switch between the images at any time.</p>
+<h4 id="several-gpus">Several GPUs</h4>
 <p>If you have several GPUs, pass all of <code>/dev/dri</code>. AnyStream distributes the videos between them, or prefers the one you
 choose in the settings.</p>
 <h4 id="unraid">Unraid</h4>
@@ -2195,9 +2250,9 @@ device belongs to the <code>root</code> group, the test reports that it can't be
 <h2 id="dlna">DLNA</h2>
 <p>Devices that support <a href="../../3-clients-and-mobile/#dlna">DLNA</a> search your network for the server, but this doesn't reach
 containers in their own Docker network. On Linux, use the host network instead:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a><span class="nt">services</span><span class="p">:</span>
-<a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a><span class="w">  </span><span class="nt">anystream</span><span class="p">:</span>
-<a id="__codelineno-16-3" name="__codelineno-16-3" href="#__codelineno-16-3"></a><span class="w">    </span><span class="nt">network_mode</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">host</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a><span class="nt">services</span><span class="p">:</span>
+<a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a><span class="w">  </span><span class="nt">anystream</span><span class="p">:</span>
+<a id="__codelineno-17-3" name="__codelineno-17-3" href="#__codelineno-17-3"></a><span class="w">    </span><span class="nt">network_mode</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">host</span>
 </code></pre></div>
 <p>Remove <code>ports</code>, because the server then uses port 8888 of the host directly. Allow TCP port 8888 and UDP port 1900 in
 the firewall for your home network.</p>
