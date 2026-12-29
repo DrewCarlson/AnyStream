@@ -92,9 +92,6 @@ private val MARKED_FOR = 2200.milliseconds
 /** With settings of this device and of the account next to each other. */
 private val PAGES_WITH_SCOPE = setOf("home", "playback", "subtitles")
 
-/** Subtitles are also a page of the user, so this one has to tell them apart. */
-private const val METADATA_PAGE = "metadata"
-
 private const val HELP_ADDRESS = "https://docs.anystream.dev"
 
 /** Of the server, they aren't there for users without the permission. */
@@ -102,7 +99,7 @@ private val SERVER_PAGES = setOf(
     "overview",
     "statistics",
     "libraries",
-    METADATA_PAGE,
+    "metadata",
     "downloads",
     "transcoding",
     "network",
@@ -246,7 +243,6 @@ private fun PageContent(
         groups.filter { it.isShown(model, slots) }.toCards().forEach { card ->
             val group = card.groups.first()
             val scope = group.scope?.takeIf { page.id in PAGES_WITH_SCOPE }
-                ?: "Applies to everyone on this server".takeIf { page.id == METADATA_PAGE && group === first }
             key(group.id) {
                 SettingsGroup(
                     title = card.title,

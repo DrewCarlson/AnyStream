@@ -53,8 +53,6 @@ private const val GROUP_ID = "data-group"
 private const val SERVER_SECTION = "server"
 private const val HOME_PAGE = "home"
 
-/** Its name is also the one of a page of the user, so it says whom it is for. */
-private const val METADATA_PAGE = "metadata"
 private const val PLACE_CHECKS = 40
 private val PLACE_CHECK_INTERVAL = 25.milliseconds
 
@@ -110,7 +108,7 @@ internal fun SettingsPageView(
                 onDispose { root = null }
             }
         }) {
-            SettingsHeading(page.title, "Applies to everyone".takeIf { page.id == METADATA_PAGE })
+            SettingsHeading(page.title)
             ProblemView(page, model)
             Groups(page.groups)
             if (page.advanced.isNotEmpty()) {

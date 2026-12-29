@@ -19,6 +19,7 @@ package anystream.components
 
 import androidx.compose.runtime.Composable
 import org.jetbrains.compose.web.dom.Div
+import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
 
 // They are hidden from screen readers. What contains them has the role "status" and a label.
@@ -70,6 +71,15 @@ internal fun PosterGridSkeleton(
         if (isWide) classes("wide")
         attr("aria-hidden", "true")
     }) { repeat(count) { PosterCardSkeleton(isWide, isSquare) } }
+}
+
+/** In place of the line below the name of a setting. */
+@Composable
+internal fun HintSkeleton() {
+    Div({
+        classes("as-setting-hint")
+        attr("aria-hidden", "true")
+    }) { Span({ classes("as-hint-skeleton", "as-shimmer") }) }
 }
 
 /** In place of a paragraph or a list of short texts. */

@@ -25,6 +25,7 @@ import anystream.components.ContextMenuState
 import anystream.components.LocalToaster
 import anystream.components.MediaShelf
 import anystream.components.PosterCard
+import anystream.components.SectionHeader
 import anystream.components.ToastLevel
 import anystream.components.media.MediaIcon
 import anystream.models.MetadataId
@@ -56,7 +57,7 @@ internal fun ListenShelves(
                 onPlay = { player.play(listens.topTracks, listens.topTracks.indexOf(track)) },
             )
         }
-        H2 { Text("All albums") }
+        Div({ classes("as-shelf") }) { SectionHeader("All albums") }
     }
 }
 

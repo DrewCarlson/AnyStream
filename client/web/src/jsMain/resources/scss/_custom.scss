@@ -219,6 +219,8 @@ $font-family-base: Open Sans,Open Sans Regular,$font-family-base;
 .as-match-query { display: flex; align-items: end; gap: 10px; margin: 20px 0; }
 .as-match-query > div { flex: 1; min-width: 0; }
 .as-match-query input { margin-bottom: 0; }
+// The fields are in their labels, whose space below would be under them.
+.as-match-query label:has(input) { margin-bottom: 0; input { margin-top: 7px; } }
 .as-match-episode { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 20px; }
 .as-match-episode > p { grid-column: 1 / -1; margin: 0; }
 .as-match-episode > div { min-width: 0; }

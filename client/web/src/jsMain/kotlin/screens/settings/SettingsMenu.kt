@@ -346,14 +346,11 @@ private fun MenuSection(
                 classes("as-sidebar-heading")
                 // The list has the same name.
                 attr("aria-hidden", "true")
-            }) {
-                Text(title)
-                section.note?.let { Span({ classes("as-settings-menu-note") }) { Text(it) } }
-            }
+            }) { Text(title) }
         }
         Ul({
             classes("list-unstyled")
-            section.title?.let { attr("aria-label", listOfNotNull(it, section.note).joinToString(", ")) }
+            section.title?.let { attr("aria-label", it) }
         }) {
             section.pages.forEach { page ->
                 key(page.id) {

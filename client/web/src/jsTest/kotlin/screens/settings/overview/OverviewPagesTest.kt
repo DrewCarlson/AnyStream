@@ -89,6 +89,18 @@ class OverviewPagesTest {
         }
 
     @Test
+    fun thePlaceOfAStateIsKeptWhileItLoads() =
+        runTest {
+            fun hints(row: OverviewRow): Int {
+                show { OverviewContent(OverviewModel(pages = listOf(row))) }
+                return root.all(".as-overview-pages .as-setting-hint").size
+            }
+            assertEquals(1, hints(OverviewRow(OverviewPage.STORAGE, isLoading = true)))
+            assertEquals(1, hints(OverviewRow(OverviewPage.STORAGE, text = "2 TB free")))
+            assertEquals(0, hints(OverviewRow(OverviewPage.FILES)))
+        }
+
+    @Test
     fun aServerWithoutProblemsHasNoCardForThem() =
         runTest {
             show { OverviewContent(OverviewModel(activity = ActivityCardModel(ActivitySnapshot(1), showsAttention = false))) }

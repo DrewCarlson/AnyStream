@@ -123,6 +123,21 @@ class OverviewPresenterTest :
             }
         }
 
+        test("what is loaded for the first time says so") {
+            val server = server()
+            val props = OverviewProps()
+
+            fun OverviewModel.loading() = pages.filter { it.isLoading }.map { it.page }
+            server.open(Permission.Global, props = props) { models ->
+                models.awaitModel<OverviewModel>().loading() shouldBe
+                    listOf(OverviewPage.STORAGE, OverviewPage.OPTIMIZED, OverviewPage.HEALTH)
+                models.awaitModel<OverviewModel> { model -> model.pages.isNotEmpty() && model.loading().isEmpty() }
+            }
+            server.open(Permission.Global, props = props) { models ->
+                models.awaitModel<OverviewModel>().loading().shouldBeEmpty()
+            }
+        }
+
         test("what needs attention is at the top and nowhere else, whatever runs") {
             val failed = HealthCheck("FFmpeg", HealthStatus.ERROR, "FFmpeg can't be started.")
             val server = server(reports = 2, health = listOf(failed, HealthCheck("Backups", HealthStatus.WARNING, "Off")))

@@ -100,7 +100,7 @@ class SettingsPageViewTest {
 
     private fun model(form: SettingFormModel? = null) =
         SettingsModel(
-            sections = listOf(SettingSectionModel("server", "Server", null, listOf(page))),
+            sections = listOf(SettingSectionModel("server", "Server", listOf(page))),
             connection = if (problem == null) SettingsConnection.READY else SettingsConnection.OFFLINE,
             problem = problem,
             search = SettingSearchModel("", {}, isChangedOnly = false, onChangedOnly = {}, results = null),

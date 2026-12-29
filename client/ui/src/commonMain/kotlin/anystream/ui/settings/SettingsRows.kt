@@ -22,6 +22,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -196,6 +197,7 @@ internal fun NavigationRow(
     description: String? = null,
     value: String? = null,
     badge: String? = null,
+    isDescriptionLoading: Boolean = false,
     isFirst: Boolean = false,
 ) {
     PressSurface(
@@ -203,7 +205,7 @@ internal fun NavigationRow(
         pressModifier = Modifier.clickable(role = Role.Button, onClick = onClick),
         shape = Corners.medium,
     ) {
-        SettingsRow(label, description, isEnabled = true, icon = icon) {
+        SettingsRow(label, description, isEnabled = true, icon = icon, isDescriptionLoading = isDescriptionLoading) {
             value?.let { RowValue(it) }
             badge?.let { Badge(containerColor = MaterialTheme.colorScheme.primary, contentColor = Color.White) { Text(it) } }
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = detailColor)
@@ -374,6 +376,7 @@ internal fun SettingsRow(
     isEnabled: Boolean,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
+    isDescriptionLoading: Boolean = false,
     control: @Composable () -> Unit,
 ) {
     Row(
@@ -394,6 +397,12 @@ internal fun SettingsRow(
                     style = MaterialTheme.typography.bodyMedium,
                     color = detailColor,
                 )
+            } else if (isDescriptionLoading) {
+                Box(contentAlignment = Alignment.CenterStart) {
+                    // As high as the text that takes its place.
+                    Text("", style = MaterialTheme.typography.bodyMedium)
+                    Skeleton { SkeletonBox(Modifier.width(96.dp).height(12.dp)) }
+                }
             }
         }
         control()

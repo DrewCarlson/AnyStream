@@ -68,7 +68,7 @@ class SettingsListTest :
             val opened = mutableListOf<Routes>()
             list(onOpen = { opened += it }).use { screen ->
                 screen.names shouldContainInOrder listOf("Settings", "Kim", "You", "Account", "Playback", "Overview", "Sign out")
-                screen.names shouldContain "Applies to everyone"
+                screen.names shouldNotContain "Applies to everyone"
                 screen.click("Playback")
             }
             opened shouldBe listOf(Routes.SettingsPage("playback"))

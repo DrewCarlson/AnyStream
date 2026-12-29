@@ -255,11 +255,7 @@ $menu-motion: .2s cubic-bezier(.2, .7, .2, 1);
   cursor: pointer;
 }
 
-.as-settings-menu-section {
-  margin-top: var(--as-space-12);
-  > .as-sidebar-heading { display: flex; justify-content: space-between; }
-}
-.as-settings-menu-note { font-weight: 400; }
+.as-settings-menu-section { margin-top: var(--as-space-12); }
 
 .as-settings-menu-entry {
   min-height: 36px;

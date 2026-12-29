@@ -86,7 +86,7 @@ private fun ownPages(permissions: Set<Permission>): SettingPages {
         ),
         page("users", "Users", "Permissions, limits, invites", Permission.Global),
     )
-    val server = SettingSection(SERVER_SECTION, "Server", note = "Applies to everyone", pages = pages).takeIf { pages.isNotEmpty() }
+    val server = SettingSection(SERVER_SECTION, "Server", pages).takeIf { pages.isNotEmpty() }
     return SettingPages(listOfNotNull(YOUR_SETTINGS, server, MORE_SETTINGS))
 }
 
@@ -191,7 +191,7 @@ private class ModelBuilder(
             section.pages.all { page -> page.groups.none { it.scope == SettingScope.SERVER } }
         }
         return pages.sections.map { section ->
-            SettingSectionModel(section.id, section.title.takeUnless { isPersonal }, section.note, section.pages.map(::page))
+            SettingSectionModel(section.id, section.title.takeUnless { isPersonal }, section.pages.map(::page))
         }
     }
 

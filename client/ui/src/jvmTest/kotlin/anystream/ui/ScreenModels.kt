@@ -168,7 +168,6 @@ internal fun settingsModel(
         SettingSectionModel(
             id = "personal",
             title = null,
-            note = null,
             pages = pages.map { (id, title) ->
                 SettingPageModel(id, title, help = null, icon = null, groups = emptyList(), advanced = emptyList())
             },

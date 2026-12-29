@@ -165,7 +165,7 @@
 }
 
 // As wide as the grid that it is in, whose padding the shelves bring themselves.
-.as-listen-shelves { display: flow-root; margin: 0 calc(-1 * var(--as-page-margin)); }
+.as-listen-shelves { display: flow-root; margin: 0 calc(var(--as-card-inset) - var(--as-page-margin)); }
 
 .as-music-artist { color: white; font-size: 18px; &:is(a):hover { text-decoration: underline; } }
 .as-music-actions {

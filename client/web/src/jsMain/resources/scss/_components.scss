@@ -357,6 +357,9 @@
   animation: as-shimmer 1.4s linear infinite;
 }
 
+// As high as the text that takes its place.
+.as-hint-skeleton { display: inline-block; width: 96px; height: .75em; border-radius: 4px; }
+
 .as-skeleton-line {
   height: 16px;
   margin-bottom: 22px;

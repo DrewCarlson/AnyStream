@@ -280,7 +280,6 @@ internal object SettingsLayout {
                 screen("import", "Import", permissions = administrator),
                 screen("program-imports", "Radarr, Sonarr and Prowlarr", permissions = administrator),
             ),
-            note = "Applies to everyone",
         ),
         personalSection(MORE_SETTINGS),
     )
@@ -315,8 +314,7 @@ internal object SettingsLayout {
         id: String,
         title: String,
         vararg pages: LayoutPage,
-        note: String? = null,
-    ) = LayoutSection(SettingSection(id, title, note, emptyList()), pages.toList())
+    ) = LayoutSection(SettingSection(id, title, emptyList()), pages.toList())
 
     private fun page(
         id: String,

@@ -211,10 +211,11 @@ internal fun SectionTitle(
     section: SettingSectionModel,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier.fillMaxWidth().padding(top = Space.m, bottom = Space.xs)) {
-        Text(section.title.orEmpty(), style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
-        section.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant) }
-    }
+    Text(
+        text = section.title.orEmpty(),
+        style = MaterialTheme.typography.titleLarge,
+        modifier = modifier.fillMaxWidth().padding(top = Space.m, bottom = Space.xs).semantics { heading() },
+    )
 }
 
 @Composable

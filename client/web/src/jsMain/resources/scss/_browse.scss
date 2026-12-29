@@ -31,7 +31,8 @@
     pointer-events: none;
     transition: background-color .15s, box-shadow .15s;
   }
-  &:has([aria-current])::after { box-shadow: inset 0 0 0 2px $primary; }
+  // Around it, so that the progress at its lower edge stays apart.
+  &:has([aria-current]) { box-shadow: 0 0 0 2px var(--bs-body-bg), 0 0 0 4px $primary; }
   &:focus-within:has(:focus-visible)::after { box-shadow: inset 0 0 0 2px white; background-color: rgba(0, 0, 0, .45); }
 }
 

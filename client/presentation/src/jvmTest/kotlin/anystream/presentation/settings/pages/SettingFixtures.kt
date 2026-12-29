@@ -134,7 +134,6 @@ private fun server(
 internal val serverSection = SettingSection(
     id = "server",
     title = "Server",
-    note = "Applies to everyone",
     pages = listOf(
         SettingPage(
             id = "libraries",

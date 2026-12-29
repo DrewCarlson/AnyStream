@@ -67,6 +67,8 @@ data class OverviewRow(
     val text: String? = null,
     /** How many need attention, null for none. */
     val badge: Int? = null,
+    /** Whether there will be a [text], so that its place can be kept. */
+    val isLoading: Boolean = false,
 )
 
 data class AttentionItem(
@@ -112,7 +114,7 @@ fun serverOverview(
     }
     val health = if (OverviewPage.HEALTH in allowed) last.rememberPart("health", client.admin::getHealth) else null
 
-    val attention = findAttention(waiting, health)
+    val attention = findAttention(waiting, health?.value)
     val activity = activityCard(client, showsAttention = false)?.copy(needsAttention = attention.isNotEmpty())
     // Its card leads to the page. An older server has only the page.
     var hasNoCard by remember { mutableStateOf(false) }
@@ -126,12 +128,18 @@ fun serverOverview(
         pages = allowed.filter { it != OverviewPage.ACTIVITY || hasNoCard }.map { page ->
             val badge = attention.find { it.page == page }?.count
             val text = when (page) {
-                OverviewPage.STORAGE -> storage?.freeLabel
-                OverviewPage.OPTIMIZED -> optimized?.countsLabel
-                OverviewPage.HEALTH -> health?.summary
+                OverviewPage.STORAGE -> storage?.value?.freeLabel
+                OverviewPage.OPTIMIZED -> optimized?.value?.let { it.countsLabel ?: "None" }
+                OverviewPage.HEALTH -> health?.value?.summary
                 OverviewPage.ACTIVITY, OverviewPage.FILES, OverviewPage.PROBLEMS -> null
             }
-            OverviewRow(page, text.takeIf { badge == null }, badge)
+            val content = when (page) {
+                OverviewPage.STORAGE -> storage
+                OverviewPage.OPTIMIZED -> optimized
+                OverviewPage.HEALTH -> health
+                OverviewPage.ACTIVITY, OverviewPage.FILES, OverviewPage.PROBLEMS -> null
+            }
+            OverviewRow(page, text.takeIf { badge == null }, badge, isLoading = badge == null && content?.isLoading == true)
         },
         attention = attention,
         onPageClicked = props.onPageClicked,

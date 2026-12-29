@@ -106,11 +106,10 @@ class SettingsScreenTest {
     )
 
     private fun model(): SettingsModel {
-        val own = SettingSectionModel("own", "You", null, listOf(page("account", "Account"), page("playback", "Playback")))
+        val own = SettingSectionModel("own", "You", listOf(page("account", "Account"), page("playback", "Playback")))
         val shared = SettingSectionModel(
             id = "server",
             title = "Server",
-            note = "Applies to everyone",
             pages = listOf(
                 page("network", "Network"),
                 page("integrations", "Integrations", SettingGroupContent.Screen("webhooks")),
@@ -164,7 +163,7 @@ class SettingsScreenTest {
                 entries.map { it.getAttribute("href") },
             )
             assertEquals(listOf("Network"), root.all("[aria-current=page]").map { it.textContent })
-            assertEquals(listOf("You", "Server, Applies to everyone"), root.all("nav ul").map { it.getAttribute("aria-label") })
+            assertEquals(listOf("You", "Server"), root.all("nav ul").map { it.getAttribute("aria-label") })
             val back = root.all(".as-settings-menu-back").single()
             assertEquals("Back to Home", back.textContent)
             assertEquals("/home", back.getAttribute("href"))

@@ -124,6 +124,7 @@ internal fun OverviewScreen(
                             description = row.text.takeIf { isCompact },
                             value = row.text.takeUnless { isCompact },
                             badge = row.badge.toBadge(),
+                            isDescriptionLoading = row.isLoading && isCompact,
                             isFirst = index == 0 && !hasAttention && !hasCards && model.activity == null,
                         )
                     }

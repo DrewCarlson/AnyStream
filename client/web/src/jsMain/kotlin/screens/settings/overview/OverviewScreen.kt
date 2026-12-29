@@ -25,6 +25,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import anystream.LocalAnyStreamClient
 import anystream.components.CardLink
+import anystream.components.HintSkeleton
 import anystream.components.LocalToaster
 import anystream.components.ToastLevel
 import anystream.components.activity.ActivityCard
@@ -145,7 +146,7 @@ private fun PageRow(row: OverviewRow) {
         BiIcon(row.page.icon)
         Div({ classes("as-setting-text") }) {
             Div({ classes("as-setting-label") }) { Text(row.page.title) }
-            row.text?.let { Div({ classes("as-setting-hint") }) { Text(it) } }
+            if (row.isLoading) HintSkeleton() else row.text?.let { Div({ classes("as-setting-hint") }) { Text(it) } }
         }
         if (badge != null) Span({ classes("badge", "text-bg-primary") }) { Text(badge) }
         BiIcon("bi-chevron-right")

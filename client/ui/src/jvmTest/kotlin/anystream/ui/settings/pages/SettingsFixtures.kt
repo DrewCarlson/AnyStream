@@ -86,8 +86,8 @@ internal fun settings(
     isLoadingPages: Boolean = false,
 ) = SettingsModel(
     sections = listOfNotNull(
-        SettingSectionModel("you", "You", null, you),
-        SettingSectionModel("server", "Server", "Applies to everyone", server).takeIf { server.isNotEmpty() },
+        SettingSectionModel("you", "You", you),
+        SettingSectionModel("server", "Server", server).takeIf { server.isNotEmpty() },
     ),
     connection = connection,
     problem = problem,

@@ -76,7 +76,6 @@ class SettingSectionModel(
     val id: String,
     /** Null when it is the only one, so it needs no name. */
     val title: String?,
-    val note: String?,
     val pages: List<SettingPageModel>,
 )
 

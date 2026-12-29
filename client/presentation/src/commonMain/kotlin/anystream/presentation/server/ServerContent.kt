@@ -60,6 +60,9 @@ internal class ServerContent<T : Any>(
     var isForbidden by mutableStateOf(false)
         private set
 
+    /** For the first time. */
+    val isLoading: Boolean get() = value == null && !hasFailed
+
     suspend fun load() =
         mutex.withLock {
             try {
@@ -87,10 +90,10 @@ internal val Throwable.isForbidden: Boolean
 internal fun <T : Any> LastLoaded.rememberPart(
     name: String,
     fetch: suspend () -> T,
-): T? {
+): ServerContent<T>? {
     val content = at(name).rememberServerContent(fetch)
     LaunchedEffect(content) { content.load() }
-    return content.value.takeUnless { content.isForbidden }
+    return content.takeUnless { it.isForbidden }
 }
 
 @Composable

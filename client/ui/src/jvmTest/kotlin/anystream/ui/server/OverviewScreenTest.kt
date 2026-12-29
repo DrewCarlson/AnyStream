@@ -151,6 +151,15 @@ class OverviewScreenTest :
             }
         }
 
+        test("the rows of a phone don't move when their state is there") {
+            fun rowBelow(storage: OverviewRow): Float {
+                val model = OverviewModel(pages = listOf(storage, OverviewRow(OverviewPage.PROBLEMS)))
+                return screen(390) { OverviewScreen(model, {}) }.use { it.boundsOf("Problem reports").top }
+            }
+            rowBelow(OverviewRow(OverviewPage.STORAGE, isLoading = true)) shouldBe
+                rowBelow(OverviewRow(OverviewPage.STORAGE, "4.2 TB free"))
+        }
+
         test("without anything wrong there is nothing about it") {
             val model = OverviewModel(PlayingModel(emptyList()), activity(false), pages.drop(1))
             screen(390) { OverviewScreen(model, {}) }.use { screen ->

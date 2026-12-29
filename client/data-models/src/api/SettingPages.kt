@@ -36,8 +36,6 @@ data class SettingPages(
 data class SettingSection(
     val id: String,
     val title: String,
-    /** For whom its pages apply, for example "Applies to everyone". */
-    val note: String? = null,
     val pages: List<SettingPage>,
 )
 
