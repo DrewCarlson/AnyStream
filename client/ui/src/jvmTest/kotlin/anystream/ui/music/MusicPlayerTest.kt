@@ -52,9 +52,14 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.websocket.WebSockets
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.TestCoroutineScheduler
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlin.time.Duration.Companion.ZERO
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -117,6 +122,7 @@ private class MemoryStorage : SessionDataStore {
 private class Fixture(
     data: SessionDataStore = NoStorage,
     val session: SessionManager = SessionManager(data),
+    dispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
 ) {
     val handles = mutableListOf<StubPlayerHandle>()
     val handle get() = handles.last()
@@ -127,7 +133,7 @@ private class Fixture(
             sessionManager = session,
             dataStore = data,
         ),
-        dispatcher = Dispatchers.Unconfined,
+        dispatcher = dispatcher,
         createPlayer = { StubPlayerHandle().also(handles::add) },
     )
     val state get() = player.state.value
@@ -143,6 +149,7 @@ private class Fixture(
     }
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class MusicPlayerTest :
     FunSpec({
         test("tracks follow each other until the end, where playing starts over") {
@@ -573,5 +580,140 @@ class MusicPlayerTest :
                 player.playBook(book)
             }
             Fixture(data).state shouldBe null
+        }
+
+        test("closing the app keeps what plays, and the user can pause it for a while") {
+            val scheduler = TestCoroutineScheduler()
+            Fixture(dispatcher = UnconfinedTestDispatcher(scheduler)).run {
+                player.play(tracks)
+                state?.closeHint shouldBe "Your music will keep playing."
+                player.onAppClosed()
+                scheduler.advanceTimeBy(1.hours)
+                state?.isPlaying shouldBe true
+                end()
+                handle.calls shouldContainExactly listOf("load a", "load b")
+
+                handle.seekTo(2.minutes)
+                handle.pause()
+                scheduler.advanceTimeBy(8.minutes)
+                handle.play()
+                scheduler.advanceTimeBy(1.hours)
+                state?.isPlaying shouldBe true
+                handle.isDisposed shouldBe false
+
+                handle.pause()
+                scheduler.advanceTimeBy(10.minutes)
+                handle.isDisposed shouldBe true
+                state?.queue?.current?.title shouldBe "b"
+                player.progress.value.position shouldBe 2.minutes
+            }
+        }
+
+        test("closing the app ends what doesn't play, but keeps its place") {
+            Fixture().run {
+                player.onAppClosed()
+                state shouldBe null
+                player.playBook(book, 70.minutes)
+                state?.closeHint shouldBe "Your audiobook will keep playing."
+                player.togglePlaying()
+                state?.closeHint shouldBe null
+                player.onAppClosed()
+                handle.isDisposed shouldBe true
+                player.onAppOpened()
+                player.progress.value.position shouldBe 70.minutes
+                player.togglePlaying()
+                handles.size shouldBe 2
+                handle.progressFlow.value shouldBe 10.minutes
+            }
+        }
+
+        test("an open app keeps a paused player") {
+            val scheduler = TestCoroutineScheduler()
+            Fixture(dispatcher = UnconfinedTestDispatcher(scheduler)).run {
+                player.play(tracks)
+                player.onAppClosed()
+                handle.pause()
+                player.onAppOpened()
+                scheduler.advanceTimeBy(1.hours)
+                handle.isDisposed shouldBe false
+                player.togglePlaying()
+                state?.isPlaying shouldBe true
+            }
+        }
+
+        test("nothing stays after the end while the app is closed, and playing starts over later") {
+            Fixture().run {
+                player.play(tracks.take(2))
+                player.onAppClosed()
+                end()
+                handle.isDisposed shouldBe false
+                end()
+                handle.isDisposed shouldBe true
+                state?.queue?.current?.title shouldBe "a"
+                state?.isPlaying shouldBe false
+                player.progress.value.position shouldBe ZERO
+                player.togglePlaying()
+                handle.calls shouldContainExactly listOf("load a")
+
+                player.playBook(book, 70.minutes)
+                player.onAppClosed()
+                end()
+                handle.isDisposed shouldBe true
+                player.progress.value.position shouldBe ZERO
+                player.togglePlaying()
+                handle.calls shouldContainExactly listOf("load one")
+            }
+        }
+
+        test("the sleep timer ends a book while the app is closed") {
+            val scheduler = TestCoroutineScheduler()
+            Fixture(dispatcher = UnconfinedTestDispatcher(scheduler)).run {
+                player.playBook(book, 10.minutes)
+                player.sleepTimer.choose(SleepTime.MINUTES_15)
+                player.onAppClosed()
+                scheduler.advanceTimeBy(14.minutes)
+                state?.isPlaying shouldBe true
+                scheduler.advanceTimeBy(2.minutes)
+                handle.isDisposed shouldBe true
+                state?.isPlaying shouldBe false
+
+                player.onAppOpened()
+                player.playBook(book, 50.minutes)
+                player.sleepTimer.choose(SleepTime.END)
+                player.onAppClosed()
+                handle.seekTo(60.minutes)
+                end()
+                handle.isDisposed shouldBe true
+                player.togglePlaying()
+                handle.calls shouldContainExactly listOf("load two")
+            }
+        }
+
+        test("an error ends what plays while the app is closed, but not a track that can be skipped") {
+            Fixture().run {
+                player.play(tracks)
+                player.onAppClosed()
+                fail()
+                handle.calls.last() shouldBe "load b"
+                handle.isDisposed shouldBe false
+                handle.seekTo(1.minutes)
+                fail(PlaybackFailure.REFUSED)
+                handle.isDisposed shouldBe true
+                player.onAppOpened()
+                player.togglePlaying()
+                handle.calls shouldContainExactly listOf("load b")
+                handle.progressFlow.value shouldBe 1.minutes
+            }
+        }
+
+        test("signing out ends what plays while the app is closed") {
+            Fixture(MemoryStorage()).run {
+                session.writeUser(UserPublic(UserId("a"), "a", "Name"))
+                player.play(tracks)
+                player.onAppClosed()
+                session.clear()
+                handle.isDisposed shouldBe true
+                state shouldBe null
+            }
         }
     })

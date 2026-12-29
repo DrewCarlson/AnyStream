@@ -48,6 +48,9 @@ class App :
     /** Whether the user sees the app, which tells everything new by itself then. */
     var isVisible = false
 
+    /** On a television, links can open another one than the launcher. */
+    var openActivities = 0
+
     private val _sentRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     /** Emits when the user has requested a title. */

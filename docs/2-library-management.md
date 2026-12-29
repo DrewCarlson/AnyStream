@@ -461,12 +461,13 @@ Music libraries list albums or artists. You can sort albums by title, artist, da
 them by genre or decade. Search finds artists, albums, and tracks.
 
 Albums play as a queue with next, previous, shuffle, and repeat. Music continues while you browse. In the Android and iOS apps, it
-also continues in the background, and you can control it from the lock screen, headphones, and cars. A bar shows what's playing.
-Starting a video pauses the music, and you can continue it afterward.
+also continues in the background, and you can control it from the lock screen, headphones, and cars. On Android phones and TVs,
+music and audiobooks keep playing when you close the app. A bar shows what's playing. Starting a video pauses the music, and you can
+continue it afterward.
 
 The menu (⋮) of an album or track has **Play next** and **Add to queue**. **Up next** in the player lists the upcoming
 tracks. Choose a track to skip to it, or use its menu to move or remove it. The queue and your position in the current
-track stay on the device when you close the app or tab, and are paused until you continue. A queue can have up to 500
+track stay on the device when the app or tab ends, and are paused until you continue. A queue can have up to 500
 tracks. It's deleted when you sign out or switch profiles.
 
 The bar also shows the track's **lyrics**. If they're synced, the current line is highlighted, and you can choose

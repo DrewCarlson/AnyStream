@@ -175,5 +175,10 @@ internal class StubPlayerHandle(
         skipTime(-10.seconds)
     }
 
-    override fun dispose() = Unit
+    var isDisposed = false
+        private set
+
+    override fun dispose() {
+        isDisposed = true
+    }
 }

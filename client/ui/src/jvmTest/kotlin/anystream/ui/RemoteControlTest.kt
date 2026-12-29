@@ -495,6 +495,7 @@ class RemoteControlTest :
             var closes = 0
             var backs = 0
             var canGoBack by mutableStateOf(true)
+            var closeHint by mutableStateOf<String?>("Your music will keep playing.")
             ScreenFixture(
                 navigation = { onTabClick ->
                     val model = AppUiModel(
@@ -509,7 +510,7 @@ class RemoteControlTest :
                         goBack = { backs++ },
                         canGoBack = canGoBack,
                     )
-                    HandleBack(model, isListOpen = false, onScrollToTop = {}, onCloseApp = { closes++ })
+                    HandleBack(model, isListOpen = false, onScrollToTop = {}, onCloseApp = { closes++ }, closeHint = closeHint)
                     SideNavigation(Routes.Home, onTabClick = onTabClick)
                 },
                 screens = mapOf("home" to { Content("Movie") }),
@@ -523,6 +524,10 @@ class RemoteControlTest :
                 screen.advance(100.milliseconds)
                 screen.goBack()
                 screen.names shouldContain "Close AnyStream?"
+                screen.names shouldContain "Your music will keep playing."
+                closeHint = null
+                screen.advance(100.milliseconds)
+                screen.names shouldNotContain "Your music will keep playing."
                 screen.focused shouldBe "Cancel"
                 screen.press(Key.DirectionCenter)
                 screen.names shouldNotContain "Close AnyStream?"

@@ -238,7 +238,13 @@ fun App(
                 isEnabled = !isWatching,
                 modifier = modifier.fillMaxSize().pausesWithKey(pauseMusic),
             ) {
-                HandleBack(appUiModel, isListOpen, onScrollToTop = { scrollToTopRequests.tryEmit(Unit) }, onCloseApp = onCloseApp)
+                HandleBack(
+                    appUiModel = appUiModel,
+                    isListOpen = isListOpen,
+                    onScrollToTop = { scrollToTopRequests.tryEmit(Unit) },
+                    onCloseApp = onCloseApp,
+                    closeHint = music?.closeHint,
+                )
                 val sheetMusic = shownMusic?.takeIf { hasMusicSheet }
                 // The player can still be open for a moment.
                 val behindPlayer = if (sheetMusic == null) Modifier else Modifier.behindPlayer(musicSheet)
@@ -506,6 +512,7 @@ private val ScreenModel.fillsWindow: Boolean
  * Screens can use Back before this does, for what is open on them.
  *
  * @param onCloseApp once the user has confirmed it on the home screen, null to leave Back to the system there.
+ * @param closeHint what goes on then.
  */
 @Composable
 internal fun HandleBack(
@@ -513,6 +520,7 @@ internal fun HandleBack(
     isListOpen: Boolean,
     onScrollToTop: () -> Unit,
     onCloseApp: (() -> Unit)? = null,
+    closeHint: String? = null,
 ) {
     val keyFocus = LocalKeyFocus.current
     val scope = rememberCoroutineScope()
@@ -542,7 +550,7 @@ internal fun HandleBack(
     if (isClosing && onCloseApp != null) {
         QuestionDialog(
             title = "Close AnyStream?",
-            text = null,
+            text = closeHint,
             confirm = "Close",
             onDismiss = { isClosing = false },
             onConfirm = {

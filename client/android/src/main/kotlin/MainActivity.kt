@@ -40,6 +40,8 @@ import androidx.lifecycle.lifecycleScope
 import anystream.presentation.auth.OidcLauncher
 import anystream.presentation.calendar.CalendarScreenModel
 import anystream.presentation.media.MediaScreenModel
+import anystream.presentation.player.VideoPlayerModel
+import anystream.presentation.requests.PlayWhenReadyModel
 import anystream.routing.AppShortcut
 import anystream.routing.isPairingCode
 import anystream.ui.App
@@ -76,6 +78,7 @@ open class MainActivity : AppCompatActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        app.openActivities++
         app.savedScreens = savedInstanceState?.getString(SCREENS_KEY)
         // Started again from the recent apps, the intent has been handled before.
         val isFromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
@@ -140,6 +143,7 @@ open class MainActivity : AppCompatActivity() {
         super.onStart()
         (application as App).isVisible = true
         appGraph.activityProvider.set(this)
+        appGraph.musicPlayer.onAppOpened()
         appGraph.watchNextPublisher.refresh()
         appGraph.mediaTransfers?.onAppVisible()
         appGraph.downloads?.syncLater()
@@ -174,6 +178,21 @@ open class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         appGraph.activityProvider.clear(this)
         super.onDestroy()
+        val app = application as App
+        app.openActivities--
+        // Also when it was removed from the recent apps.
+        if (isFinishing && app.openActivities == 0) onClosed()
+    }
+
+    /** The app can go on without it because of the music or downloads. */
+    private fun onClosed() {
+        appGraph.musicPlayer.onAppClosed()
+        // Otherwise a video would start again by itself once the app is opened.
+        val appUiModel = (application as App).appModels.value.appUiModel
+        when (val screen = appUiModel.screen) {
+            is VideoPlayerModel -> screen.onClose()
+            is PlayWhenReadyModel -> appUiModel.goBack()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -181,9 +200,9 @@ open class MainActivity : AppCompatActivity() {
         openLink(intent)
     }
 
-    /** Downloads go on, and the music waits to be continued. */
+    /** Downloads and what is heard go on. */
     private fun close() {
-        appGraph.musicPlayer.release()
+        appGraph.musicPlayer.onAppClosed()
         finishAndRemoveTask()
     }
 

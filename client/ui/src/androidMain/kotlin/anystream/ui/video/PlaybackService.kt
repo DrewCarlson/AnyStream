@@ -19,12 +19,16 @@ package anystream.ui.video
 
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import androidx.annotation.OptIn
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionToken
+import anystream.ui.downloads.AppGraphOwner
 import com.google.common.util.concurrent.ListenableFuture
 
 /**
@@ -47,6 +51,15 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+
+    /** Only what is heard goes on, also while it is loading. The activity can have ended long before. */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val music = (application as AppGraphOwner).appGraph.musicPlayer
+        val app = ProcessLifecycleOwner.get().lifecycle
+        // An activity that is still there tells it by itself, or it isn't the one that was closed.
+        if (!app.currentState.isAtLeast(Lifecycle.State.STARTED)) music.onAppClosed()
+        if (music.state.value?.isPlaying != true) super.onTaskRemoved(rootIntent)
+    }
 
     override fun onDestroy() {
         service = null

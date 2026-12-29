@@ -18,6 +18,7 @@
 package anystream.ui.browse
 
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.media3.common.C
@@ -111,6 +112,9 @@ class AudioLibraryService : MediaLibraryService() {
         session: MediaSession,
         startInForegroundRequired: Boolean,
     ) = Unit
+
+    /** Otherwise it would pause the music, which goes on in the service of the player. */
+    override fun onTaskRemoved(rootIntent: Intent?) = stopSelf()
 
     override fun onDestroy() {
         scope.cancel()

@@ -56,6 +56,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -68,6 +69,7 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 private const val ARTWORK_WIDTH = 600
@@ -83,6 +85,9 @@ private val NOTICE_TIME = 5.seconds
 /** The end of a chapter is closer than the next report of the position. */
 private val CHAPTER_END_LEAD = 2.seconds
 
+/** The user can still continue in the notification. A little shorter than Media3 keeps the app running for a paused player. */
+private val CLOSED_PAUSE = 9.minutes
+
 data class MusicPlayerState(
     val queue: MusicQueue,
     /** Then [queue] has its files, null for music. */
@@ -96,6 +101,14 @@ data class MusicPlayerState(
     val isRestored: Boolean = false,
 ) {
     val message: String? get() = errorMessage ?: notice
+
+    /** Tells before the app is closed that this goes on, null when it doesn't. */
+    val closeHint: String?
+        get() = when {
+            !isPlaying -> null
+            book == null -> "Your music will keep playing."
+            else -> "Your audiobook will keep playing."
+        }
 }
 
 /** Of the current track or the whole book. */
@@ -132,12 +145,15 @@ class MusicPlayer(
     private var playerScope: CoroutineScope? = null
 
     /** Only for books, it has to be chosen again for the next one. */
-    val sleepTimer = SleepTimer(scope) { player?.pause() }
+    val sleepTimer = SleepTimer(scope, ::sleep)
     private val chapterSleep = ChapterSleep(sleepTimer)
     private var speedJob: Job? = null
     private var openJob: Job? = null
     private var noticeJob: Job? = null
     private var chapterEndJob: Job? = null
+
+    /** Runs while the app is closed and this still plays. */
+    private var closedJob: Job? = null
 
     /** One after the other. */
     private var failedTracks = 0
@@ -479,15 +495,28 @@ class MusicPlayer(
             .launchIn(newScope)
     }
 
-    /** The player has tried it again already. A book stops, as a part of it would be missing. */
+    /** The player has tried it again already. */
     private fun onFailed(failure: PlaybackFailure) {
         val state = _state.value ?: return
         failedTracks++
-        if (state.book != null || state.queue.repeat == RepeatMode.ONE) return
-        if (failure != PlaybackFailure.MEDIA || failedTracks >= MAX_FAILED_TRACKS) return
-        val next = state.queue.next?.takeIf { it.current.mediaLinkId != loadedId && player?.playWhenReadyFlow?.value == true } ?: return
+        val next = findNextAfter(failure, state)
+        if (next == null) {
+            // Nobody sees what is wrong then.
+            if (isAppClosed) release()
+            return
+        }
         showNotice("Couldn't play ${state.queue.current.title}")
         start(next, isAfterFailure = true)
+    }
+
+    /** A book stops, as a part of it would be missing. */
+    private fun findNextAfter(
+        failure: PlaybackFailure,
+        state: MusicPlayerState,
+    ): MusicQueue? {
+        if (state.book != null || state.queue.repeat == RepeatMode.ONE) return null
+        if (failure != PlaybackFailure.MEDIA || failedTracks >= MAX_FAILED_TRACKS) return null
+        return state.queue.next?.takeIf { it.current.mediaLinkId != loadedId && player?.playWhenReadyFlow?.value == true }
     }
 
     private fun onEnded() {
@@ -495,7 +524,49 @@ class MusicPlayer(
         // Also the end of its last chapter.
         val isAsleep = state.book != null && sleepTimer.state.value?.time == SleepTime.END
         sleepTimer.onEnded()
-        if (!isAsleep) state.queue.following?.let { start(it, book = state.book) }
+        val following = state.queue.following
+        when {
+            following == null -> if (isAppClosed) releaseAtEnd(state)
+            !isAsleep -> start(following, book = state.book)
+        }
+    }
+
+    private fun sleep() {
+        player?.pause()
+        if (isAppClosed) release()
+    }
+
+    private val isAppClosed: Boolean get() = closedJob?.isActive == true
+
+    /**
+     * Has to be called when the user closes the app, not when they only leave it. What plays goes on until it ends or is
+     * paused for a while, anything else ends at once.
+     */
+    fun onAppClosed() {
+        closedJob?.cancel()
+        // Nobody expects it to start then.
+        openJob?.cancel()
+        if (_state.value?.isPlaying != true) return release()
+        closedJob = scope.launch {
+            state.map { it?.isPlaying == true }.distinctUntilChanged().collectLatest { isPlaying ->
+                if (isPlaying) return@collectLatest
+                delay(CLOSED_PAUSE)
+                release()
+            }
+        }
+    }
+
+    /** Has to be called whenever the user sees the app again. */
+    fun onAppOpened() {
+        closedJob?.cancel()
+    }
+
+    /** The user starts from the beginning later, as with a player that is still there. */
+    private fun releaseAtEnd(state: MusicPlayerState) {
+        release()
+        val queue = state.book?.toQueue(0) ?: state.queue.restarted()
+        _state.update { it?.copy(queue = queue) }
+        _progress.value = MusicProgress(duration = state.book?.book?.duration ?: queue.current.duration)
     }
 
     private fun resume() {
