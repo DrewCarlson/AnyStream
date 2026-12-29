@@ -37,8 +37,8 @@ import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
 import anystream.presentation.auth.OidcLauncher
+import anystream.presentation.calendar.CalendarScreenModel
 import anystream.presentation.media.MediaScreenModel
-import anystream.presentation.newepisodes.NewEpisodesScreenModel
 import anystream.routing.AppShortcut
 import anystream.routing.isPairingCode
 import anystream.ui.App
@@ -110,7 +110,7 @@ open class MainActivity : AppCompatActivity() {
             }
             val appModel by app.appModels.collectAsState()
             val screen = appModel.appUiModel.screen
-            val isFollowing = screen is NewEpisodesScreenModel || (screen as? MediaScreenModel.Loaded)?.follow?.isFollowing == true
+            val isFollowing = screen is CalendarScreenModel || (screen as? MediaScreenModel.Loaded)?.follow?.isFollowing == true
             LaunchedEffect(isFollowing) { if (isFollowing) askForNotifications() }
             LaunchedEffect(Unit) { app.sentRequests.collect { askForNotifications() } }
             val ownRequests by appGraph.client.requests.own

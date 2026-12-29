@@ -19,6 +19,7 @@ package anystream.client
 
 import anystream.models.api.NumberStyle
 import kotlinx.browser.window
+import kotlinx.datetime.DayOfWeek
 
 private external interface NumberPart {
     val type: String
@@ -39,3 +40,23 @@ fun findNumberStyle(language: String?): NumberStyle {
     fun find(type: String): Char? = parts.find { it.type == type }?.value?.firstOrNull()
     return NumberStyle(find("decimal") ?: '.', find("group"))
 }
+
+actual fun findFirstDayOfWeek(): DayOfWeek = findFirstDayOfWeek(findLanguage())
+
+/** Not every browser knows it. A language without a region has the one where most people speak it. */
+fun findFirstDayOfWeek(language: String?): DayOfWeek {
+    val tag = language ?: undefined
+    val locale = js("Reflect.construct(Intl.Locale, [tag || 'en-GB'])")
+    val info = runCatching { if (locale.getWeekInfo != undefined) locale.getWeekInfo() else locale.weekInfo }.getOrNull()
+    val day = info?.firstDay as? Int
+    if (day != null && day in 1..7) return DayOfWeek(day)
+    return when (locale.maximize().region as? String) {
+        in SUNDAY_REGIONS -> DayOfWeek.SUNDAY
+        in SATURDAY_REGIONS -> DayOfWeek.SATURDAY
+        else -> DayOfWeek.MONDAY
+    }
+}
+
+private val SUNDAY_REGIONS =
+    setOf("US", "CA", "MX", "BR", "JP", "KR", "TW", "HK", "IN", "IL", "ZA", "PH", "ID", "TH", "SG", "CO", "PE", "VE", "SA")
+private val SATURDAY_REGIONS = setOf("AE", "EG", "DZ", "IQ", "IR", "JO", "KW", "QA", "SY", "AF")

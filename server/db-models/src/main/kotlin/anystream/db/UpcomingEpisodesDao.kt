@@ -17,8 +17,6 @@
  */
 package anystream.db
 
-import anystream.db.tables.references.MEDIA_LINK
-import anystream.db.tables.references.MEDIA_LINK_EPISODE
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.SHOW_FOLLOW
 import anystream.di.ServerScope
@@ -40,11 +38,10 @@ import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 import org.jooq.Condition
 import org.jooq.DSLContext
+import org.jooq.Field
 import org.jooq.impl.DSL.field
 import org.jooq.impl.DSL.max
-import org.jooq.impl.DSL.notExists
 import org.jooq.impl.DSL.select
-import org.jooq.impl.DSL.selectOne
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -65,12 +62,7 @@ class UpcomingEpisodesDao(
     ): List<UpcomingEpisode> {
         val (followsWatched) = db.fetchFollowState(userId)
         val show = METADATA.`as`("show")
-        val other = METADATA.`as`("season_episode")
-        val lastOfSeason = field(
-            select(max(other.INDEX))
-                .from(other)
-                .where(other.PARENT_ID.eq(METADATA.PARENT_ID), other.MEDIA_TYPE.eq(MediaType.TV_EPISODE)),
-        )
+        val lastOfSeason = lastOfSeason()
         val today = now.toUtcDate()
         val end = today.plus(DatePeriod(days = days + 1))
         return db
@@ -133,24 +125,24 @@ class UpcomingEpisodesDao(
     private fun isUpcoming(
         access: ContentAccess,
         from: LocalDate,
-    ): Condition {
-        val filesWithMore = select(MEDIA_LINK_EPISODE.MEDIA_LINK_ID)
-            .from(MEDIA_LINK_EPISODE)
-            .where(MEDIA_LINK_EPISODE.METADATA_ID.eq(METADATA.ID))
-        val file = selectOne()
-            .from(MEDIA_LINK)
-            .where(
-                MEDIA_LINK.METADATA_ID.eq(METADATA.ID).or(MEDIA_LINK.ID.`in`(filesWithMore)),
-                isPlayable(access, libraryId = null),
-            )
-        return METADATA.MEDIA_TYPE
+    ): Condition =
+        METADATA.MEDIA_TYPE
             .eq(MediaType.TV_EPISODE)
             .and(METADATA.PARENT_INDEX.gt(0))
             .and(METADATA.FIRST_AVAILABLE_AT.ge(from.atStartOfDayIn(TimeZone.UTC)))
             .and(access.allowsTitle())
-            .and(notExists(file))
-    }
+            .andNot(hasOwnFile(access))
+}
+
+/** The number of the last episode that is known of the season of an episode. */
+internal fun lastOfSeason(): Field<Int?> {
+    val other = METADATA.`as`("season_episode")
+    return field(
+        select(max(other.INDEX))
+            .from(other)
+            .where(other.PARENT_ID.eq(METADATA.PARENT_ID), other.MEDIA_TYPE.eq(MediaType.TV_EPISODE)),
+    )
 }
 
 /** Dates are stored as the start of the day in UTC. */
-private fun Instant.toUtcDate(): LocalDate = toLocalDateTime(TimeZone.UTC).date
+internal fun Instant.toUtcDate(): LocalDate = toLocalDateTime(TimeZone.UTC).date

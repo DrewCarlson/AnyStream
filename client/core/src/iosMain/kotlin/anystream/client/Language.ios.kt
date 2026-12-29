@@ -18,6 +18,8 @@
 package anystream.client
 
 import anystream.models.api.NumberStyle
+import kotlinx.datetime.DayOfWeek
+import platform.Foundation.NSCalendar
 import platform.Foundation.NSLocale
 import platform.Foundation.NSLocaleDecimalSeparator
 import platform.Foundation.NSLocaleGroupingSeparator
@@ -32,3 +34,6 @@ actual fun findNumberStyle(): NumberStyle {
     fun find(key: String?): Char? = (key?.let(locale::objectForKey) as? String)?.firstOrNull()
     return NumberStyle(find(NSLocaleDecimalSeparator) ?: '.', find(NSLocaleGroupingSeparator))
 }
+
+/** The system counts from 1 for Sunday. */
+actual fun findFirstDayOfWeek(): DayOfWeek = DayOfWeek((NSCalendar.currentCalendar.firstWeekday.toInt() + 5) % 7 + 1)

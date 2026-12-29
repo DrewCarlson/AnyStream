@@ -71,6 +71,8 @@ import anystream.presentation.books.BookLibraryScreenPresenter
 import anystream.presentation.books.BookReaderScreenPresenter
 import anystream.presentation.books.BookScreenPresenter
 import anystream.presentation.books.BookSeriesScreenPresenter
+import anystream.presentation.calendar.CalendarScreenModel
+import anystream.presentation.calendar.CalendarScreenPresenter
 import anystream.presentation.collection.CollectionScreenPresenter
 import anystream.presentation.collection.CollectionsScreenPresenter
 import anystream.presentation.downloads.SavedScreenModel
@@ -91,7 +93,6 @@ import anystream.presentation.music.ArtistScreenPresenter
 import anystream.presentation.music.MusicLibraryScreenPresenter
 import anystream.presentation.music.MusicPlaylistScreenPresenter
 import anystream.presentation.music.MusicPlaylistsScreenPresenter
-import anystream.presentation.newepisodes.NewEpisodesScreenModel
 import anystream.presentation.newepisodes.NewEpisodesScreenPresenter
 import anystream.presentation.pairing.PairingScannerScreenPresenter
 import anystream.presentation.person.PersonScreenModel
@@ -316,7 +317,7 @@ class AppUiPresenterTest :
                 (history.screen as HistoryScreenModel).onStatsClicked()
                 models.awaitModel<AppUiModel> { it.screen is StatsPageModel }.goBack()
                 list.navigate(Routes.NewEpisodes)
-                models.awaitModel<AppUiModel> { it.screen is NewEpisodesScreenModel }.goBack()
+                models.awaitModel<AppUiModel> { it.screen is CalendarScreenModel }.goBack()
                 list.navigate(Routes.ProblemReports)
                 models.awaitModel<AppUiModel> { it.screen is ProblemReportsScreenModel }.goBack()
                 list.navigate(Routes.Saved)
@@ -764,6 +765,7 @@ internal fun appUiPresenter(
     return AppUiPresenter(
         client = client,
         deepLinks = deepLinks,
+        calendarScreenPresenter = CalendarScreenPresenter(client, NewEpisodesScreenPresenter(client)),
         collectionScreenPresenter = CollectionScreenPresenter(client),
         collectionsScreenPresenter = CollectionsScreenPresenter(client),
         albumScreenPresenter = AlbumScreenPresenter(client),
@@ -790,7 +792,6 @@ internal fun appUiPresenter(
         musicLibraryScreenPresenter = MusicLibraryScreenPresenter(client),
         musicPlaylistScreenPresenter = MusicPlaylistScreenPresenter(client),
         musicPlaylistsScreenPresenter = MusicPlaylistsScreenPresenter(client),
-        newEpisodesScreenPresenter = NewEpisodesScreenPresenter(client),
         pairingScannerScreenPresenter = PairingScannerScreenPresenter(client, FakeNearbyPairing()),
         personScreenPresenter = PersonScreenPresenter(client),
         playingDetailsPresenter = PlayingDetailsPresenter(client),

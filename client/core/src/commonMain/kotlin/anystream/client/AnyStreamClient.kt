@@ -26,6 +26,7 @@ import anystream.client.api.AudiobooksApiClient
 import anystream.client.api.AutomationApiClient
 import anystream.client.api.BookApiClient
 import anystream.client.api.BulkApiClient
+import anystream.client.api.CalendarApiClient
 import anystream.client.api.CinemaApiClient
 import anystream.client.api.CollectionsApiClient
 import anystream.client.api.DownloadsApiClient
@@ -131,6 +132,8 @@ class AnyStreamClient(
     val storage = StorageApiClient(core = core)
     val newEpisodes = NewEpisodesApiClient(core = core, notifications = notifications)
     val household = HouseholdApiClient(core = core, notifications = notifications.notifications)
+    val calendar = CalendarApiClient(core = core)
+    val calendarPreferences = CalendarPreferences(dataStore = dataStore, sessionManager = sessionManager)
     val requests = RequestsApiClient(core = core, notifications = notifications.notifications)
     val problems = ProblemsApiClient(core = core)
     val metadataRefresh = MetadataRefreshApiClient(core = core)

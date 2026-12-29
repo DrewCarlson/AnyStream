@@ -102,8 +102,8 @@ class WatchlistDao(
             METADATA.MEDIA_TYPE.`in`(MediaType.MOVIE, MediaType.TV_SHOW),
             access.allowsTitle(),
         ) > 0
-
-    private fun isWatchlistOf(userId: UserId) = USER_LIST.USER_ID.eq(userId).and(USER_LIST.NAME.isNull)
-
-    private fun watchlistId(userId: UserId) = select(USER_LIST.ID).from(USER_LIST).where(isWatchlistOf(userId))
 }
+
+internal fun watchlistId(userId: UserId) = select(USER_LIST.ID).from(USER_LIST).where(isWatchlistOf(userId))
+
+private fun isWatchlistOf(userId: UserId) = USER_LIST.USER_ID.eq(userId).and(USER_LIST.NAME.isNull)

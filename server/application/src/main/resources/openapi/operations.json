@@ -211,6 +211,18 @@
         "response": "List<PlaylistItem>"
       }
     },
+    "Calendar": {
+      "GET /api/calendar": {
+        "summary": "Movies and episodes that come out in a period",
+        "query": {
+          "from": "string: First day, like 2026-12-01. Today when it's missing",
+          "to": "string: Last day, at most 62 days in all",
+          "scope": "string: all, or mine for followed shows, the watchlist and own requests",
+          "kinds": "string: movie, episode or both, separated by a comma"
+        },
+        "response": "CalendarResponse"
+      }
+    },
     "New Episodes": {
       "GET /api/new-episodes": {
         "summary": "New episodes of shows the user follows",

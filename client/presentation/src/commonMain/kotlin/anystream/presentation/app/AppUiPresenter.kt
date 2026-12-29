@@ -51,6 +51,8 @@ import anystream.presentation.books.BookScreenPresenter
 import anystream.presentation.books.BookScreenProps
 import anystream.presentation.books.BookSeriesScreenPresenter
 import anystream.presentation.books.BookSeriesScreenProps
+import anystream.presentation.calendar.CalendarScreenPresenter
+import anystream.presentation.calendar.CalendarScreenProps
 import anystream.presentation.collection.CollectionScreenPresenter
 import anystream.presentation.collection.CollectionScreenProps
 import anystream.presentation.collection.CollectionsScreenPresenter
@@ -89,8 +91,6 @@ import anystream.presentation.music.MusicLibrarySessions
 import anystream.presentation.music.MusicPlaylistScreenPresenter
 import anystream.presentation.music.MusicPlaylistScreenProps
 import anystream.presentation.music.MusicPlaylistsScreenPresenter
-import anystream.presentation.newepisodes.NewEpisodesScreenPresenter
-import anystream.presentation.newepisodes.NewEpisodesScreenProps
 import anystream.presentation.pairing.PairingScannerScreenPresenter
 import anystream.presentation.pairing.PairingScannerScreenProps
 import anystream.presentation.person.PersonScreenPresenter
@@ -224,6 +224,7 @@ private class SettingsPlaces {
 class AppUiPresenter(
     private val client: AnyStreamClient,
     private val deepLinks: DeepLinks,
+    private val calendarScreenPresenter: CalendarScreenPresenter,
     private val collectionScreenPresenter: CollectionScreenPresenter,
     private val collectionsScreenPresenter: CollectionsScreenPresenter,
     private val albumScreenPresenter: AlbumScreenPresenter,
@@ -244,7 +245,6 @@ class AppUiPresenter(
     private val musicLibraryScreenPresenter: MusicLibraryScreenPresenter,
     private val musicPlaylistScreenPresenter: MusicPlaylistScreenPresenter,
     private val musicPlaylistsScreenPresenter: MusicPlaylistsScreenPresenter,
-    private val newEpisodesScreenPresenter: NewEpisodesScreenPresenter,
     private val pairingScannerScreenPresenter: PairingScannerScreenPresenter,
     private val personScreenPresenter: PersonScreenPresenter,
     private val playingDetailsPresenter: PlayingDetailsPresenter,
@@ -758,7 +758,7 @@ class AppUiPresenter(
             }
 
             Routes.NewEpisodes -> {
-                newEpisodesScreenPresenter.model(NewEpisodesScreenProps(lastLoaded))
+                calendarScreenPresenter.model(CalendarScreenProps(lastLoaded, props.isVisible))
             }
 
             Routes.ProblemReports -> {

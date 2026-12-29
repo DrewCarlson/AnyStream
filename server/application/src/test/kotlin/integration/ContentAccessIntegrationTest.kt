@@ -130,6 +130,7 @@ class ContentAccessIntegrationTest :
                         "/api/history/stats",
                         "/api/new-episodes",
                         "/api/new-episodes/upcoming",
+                        "/api/calendar",
                         "/api/problems",
                         "/api/requests",
                         "/api/requests/{id}",
@@ -324,6 +325,7 @@ class ContentAccessIntegrationTest :
                     "new-episodes",
                     "new-episodes/upcoming",
                     "new-episodes/calendar",
+                    "calendar",
                     "problems",
                     "playlists",
                     "music/playlists",
@@ -505,6 +507,11 @@ private suspend fun IntegrationTestScope.addContent(): Content {
     library.addBook("visible-book", series = "visible-series", minAge = 6)
     library.addBook("hidden-book", series = "hidden-series", minAge = 18)
     val otherLibrary = library.addDirectory(MediaKind.MOVIE)
+    // Everything comes out today.
+    db.execute("UPDATE metadata SET first_available_at = strftime('%Y-%m-%dT00:00:00Z', 'now')")
+    listOf("visible", "hidden-by-age", "hidden-unrated").forEach {
+        db.execute("INSERT INTO title_release_date (metadata_id, type, country, date) VALUES (?, 'DIGITAL', '', date('now', '+1 day'))", it)
+    }
     val visibleFiles = files("visible", "visible-show-s1e1", "visible-show-s1e2", "visible-show-s1e3") +
         files("visible-album-1", "visible-audiobook", "visible-book")
     val byLibrary = library.addMovie("hidden-by-library", hasFile = false, minAge = 0)

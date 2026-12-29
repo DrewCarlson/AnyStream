@@ -18,9 +18,13 @@
 package anystream.client
 
 import anystream.models.api.NumberStyle
+import kotlinx.datetime.DayOfWeek
 import java.text.DecimalFormatSymbols
+import java.util.Calendar
 import java.util.Locale
 
 internal actual fun findLanguage(): String? = Locale.getDefault().toLanguageTag()
 
 actual fun findNumberStyle(): NumberStyle = DecimalFormatSymbols.getInstance().run { NumberStyle(decimalSeparator, groupingSeparator) }
+
+actual fun findFirstDayOfWeek(): DayOfWeek = (Calendar.getInstance().firstDayOfWeek - Calendar.MONDAY).mod(7).let { DayOfWeek(it + 1) }

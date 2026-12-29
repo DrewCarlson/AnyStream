@@ -67,6 +67,8 @@ and users only see those that they have subscribed to, see `PodcastDao`.
   [household profiles](household-profiles.md).
 - `/api/calendar/{token}.ics` replaces the login with a secret in the address, as calendar apps can't send a header. It only
   returns upcoming episodes, with `findCurrentAccess` of its user at the time of the request.
+- `/api/calendar` only has titles that are in a library, monitored, or requested by the user themselves. Whatever else the server
+  knows, like a title that somebody has looked up or that another user has requested, isn't shown to anybody there.
 - Webhooks get the names of all titles, also of hidden ones. Only those who may configure the server can add them.
 - TVs without an app can't sign in. `/api/dlna` uses the access of the user in the settings, and only answers the home
   network.

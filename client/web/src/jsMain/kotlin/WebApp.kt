@@ -59,6 +59,7 @@ import anystream.presentation.auth.signup.SignupScreenModel
 import anystream.presentation.books.BookAuthorScreenModel
 import anystream.presentation.books.BookReaderScreenModel
 import anystream.presentation.books.BookScreenModel
+import anystream.presentation.calendar.CalendarScreenModel
 import anystream.presentation.collection.CollectionScreenModel
 import anystream.presentation.collection.CollectionsScreenModel
 import anystream.presentation.home.HomeScreenModel
@@ -67,7 +68,6 @@ import anystream.presentation.music.AlbumScreenModel
 import anystream.presentation.music.ArtistScreenModel
 import anystream.presentation.music.MusicPlaylistScreenModel
 import anystream.presentation.music.MusicPlaylistsScreenModel
-import anystream.presentation.newepisodes.NewEpisodesScreenModel
 import anystream.presentation.playlist.PlaylistScreenModel
 import anystream.presentation.playlist.PlaylistsScreenModel
 import anystream.presentation.podcast.PodcastScreenModel
@@ -603,8 +603,8 @@ private fun RouteBuilder.AppContent(appGraph: JsAppGraph) {
                     RequestsScreen(screenModel)
                 }
 
-                is NewEpisodesScreenModel -> {
-                    NewEpisodesScreen(screenModel)
+                is CalendarScreenModel -> {
+                    NewEpisodesScreen(screenModel.newEpisodes)
                 }
 
                 else -> {}

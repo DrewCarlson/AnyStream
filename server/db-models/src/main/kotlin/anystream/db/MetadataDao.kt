@@ -137,6 +137,21 @@ internal fun isPlayable(
         .and(if (libraryId == null) noCondition() else MEDIA_LINK.DIRECTORY_ID.`in`(directories))
 }
 
+/** Restricts a query of [METADATA] to movies and episodes that the user can play. Files with several episodes count for each of them. */
+internal fun hasOwnFile(access: ContentAccess): Condition {
+    val filesWithMore = select(MEDIA_LINK_EPISODE.MEDIA_LINK_ID)
+        .from(MEDIA_LINK_EPISODE)
+        .where(MEDIA_LINK_EPISODE.METADATA_ID.eq(METADATA.ID))
+    return exists(
+        selectOne()
+            .from(MEDIA_LINK)
+            .where(
+                MEDIA_LINK.METADATA_ID.eq(METADATA.ID).or(MEDIA_LINK.ID.`in`(filesWithMore)),
+                isPlayable(access, libraryId = null),
+            ),
+    )
+}
+
 /** What users can choose for [LibraryQuery.minRating] and [LibraryQuery.addedWithin]. */
 private val MIN_RATINGS = listOf(90, 80, 70, 60, 50)
 private val ADDED_WITHIN = listOf(7, 30, 90, 365)

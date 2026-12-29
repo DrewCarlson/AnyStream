@@ -18,9 +18,13 @@
 package anystream.client
 
 import anystream.models.api.NumberStyle
+import kotlinx.datetime.DayOfWeek
 
 /** The language of the device like `de-DE`, null when it isn't known. */
 internal expect fun findLanguage(): String?
 
 /** How numbers are written on this device, which the user can change at any time. */
 expect fun findNumberStyle(): NumberStyle
+
+/** The day with which weeks start where the user is. */
+expect fun findFirstDayOfWeek(): DayOfWeek

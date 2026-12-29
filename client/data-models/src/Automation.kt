@@ -91,6 +91,8 @@ enum class ReleaseDateType {
     OTHER,
 }
 
+internal object ReleaseDateTypeSerializer : TolerantEnumSerializer<ReleaseDateType>(ReleaseDateType.entries)
+
 /** What the library has of a wanted version. */
 enum class WantedFileState {
     /** There never was a file. */

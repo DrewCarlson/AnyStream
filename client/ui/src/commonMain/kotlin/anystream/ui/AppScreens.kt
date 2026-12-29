@@ -43,6 +43,7 @@ import anystream.presentation.books.BookLibraryScreenModel
 import anystream.presentation.books.BookReaderScreenModel
 import anystream.presentation.books.BookScreenModel
 import anystream.presentation.books.BookSeriesScreenModel
+import anystream.presentation.calendar.CalendarScreenModel
 import anystream.presentation.collection.CollectionScreenModel
 import anystream.presentation.collection.CollectionsScreenModel
 import anystream.presentation.downloads.SavedScreenModel
@@ -59,7 +60,6 @@ import anystream.presentation.music.MusicLibraryScreenModel
 import anystream.presentation.music.MusicPlaylistScreenModel
 import anystream.presentation.music.MusicPlaylistsScreenModel
 import anystream.presentation.music.MusicState
-import anystream.presentation.newepisodes.NewEpisodesScreenModel
 import anystream.presentation.pairing.PairingScannerScreenModel
 import anystream.presentation.person.PersonScreenModel
 import anystream.presentation.player.VideoPlayerModel
@@ -252,9 +252,9 @@ internal fun AppScreen(
             )
         }
 
-        is NewEpisodesScreenModel -> {
+        is CalendarScreenModel -> {
             NewEpisodesScreen(
-                model = screenModel,
+                model = screenModel.newEpisodes,
                 modifier = Modifier
                     .padding(topPadding)
                     .consumeWindowInsets(topPadding),
