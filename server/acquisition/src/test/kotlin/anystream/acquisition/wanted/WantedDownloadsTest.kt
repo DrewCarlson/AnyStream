@@ -351,7 +351,7 @@ class WantedDownloadsTest :
         fun WantedVersionRow.key() = WantedKey(id, metadataId)
 
         suspend fun AutomationFixture.runAll() {
-            while (planner.run()) Unit
+            while (planner.run()) {}
         }
 
         /** With a release for each of them. */

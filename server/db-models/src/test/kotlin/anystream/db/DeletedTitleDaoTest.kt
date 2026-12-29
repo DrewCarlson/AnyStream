@@ -78,7 +78,7 @@ class DeletedTitleDaoTest :
                 .selectFrom(MEDIA_LINK)
                 .where(MEDIA_LINK.MEDIA_KIND.eq(MediaKind.MUSIC))
                 .fetch()
-                .forEach { links.deleteById(it.id!!) }
+                .forEach { links.deleteById(it.id) }
             links.deleteById(MediaLinkId("unknown")) shouldBe false
             findRemembered().shouldBeEmpty()
 

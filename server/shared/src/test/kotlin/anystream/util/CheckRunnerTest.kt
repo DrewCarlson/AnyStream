@@ -51,7 +51,7 @@ class CheckRunnerTest :
             runner.run("other") { 1 }?.getOrNull() shouldBe 1
 
             latch.countDown()
-            while (check() == null) Unit
+            while (check() == null) {}
             check()?.isSuccess shouldBe true
             (starts.get() > 1) shouldBe true
             scope.cancel()

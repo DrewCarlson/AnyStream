@@ -133,7 +133,7 @@ class ShowCheckTest :
                 site.publishShow(version, "S01E01")
                 base.feeds.run()
                 findDownloads(version).shouldBeEmpty()
-                while (base.planner.run()) Unit
+                while (base.planner.run()) {}
                 base.orders.requests shouldHaveSize 2
                 findDownloaded(version) shouldBe listOf("s1e1")
             }
@@ -179,7 +179,7 @@ class ShowCheckTest :
             ShowSimulation(db).setUp().run {
                 val site = addSite(hasLatest = false)
                 repeat(3) { addShow("show$it", "Quiet Show $it", mapOf(1 to listOf(START_OF_DAY + 9.days))) }
-                while (base.planner.run()) Unit
+                while (base.planner.run()) {}
                 site.findRequests(SiteRequestKind.SEARCH) shouldHaveSize 1
             }
         }

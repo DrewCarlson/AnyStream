@@ -259,7 +259,7 @@ internal class SitePlanner(
                 values = if (filled == null) {
                     describe(wanted, presentValues, isTorrent)
                 } else {
-                    describe(filled.toValues(hasLanguages = false, remote), present?.toValues(hasLanguages = false, remote), isTorrent)
+                    describe(filled.toValues(hasLanguages = false, remote), present.toValues(hasLanguages = false, remote), isTorrent)
                         .filter { it.value != it.present }
                 },
                 problem = problem,

@@ -134,7 +134,7 @@ class DiskFileOperations : FileOperations {
                 while (true) {
                     val count = run {
                         buffer.clear()
-                        while (buffer.hasRemaining() && from.read(buffer) >= 0) Unit
+                        while (buffer.hasRemaining() && from.read(buffer) >= 0) {}
                         buffer.flip()
                         val count = buffer.remaining()
                         while (buffer.hasRemaining()) to.write(buffer)

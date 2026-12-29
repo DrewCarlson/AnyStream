@@ -266,7 +266,7 @@ private class LimitedStream(
     fun isIncomplete(): Boolean {
         val rest = ByteArray(DEFAULT_BUFFER_SIZE)
         try {
-            while (read(rest, 0, rest.size) >= 0) Unit
+            while (read(rest, 0, rest.size) >= 0) {}
         } catch (_: IOException) {
             return true
         }

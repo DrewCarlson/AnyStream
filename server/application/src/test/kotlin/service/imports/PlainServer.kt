@@ -34,7 +34,7 @@ internal suspend fun withPlainServer(block: suspend (port: Int) -> Unit) {
                     socket.getOutputStream().write("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n".encodeToByteArray())
                     socket.shutdownOutput()
                     // Until the client has read the answer.
-                    while (input.read() >= 0) Unit
+                    while (input.read() >= 0) {}
                 }
             }
             block(server.localPort)

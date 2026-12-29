@@ -487,7 +487,7 @@ class ReleaseSearchesTest :
                         failureOf { searches.download(found.id, body, tracking.everybody) }.run {
                             problem shouldBe AcquisitionProblem.RELEASE_REFUSED
                             refused.shouldNotBeNull().files.map { it.id } shouldBe listOf(file)
-                            refused?.release?.filesToConfirm shouldBe listOf(file)
+                            refused.release.filesToConfirm shouldBe listOf(file)
                         }
                     }
                     val row = tracking.row(

@@ -66,7 +66,7 @@ class SearchPlannerTest :
         fun WantedVersionRow.key() = WantedKey(id, metadataId)
 
         suspend fun AutomationFixture.runAll() {
-            while (planner.run()) Unit
+            while (planner.run()) {}
         }
 
         test("what a person wants goes before new movies, and those before old ones and better files") {

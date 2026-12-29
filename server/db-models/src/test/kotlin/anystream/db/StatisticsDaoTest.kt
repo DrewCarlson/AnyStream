@@ -47,6 +47,7 @@ import io.kotest.matchers.shouldNotBe
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
@@ -845,7 +846,7 @@ class StatisticsSpeedTest :
             val server = StatsOwner.Server
             val views = buildList<Pair<String, suspend () -> Any?>> {
                 for ((name, owner) in listOf("own" to own, "own with limits" to child, "server" to server)) {
-                    add("$name options" to { dao.fetchOptions(owner, TimeZone.of(zone)) })
+                    add("$name options" to { dao.fetchOptions(owner, TimeZoneContext.System.get(zone)) })
                     add("$name overview, all time" to { dao.fetchOverview(owner, all) })
                     add("$name overview, year" to { dao.fetchOverview(owner, year) })
                     add("$name overview, filters" to { dao.fetchOverview(owner, year.copy(genre = "Drama", hours = StatsHours(6, 20, 2))) })
@@ -858,7 +859,7 @@ class StatisticsSpeedTest :
                     add("$name title" to { dao.fetchTitle(owner, MetadataId("show-1"), all) })
                     add("$name plays" to { dao.fetchPlays(owner, all) })
                 }
-                add("own review" to { dao.fetchReview(user, ContentAccess.All, TimeZone.of(zone), 2025) })
+                add("own review" to { dao.fetchReview(user, ContentAccess.All, TimeZoneContext.System.get(zone), 2025) })
                 add("server overview, one user" to { dao.fetchOverview(server, all.copy(userId = user)) })
                 add("server people" to { dao.fetchPeople(all) })
                 add("server playback" to { dao.fetchPlayback(all) })
@@ -879,7 +880,7 @@ class StatisticsSpeedTest :
             println("SPEED first own ${measureTimedValue { fresh.fetchOptions(own, TimeZone.UTC) }.duration}")
             println("SPEED first server ${measureTimedValue { fresh.fetchOptions(server, TimeZone.UTC) }.duration}")
             for ((name, view) in views) {
-                val times = List(6) { measureTime { view() } }
+                val times = List(6) { measureTimedValue { view() }.duration }
                 println(
                     "SPEED %-42s first %6d ms, then %5d ms".format(
                         name,

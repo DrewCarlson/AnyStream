@@ -25,7 +25,7 @@ import anystream.models.DownloadProtocol
 import anystream.models.api.PathMapping
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.throwables.shouldThrow
-import io.kotest.core.annotation.EnabledCondition
+import io.kotest.core.annotation.Condition
 import io.kotest.core.annotation.EnabledIf
 import io.kotest.core.spec.Spec
 import io.kotest.core.spec.style.FunSpec
@@ -67,7 +67,7 @@ private const val NEWS_HOST = "ANYSTREAM_TEST_SABNZBD_NEWS_HOST"
 
 private fun env(name: String): String? = System.getenv(name)?.ifBlank { null }
 
-internal class HasRealSabnzbd : EnabledCondition {
+internal class HasRealSabnzbd : Condition {
     override fun evaluate(kclass: KClass<out Spec>): Boolean = env(ADDRESS) != null && env(KEY) != null && env(FOLDER) != null
 }
 

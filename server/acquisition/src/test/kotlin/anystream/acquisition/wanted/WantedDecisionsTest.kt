@@ -430,7 +430,7 @@ class WantedDecisionsTest :
 
                         suspend fun search() {
                             change { it.copy(nextSearchAt = base.now) }
-                            while (base.planner.run()) Unit
+                            while (base.planner.run()) {}
                         }
                         base.clock.advance(2.days)
                         base.automation.setMode(AutomationMode.ON, includesMissing = true)
@@ -462,7 +462,7 @@ class WantedDecisionsTest :
                         publish("GROUP")
                         base.automation.setMode(AutomationMode.OFF, includesMissing = false)
                         base.planner.searchNow(items().map { it.key }, base.tracking.everybody, ignoresDate = false, isNamed = false)
-                        while (base.planner.run()) Unit
+                        while (base.planner.run()) {}
                         base.findDownloads().single().run {
                             chosenBy shouldBe ChosenBy.SEARCH_NOW
                             releaseTitle shouldBe nameOf("GROUP")

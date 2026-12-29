@@ -74,6 +74,7 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import org.slf4j.LoggerFactory
 import java.io.IOException
+import java.nio.file.DirectoryNotEmptyException
 import java.nio.file.FileSystem
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
@@ -610,8 +611,14 @@ class DiskLibraryFiles(
     }
 
     private fun deleteEmptyBin(bin: Path) {
-        // It fails when there are other files.
-        runCatching { if (bin.isDirectory(NOFOLLOW_LINKS)) bin.deleteIfExists() }
+        if (!bin.isDirectory(NOFOLLOW_LINKS)) return
+        try {
+            bin.deleteIfExists()
+        } catch (_: DirectoryNotEmptyException) {
+            // There are other files.
+        } catch (e: IOException) {
+            logger.warn("Failed to delete the empty recycle bin {}", bin, e)
+        }
     }
 
     override suspend fun finishInterrupted() {

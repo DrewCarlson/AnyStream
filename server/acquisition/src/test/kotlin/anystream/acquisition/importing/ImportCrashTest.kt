@@ -113,7 +113,10 @@ class ImportCrashTest :
                             operations.canLink = false
                             val id = addMovieDownload { it.copy(isPrivate = false) }
                             crashes.crashAt(point)
-                            runCatching { run(id) }
+                            try {
+                                run(id)
+                            } catch (_: Crash) {
+                            }
                             library.canMeasure = false
                             recover(id)
                             row(id).run {

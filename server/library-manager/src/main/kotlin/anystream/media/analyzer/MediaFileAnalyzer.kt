@@ -130,8 +130,8 @@ class MediaFileAnalyzer(
             FileChannel.open(this, StandardOpenOption.READ).use { channel ->
                 listOf(0, channel.size() - CHECKED_BYTES).all { position ->
                     val buffer = ByteBuffer.allocate(CHECKED_BYTES)
-                    val start = position.toLong().coerceAtLeast(0)
-                    while (buffer.hasRemaining() && channel.read(buffer, start + buffer.position()) >= 0) Unit
+                    val start = position.coerceAtLeast(0)
+                    while (buffer.hasRemaining() && channel.read(buffer, start + buffer.position()) >= 0) {}
                     buffer.position().toLong() == minOf(channel.size(), CHECKED_BYTES.toLong())
                 }
             }

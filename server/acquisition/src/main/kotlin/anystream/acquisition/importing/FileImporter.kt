@@ -62,6 +62,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.slf4j.LoggerFactory
 import java.io.IOException
+import java.nio.file.DirectoryNotEmptyException
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.FileSystem
 import java.nio.file.Files
@@ -524,7 +525,14 @@ class FileImporter(
         private suspend fun deleteCreatedFolders() {
             onDisk {
                 // Another import can use them by now.
-                createdFolders.asReversed().forEach { folder -> runCatching { folder.deleteIfExists() } }
+                createdFolders.asReversed().forEach { folder ->
+                    try {
+                        folder.deleteIfExists()
+                    } catch (_: DirectoryNotEmptyException) {
+                    } catch (e: IOException) {
+                        logger.warn("Failed to delete the empty folder {}", folder, e)
+                    }
+                }
             }
             createdFolders.clear()
         }

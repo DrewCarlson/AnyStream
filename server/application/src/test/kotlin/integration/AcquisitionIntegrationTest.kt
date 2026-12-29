@@ -326,7 +326,7 @@ class AcquisitionIntegrationTest :
                 found.metadataId.shouldBeNull()
                 // The server doesn't have its pictures yet.
                 val extras = (get<MediaLookupResponse>(admin, "wanted/lookup/$MEMENTO") as MovieResponse).extras
-                extras?.posterUrl.orEmpty() shouldStartWith "https://"
+                extras.posterUrl.orEmpty() shouldStartWith "https://"
                 val movie = addMemento(admin)
                 val library = findLibrary(admin, MediaKind.MOVIE)
                 // Only what has files is in the library.

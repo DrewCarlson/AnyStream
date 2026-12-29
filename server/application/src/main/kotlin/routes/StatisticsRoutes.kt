@@ -93,7 +93,7 @@ class StatisticsRoutes(
     private fun Route.addViews(findOwner: suspend RoutingContext.() -> StatsOwner) {
         get("/options") {
             val owner = findOwner()
-            respondTo(owner) { dao.fetchOptions(owner, TimeZone.of(it.zone)) }
+            respondTo(owner) { dao.fetchOptions(owner, TimeZoneContext.System.get(it.zone)) }
         }
         get("/overview") {
             val owner = findOwner()

@@ -55,6 +55,9 @@ import anystream.models.MetadataId
 import anystream.models.WantedFileState
 import anystream.models.WantedVersionId
 import anystream.models.WantedVersionRow
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import com.google.common.jimfs.Configuration
 import com.google.common.jimfs.Jimfs
 import io.kotest.assertions.withClue
@@ -68,6 +71,7 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldStartWith
 import io.kotest.matchers.types.shouldBeInstanceOf
+import org.slf4j.LoggerFactory
 import java.io.IOException
 import java.nio.file.Files
 import kotlin.io.path.createDirectories
@@ -76,7 +80,9 @@ import kotlin.io.path.createSymbolicLinkPointingTo
 import kotlin.io.path.deleteExisting
 import kotlin.io.path.exists
 import kotlin.io.path.moveTo
+import kotlin.io.path.notExists
 import kotlin.io.path.writeBytes
+import kotlin.io.path.writeText
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 
@@ -520,6 +526,29 @@ class DownloadImportTest :
                     filesIn("/movies") shouldContainExactly listOf(MOVIE_PATH)
                     markOf(MOVIE_PATH) shouldBe "old"
                     links.findByFilePath(MOVIE_PATH)?.id shouldBe old.id
+                }
+            }
+
+            for (isUsed in listOf(false, true)) {
+                test("a new folder that isn't needed anymore ${if (isUsed) "stays when it has other files" else "is deleted"}") {
+                    val messages = ListAppender<ILoggingEvent>().apply { start() }
+                    val logger = LoggerFactory.getLogger(FileImporter::class.java) as Logger
+                    logger.addAppender(messages)
+                    try {
+                        with(create()) {
+                            val folder = fs.getPath(MOVIE_PATH).parent
+                            val other = folder.resolve("other.txt")
+                            operations.canLink = false
+                            operations.isFullWhileCopying = true
+                            operations.onChange = { if (isUsed && folder.exists() && other.notExists()) other.writeText("other") }
+                            run(addMovieDownload()) shouldBe ImportProgress.WAITING
+                            folder.exists() shouldBe isUsed
+                            other.exists() shouldBe isUsed
+                        }
+                        messages.list.filter { "empty folder" in it.formattedMessage }.shouldBeEmpty()
+                    } finally {
+                        logger.detachAppender(messages)
+                    }
                 }
             }
 

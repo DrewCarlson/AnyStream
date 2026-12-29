@@ -78,6 +78,7 @@ import kotlinx.coroutines.future.await
 import kotlinx.coroutines.reactive.awaitFirstOrNull
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import org.jooq.DSLContext
 import org.jooq.impl.DSL.coalesce
 import org.jooq.kotlin.coroutines.transactionCoroutine
@@ -280,7 +281,7 @@ class StatisticsDao(
         return StatsTitle(
             title = row,
             genres = plays.titles[number].genres.map(plays.genres::get),
-            firstPlayed = firstDay?.let(::dateOf),
+            firstPlayed = dateOf(firstDay),
             total = views.total(),
             unit = unit,
             buckets = buckets,
@@ -486,7 +487,7 @@ class StatisticsDao(
 
     // What else is needed
 
-    private val StatsQuery.timeZone: TimeZone get() = TimeZone.of(zone)
+    private val StatsQuery.timeZone: TimeZone get() = TimeZoneContext.System.get(zone)
 
     private val StatsOwner.access: ContentAccess get() = (this as? StatsOwner.Own)?.access ?: ContentAccess.All
 

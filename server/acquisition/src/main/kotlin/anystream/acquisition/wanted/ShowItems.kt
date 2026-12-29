@@ -347,9 +347,7 @@ internal class ShowItems(
                         goneCount++
                     }
 
-                    WantedFileState.COMPLETE, WantedFileState.UNKNOWN_SOURCE, WantedFileState.UNCLEAR -> {
-                        Unit
-                    }
+                    WantedFileState.COMPLETE, WantedFileState.UNKNOWN_SOURCE, WantedFileState.UNCLEAR -> {}
                 }
             }
         }

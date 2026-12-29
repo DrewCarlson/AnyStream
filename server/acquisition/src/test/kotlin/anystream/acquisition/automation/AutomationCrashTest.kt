@@ -58,8 +58,9 @@ private suspend fun DSLContext.stopAfter(
             UPDATE writes SET left_count = left_count - 1; END""",
         )
     }
-    runCatching { action() }
+    val failure = runCatching { action() }.exceptionOrNull()
     val left = fetchValue("SELECT left_count FROM writes") as Int
+    if (left > 0) failure?.let { throw it }
     names.forEach { (table, kind) -> execute("DROP TRIGGER stop_${table}_$kind") }
     execute("DROP TABLE writes")
     return left

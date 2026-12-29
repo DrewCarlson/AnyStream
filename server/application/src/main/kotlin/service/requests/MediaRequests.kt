@@ -254,7 +254,8 @@ class MediaRequests(
         id: Int,
         userId: UserId,
     ) {
-        dao.find(id)?.takeIf { it.userId == userId && it.state != RequestState.WITHDRAWN } ?: fail(RequestProblem.REQUEST_NOT_FOUND)
+        val request = dao.find(id)
+        if (request?.userId != userId || request.state == RequestState.WITHDRAWN) fail(RequestProblem.REQUEST_NOT_FOUND)
         val result = downloads.end(setOf(id), RequestState.WITHDRAWN, decidedBy = userId)
         result.failures[id]?.let { fail(it) }
         notifier.tellChanged(userId)
