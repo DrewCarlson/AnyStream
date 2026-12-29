@@ -1,11 +1,11 @@
 # Docker
 
 
-A complete Docker image based on Ubuntu (jammy) is available for amd64 and arm64
+A complete Docker image based on Ubuntu 26.04 is available for amd64 and arm64
 at [ghcr.io/drewcarlson/anystream](https://github.com/DrewCarlson/AnyStream/pkgs/container/anystream).
 
-This image is based on [azul/zulu-openjdk:21-jre-latest](https://hub.docker.com/r/azul/zulu-openjdk)
-([Dockerfile](https://github.com/zulu-openjdk/zulu-openjdk/blob/master/ubuntu/21-jre-headless-latest/Dockerfile)).
+This image is based on [eclipse-temurin:21-jre-resolute](https://hub.docker.com/_/eclipse-temurin)
+([Dockerfile](https://github.com/adoptium/containers/blob/main/21/jre/ubuntu/resolute/Dockerfile)).
 
 The image includes FFmpeg (via [jellyfin-ffmpeg](https://github.com/jellyfin/jellyfin-ffmpeg)) and runs as a
 non-root user (UID/GID 1000 by default).

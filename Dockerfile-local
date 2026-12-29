@@ -1,14 +1,14 @@
-FROM azul/zulu-openjdk:21-jre-latest
+FROM eclipse-temurin:21-jre-resolute
 
 WORKDIR /app
 
 ENV FFMPEG_VERSION=8.1.3-2
-RUN apt-get update && apt-get install -y wget bash \
+RUN apt-get update && apt-get install -y --no-install-recommends wget \
     && ARCH=$(dpkg --print-architecture) \
     && FFMPEG_MAJOR_VERSION=$(echo "$FFMPEG_VERSION" | cut -d'.' -f1)"_" \
-    && FFMPEG_DEB="https://github.com/jellyfin/jellyfin-ffmpeg/releases/download/v${FFMPEG_VERSION}/jellyfin-ffmpeg${FFMPEG_MAJOR_VERSION}${FFMPEG_VERSION}-jammy_${ARCH}.deb" \
+    && FFMPEG_DEB="https://github.com/jellyfin/jellyfin-ffmpeg/releases/download/v${FFMPEG_VERSION}/jellyfin-ffmpeg${FFMPEG_MAJOR_VERSION}${FFMPEG_VERSION}-resolute_${ARCH}.deb" \
     && wget -O jellyfin-ffmpeg.deb "$FFMPEG_DEB" \
-    && apt-get install -y ./jellyfin-ffmpeg.deb \
+    && apt-get install -y --no-install-recommends ./jellyfin-ffmpeg.deb \
     && rm jellyfin-ffmpeg.deb \
     # Converts HDR on Intel, the only driver that isn't part of the package above.
     && if [ "$ARCH" = "amd64" ]; then apt-get install -y intel-opencl-icd; fi \
@@ -36,8 +36,10 @@ ARG PUID=1000
 ARG PGID=1000
 ARG user=anystream
 
-RUN addgroup --gid "$PGID" "$user" \
-    && adduser  --gecos '' --uid "$PUID" --gid "$PGID" --disabled-password --shell /bin/bash "$user" \
+# The user "ubuntu" of the base image has the same numbers.
+RUN userdel --remove ubuntu \
+    && groupadd --gid "$PGID" "$user" \
+    && useradd --uid "$PUID" --gid "$PGID" --create-home --shell /bin/bash "$user" \
     && mkdir -p /app/storage \
     && chown "$PUID:$PGID" /app/storage
 USER $user
