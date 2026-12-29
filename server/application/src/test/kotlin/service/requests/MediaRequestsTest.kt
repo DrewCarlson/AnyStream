@@ -104,6 +104,8 @@ class MediaRequestsTest :
                 row.appliedAt.shouldNotBeNull()
                 row.appliedAt shouldBe row.grantedAt
             }
+            // It's looked at once more, and others leave it out until then.
+            fixture.awaitBackground()
             return fixture.stored(id)
         }
 
@@ -499,6 +501,7 @@ class MediaRequestsTest :
                     // It waits for a library.
                     approve(noLibrary).shouldBeEmpty()
                     eventually(10.seconds) { stored(noLibrary).issue shouldBe RequestIssue.NO_LIBRARY }
+                    awaitBackground()
                     stored(noLibrary).versionId.shouldBeNull()
                     coVerify(exactly = 0) { downloads.grant(any()) }
                     limit(tom)

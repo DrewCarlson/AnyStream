@@ -100,6 +100,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import org.jooq.DSLContext
 import java.nio.file.FileSystem
@@ -126,6 +127,9 @@ class RequestFixture(
         override fun now() = this@RequestFixture.now
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** What goes on after an answer of [requests]. */
+    private val background = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext.job))
 
     val library = TestLibrary(db)
     val dao = MediaRequestDao(db)
@@ -361,7 +365,7 @@ class RequestFixture(
         metadataDao = metadata,
         settingsDao = settings,
         clock = clock,
-        scope = scope,
+        scope = background,
     )
     val reviews = RequestReviews(
         dao = dao,
@@ -386,6 +390,10 @@ class RequestFixture(
         scope.launch(Dispatchers.Unconfined, CoroutineStart.UNDISPATCHED) { bus.events.collect { events += it } }
         scope.launch(Dispatchers.Unconfined, CoroutineStart.UNDISPATCHED) { notifier.waiting.collect { waiting += it } }
     }
+
+    suspend fun awaitBackground() =
+        background.coroutineContext.job.children
+            .forEach { it.join() }
 
     override fun close() = scope.cancel()
 
