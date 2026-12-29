@@ -42,6 +42,7 @@ import anystream.models.MetadataId
 import anystream.models.api.WantedLookupResult
 import anystream.presentation.releases.DownloadTargetState
 import anystream.presentation.releases.DownloadTitle
+import anystream.presentation.releases.KEPT_FILE_CHOICES
 import anystream.presentation.releases.rememberShowParts
 import anystream.presentation.server.acquisitionExplanation
 import io.ktor.http.HttpStatusCode
@@ -58,7 +59,6 @@ import org.jetbrains.compose.web.attributes.disabled
 import org.jetbrains.compose.web.attributes.placeholder
 import org.jetbrains.compose.web.attributes.type
 import org.jetbrains.compose.web.dom.Button
-import org.jetbrains.compose.web.dom.CheckboxInput
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.Img
 import org.jetbrains.compose.web.dom.Label
@@ -79,6 +79,7 @@ private const val MAX_RESULTS = 12
  * as there is only one.
  *
  * @param isFixed whether the title can't be changed, on its own page.
+ * @param releaseTitle the name of what is downloaded, which can say that it only has some episodes.
  * @param onChange when another title was chosen.
  */
 @Composable
@@ -87,6 +88,7 @@ internal fun DownloadTargetFields(
     isFixed: Boolean,
     isEnabled: Boolean,
     canConfigure: Boolean,
+    releaseTitle: String?,
     onChange: () -> Unit,
 ) {
     val client = LocalAnyStreamClient.current
@@ -151,19 +153,23 @@ internal fun DownloadTargetFields(
             isEnabled = isEnabled,
         ) { state.versionId = it }
     }
-    if (title.hasFiles) {
-        Label(null, { classes("as-dialog-check") }) {
-            CheckboxInput(checked = state.keepsFiles) {
-                classes("form-check-input")
-                if (!isEnabled) disabled()
-                onChange { state.keepsFiles = it.value }
+    LaunchedEffect(state, title, state.seasonId, state.episodeId, state.library?.id, state.versionId, releaseTitle) {
+        state.loadFiles(client, releaseTitle)
+    }
+    val files = state.files.orEmpty()
+    when {
+        state.haveFilesFailed -> {
+            ErrorBar("Couldn't check for files in your library. If there are any, they stay.") {
+                scope.launch { state.loadFiles(client, releaseTitle) }
             }
-            Span {
-                Text("Keep the current files")
-                Span({ classes("as-setting-hint", "d-block") }) {
-                    Text("Otherwise the new ones replace them, and they stay in the recycle bin for 7 days.")
-                }
+        }
+
+        files.isNotEmpty() -> {
+            DialogSelect("Files in your library", KEPT_FILE_CHOICES.map { it.second to it.first }, state.replacesFiles, isEnabled) {
+                state.replacesFiles = it
+                onChange()
             }
+            FileNames(files.map { it.name })
         }
     }
     state.library?.takeIf { !it.isSetUp }?.let { library ->

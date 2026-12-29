@@ -29,6 +29,7 @@ import anystream.acquisition.decision.Replacement
 import anystream.acquisition.decision.WantedRelease
 import anystream.acquisition.decision.areAllPassing
 import anystream.acquisition.decision.isCoveredBy
+import anystream.acquisition.decision.isSameAs
 import anystream.acquisition.decision.refusalsFor
 import anystream.acquisition.importing.ImportTitle
 import anystream.acquisition.provider.ReleaseMatch
@@ -51,8 +52,8 @@ import anystream.models.AcquisitionRow
 import anystream.models.BlockedReleaseRow
 import anystream.models.ChosenBy
 import anystream.models.DownloadProtocol
-import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.PresentFileVersion
 import anystream.models.Refusal
 import anystream.models.RefusalReason
 import anystream.models.ReleaseNumbering
@@ -158,8 +159,23 @@ internal class SearchedTitle(
     /** Whether a download with these would replace any. */
     fun replacesFiles(items: Set<MetadataId>): Boolean = !keepsOthers && files.any { items.containsAll(it.items) }
 
-    /** Those with any of the [items]. */
-    fun findPresent(items: Set<MetadataId>): List<MediaLinkId> = files.filter { file -> file.items.any { it in items } }.map { it.id }
+    /** Whether a person has chosen it. */
+    fun isKept(file: PresentFile): Boolean = wanted.items.any { it.keepsFile && it.id in file.items }
+
+    /**
+     * Those with any of the episodes that the [release] brings, as they are now.
+     *
+     * @param isChosen whether a person has seen what the release replaces.
+     */
+    fun findPresent(
+        release: SearchedRelease,
+        isChosen: Boolean,
+    ): List<PresentFileVersion> =
+        files.filter { file -> file.items.any { it in release.broughtItems } }.map { file ->
+            val question = release.questionedFiles.find { it.file.id == file.id }
+            val isAgreed = isChosen && !keepsOthers && file.isCoveredBy(release.broughtItems) && (question?.isAgreed ?: file.isBound)
+            PresentFileVersion(file.id, file.path, file.sizeBytes, file.modifiedAt, isAgreed, wasKept = isKept(file))
+        }
 
     /**
      * Those of the [items] that nothing has come for since a person chose a release: neither a file nor another download.
@@ -168,9 +184,18 @@ internal class SearchedTitle(
      */
     fun findNeeded(
         items: Collection<MetadataId>,
-        present: List<MediaLinkId>?,
+        present: List<PresentFileVersion>?,
     ): List<MetadataId> {
-        val added = if (keepsOthers || present == null) emptySet() else files.filter { it.id !in present }.flatMap { it.items }.toSet()
+        val added = if (keepsOthers || present == null) {
+            emptySet()
+        } else {
+            // One that somebody has exchanged is as new as another one.
+            files
+                .filter { file ->
+                    present.none { it.isSameAs(file) || (it.path == null && it.id == file.id) }
+                }.flatMap { it.items }
+                .toSet()
+        }
         val loading = wanted.items
             .filter { item -> item.downloads.any { !it.isStalled } }
             .map { it.id }
@@ -350,11 +375,12 @@ internal class ReleaseJudge(
         val offered = decision.items + brought
         val replacement = name?.let { Replacement(it, decision.tier, decision.points, offered) }
         return files.filter { it.isCoveredBy(offered) }.mapNotNull { file ->
-            val notices = when {
+            val reasons = when {
                 replacement != null -> file.refusalsFor(replacement, profile, state.now).filter { it.isNotice }
                 file.isBound -> emptyList()
                 else -> listOf(Refusal(RefusalReason.FILE_NOT_BOUND))
             }
+            val notices = reasons + listOfNotNull(Refusal(RefusalReason.FILE_KEPT).takeIf { isKept(file) })
             // Nobody can compare a release without a readable name.
             if (notices.isEmpty() && replacement != null) return@mapNotNull null
             QuestionedFile(file, notices, isKept = !file.isCoveredBy(brought), isAgreed = file.id in state.agreedFiles)

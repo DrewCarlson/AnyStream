@@ -35,6 +35,7 @@ import anystream.models.api.AcquisitionProblem
 import anystream.models.api.AcquisitionTarget
 import anystream.models.api.DownloadReleaseBody
 import anystream.models.api.FoundRelease
+import anystream.models.api.PresentFileInfo
 import anystream.models.api.RELEASE_SEARCH_LENGTH_MAX
 import anystream.models.api.RefusedRelease
 import anystream.models.api.SearchReleasesBody
@@ -98,9 +99,15 @@ class ManualSearchModel(
      * for its target, or when it would replace a file that the server keeps by itself.
      *
      * @param target what the release is for, null for a download without a title.
+     * @param replacedFiles what the person was shown and wants to replace.
      * @param confirmed that failure, once the person has seen it and wants the release anyway.
      */
-    val download: suspend (ReleaseModel, target: AcquisitionTarget?, confirmed: RefusedModel?) -> AcquisitionInfo,
+    val download: suspend (
+        ReleaseModel,
+        target: AcquisitionTarget?,
+        replacedFiles: List<PresentFileInfo>,
+        confirmed: RefusedModel?,
+    ) -> AcquisitionInfo,
 )
 
 /** Why the server doesn't download a release for a title without a question. */
@@ -114,9 +121,12 @@ class RefusedModel internal constructor(
     internal fun toBody(
         releaseId: String,
         target: AcquisitionTarget?,
+        replacedFiles: List<PresentFileInfo>,
     ): DownloadReleaseBody {
         val body = refused?.release?.toBody(refused.files, target) ?: DownloadReleaseBody(releaseId, ignoresRefusals = true)
-        return DownloadReleaseBody(releaseId, body.target ?: target, body.ignoresRefusals, replacedFiles = body.replacedFiles)
+        // What the question said about a file is newer.
+        val files = (body.replacedFiles + replacedFiles).distinctBy { it.id }
+        return DownloadReleaseBody(releaseId, body.target ?: target, body.ignoresRefusals, replacedFiles = files)
     }
 }
 
@@ -206,9 +216,10 @@ class ManualSearchPresenter(
                 }
             },
             results = search.request?.let { results(session, it.body.text.orEmpty()) },
-            download = { release, target, confirmed ->
+            download = { release, target, replacedFiles, confirmed ->
                 val id = search.info?.id ?: throw AcquisitionsException(AcquisitionProblem.SEARCH_NOT_FOUND)
-                val body = confirmed?.toBody(release.id, target) ?: DownloadReleaseBody(release.id, target, replacedFiles = emptySet())
+                val body = confirmed?.toBody(release.id, target, replacedFiles)
+                    ?: DownloadReleaseBody(release.id, target, replacedFiles = replacedFiles)
                 val acquisition = client.acquisitions.downloadRelease(id, body)
                 session.added += release.id
                 acquisition

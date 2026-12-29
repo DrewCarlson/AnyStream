@@ -52,7 +52,6 @@ import anystream.models.api.AcquisitionFilesResponse
 import anystream.models.api.AcquisitionHistoryResponse
 import anystream.models.api.AcquisitionInfo
 import anystream.models.api.AcquisitionProblem
-import anystream.models.api.AcquisitionTarget
 import anystream.models.api.AcquisitionsResponse
 import anystream.models.api.AddAcquisitionBody
 import anystream.models.api.AddWantedBody
@@ -63,6 +62,9 @@ import anystream.models.api.ClientDownloadsResponse
 import anystream.models.api.ClientStatus
 import anystream.models.api.DownloadLibrariesResponse
 import anystream.models.api.DownloadLibrary
+import anystream.models.api.FileInTheWay
+import anystream.models.api.FilesInTheWay
+import anystream.models.api.ImportDownloadBody
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MovieResponse
 import anystream.models.api.RecycledFilesResponse
@@ -179,6 +181,7 @@ class DownloadQueueTest {
         server.bodies["$QUEUE/libraries"] = json.encodeToString(DownloadLibrariesResponse(libraries))
         server.bodies["$QUEUE/history"] = json.encodeToString(AcquisitionHistoryResponse(events))
         server.bodies["$QUEUE/recycled"] = json.encodeToString(RecycledFilesResponse())
+        server.bodies["$QUEUE/recycled/old/files-in-the-way"] = json.encodeToString(FilesInTheWay())
         val download = ClientDownloadInfo(
             clientId = DownloadClientId("home"),
             id = "by-hand",
@@ -275,9 +278,31 @@ class DownloadQueueTest {
             button("Try again: Title a").click()
             waitUntil { "POST $QUEUE/a/retry" in server.requests }
             assertContains(server.requests, "POST $QUEUE/a/retry")
+        }
+
+    @Test
+    fun theFilesInTheWayAreNamedBeforeTheyAreReplaced() =
+        runTest {
+            val lost = AcquisitionEpisode(MetadataId("e2"), 1, 2)
+            val files = listOf(
+                FileInTheWay(0, "my recording.mkv", sizeBytes = 5, modifiedAt = 7, lostEpisodes = listOf(lost)),
+                FileInTheWay(1, "other.mkv", sizeBytes = 6, modifiedAt = 8),
+            )
+            server.bodies["$QUEUE/b/files-in-the-way"] = json.encodeToString(FilesInTheWay(files))
+            open(problem("b", AcquisitionReason.FILE_EXISTS, AcquisitionAction.REPLACE_FILE))
+            waitUntil { root.all(".as-download").isNotEmpty() }
             button("Replace file: Title b").click()
-            waitUntil { "POST $QUEUE/b/retry" in server.requests }
-            assertContains(server.requests, "POST $QUEUE/b/retry")
+            waitUntil { "other.mkv" in text() }
+            assertContains(text(), "my recording.mkv")
+            assertContains(text(), "The download doesn't have S1 E2")
+            assertTrue(server.requests.none { it.startsWith("POST $QUEUE/b") })
+            server.failures["POST $QUEUE/b/replace"] = json.encodeToString(AcquisitionError(AcquisitionProblem.FILES_CHANGED))
+            button("Replace").click()
+            waitUntil { "have changed" in text() }
+            server.failures -= "POST $QUEUE/b/replace"
+            button("Replace").click()
+            waitUntil { root.all("dialog").isEmpty() }
+            assertEquals(FilesInTheWay(files), json.decodeFromString<FilesInTheWay>(server.changes.last()))
         }
 
     @Test
@@ -776,6 +801,28 @@ class DownloadQueueTest {
         }
 
     @Test
+    fun aFileThatSomebodyHasAddedIsNamedBeforeARestore() =
+        runTest {
+            val event = AcquisitionEvent(
+                id = 1,
+                happenedAt = Instant.fromEpochSeconds(0),
+                kind = AcquisitionEventKind.REPLACED,
+                title = "Varnholm",
+                recycledFileId = RecycledFileId("old"),
+            )
+            val files = FilesInTheWay(listOf(FileInTheWay(0, "my recording.mkv", sizeBytes = 5, modifiedAt = 7)))
+            open(tab = DownloadsTab.HISTORY, events = listOf(event))
+            server.bodies["$QUEUE/recycled/old/files-in-the-way"] = json.encodeToString(files)
+            waitUntil { buttons("Restore the replaced file of Varnholm").isNotEmpty() }
+            button("Restore the replaced file of Varnholm").click()
+            waitUntil { "my recording.mkv" in text() }
+            assertFalse("POST $QUEUE/recycled/old/restore" in server.requests)
+            button("Replace").click()
+            waitUntil { "File restored" in text() }
+            assertEquals(files, json.decodeFromString<FilesInTheWay>(server.changes.last()))
+        }
+
+    @Test
     fun aBrokenRestoreSaysWhy() =
         runTest {
             val event = AcquisitionEvent(
@@ -963,7 +1010,7 @@ class DownloadQueueTest {
             chooseTitle(WantedLookupResult("tmdb:movie:1", MediaKind.MOVIE, "Varnholm", metadataId = MetadataId("movie")))
             button("Import").click()
             waitUntil { "POST $path" in server.requests }
-            assertEquals(MetadataId("movie"), json.decodeFromString<AcquisitionTarget>(server.changes.single()).metadataId)
+            assertEquals(MetadataId("movie"), json.decodeFromString<ImportDownloadBody>(server.changes.last()).target.metadataId)
             waitUntil { root.all("dialog").isEmpty() }
             assertTrue(root.all("dialog").isEmpty())
         }

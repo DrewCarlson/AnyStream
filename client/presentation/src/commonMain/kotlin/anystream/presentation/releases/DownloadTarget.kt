@@ -36,6 +36,7 @@ import anystream.models.api.AcquisitionProblem
 import anystream.models.api.AcquisitionTarget
 import anystream.models.api.AddWantedBody
 import anystream.models.api.DownloadLibrary
+import anystream.models.api.PresentFileInfo
 import anystream.models.api.SeasonResponse
 import anystream.models.api.TvShowResponse
 import anystream.models.api.WantedTitleInfo
@@ -63,6 +64,8 @@ class DownloadTitle(
     val details: String get() = listOfNotNull(if (kind == MediaKind.MOVIE) "Movie" else "Show", year?.toString()).joinToString(" · ")
 }
 
+private val PROBLEMS_OF_NEW_TITLES = setOf(AcquisitionProblem.LIBRARY_REQUIRED, AcquisitionProblem.TITLE_NOT_FOUND)
+
 /** What a download is for, as it's chosen in a dialog. */
 @Stable
 class DownloadTargetState(
@@ -76,7 +79,27 @@ class DownloadTargetState(
     var episodeId by mutableStateOf<MetadataId?>(null)
     var libraryId by mutableStateOf<LibraryId?>(null)
     var versionId by mutableStateOf<WantedVersionId?>(null)
-    var keepsFiles by mutableStateOf(false)
+
+    /** What the download could replace. Null until it's known, and as long as nobody has asked with [loadFiles]. */
+    var files by mutableStateOf<List<PresentFileInfo>?>(null)
+        private set
+    var isLoadingFiles by mutableStateOf(false)
+        private set
+    var haveFilesFailed by mutableStateOf(false)
+        private set
+    private var asksForFiles = false
+    private var releaseTitle: String? = null
+    private var replaceChoice by mutableStateOf<Boolean?>(null)
+
+    /** Whether the person wants the [files] to be replaced. Those that the server hasn't added stay unless somebody says so. */
+    var replacesFiles: Boolean
+        get() = files?.let { files -> files.isNotEmpty() && (replaceChoice ?: files.none { it.isOwn }) } == true
+        set(value) {
+            replaceChoice = value
+        }
+
+    /** For the server, exactly as they were shown. */
+    val replacedFiles: List<PresentFileInfo> get() = files.orEmpty().takeIf { replacesFiles }.orEmpty()
 
     /** Null until they are loaded. */
     var libraries by mutableStateOf<List<DownloadLibrary>?>(null)
@@ -146,6 +169,42 @@ class DownloadTargetState(
         }
     }
 
+    /** Has to be shown before the download is added. @param releaseTitle its name, if it's known. */
+    suspend fun loadFiles(
+        client: AnyStreamClient,
+        releaseTitle: String?,
+    ) {
+        val id = title?.metadataId
+        asksForFiles = true
+        this.releaseTitle = releaseTitle
+        haveFilesFailed = false
+        if (id == null) {
+            files = emptyList()
+            isLoadingFiles = false
+            return
+        }
+        isLoadingFiles = true
+        val before = files
+        files = null
+        try {
+            val present = client.acquisitions.getPresentFiles(targetOf(id, keepsOthers = false), releaseTitle)
+            if (present != before) replaceChoice = null
+            files = present
+            isLoadingFiles = false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            // Then nothing of it is there.
+            val isNew = (e as? AcquisitionsException)?.problem in PROBLEMS_OF_NEW_TITLES
+            replaceChoice = null
+            files = if (isNew) emptyList() else null
+            haveFilesFailed = !isNew
+            isLoadingFiles = false
+        }
+    }
+
+    suspend fun reloadFiles(client: AnyStreamClient) = loadFiles(client, releaseTitle)
+
     fun choose(title: DownloadTitle?) {
         movesFocus = true
         this.title = title
@@ -154,7 +213,9 @@ class DownloadTargetState(
         seasonId = null
         episodeId = null
         versionId = null
-        keepsFiles = false
+        replaceChoice = null
+        files = null
+        haveFilesFailed = false
         needsLibrary = false
     }
 
@@ -167,13 +228,20 @@ class DownloadTargetState(
         val title = title ?: return null
         loadLibraries(client)
         val metadataId = title.metadataId ?: addTo(client, title)
-        return AcquisitionTarget(
-            metadataId = episodeId ?: seasonId ?: metadataId,
-            libraryId = library?.id.takeIf { choosesLibrary || needsLibrary },
-            versionId = versionId ?: versions.firstOrNull()?.id.takeIf { choosesVersion },
-            keepsOthers = keepsFiles,
-        )
+        // What nobody was shown stays.
+        val keepsOthers = asksForFiles && !replacesFiles && files?.isEmpty() != true
+        return targetOf(metadataId, keepsOthers)
     }
+
+    private fun targetOf(
+        id: MetadataId,
+        keepsOthers: Boolean,
+    ) = AcquisitionTarget(
+        metadataId = episodeId ?: seasonId ?: id,
+        libraryId = library?.id.takeIf { choosesLibrary || needsLibrary },
+        versionId = versionId ?: versions.firstOrNull()?.id.takeIf { choosesVersion },
+        keepsOthers = keepsOthers,
+    )
 
     private suspend fun addTo(
         client: AnyStreamClient,

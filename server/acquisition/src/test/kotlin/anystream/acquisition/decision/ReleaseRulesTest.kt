@@ -485,7 +485,11 @@ class ReleaseRulesTest :
                     for (chosenBy in others) {
                         decide(wanted = wanted, state = state.copy(chosenBy = chosenBy)).reasons shouldContainExactly listOf(reason)
                     }
-                    decide(wanted = wanted, state = byHand).isAccepted shouldBe true
+                    // The person has to know that the file was chosen, everything else is said with the question about it.
+                    val asked = if (reason == RefusalReason.FILE_KEPT) listOf(reason) else emptyList()
+                    val decision = decide(wanted = wanted, state = byHand)
+                    decision.reasons shouldBe asked
+                    decision.isSuitable shouldBe true
                 }
             }
         }

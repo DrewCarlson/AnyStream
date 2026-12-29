@@ -20,6 +20,8 @@ package anystream.acquisition.importing
 import anystream.acquisition.decision.QualityProfile
 import anystream.acquisition.decision.Replacement
 import anystream.acquisition.decision.countPoints
+import anystream.acquisition.decision.isFromServer
+import anystream.acquisition.decision.isSameAs
 import anystream.acquisition.decision.refusalsFor
 import anystream.acquisition.decision.toLanguage
 import anystream.acquisition.decision.toPresentFile
@@ -34,11 +36,15 @@ import anystream.db.TitleSearchDao
 import anystream.db.WantedItemDao
 import anystream.db.WantedTitleDao
 import anystream.di.ServerScope
+import anystream.disc.FileVersion
+import anystream.disc.readFileVersion
 import anystream.media.file.ParsedFileNameResult
 import anystream.media.file.TvFileNameParser
+import anystream.models.AcquisitionFileKind
 import anystream.models.AcquisitionFileRow
 import anystream.models.AcquisitionRow
 import anystream.models.ChosenBy
+import anystream.models.ImportStep
 import anystream.models.LibraryId
 import anystream.models.LibraryImportRow
 import anystream.models.MediaKind
@@ -84,6 +90,8 @@ class ImportTarget(
     val obstacle: ImportObstacle? = null,
     /** What the file at the [path] has and the download doesn't bring. */
     val lostItems: List<MetadataId> = emptyList(),
+    /** Files at other paths that aren't replaced anymore, as somebody has exchanged them since the download was started. */
+    val kept: List<MediaLink> = emptyList(),
 )
 
 enum class ImportObstacle {
@@ -93,7 +101,7 @@ enum class ImportObstacle {
     /** The client has saved the only file there. */
     SAVED_IN_LIBRARY,
 
-    /** The same as [FILE_EXISTS], but the library doesn't know it, so it has to be added before it can be replaced. */
+    /** A person wants it to be replaced, but the library doesn't know it as it is, so it has to be added before. */
     UNKNOWN_FILE,
 
     /** The present file is as good, so the new one isn't needed. */
@@ -109,13 +117,19 @@ enum class ImportObstacle {
     FILE_DELETED,
 }
 
-/** Why a file isn't replaced after all. */
-internal enum class FileChange {
-    /** Nobody is asked, the new one isn't needed. */
-    HAS_TO_STAY,
+/** A present file that has the place of a downloaded one, exactly as a person was shown it. */
+class FileInPlace(
+    /** Of the downloaded file. */
+    val fileIndex: Int,
+    val path: Path,
+    val version: FileVersion,
+    /** What it has and the download doesn't bring. */
+    val lostItems: List<MetadataId> = emptyList(),
+) {
+    fun isSameAs(link: MediaLink): Boolean =
+        path.toString() == link.filePath && version.sizeBytes == link.sizeBytes && version.modifiedAt == link.modifiedAt
 
-    /** Two decisions of people contradict each other. */
-    IS_CHOSEN,
+    fun isSameAs(other: FileInPlace): Boolean = fileIndex == other.fileIndex && path == other.path && version == other.version
 }
 
 /** What a video brings, to decide about the files that are there. */
@@ -127,9 +141,11 @@ class NewVideo(
     val broughtItems: Set<MetadataId>,
     /** What is in the library already. */
     val presentItems: Set<MetadataId>,
-    /** Whether a person has allowed it to take any place. */
-    val replacesFile: Boolean,
-)
+    /** The file that a person wants to have replaced by it. */
+    val confirmed: FileInPlace? = null,
+) {
+    val replacesFile: Boolean get() = confirmed != null
+}
 
 /** Those where nothing can have been deleted, or nobody knows it. */
 private val STATES_WITHOUT_FILE = setOf(WantedFileState.NONE, WantedFileState.UNCLEAR)
@@ -301,42 +317,55 @@ class ImportTargets(
             val isRenumbered = candidates.isNotEmpty() && findItems(acquisition, video.file.metadataIds).any { it.isRenumbered }
             return ImportTarget(path, null, emptyList(), if (isRenumbered) ImportObstacle.PARTLY_AS_GOOD else asGood)
         }
-        val covered = candidates.filter { video.broughtItems.containsAll(it.titleIds) }
+        val covered = candidates.filter { file ->
+            video.broughtItems.containsAll(file.titleIds) &&
+                acquisition.mayReplace(file.link, file.release, findItems(acquisition, file.titleIds.toList()))
+        }
         val replaced = if (acquisition.keepsOthers) {
             emptyList()
         } else {
             val (agreed, others) = covered.partition { acquisition.isChosenInsteadOf(it) }
-            val bound = others.filter { it.release?.versionId != null && it.release?.versionId == acquisition.versionId }
+            val bound = others.filter {
+                it.release?.versionId != null && it.release?.versionId == acquisition.versionId &&
+                    video.confirmed?.isSameAs(it.link) != true
+            }
             val language = toLanguage(searchDao.findInfo(title.id)?.originalLanguage)
             val isAsGood = bound.any { !it.isWorseThan(video, profile, language) }
             if (isAsGood) return ImportTarget(path, null, emptyList(), asGood)
             agreed + bound
         }
 
+        val kept = candidates
+            .filter { !acquisition.keepsOthers && acquisition.isExchanged(it) && it.link.filePath != path.toString() }
+            .map { it.link }
         val exists = runInterruptible(Dispatchers.IO) { path.exists(NOFOLLOW_LINKS) }
         val isOwn = exists && downloadFiles.isOneOf(ownFiles, path)
         if (!exists || (!isOwn && isSameFile(path, video.source))) {
             // A record without its file is taken over, so there is nothing to move.
-            return ImportTarget(path, null, replaced.map { it.link }.filter { it.filePath != path.toString() }.map { it.id })
+            val ids = replaced.map { it.link }.filter { it.filePath != path.toString() }.map { it.id }
+            return ImportTarget(path, null, ids, kept = kept)
         }
         val known = mediaLinkDao.findByFilePath(path.toString()) ?: findByOtherName(path)
         // Some disks don't tell upper from lower case, then the file keeps its name.
         val present = known?.filePath?.let(fs::getPath) ?: path
+        val version = present.versionOrNull()
+        val isCurrent = known != null && version != null && known.hasVersion(version)
+        val isConfirmed = version != null && video.confirmed?.path == present && video.confirmed.version == version
         val ids = replaced.filter { it.link.id != known?.id }.map { it.link.id }
         // The others of the download can still fail, so they don't count for this one.
         val safeItems = video.presentItems + video.file.metadataIds
-        val isReplaced = replaced.any { it.link.id == known?.id && safeItems.containsAll(it.titleIds) }
+        val isReplaced = isCurrent && replaced.any { it.link.id == known.id && safeItems.containsAll(it.titleIds) }
         return when {
             isOwn -> {
                 // Downloads of others are never removed by the server, so their files can stay.
-                ImportTarget(path, null, ids, ImportObstacle.SAVED_IN_LIBRARY.takeUnless { acquisition.isBorrowed })
+                ImportTarget(path, null, ids, ImportObstacle.SAVED_IN_LIBRARY.takeUnless { acquisition.isBorrowed }, kept = kept)
             }
 
-            known != null && (isReplaced || video.replacesFile) -> {
-                ImportTarget(present, known, ids)
+            isReplaced || (isCurrent && isConfirmed) -> {
+                ImportTarget(present, known, ids, kept = kept)
             }
 
-            known == null && video.replacesFile -> {
+            isConfirmed -> {
                 ImportTarget(present, null, ids, ImportObstacle.UNKNOWN_FILE)
             }
 
@@ -370,16 +399,22 @@ class ImportTargets(
 
     /**
      * Whether one of the [files] may only be replaced by a person: it can have come since the release was chosen, or was restored
-     * from the recycle bin meanwhile.
+     * from the recycle bin meanwhile. One that somebody has exchanged stays anyway, and so does the new one next to it.
      */
     private suspend fun AcquisitionRow.hasToLeave(
         files: List<ReplaceableFile>,
         items: List<MetadataId>,
     ): Boolean {
         if (files.isEmpty() || keepsOthers || chosenBy == null || chosenBy == ChosenBy.PERSON) return false
-        if (files.any { it.release?.versionId == null || it.release?.versionId != versionId }) return true
-        return findItems(this, items).any { it.keepsFile || it.isRenumbered }
+        val isOther = files.filterNot { isExchanged(it) }.any {
+            it.release?.versionId == null || it.release?.versionId != versionId || !it.isFromServer
+        }
+        return isOther || findItems(this, items).any { it.keepsFile || it.isRenumbered }
     }
+
+    /** Whether somebody has put another file at the place of one that was there when the download was started. */
+    private fun AcquisitionRow.isExchanged(file: ReplaceableFile): Boolean =
+        !file.isFromServer && presentFiles.orEmpty().any { it.id == file.link.id && it.path != null && !it.isSameAs(file.link) }
 
     private suspend fun findItems(
         acquisition: AcquisitionRow,
@@ -389,41 +424,52 @@ class ImportTargets(
         return wantedItemDao.findAll(items).filter { it.versionId == version }
     }
 
-    /** Those of the [items] whose file a person has chosen to keep. */
-    internal suspend fun findKept(
-        acquisition: AcquisitionRow,
-        items: List<MetadataId>,
-    ): Set<MetadataId> = findItems(acquisition, items).filter { it.keepsFile }.map { it.metadataId }.toSet()
-
-    /** Whether the file of one of the [items] can be another episode by now, unless a person has chosen what comes instead. */
-    internal suspend fun isRenumbered(
-        acquisition: AcquisitionRow,
-        items: List<MetadataId>,
-    ): Boolean =
-        (acquisition.chosenBy == ChosenBy.SERVER || acquisition.chosenBy == ChosenBy.SEARCH_NOW) &&
-            findItems(acquisition, items).any { it.isRenumbered }
-
     /**
-     * What speaks against replacing a file with these [items] by now, although nothing did when its replacement was planned. Copying
-     * takes long enough for a person to choose the file, or for the metadata to count the episodes differently.
+     * Whether the present file may go for this download, also asked right before it does. Copying takes long enough for a person to
+     * put another file there or to choose the present one, or for the metadata to count the episodes differently.
      *
-     * @param keptItems those that a person had chosen by then.
+     * @param confirmed the file that a person wants to have replaced.
      */
-    internal suspend fun findChange(
+    internal suspend fun mayReplace(
         acquisition: AcquisitionRow,
-        items: List<MetadataId>,
-        replacesFile: Boolean,
-        keptItems: Set<MetadataId>,
-    ): FileChange? {
-        val present = findItems(acquisition, items)
-        val isChosenByServer = !acquisition.keepsOthers && !replacesFile &&
-            (acquisition.chosenBy == ChosenBy.SERVER || acquisition.chosenBy == ChosenBy.SEARCH_NOW)
+        link: MediaLink,
+        confirmed: FileInPlace? = null,
+    ): Boolean {
+        if (confirmed?.isSameAs(link) == true) return true
+        if (acquisition.keepsOthers) return false
+        return acquisition.mayReplace(link, releaseDao.find(link.id), findItems(acquisition, mediaLinkDao.findTitles(link)))
+    }
+
+    /** Only what the server has put there itself, or what a person has agreed to lose. */
+    private fun AcquisitionRow.mayReplace(
+        link: MediaLink,
+        release: MediaLinkReleaseRow?,
+        items: List<WantedItemRow>,
+    ): Boolean {
+        val isKept = items.any { it.keepsFile }
+        val present = presentFiles?.find { it.isSameAs(link) }
         return when {
-            isChosenByServer -> FileChange.HAS_TO_STAY.takeIf { present.any { it.keepsFile || it.isRenumbered } }
-            present.any { it.keepsFile && it.metadataId !in keptItems } -> FileChange.IS_CHOSEN
-            else -> null
+            isChosenByPerson && present != null -> present.isAgreed && (present.wasKept || !isKept)
+            isKept || !release.isFromServer -> false
+            isPickedByServer -> items.none { it.isRenumbered }
+            else -> true
         }
     }
+
+    /**
+     * Whether the present file is still the one of its version, although the new one is there: a person has chosen it since, or it
+     * can be another episode by now.
+     */
+    internal suspend fun isStillChosen(
+        acquisition: AcquisitionRow,
+        link: MediaLink,
+    ): Boolean {
+        val items = findItems(acquisition, mediaLinkDao.findTitles(link))
+        val wasKept = acquisition.presentFiles?.any { it.isSameAs(link) && it.isAgreed && it.wasKept } == true
+        return (!wasKept && items.any { it.keepsFile }) || (acquisition.isPickedByServer && items.any { it.isRenumbered })
+    }
+
+    private val AcquisitionRow.isPickedByServer: Boolean get() = chosenBy == ChosenBy.SERVER || chosenBy == ChosenBy.SEARCH_NOW
 
     /** Whether a person wants this download instead of the file. Nobody has decided about one that came later. */
     private suspend fun AcquisitionRow.isChosenInsteadOf(file: ReplaceableFile): Boolean {
@@ -431,7 +477,29 @@ class ImportTargets(
         // Large downloads can take longer than others that were chosen after them.
         val other = file.release?.acquisitionId?.let { acquisitionDao.find(it) }
         if (other != null) return other.createdAt <= createdAt
-        return presentFiles?.contains(file.link.id) != false
+        return presentFiles?.any { it.id == file.link.id } != false
+    }
+
+    /** What the library knows about the file there. */
+    internal suspend fun findTitlesAt(path: Path): List<MetadataId> =
+        mediaLinkDao.findByFilePath(path.toString())?.let { mediaLinkDao.findTitles(it) }.orEmpty()
+
+    /**
+     * The present files at the places of downloaded ones, that the last attempt found no place for. As they are now, since
+     * others can have come since.
+     */
+    internal suspend fun findInPlace(acquisition: AcquisitionRow): List<FileInPlace> {
+        val files = acquisitionDao.findFiles(acquisition.id)
+        val brought = files
+            .filter { it.kind == AcquisitionFileKind.VIDEO && it.step != ImportStep.SKIPPED }
+            .flatMap { it.metadataIds }
+            .toSet()
+        return files.filter { it.isConflict }.mapNotNull { file ->
+            val path = file.targetPath?.let(fs::getPath) ?: return@mapNotNull null
+            val version = path.versionOrNull() ?: return@mapNotNull null
+            val lost = findTitlesAt(path) - brought
+            FileInPlace(file.fileIndex, path, version, lost)
+        }
     }
 
     private fun ReplaceableFile.isWorseThan(
@@ -477,6 +545,17 @@ class ImportTargets(
 }
 
 private val FOLDER_PARSER = TvFileNameParser()
+
+internal fun MediaLink.hasVersion(version: FileVersion): Boolean = version.sizeBytes == sizeBytes && version.modifiedAt == modifiedAt
+
+internal suspend fun Path.versionOrNull(): FileVersion? =
+    runInterruptible(Dispatchers.IO) {
+        try {
+            readFileVersion()
+        } catch (_: IOException) {
+            null
+        }
+    }
 
 /** Null when it isn't the folder of a season. */
 internal val Path.seasonOfFolder: Int?

@@ -60,6 +60,7 @@ import anystream.models.MediaLinkReleaseRow
 import anystream.models.MediaType
 import anystream.models.Metadata
 import anystream.models.MetadataId
+import anystream.models.PresentFileVersion
 import anystream.models.RecycledFileRow
 import anystream.models.ReleaseOrigin
 import anystream.models.StreamEncoding
@@ -132,6 +133,8 @@ internal class ImportFixture(
         private set
     lateinit var history: AcquisitionHistory
         private set
+
+    private val agreedFiles = mutableListOf<PresentFileVersion>()
 
     init {
         restart()
@@ -284,6 +287,7 @@ internal class ImportFixture(
             release = ReleaseParser(clock).parse(release)?.encode(),
             completedAt = clock.now(),
             createdAt = clock.now(),
+            presentFiles = agreedFiles.toList(),
         )
         states.add(change(row), items)
         contents.files[id] = files.entries.mapIndexed { index, (path, bytes) ->
@@ -330,6 +334,14 @@ internal class ImportFixture(
         return files.register(KnownFile(file, checkNotNull(directory.libraryId), titleIds, release))
     }
 
+    /** One that the person agrees to replace with each download that is added after it. */
+    suspend fun addReplaceable(
+        path: String,
+        titleIds: List<MetadataId>,
+        bytes: ByteArray = createVideo(megabytes = 1.0, height = 720, mark = "old"),
+        release: MediaLinkReleaseRow? = null,
+    ): MediaLink = addPresent(path, titleIds, bytes, release).also { agreedFiles += it.asPresent() }
+
     suspend fun addVersion(
         titleId: String,
         index: Int = 1,
@@ -364,7 +376,7 @@ internal class ImportFixture(
         id: AcquisitionId,
         replacesFile: Boolean = false,
     ): ImportProgress {
-        val replacedFiles = if (replacesFile) downloads.findConflicts(id) else emptySet()
+        val replacedFiles = if (replacesFile) targets.findInPlace(row(id)) else emptyList()
         repeat(20) {
             val progress = downloads.run(id, replacedFiles)
             if (progress == ImportProgress.FINISHED || progress == ImportProgress.WAITING) return progress
@@ -425,6 +437,12 @@ internal class ImportFixture(
 }
 
 internal fun AcquisitionRow.fromUsenet(): AcquisitionRow = copy(protocol = DownloadProtocol.USENET)
+
+/** As it was when a download was started, and whether it may be replaced. */
+internal fun MediaLink.asPresent(
+    isAgreed: Boolean = true,
+    wasKept: Boolean = false,
+) = PresentFileVersion(id, filePath, sizeBytes, modifiedAt, isAgreed, wasKept)
 
 /** What was measured in a file that is in the library. */
 internal fun createStream(

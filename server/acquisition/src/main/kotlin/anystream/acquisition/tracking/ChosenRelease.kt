@@ -22,7 +22,7 @@ import anystream.acquisition.decision.SeedingTarget
 import anystream.models.AcquisitionId
 import anystream.models.AcquisitionStart
 import anystream.models.ChosenBy
-import anystream.models.MediaLinkId
+import anystream.models.PresentFileVersion
 import anystream.models.ReleaseProviderId
 import anystream.models.ReleaseSearchId
 import kotlin.time.Instant
@@ -54,8 +54,8 @@ class ChosenRelease(
     val searchId: ReleaseSearchId? = null,
     /** The download whose place it takes. */
     val previousId: AcquisitionId? = null,
-    /** The files that it's going to replace. Null when nobody has looked. */
-    val presentFiles: List<MediaLinkId>? = null,
+    /** The files that were there, and which of them it may replace. Null when nobody has looked. */
+    val presentFiles: List<PresentFileVersion>? = null,
     /** The order that a person has chosen for its episodes, null for the one of the show. */
     val episodeOrder: String? = null,
     /** Whether a person knows that it's blocked. Doesn't help when it has a program. */

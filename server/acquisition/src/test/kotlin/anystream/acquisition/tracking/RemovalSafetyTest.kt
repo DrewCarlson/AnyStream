@@ -253,7 +253,7 @@ class RemovalSafetyTest :
                 val id = completeMovie()
                 torrent().state = "missingFiles"
                 states.move(id, AcquisitionState.IMPORTING, AcquisitionState.NEEDS_ATTENTION, AcquisitionReason.CLIENT_ERROR)
-                queue.retry(id, replacesFile = false, everybody)
+                queue.retry(id, everybody)
                 changes("recheck").map { it["hashes"] } shouldContainExactly listOf(HASH)
                 torrent().state shouldBe "uploading"
                 row(id).state shouldBe AcquisitionState.IMPORTING

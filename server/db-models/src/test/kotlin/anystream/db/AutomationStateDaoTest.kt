@@ -33,6 +33,7 @@ import anystream.models.DownloadProtocol
 import anystream.models.MediaKind
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.PresentFileVersion
 import anystream.models.ReleaseSearchId
 import anystream.models.StoredSearchPurpose
 import anystream.models.SuggestReason
@@ -201,7 +202,7 @@ class AutomationStateDaoTest :
                 download("c", old, AcquisitionState.FAILED) { it.copy(createdAt = now - 2.hours) }
                 download("d", old, AcquisitionState.FAILED) { it.copy(createdAt = now + 700.days) }
                 download("e", new)
-                download("f", better) { it.copy(presentFiles = listOf(MediaLinkId("file"))) }
+                download("f", better) { it.copy(presentFiles = listOf(PresentFileVersion(MediaLinkId("file")))) }
                 dao.countOldStartPoints(since = now - 1.hours, until = now, oldBefore = now - 30.days) shouldBe 8
             }
         }
@@ -410,7 +411,7 @@ class AutomationStateDaoTest :
                 // One new episode is enough, unless it replaces a file.
                 items.save(listOf(rows[0].copy(availableAt = now)))
                 count() shouldBe 6
-                downloadEpisodes("better", rows.take(1)) { it.copy(presentFiles = listOf(MediaLinkId("file"))) }
+                downloadEpisodes("better", rows.take(1)) { it.copy(presentFiles = listOf(PresentFileVersion(MediaLinkId("file")))) }
                 count() shouldBe 7
             }
         }

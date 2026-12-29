@@ -30,6 +30,7 @@ import anystream.models.DownloadClientType
 import anystream.models.DownloadProtocol
 import anystream.models.LibraryId
 import anystream.models.MediaKind
+import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.Movie
 import anystream.models.OtherReleaseState
@@ -49,6 +50,8 @@ import anystream.models.api.DownloadLibrariesResponse
 import anystream.models.api.DownloadLibrary
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MovieResponse
+import anystream.models.api.PresentFileInfo
+import anystream.models.api.PresentFilesResponse
 import anystream.models.api.TitleAcquisition
 import anystream.models.api.TvShowResponse
 import anystream.models.api.WantedStatus
@@ -164,13 +167,58 @@ class MediaDownloadTest {
         runTest {
             openShow()
             assertTrue(root.all("dialog select").isEmpty())
-            assertContains(text(), "Keep the current files")
             addLink()
-            waitUntil { server.changes.isNotEmpty() }
-            val body = json.decodeFromString<AddAcquisitionBody>(server.changes.single())
+            waitUntil { "POST $QUEUE" in server.requests }
+            val body = json.decodeFromString<AddAcquisitionBody>(server.changes.last { "\"target\"" in it && "\"replacedFiles\"" in it })
             assertNull(body.target.libraryId)
             // As it's set for the client.
             assertNull(body.seeds)
+        }
+
+    @Test
+    fun presentFilesAreNamedAndOnlyReplacedWhenThePersonWantsIt() =
+        runTest {
+            val files = listOf(
+                PresentFileInfo(MediaLinkId("a"), "my recording.mkv", isOwn = true, sizeBytes = 5, modifiedAt = 7),
+                PresentFileInfo(MediaLinkId("b"), "Episode 2.mkv", sizeBytes = 6, modifiedAt = 8),
+            )
+            server.results["$QUEUE/present-files"] = json.encodeToString(PresentFilesResponse(files))
+            openShow()
+            waitUntil { "my recording.mkv" in text() }
+            assertContains(text(), "Episode 2.mkv")
+            val choice = root.all("dialog select").single() as HTMLSelectElement
+            // One of them isn't from the server.
+            assertEquals(0, choice.selectedIndex)
+            addLink()
+            waitUntil { "POST $QUEUE" in server.requests }
+            json.decodeFromString<AddAcquisitionBody>(server.changes.last { "\"link\"" in it }).run {
+                assertTrue(target.keepsOthers)
+                assertTrue(replacedFiles.isEmpty())
+            }
+
+            composition?.dispose()
+            openShow()
+            waitUntil { "my recording.mkv" in text() }
+            val second = root.all("dialog select").single() as HTMLSelectElement
+            second.selectedIndex = 1
+            second.dispatchEvent(Event("change", EventInit(bubbles = true)))
+            settle(50)
+            addLink()
+            waitUntil { server.requests.count { it == "POST $QUEUE" } == 2 }
+            json.decodeFromString<AddAcquisitionBody>(server.changes.last { "\"link\"" in it }).run {
+                assertFalse(target.keepsOthers)
+                assertEquals(files, replacedFiles)
+            }
+        }
+
+    @Test
+    fun filesOfTheServerAreReplacedByDefault() =
+        runTest {
+            val file = PresentFileInfo(MediaLinkId("b"), "Episode 2.mkv", sizeBytes = 6, modifiedAt = 8)
+            server.results["$QUEUE/present-files"] = json.encodeToString(PresentFilesResponse(listOf(file)))
+            openShow()
+            waitUntil { "Episode 2.mkv" in text() }
+            assertEquals(1, (root.all("dialog select").single() as HTMLSelectElement).selectedIndex)
         }
 
     @Test
@@ -197,8 +245,17 @@ class MediaDownloadTest {
             settle(50)
             assertContains(text(), "private trackers still seed")
             root.all("dialog button").single { it.textContent == "Add" }.click()
-            waitUntil { server.changes.isNotEmpty() }
-            assertEquals(false, json.decodeFromString<AddAcquisitionBody>(server.changes.single()).seeds)
+            waitUntil { "POST $QUEUE" in server.requests }
+            assertEquals(
+                false,
+                json
+                    .decodeFromString<AddAcquisitionBody>(
+                        server.changes.last {
+                            "\"target\"" in it &&
+                                "\"replacedFiles\"" in it
+                        },
+                    ).seeds,
+            )
         }
 
     @Test
@@ -314,8 +371,17 @@ class MediaDownloadTest {
             )
             waitUntil { !root.all("dialog button").single { it.textContent == "Add" }.hasAttribute("disabled") }
             root.all("dialog button").single { it.textContent == "Add" }.click()
-            waitUntil { server.changes.isNotEmpty() }
-            assertEquals(movie.id, json.decodeFromString<AddAcquisitionBody>(server.changes.single()).target.metadataId)
+            waitUntil { "POST $QUEUE" in server.requests }
+            assertEquals(
+                movie.id,
+                json
+                    .decodeFromString<AddAcquisitionBody>(
+                        server.changes.last {
+                            "\"target\"" in it &&
+                                "\"replacedFiles\"" in it
+                        },
+                    ).target.metadataId,
+            )
         }
 
     @Test

@@ -19,6 +19,7 @@ package anystream.acquisition.importing
 
 import anystream.acquisition.AcquisitionException
 import anystream.acquisition.tracking.Requester
+import anystream.db.MediaLinkVersion
 import anystream.db.bindFileSystem
 import anystream.db.bindTestDatabase
 import anystream.library.files.RecycleRequest
@@ -41,6 +42,9 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import kotlin.io.path.deleteExisting
 import kotlin.io.path.exists
+import kotlin.io.path.fileSize
+import kotlin.io.path.getLastModifiedTime
+import kotlin.io.path.moveTo
 import kotlin.io.path.readBytes
 import kotlin.io.path.writeBytes
 import kotlin.time.Duration.Companion.days
@@ -56,7 +60,11 @@ class AcquisitionHistoryTest :
         suspend fun createReplaced(oldPath: String = MOVIE_PATH): Pair<ImportFixture, AcquisitionId> {
             val fixture = ImportFixture(db, fs).prepare()
             val version = fixture.addVersion("movie")
-            fixture.addPresent(oldPath, ids("movie"), release = fixture.releaseOf(version.id, "Quiet.River.2024.720p.WEB-DL.x264-GROUP"))
+            fixture.addReplaceable(
+                oldPath,
+                ids("movie"),
+                release = fixture.releaseOf(version.id, "Quiet.River.2024.720p.WEB-DL.x264-GROUP"),
+            )
             val id = fixture.addMovieDownload { it.copy(versionId = version.id) }
             fixture.run(id)
             return fixture to id
@@ -137,7 +145,7 @@ class AcquisitionHistoryTest :
                 val version = addVersion("show")
                 val path = "/tv/Dark Harbor/Season 01/Dark Harbor - S01E01-E02.mkv"
                 val name = "Dark.Harbor.S01E01E02.720p.WEB-DL.x264-GROUP"
-                addPresent(path, ids("e1", "e2"), release = releaseOf(version.id, name))
+                addReplaceable(path, ids("e1", "e2"), release = releaseOf(version.id, name))
                 run(addEpisodeDownload("S01E01E02", items = ids("e1", "e2")) { it.copy(versionId = version.id) })
                 history.restore(recycledFiles().single().id, everybody)
                 ids("e1", "e2").forEach { wantedItems.find(version.id, it)?.keepsFile shouldBe true }
@@ -147,7 +155,7 @@ class AcquisitionHistoryTest :
 
         test("subtitles that came with the new file go with it") {
             with(ImportFixture(db, fs).prepare()) {
-                addPresent(MOVIE_PATH, ids("movie"))
+                addReplaceable(MOVIE_PATH, ids("movie"))
                 val name = "Quiet.River.2024.1080p.WEB-DL.x264-GROUP"
                 val files = mapOf("$name.mkv" to createVideo(mark = "new"), "$name.de.srt" to "Hallo".encodeToByteArray())
                 run(addDownload(name, "movie", ids("movie"), files))
@@ -157,7 +165,8 @@ class AcquisitionHistoryTest :
                 filesIn("/movies") shouldContainExactly listOf(MOVIE_PATH)
                 links.all() shouldHaveSize 1
                 // They belong to the other one.
-                history.restore(recycledFiles().single { it.parentId == null }.id, everybody)
+                val new = recycledFiles().single { it.parentId == null }.id
+                history.restore(new, everybody, history.findInTheWay(new, ContentAccess.All).files)
                 markOf(MOVIE_PATH) shouldBe "new"
                 filesIn("/movies") shouldContainExactlyInAnyOrder listOf(MOVIE_PATH, subtitle)
             }
@@ -180,6 +189,64 @@ class AcquisitionHistoryTest :
                 filesIn("/movies") shouldContainExactly listOf("/movies/Quiet River (2024)/movie.avi")
                 markOf(recycledFiles().single().path) shouldBe "new"
                 links.all() shouldHaveSize 1
+            }
+        }
+
+        /** Somebody has put another file at this path, which a scan has seen. */
+        suspend fun ImportFixture.exchange(path: String) {
+            at(path).writeBytes(createVideo(megabytes = 2.0, mark = "mine"))
+            val link = links.findByFilePath(at(path).toString()).shouldNotBeNull()
+            links.replaceFile(MediaLinkVersion(link.id, at(path).fileSize(), at(path).getLastModifiedTime().toMillis()))
+        }
+
+        test("a file that somebody has put there since is only replaced once a person was shown it") {
+            val (fixture) = createReplaced()
+            with(fixture) {
+                val old = recycledFiles().single().id
+                history.findInTheWay(old, ContentAccess.All).files.shouldBeEmpty()
+                exchange(MOVIE_PATH)
+                refuse(old) shouldBe AcquisitionProblem.FILES_CHANGED
+                val shown = history.findInTheWay(old, ContentAccess.All).files
+                shown.single().run { name to sizeBytes } shouldBe ("Quiet River (2024).mkv" to 2_000_000L)
+
+                at(MOVIE_PATH).writeBytes(createVideo(megabytes = 2.5, mark = "another"))
+                shouldThrow<AcquisitionException> { history.restore(old, everybody, shown) }
+                markOf(MOVIE_PATH) shouldBe "another"
+                exchange(MOVIE_PATH)
+                shouldThrow<AcquisitionException> { history.restore(old, everybody, shown) }.problem shouldBe
+                    AcquisitionProblem.FILES_CHANGED
+                markOf(MOVIE_PATH) shouldBe "mine"
+
+                history.restore(old, everybody, history.findInTheWay(old, ContentAccess.All).files)
+                markOf(MOVIE_PATH) shouldBe "old"
+                markOf(recycledFiles().single().path) shouldBe "mine"
+            }
+        }
+
+        test("a file at another path that somebody has exchanged is shown first as well") {
+            val (fixture) = createReplaced(oldPath = "/movies/Quiet River (2024)/movie.avi")
+            with(fixture) {
+                exchange(MOVIE_PATH)
+                val old = recycledFiles().single().id
+                refuse(old) shouldBe AcquisitionProblem.FILES_CHANGED
+                filesIn("/movies") shouldContainExactly listOf(MOVIE_PATH)
+                history.restore(old, everybody, history.findInTheWay(old, ContentAccess.All).files)
+                filesIn("/movies") shouldContainExactly listOf("/movies/Quiet River (2024)/movie.avi")
+                markOf(recycledFiles().single().path) shouldBe "mine"
+            }
+        }
+
+        test("an exchanged file stays when the old one was moved back by hand") {
+            val (fixture) = createReplaced(oldPath = "/movies/Quiet River (2024)/movie.avi")
+            with(fixture) {
+                exchange(MOVIE_PATH)
+                val old = recycledFiles().single()
+                fs.getPath(old.path).moveTo(fs.getPath(old.originalPath))
+                restart()
+                library.finishInterrupted()
+                history.finishInterruptedRestores()
+                marksIn("/movies") shouldContainExactlyInAnyOrder listOf("mine", "old")
+                recycledFiles().shouldBeEmpty()
             }
         }
 
@@ -228,7 +295,7 @@ class AcquisitionHistoryTest :
                 val fixture = ImportFixture(db, fs)
                 if (point == 0) {
                     fixture.prepare()
-                    fixture.addPresent(MOVIE_PATH, ids("movie"))
+                    fixture.addReplaceable(MOVIE_PATH, ids("movie"))
                     fixture.run(fixture.addMovieDownload())
                 }
                 with(fixture) {
@@ -270,7 +337,7 @@ class AcquisitionHistoryTest :
         test("a file isn't deleted while an import is between it and the new one") {
             val fixture = ImportFixture(db, fs).prepare()
             with(fixture) {
-                addPresent(MOVIE_PATH, ids("movie"))
+                addReplaceable(MOVIE_PATH, ids("movie"))
                 val id = addMovieDownload()
                 operations.beforeRename = { throw Crash() }
                 runCatching { run(id) }
@@ -345,9 +412,9 @@ class AcquisitionHistoryTest :
 
         test("a nearly full disk only loses as much as it needs, even when it says so later") {
             with(ImportFixture(db, fs).prepare()) {
-                addPresent(MOVIE_PATH, ids("movie"))
+                addReplaceable(MOVIE_PATH, ids("movie"))
                 val old = (1..3).map { number ->
-                    val link = addPresent("/movies/Old $number.mkv", ids("movie"), createVideo(megabytes = 1.0))
+                    val link = addReplaceable("/movies/Old $number.mkv", ids("movie"), createVideo(megabytes = 1.0))
                     clock.advance(1.hours)
                     library.recycle(RecycleRequest(link, ids("movie"), "Quiet River", keepsRecord = false))
                     link.filePath

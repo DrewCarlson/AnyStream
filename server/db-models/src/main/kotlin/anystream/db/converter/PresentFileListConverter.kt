@@ -17,20 +17,28 @@
  */
 package anystream.db.converter
 
+import anystream.json
 import anystream.models.MediaLinkId
-import kotlinx.serialization.json.Json
+import anystream.models.PresentFileVersion
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonArray
 import org.jooq.Converter
 
-/** A JSON list of plain ids. */
+/** A JSON list. Older servers have only stored the ids. */
 @Suppress("UNUSED")
-class MediaLinkIdListConverter : Converter<String, List<MediaLinkId>> {
-    override fun from(databaseObject: String?): List<MediaLinkId>? =
-        databaseObject?.let { Json.decodeFromString<List<String>>(it).map(::MediaLinkId) }
+class PresentFileListConverter : Converter<String, List<PresentFileVersion>> {
+    override fun from(databaseObject: String?): List<PresentFileVersion>? =
+        databaseObject?.let { text ->
+            json.parseToJsonElement(text).jsonArray.map { file ->
+                if (file is JsonPrimitive) PresentFileVersion(MediaLinkId(file.content)) else json.decodeFromJsonElement(file)
+            }
+        }
 
-    override fun to(userObject: List<MediaLinkId>?): String? = userObject?.let { ids -> Json.encodeToString(ids.map { it.value }) }
+    override fun to(userObject: List<PresentFileVersion>?): String? = userObject?.let { json.encodeToString(it) }
 
     override fun fromType(): Class<String> = String::class.java
 
     @Suppress("UNCHECKED_CAST")
-    override fun toType(): Class<List<MediaLinkId>> = List::class.java as Class<List<MediaLinkId>>
+    override fun toType(): Class<List<PresentFileVersion>> = List::class.java as Class<List<PresentFileVersion>>
 }

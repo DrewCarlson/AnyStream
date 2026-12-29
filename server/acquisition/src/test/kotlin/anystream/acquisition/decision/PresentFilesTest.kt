@@ -89,6 +89,9 @@ class PresentFilesTest :
             file().toPresentFile(versionId, profile, "eng").points shouldBe 0
             file().toPresentFile(WantedVersionId("other"), profile, "eng").isBound shouldBe false
             file().toPresentFile(null, profile, "eng").isBound shouldBe false
+            for (origin in ReleaseOrigin.entries - ReleaseOrigin.IMPORTED) {
+                file { it.copy(origin = origin) }.toPresentFile(versionId, profile, "eng").isBound shouldBe false
+            }
         }
 
         test("the size of the file counts") {

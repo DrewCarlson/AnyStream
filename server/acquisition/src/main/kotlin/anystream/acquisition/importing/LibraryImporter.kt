@@ -69,11 +69,10 @@ class LibraryImporter(
 ) : Importer {
     /** One import in the background. */
     private class Work(
-        @Volatile
-        var replacesFile: Boolean,
-    ) {
         /** What a person was asked about before, and wants to be replaced. */
-        var replacedFiles = emptySet<Int>()
+        @Volatile
+        var replacedFiles: List<FileInPlace>,
+    ) {
         val stopping = CompletableDeferred<Unit>()
 
         /** Asked for again while it was about to end. */
@@ -121,23 +120,23 @@ class LibraryImporter(
     override fun resume(id: AcquisitionId) {
         synchronized(lock) {
             cancelled.values.removeAll { it.elapsedNow() >= CANCEL_TIME }
-            if (id !in cancelled && works[id]?.job?.isActive != true) request(id, replacesFile = false)
+            if (id !in cancelled && works[id]?.job?.isActive != true) request(id)
         }
     }
 
     override fun request(
         id: AcquisitionId,
-        replacesFile: Boolean,
+        replacedFiles: List<FileInPlace>,
     ) {
         synchronized(lock) {
             cancelled -= id
             val present = works[id]
             if (present != null && !present.stopping.isCompleted && present.job.isActive) {
-                if (replacesFile) present.replacesFile = true
+                if (replacedFiles.isNotEmpty()) present.replacedFiles = replacedFiles
                 present.isRepeated = true
                 return
             }
-            val work = Work(replacesFile)
+            val work = Work(replacedFiles)
             works[id] = work
             work.job = scope.launch {
                 // A canceled import still completes its last file.
@@ -170,10 +169,6 @@ class LibraryImporter(
         while (!work.stopping.isCompleted) {
             work.isRepeated = false
             val progress = try {
-                if (work.replacesFile) {
-                    work.replacedFiles = downloads.findConflicts(id)
-                    work.replacesFile = false
-                }
                 downloads
                     .run(id, work.replacedFiles, waitsForFiles = searches < MAX_SEARCHES) { work.stopping.isCompleted }
                     .also { errors = 0 }

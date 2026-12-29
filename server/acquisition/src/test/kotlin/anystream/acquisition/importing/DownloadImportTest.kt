@@ -165,7 +165,7 @@ class DownloadImportTest :
 
         test("a better file takes the path of the old one, which goes to the recycle bin") {
             with(create()) {
-                val old = addPresent(MOVIE_PATH, ids("movie"))
+                val old = addReplaceable(MOVIE_PATH, ids("movie"))
                 val id = addMovieDownload()
                 run(id) shouldBe ImportProgress.FINISHED
 
@@ -183,7 +183,7 @@ class DownloadImportTest :
 
         test("a file with another name is only removed when the new one can be played") {
             with(create()) {
-                val old = addPresent("/movies/River, Quiet/movie.avi", ids("movie"))
+                val old = addReplaceable("/movies/River, Quiet/movie.avi", ids("movie"))
                 library.analyzedState = LifecycleState.MATCHED
                 val id = addMovieDownload()
                 downloads.run(id) shouldBe ImportProgress.ANALYZING
@@ -511,7 +511,7 @@ class DownloadImportTest :
 
             test("a disk that gets full in the middle leaves nothing behind") {
                 with(create()) {
-                    val old = addPresent(MOVIE_PATH, ids("movie"))
+                    val old = addReplaceable(MOVIE_PATH, ids("movie"))
                     operations.canLink = false
                     operations.isFullWhileCopying = true
                     val id = addMovieDownload()
@@ -540,7 +540,7 @@ class DownloadImportTest :
 
             test("a disk without write access needs a person") {
                 with(create()) {
-                    addPresent(MOVIE_PATH, ids("movie"))
+                    addReplaceable(MOVIE_PATH, ids("movie"))
                     operations.isReadOnly = true
                     val id = addMovieDownload()
                     run(id) shouldBe ImportProgress.FINISHED
@@ -638,7 +638,7 @@ class DownloadImportTest :
 
         test("a file that is being played is replaced later, but not never") {
             with(create()) {
-                val old = addPresent(MOVIE_PATH, ids("movie"))
+                val old = addReplaceable(MOVIE_PATH, ids("movie"))
                 playing += old.id
                 val id = addMovieDownload()
                 run(id) shouldBe ImportProgress.WAITING
@@ -677,8 +677,8 @@ class DownloadImportTest :
 
             test("a file with two episodes replaces both") {
                 with(create()) {
-                    addPresent(EPISODE_PATH, ids("e1"))
-                    addPresent("/tv/Dark Harbor/Season 01/Dark Harbor - S01E02 - Title 2.mkv", ids("e2"))
+                    addReplaceable(EPISODE_PATH, ids("e1"))
+                    addReplaceable("/tv/Dark Harbor/Season 01/Dark Harbor - S01E02 - Title 2.mkv", ids("e2"))
                     val id = addEpisodeDownload("S01E01E02", items = ids("e1", "e2"))
                     run(id) shouldBe ImportProgress.FINISHED
                     val path = filesIn("/tv").single()
@@ -693,7 +693,7 @@ class DownloadImportTest :
 
             test("two files replace the one that had both episodes") {
                 with(create()) {
-                    addPresent("/tv/Dark Harbor/Season 01/Dark Harbor - S01E01-E02 - Both.mkv", ids("e1", "e2"))
+                    addReplaceable("/tv/Dark Harbor/Season 01/Dark Harbor - S01E01-E02 - Both.mkv", ids("e1", "e2"))
                     val id = addEpisodeDownload("S01E01", "S01E02", items = ids("e1", "e2"))
                     run(id) shouldBe ImportProgress.FINISHED
                     marksIn("/tv/Dark Harbor") shouldContainExactlyInAnyOrder listOf("new S01E01", "new S01E02")
@@ -1080,7 +1080,7 @@ class DownloadImportTest :
             test("the old file is still replaced when it's back") {
                 with(create()) {
                     val old = "/movies/Quiet River (2024)/Old.Name.mkv"
-                    addPresent(old, ids("movie"))
+                    addReplaceable(old, ids("movie"))
                     library.analyzedState = LifecycleState.MATCHED
                     val id = addMovieDownload()
                     downloads.run(id) shouldBe ImportProgress.ANALYZING
@@ -1211,7 +1211,7 @@ class DownloadImportTest :
                     shouldNeedAttention(id, AcquisitionReason.FILE_EXISTS)
                     markOf(MOVIE_PATH) shouldBe "old"
 
-                    val known = addMovieDownload(id = "known") { chosen(it).copy(presentFiles = listOf(old.id)) }
+                    val known = addMovieDownload(id = "known") { chosen(it).copy(presentFiles = listOf(old.asPresent())) }
                     run(known) shouldBe ImportProgress.FINISHED
                     markOf(MOVIE_PATH) shouldBe "new"
                 }

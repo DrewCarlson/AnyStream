@@ -34,7 +34,7 @@ import anystream.acquisition.tracking.ChosenRelease
 import anystream.models.AcquisitionId
 import anystream.models.AcquisitionStart
 import anystream.models.ChosenBy
-import anystream.models.MediaLinkId
+import anystream.models.PresentFileVersion
 import anystream.models.ProviderProblem
 import anystream.models.RefusalReason
 import anystream.models.ReleaseSearchId
@@ -143,7 +143,7 @@ internal fun SearchedRelease.choose(
     seeds: Boolean?,
     searchId: ReleaseSearchId? = null,
     previousId: AcquisitionId? = null,
-    presentFiles: List<MediaLinkId>? = null,
+    presentFiles: List<PresentFileVersion>? = null,
     episodeOrder: String? = null,
     ignoresBlocking: Boolean = false,
 ): ChosenRelease =
@@ -210,5 +210,5 @@ internal fun SearchedRelease.toModel(): FoundRelease {
 internal fun Collection<SearchedRelease>.findQuestionedFiles(): List<PresentFileInfo> =
     flatMap { release -> release.questionedFiles.map { it.file } }
         .distinctBy { it.id }
-        .map { PresentFileInfo(it.id, it.name, isOwn = !it.isBound) }
+        .map { PresentFileInfo(it.id, it.name, isOwn = !it.isBound, it.sizeBytes, it.modifiedAt) }
         .sortedBy { it.name }

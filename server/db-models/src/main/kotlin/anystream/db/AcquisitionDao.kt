@@ -584,6 +584,20 @@ class AcquisitionDao(
         }
     }
 
+    /** Once a file is planned again. What an earlier plan wanted to replace can have changed since. */
+    suspend fun forgetReplaced(
+        id: AcquisitionId,
+        fileIndex: Int,
+    ) {
+        db
+            .deleteFrom(ACQUISITION_REPLACED_FILE)
+            .where(
+                ACQUISITION_REPLACED_FILE.ACQUISITION_ID.eq(id),
+                ACQUISITION_REPLACED_FILE.FILE_INDEX.eq(fileIndex),
+                ACQUISITION_REPLACED_FILE.IS_DONE.eq(false),
+            ).awaitFirstOrNull()
+    }
+
     suspend fun findReplaced(id: AcquisitionId): List<AcquisitionReplacedFileRow> =
         db.selectFrom(ACQUISITION_REPLACED_FILE).where(ACQUISITION_REPLACED_FILE.ACQUISITION_ID.eq(id)).awaitInto()
 

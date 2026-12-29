@@ -64,7 +64,7 @@ class LibraryImportsTest :
 
             override fun request(
                 id: AcquisitionId,
-                replacesFile: Boolean,
+                replacedFiles: List<FileInPlace>,
             ) {
                 requests += id
             }

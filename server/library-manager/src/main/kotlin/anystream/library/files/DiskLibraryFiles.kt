@@ -55,6 +55,7 @@ import anystream.models.MediaLinkType
 import anystream.models.MetadataId
 import anystream.models.RecycledFileId
 import anystream.models.RecycledFileRow
+import anystream.models.ReleaseOrigin
 import anystream.models.Stage
 import anystream.util.ObjectId
 import anystream.util.RECYCLE_BIN
@@ -409,7 +410,11 @@ class DiskLibraryFiles(
         return row.copy(movedAt = now, deleteAt = now + KEPT_FOR)
     }
 
-    /** @param file the entry of their video, with which they are restored. */
+    /**
+     * Only those that the server has imported. Somebody can have changed them since, whether or not a scan has seen that.
+     *
+     * @param file the entry of their video, with which they are restored.
+     */
     private suspend fun moveSubtitles(
         subtitles: List<MediaLink>,
         request: RecycleRequest,
@@ -418,8 +423,11 @@ class DiskLibraryFiles(
     ) {
         for (subtitle in subtitles) {
             val path = fs.getPath(subtitle.filePath ?: continue)
+            val release = releaseDao.find(subtitle.id)?.takeIf { it.origin == ReleaseOrigin.IMPORTED } ?: continue
             if (path.exists(NOFOLLOW_LINKS)) {
-                moveToBin(path, root) { id, target -> createRow(id, target, request, subtitle, null, file.id) } ?: continue
+                if (!with(scanner) { path.isVersionOf(subtitle) }) continue
+                val stored = releaseJson.encodeToString(MediaLinkReleaseRow.serializer(), release)
+                moveToBin(path, root) { id, target -> createRow(id, target, request, subtitle, stored, file.id) } ?: continue
             }
             scanner.remove(subtitle)
         }
@@ -564,7 +572,7 @@ class DiskLibraryFiles(
             val isBack = !source.exists(NOFOLLOW_LINKS) && isAtOldPath(row)
             // The entry stays until it expires when there is another file.
             if (!isBack && !(source.exists(NOFOLLOW_LINKS) && path.notExists(NOFOLLOW_LINKS) && moveBack(source, path))) return
-            if (titleIds.isNotEmpty()) register(KnownFile(path, libraryId, titleIds), row.mediaLinkId)
+            if (titleIds.isNotEmpty()) register(KnownFile(path, libraryId, titleIds, row.release?.let(::readRelease)), row.mediaLinkId)
             recycledFileDao.delete(row.id)
         } catch (e: IOException) {
             logger.warn("Failed to restore the subtitles {}", row.id, e)

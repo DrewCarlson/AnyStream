@@ -279,9 +279,57 @@ class AddAcquisitionBody(
     val password: String? = null,
     /** Whether this torrent is seeded, see [DownloadClientSettings.seeds]. Null for what is set for the client. */
     val seeds: Boolean? = null,
+    /** See [ImportDownloadBody.replacedFiles]. */
+    val replacedFiles: List<PresentFileInfo> = emptyList(),
 ) {
     override fun toString(): String = "AddAcquisitionBody(target=$target, fileName=$fileName)"
 }
+
+/** Puts a download that is in a client already into a library. Older clients only send the [target]. */
+@Poko
+@Serializable
+class ImportDownloadBody(
+    val target: AcquisitionTarget,
+    /** Those of [PresentFilesResponse] that the person has agreed to replace. All others stay. */
+    val replacedFiles: List<PresentFileInfo> = emptyList(),
+)
+
+/** Asks which files a download could replace. */
+@Poko
+@Serializable
+class PresentFilesBody(
+    val target: AcquisitionTarget,
+    /** The name of the release or its file, which can say that it only has some of the episodes. */
+    val releaseTitle: String? = null,
+)
+
+@Poko
+@Serializable
+class PresentFilesResponse(
+    val files: List<PresentFileInfo> = emptyList(),
+)
+
+/** A file of the library that has the place of a downloaded one. */
+@Poko
+@Serializable
+class FileInTheWay(
+    /** See [AcquisitionFile.index]. */
+    val index: Int,
+    /** Of the present file, without its folder. */
+    val name: String,
+    val sizeBytes: Long,
+    /** In milliseconds since 1970. */
+    val modifiedAt: Long,
+    /** Those that it has and the download doesn't bring, so they would be gone. */
+    val lostEpisodes: List<AcquisitionEpisode> = emptyList(),
+)
+
+/** Both the question and the answer: only files that are still the same are replaced. */
+@Poko
+@Serializable
+class FilesInTheWay(
+    val files: List<FileInTheWay> = emptyList(),
+)
 
 /** Which episodes the files are, or that a movie is one of them. Files that aren't listed keep what they have. */
 @Poko
@@ -459,6 +507,9 @@ enum class AcquisitionProblem {
 
     /** The site didn't give the release, see [AcquisitionError.providerProblem]. */
     RELEASE_NOT_LOADED,
+
+    /** They aren't those that the person has agreed to replace. */
+    FILES_CHANGED,
 }
 
 internal object AcquisitionProblemSerializer : TolerantEnumSerializer<AcquisitionProblem>(AcquisitionProblem.entries)

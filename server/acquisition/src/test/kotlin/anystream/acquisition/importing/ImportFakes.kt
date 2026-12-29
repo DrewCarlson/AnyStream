@@ -48,6 +48,7 @@ import anystream.models.MediaLinkType
 import anystream.models.MetadataId
 import anystream.models.RecycledFileId
 import anystream.models.RecycledFileRow
+import anystream.models.ReleaseOrigin
 import anystream.models.StreamEncoding
 import anystream.models.StreamEncodingId
 import anystream.models.StreamEncodingType
@@ -322,7 +323,7 @@ internal class FakeLibraryFiles(
             if (!request.keepsRecord) mediaLinkDao.deleteById(link.id)
             return earlier?.let(RecycleResult::Moved) ?: RecycleResult.NotFound
         }
-        if (path.fileSize() != link.sizeBytes) return RecycleResult.Refused(RecycleRefusal.CHANGED)
+        if (!path.isVersionOf(link)) return RecycleResult.Refused(RecycleRefusal.CHANGED)
         val library = checkNotNull(libraryDao.fetchLibraryForDirectory(link.directoryId))
         val root = libraryDao.fetchLibraryRootDirectories(library.id).first { path.startsWith(it.filePath) }.filePath
         val bin = fs.getPath(root, RECYCLE_BIN).createDirectories()
@@ -357,6 +358,7 @@ internal class FakeLibraryFiles(
         bin: Path,
     ) {
         val path = fs.getPath(checkNotNull(subtitle.filePath))
+        if (releaseDao.find(subtitle.id)?.origin != ReleaseOrigin.IMPORTED || !path.isVersionOf(subtitle)) return
         val id = RecycledFileId(ObjectId.next())
         val row = parent.copy(
             id = id,
@@ -364,7 +366,7 @@ internal class FakeLibraryFiles(
             originalPath = path.toString(),
             mediaLinkId = subtitle.id,
             sizeBytes = path.fileSize(),
-            release = null,
+            release = releaseDao.find(subtitle.id)?.let { Json.encodeToString(MediaLinkReleaseRow.serializer(), it) },
             parentId = parent.id,
         )
         recycledFileDao.insert(row)
@@ -395,7 +397,8 @@ internal class FakeLibraryFiles(
         for (subtitle in recycledFileDao.findSubtitles(row.id)) {
             val path = fs.getPath(subtitle.originalPath)
             fs.getPath(subtitle.path).moveTo(path)
-            register(KnownFile(path, row.libraryId, row.metadataIds))
+            val release = subtitle.release?.let { Json.decodeFromString(MediaLinkReleaseRow.serializer(), it) }
+            register(KnownFile(path, row.libraryId, row.metadataIds, release))
             recycledFileDao.delete(subtitle.id)
         }
         recycledFileDao.delete(row.id)
@@ -485,5 +488,7 @@ internal class FakeContents(
         return folder.resolve(path).takeIf { it.isPlainFileBelow(folder) }
     }
 }
+
+private fun Path.isVersionOf(link: MediaLink): Boolean = fileSize() == link.sizeBytes && getLastModifiedTime().toMillis() == link.modifiedAt
 
 internal fun ids(vararg names: String): List<MetadataId> = names.map(::MetadataId)

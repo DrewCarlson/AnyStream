@@ -1831,7 +1831,7 @@
       },
       "POST /api/client-downloads/{clientId}/{id}/import": {
         "summary": "Import a download that is already in a client for a movie, show, season, or episodes",
-        "body": "AcquisitionTarget",
+        "body": "ImportDownloadBody",
         "response": "AcquisitionInfo"
       },
       "GET /api/acquisitions": {
@@ -1845,6 +1845,11 @@
         "summary": "Download a magnet link, a torrent file, or an NZB file for a movie, show, season, or episodes",
         "body": "AddAcquisitionBody",
         "response": "AcquisitionInfo"
+      },
+      "POST /api/acquisitions/present-files": {
+        "summary": "The files of the library that a download could replace. They only are when they're sent with the download",
+        "body": "PresentFilesBody",
+        "response": "PresentFilesResponse"
       },
       "GET /api/acquisitions/libraries": {
         "summary": "The libraries that downloads can be imported into",
@@ -1863,7 +1868,12 @@
         "response": "RecycledFilesResponse"
       },
       "POST /api/acquisitions/recycled/{id}/restore": {
-        "summary": "Restore a replaced file. The file that took its place moves to the recycle bin"
+        "summary": "Restore a replaced file. The file that took its place moves to the recycle bin if the server added it. Any other one has to be in the body and unchanged",
+        "body": "FilesInTheWay"
+      },
+      "GET /api/acquisitions/recycled/{id}/files-in-the-way": {
+        "summary": "The file that has the place of a replaced one, if the server didn't add it",
+        "response": "FilesInTheWay"
       },
       "GET /api/acquisitions/{id}": {
         "summary": "A download with its files and history",
@@ -1883,10 +1893,15 @@
         "summary": "Resume a download"
       },
       "POST /api/acquisitions/{id}/retry": {
-        "summary": "Try the last step of a download that needs attention again",
-        "query": {
-          "replace": "boolean: Move a file that is in the way to the recycle bin, false by default"
-        }
+        "summary": "Try the last step of a download that needs attention again. Files that are in the way stay"
+      },
+      "GET /api/acquisitions/{id}/files-in-the-way": {
+        "summary": "The files of the library that have the places of downloaded ones",
+        "response": "FilesInTheWay"
+      },
+      "POST /api/acquisitions/{id}/replace": {
+        "summary": "Move the files that are in the way to the recycle bin and import the download, if they haven't changed since",
+        "body": "FilesInTheWay"
       },
       "GET /api/acquisitions/{id}/files": {
         "summary": "The files of a download, and the episodes they can be assigned to",

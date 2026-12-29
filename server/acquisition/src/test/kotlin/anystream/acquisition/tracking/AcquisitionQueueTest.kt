@@ -26,6 +26,7 @@ import anystream.acquisition.download.FakeTorrent
 import anystream.acquisition.download.FakeTorrentFile
 import anystream.acquisition.provider.DownloadSource
 import anystream.db.BlockedReleaseDao
+import anystream.db.MediaLinkReleaseDao
 import anystream.db.ReleaseBlocking
 import anystream.db.WantedItemDao
 import anystream.db.WantedTitleDao
@@ -43,13 +44,17 @@ import anystream.models.DownloadClientId
 import anystream.models.DownloadClientType
 import anystream.models.LibraryId
 import anystream.models.MediaKind
+import anystream.models.MediaLinkId
+import anystream.models.MediaLinkReleaseRow
 import anystream.models.MetadataId
 import anystream.models.ProviderProblem
+import anystream.models.ReleaseOrigin
 import anystream.models.ReleaseProviderId
 import anystream.models.ReleaseSearchId
 import anystream.models.SuggestReason
 import anystream.models.WantedFileState
 import anystream.models.WantedItemRow
+import anystream.models.WantedVersionId
 import anystream.models.api.AcquisitionAction
 import anystream.models.api.AcquisitionProblem
 import anystream.models.api.AcquisitionTarget
@@ -356,7 +361,7 @@ class AcquisitionQueueTest :
                 listOf(id, unlinked).forEach {
                     queue.find(it, limited.access).shouldBeNull()
                     problemOf { queue.pause(it, limited.access) } shouldBe AcquisitionProblem.DOWNLOAD_NOT_FOUND
-                    problemOf { queue.retry(it, replacesFile = false, limited) } shouldBe AcquisitionProblem.DOWNLOAD_NOT_FOUND
+                    problemOf { queue.retry(it, limited) } shouldBe AcquisitionProblem.DOWNLOAD_NOT_FOUND
                     problemOf { queue.remove(it, withFiles = true, isBlocked = false, limited) } shouldBe
                         AcquisitionProblem.DOWNLOAD_NOT_FOUND
                 }
@@ -403,6 +408,96 @@ class AcquisitionQueueTest :
             }
         }
 
+        context("files that are in the library already") {
+            suspend fun TrackerFixture.addFile(
+                vararg ids: String,
+                version: WantedVersionId? = null,
+            ): MediaLinkId {
+                val titles = ids.map(::MetadataId)
+                val file = if (ids.first() == "movie") library.addFile(titles.first()) else library.addFile(titles, MetadataId("show"))
+                db.execute("UPDATE media_link SET size_bytes = 1000, modified_at = 5000 WHERE id = ?", file.value)
+                if (version != null) {
+                    MediaLinkReleaseDao(db).save(MediaLinkReleaseRow(file, version, origin = ReleaseOrigin.IMPORTED))
+                }
+                return file
+            }
+
+            suspend fun TrackerFixture.agreed(id: AcquisitionId) =
+                row(id)
+                    .presentFiles
+                    .shouldNotBeNull()
+                    .filter { it.isAgreed }
+                    .map { it.id }
+
+            test("are named, and only those that the person was shown may be replaced") {
+                setUp().run {
+                    addMovie()
+                    val file = addFile("movie")
+                    val shown = queue.findPresentFiles(targetOf("movie"), null, ContentAccess.All)
+                    shown.single().run {
+                        id shouldBe file
+                        isOwn shouldBe true
+                        sizeBytes shouldBe 1_000
+                    }
+                    val silent = queue.add(magnet(), null, targetOf("movie"), everybody).id
+                    agreed(silent).shouldBeEmpty()
+                    row(silent)
+                        .presentFiles
+                        .shouldNotBeNull()
+                        .single()
+                        .id shouldBe file
+                    val told = queue.add(magnet(OTHER_HASH), null, targetOf("movie"), everybody, replacedFiles = shown).id
+                    agreed(told) shouldContainExactly listOf(file)
+                }
+            }
+
+            test("have to be the same when the download is added") {
+                setUp().run {
+                    addMovie()
+                    val file = addFile("movie")
+                    val shown = queue.findPresentFiles(targetOf("movie"), null, ContentAccess.All)
+                    db.execute("UPDATE media_link SET modified_at = 6000 WHERE id = ?", file.value)
+                    problemOf { queue.add(magnet(), null, targetOf("movie"), everybody, replacedFiles = shown) } shouldBe
+                        AcquisitionProblem.FILES_CHANGED
+                    dao.findEntries(ContentAccess.All).shouldBeEmpty()
+                }
+            }
+
+            test("are only those that have nothing else") {
+                setUp().run {
+                    addShow()
+                    addFile("show-s1e1", "show-s1e2")
+                    val single = addFile("show-s1e3")
+
+                    suspend fun find(vararg episodes: String) =
+                        queue.findPresentFiles(targetOf("show", *episodes), null, ContentAccess.All).map { it.id }
+                    find("show-s1e1").shouldBeEmpty()
+                    find("show-s1e3") shouldContainExactly listOf(single)
+                    find("show-s1e1", "show-s1e2").size shouldBe 1
+                }
+            }
+
+            test("stay when a download of the client is imported without a word about them") {
+                setUp().run {
+                    addMovie()
+                    val file = addFile("movie")
+                    torrents.torrents += FakeTorrent(HASH, category = "mine").apply {
+                        name = MOVIE
+                        files = listOf(FakeTorrentFile("movie.mkv", 2_000 * MB))
+                        load(1.0)
+                    }
+                    val shown = queue.findPresentFiles(targetOf("movie"), MOVIE, ContentAccess.All)
+                    val id = queue.assign(CLIENT, HASH, targetOf("movie"), everybody).id
+                    row(id)
+                        .presentFiles
+                        .shouldNotBeNull()
+                        .single()
+                        .run { this.id to isAgreed } shouldBe (file to false)
+                    shown.map { it.id } shouldContainExactly listOf(file)
+                }
+            }
+        }
+
         test("a download of the server gets a title later, also when it's complete") {
             setUp().run {
                 addMovie()
@@ -445,14 +540,14 @@ class AcquisitionQueueTest :
         test("trying again does the last step") {
             setUp().run {
                 val id = startMovie()
-                problemOf { queue.retry(id, replacesFile = true, everybody) } shouldBe AcquisitionProblem.NOT_POSSIBLE_NOW
+                problemOf { queue.retry(id, everybody) } shouldBe AcquisitionProblem.NOT_POSSIBLE_NOW
                 torrent().load(1.0)
                 poll()
                 states.move(id, AcquisitionState.IMPORTING, AcquisitionState.NEEDS_ATTENTION, AcquisitionReason.FILE_EXISTS, "movie.mkv")
                 queue.find(id, ContentAccess.All)?.action shouldBe AcquisitionAction.REPLACE_FILE
-                queue.retry(id, replacesFile = true, everybody)
+                queue.retry(id, everybody)
                 row(id).state shouldBe AcquisitionState.IMPORTING
-                importer.requests shouldContainExactly listOf(id to false, id to true)
+                importer.requests shouldContainExactly listOf(id to false, id to false)
             }
         }
 
@@ -473,7 +568,7 @@ class AcquisitionQueueTest :
                 items.save(listOf(item))
                 states.move(id, AcquisitionState.IMPORTING, AcquisitionState.NEEDS_ATTENTION, AcquisitionReason.FILE_DELETED)
                 queue.find(id, ContentAccess.All)?.action shouldBe AcquisitionAction.TRY_AGAIN
-                queue.retry(id, replacesFile = false, everybody)
+                queue.retry(id, everybody)
                 items.find(item.versionId, item.metadataId)?.fileState shouldBe WantedFileState.NONE
             }
         }

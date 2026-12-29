@@ -18,6 +18,9 @@
 package anystream.acquisition.tracking
 
 import anystream.acquisition.AcquisitionException
+import anystream.acquisition.decision.fileName
+import anystream.acquisition.decision.isFromServer
+import anystream.acquisition.decision.isSameAs
 import anystream.acquisition.importing.TitleLoader
 import anystream.acquisition.release.EpisodeMatch
 import anystream.acquisition.release.ReleaseEpisodes
@@ -26,6 +29,8 @@ import anystream.db.LibraryDao
 import anystream.db.MediaLinkReleaseDao
 import anystream.db.MetadataDao
 import anystream.db.QualityProfileDao
+import anystream.db.ReplaceableFile
+import anystream.db.WantedItemDao
 import anystream.db.WantedTitleDao
 import anystream.di.ServerScope
 import anystream.models.ContentAccess
@@ -35,11 +40,13 @@ import anystream.models.MediaKind
 import anystream.models.MediaType
 import anystream.models.Metadata
 import anystream.models.MetadataId
+import anystream.models.PresentFileVersion
 import anystream.models.WantedTitleRow
 import anystream.models.WantedVersionId
 import anystream.models.WantedVersionRow
 import anystream.models.api.AcquisitionProblem
 import anystream.models.api.AcquisitionTarget
+import anystream.models.api.PresentFileInfo
 import anystream.util.ObjectId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -64,6 +71,7 @@ class AcquisitionTargets(
     private val metadataDao: MetadataDao,
     private val libraryDao: LibraryDao,
     private val wantedDao: WantedTitleDao,
+    private val itemDao: WantedItemDao,
     private val releaseDao: MediaLinkReleaseDao,
     private val profileDao: QualityProfileDao,
     private val titles: TitleLoader,
@@ -118,6 +126,56 @@ class AcquisitionTargets(
         if (release == null || !isNumbered || target.episodeIds.isNotEmpty() || found.items.size < 2) return found.items
         val match = titles.load(found.title.id)?.numbers?.match(release) as? EpisodeMatch.Certain ?: return found.items
         return found.items.filter { it in match.episodes }.ifEmpty { found.items }
+    }
+
+    /**
+     * What a download for the target could replace: files that only have what it brings, and that belong to no other version. Empty when
+     * it's going to be next to them.
+     */
+    suspend fun findPresentFiles(
+        target: AcquisitionTarget,
+        release: ReleaseName?,
+        access: ContentAccess,
+    ): List<PresentFileInfo> {
+        val found = find(target, access)
+        if (target.keepsOthers) return emptyList()
+        val items = findItems(found, target, release).toSet()
+        return findVideos(found)
+            .filter { items.containsAll(it.titleIds) }
+            .map { file -> file.link.run { PresentFileInfo(id, fileName, isOwn = !file.isFromServer, sizeBytes, modifiedAt) } }
+            .sortedBy { it.name }
+    }
+
+    /**
+     * The files that are there now, and whether the person has agreed to replace them. Throws an [AcquisitionException] when one of the
+     * [agreed] files isn't what the person was shown anymore.
+     */
+    internal suspend fun findPresent(
+        found: FoundTarget,
+        target: AcquisitionTarget,
+        agreed: List<PresentFileInfo>,
+    ): List<PresentFileVersion> {
+        val files = findVideos(found)
+        val isChanged = !target.keepsOthers && agreed.any { shown -> files.none { shown.isSameAs(it.link) } }
+        if (isChanged) throw AcquisitionException(AcquisitionProblem.FILES_CHANGED)
+        val kept = itemDao
+            .findAll(files.flatMap { it.titleIds }.distinct())
+            .filter { it.versionId == found.version?.id && it.keepsFile }
+            .map { it.metadataId }
+            .toSet()
+        return files.map { file ->
+            val isAgreed = !target.keepsOthers && agreed.any { it.isSameAs(file.link) }
+            file.link.run { PresentFileVersion(id, filePath, sizeBytes, modifiedAt, isAgreed, wasKept = file.titleIds.any(kept::contains)) }
+        }
+    }
+
+    private suspend fun findVideos(found: FoundTarget): List<ReplaceableFile> {
+        val others = wantedDao
+            .find(found.title.id)
+            ?.versions
+            .orEmpty()
+            .map { it.id } - setOfNotNull(found.version?.id)
+        return releaseDao.findVideos(found.libraryId, found.items).filter { it.release?.versionId !in others }
     }
 
     /** Those with movies or shows that the user can use. */

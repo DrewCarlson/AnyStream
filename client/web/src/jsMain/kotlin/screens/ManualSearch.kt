@@ -288,7 +288,7 @@ private fun FoundReleaseDialog(
         canConfirm = refused?.action != null || refused == null,
         onConfirm = {
             try {
-                added = model.download(release, target.toTarget(client), refused)
+                added = model.download(release, target.toTarget(client), target.replacedFiles, refused)
             } catch (e: AcquisitionsException) {
                 // Without a reason, nobody can change it the second time.
                 val isNew = refused == null || e.refused != null
@@ -309,7 +309,7 @@ private fun FoundReleaseDialog(
         },
     ) { isEnabled, onChange ->
         P({ classes("as-download-release", "mb-3") }) { ReleaseName(release.name) }
-        DownloadTargetFields(target, isFixed = false, isEnabled, canConfigure) {
+        DownloadTargetFields(target, isFixed = false, isEnabled, canConfigure, release.name) {
             refused = null
             onChange()
         }

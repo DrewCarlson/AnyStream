@@ -40,6 +40,7 @@ import anystream.components.activity.toFinishedTime
 import anystream.models.MetadataId
 import anystream.models.RecycledFileId
 import anystream.models.api.AcquisitionEvent
+import anystream.models.api.FileInTheWay
 import anystream.models.api.RecycledFileInfo
 import anystream.presentation.downloads.formatBytes
 import anystream.presentation.server.acquisitionExplanation
@@ -122,6 +123,7 @@ private fun AcquisitionEventList(
     val client = LocalAnyStreamClient.current
     val scope = rememberCoroutineScope()
     val restoring = rememberRestoring(onRestored)
+    restoring.question?.let { RestoreDialog(it) }
     val pager = remember(client, metadataId) {
         CursorPager<AcquisitionEvent, String> { cursor ->
             client.acquisitions.getHistory(metadataId, cursor).run { CursorPage(events, nextCursor) }
@@ -227,6 +229,7 @@ private fun RecycleBinDialog(
     onClose: () -> Unit,
 ) {
     val restoring = rememberRestoring(onRestored)
+    restoring.question?.let { RestoreDialog(it) }
     Dialog("Recycle bin", onClose) {
         P({ classes("as-setting-hint") }) {
             Text(
@@ -271,11 +274,19 @@ private fun RecycleBinDialog(
 internal class Restoring(
     private val isBusy: Boolean,
     private val restored: Set<RecycledFileId>,
+    /** Others that have to make room for the file, once a person agrees. */
+    val question: RestoreQuestion?,
     val restore: (RecycledFileId) -> Unit,
 ) {
     /** The list can still have one that was restored a moment ago. */
     fun isPossible(id: RecycledFileId): Boolean = !isBusy && id !in restored
 }
+
+internal class RestoreQuestion(
+    val files: List<FileInTheWay>,
+    val onAgree: () -> Unit,
+    val onClose: () -> Unit,
+)
 
 @Composable
 private fun rememberRestoring(onRestored: () -> Unit): Restoring {
@@ -284,23 +295,57 @@ private fun rememberRestoring(onRestored: () -> Unit): Restoring {
     val scope = rememberCoroutineScope()
     var isBusy by remember { mutableStateOf(false) }
     var restored by remember { mutableStateOf(emptySet<RecycledFileId>()) }
-    return Restoring(isBusy, restored) { id ->
-        if (!isBusy) {
-            isBusy = true
-            scope.launch {
-                try {
-                    client.acquisitions.restore(id)
-                    restored += id
-                    toaster.show("File restored")
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Throwable) {
-                    toaster.show("Couldn't restore the file", ToastLevel.Error, e.acquisitionExplanation())
-                } finally {
-                    isBusy = false
+    var asked by remember { mutableStateOf<Pair<RecycledFileId, List<FileInTheWay>>?>(null) }
+
+    /** @param agreed the files that the person has seen, null when nobody was asked yet. */
+    fun restore(
+        id: RecycledFileId,
+        agreed: List<FileInTheWay>?,
+    ) {
+        if (isBusy) return
+        isBusy = true
+        asked = null
+        scope.launch {
+            try {
+                val present = agreed ?: client.acquisitions.getFilesInTheWay(id)
+                if (agreed == null && present.isNotEmpty()) {
+                    asked = id to present
+                    return@launch
                 }
-                onRestored()
+                client.acquisitions.restore(id, present)
+                restored += id
+                toaster.show("File restored")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                toaster.show("Couldn't restore the file", ToastLevel.Error, e.acquisitionExplanation())
+            } finally {
+                isBusy = false
             }
+            onRestored()
+        }
+    }
+    val question = asked?.let { (id, files) -> RestoreQuestion(files, onAgree = { restore(id, files) }, onClose = { asked = null }) }
+    return Restoring(isBusy, restored, question) { restore(it, agreed = null) }
+}
+
+/** Names the file that somebody has put there, as it's not the one that replaced the old one. */
+@Composable
+private fun RestoreDialog(question: RestoreQuestion) {
+    Dialog("Replace file?", question.onClose) {
+        P({ classes("as-setting-hint") }) {
+            Text("This file was added or changed since. It makes room for the restored file and stays in the recycle bin for 7 days.")
+        }
+        Ul({ classes("as-release-files") }) {
+            question.files.forEach { file -> Li { Text("${file.name} · ${formatBytes(file.sizeBytes)}") } }
+        }
+        Div({ classes("as-dialog-actions") }) {
+            CancelButton(question.onClose)
+            Button({
+                classes("as-btn-primary")
+                type(ButtonType.Button)
+                onClick { question.onAgree() }
+            }) { Text("Replace") }
         }
     }
 }

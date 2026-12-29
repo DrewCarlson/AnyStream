@@ -227,7 +227,10 @@ class ReleaseListPresenterTest :
 
         context("files that somebody added") {
             val files =
-                listOf(PresentFileInfo(MediaLinkId("f"), "mine.mkv", isOwn = true), PresentFileInfo(MediaLinkId("g"), "two.mkv", true))
+                listOf(
+                    PresentFileInfo(MediaLinkId("f"), "mine.mkv", isOwn = true, sizeBytes = 5, modifiedAt = 7),
+                    PresentFileInfo(MediaLinkId("g"), "two.mkv", isOwn = true),
+                )
             val notBound = Refusal(RefusalReason.FILE_NOT_BOUND)
             val download = "$SEARCHES/s/download"
 
@@ -252,7 +255,7 @@ class ReleaseListPresenterTest :
                 server.show { models ->
                     val list = models.awaitModel<ReleaseListModel> { it.best != null }
                     list.notices shouldContainExactly
-                        listOf("This title has a file that you added yourself. It's only replaced if you confirm it.")
+                        listOf("This title has a file that the server didn't add. It's only replaced if you confirm it.")
                     list.suitable.map { it.id } shouldContainExactly listOf("a", "b")
                     list.suitable.map { it.action } shouldContainExactly listOf(ReleaseAction.REPLACE, ReleaseAction.REPLACE)
                     list.suitable.map { it.hints } shouldContainExactly
@@ -266,7 +269,7 @@ class ReleaseListPresenterTest :
                     models.awaitModel<ReleaseListModel> { it.best?.isAdded == true }
                 }
                 server.sent<DownloadReleaseBody>(HttpMethod.Post, download).single() shouldBe
-                    DownloadReleaseBody("a", replacedFiles = setOf(MediaLinkId("f")))
+                    DownloadReleaseBody("a", replacedFiles = files.take(1))
             }
 
             test("stay when a season has more, unless the person wants otherwise") {
@@ -278,7 +281,7 @@ class ReleaseListPresenterTest :
                 server.answer(download, startedDownload)
                 server.show { models ->
                     val list = models.awaitModel<ReleaseListModel> { it.best != null }
-                    list.notices.single() shouldContain "files that you added yourself"
+                    list.notices.single() shouldContain "files that the server didn't add"
                     list.best?.action shouldBe ReleaseAction.DOWNLOAD
                     list.best?.keptFiles shouldBe listOf("mine.mkv", "two.mkv")
                     list.onDownload(list.suitable[0], null, false)
@@ -287,7 +290,7 @@ class ReleaseListPresenterTest :
                     models.awaitModel<ReleaseListModel> { it.suitable[1].isAdded }
                 }
                 server.sent<DownloadReleaseBody>(HttpMethod.Post, download).map { it.replacedFiles } shouldContainExactly
-                    listOf(emptySet(), setOf(MediaLinkId("f")))
+                    listOf(emptyList(), files.take(1))
             }
 
             test("that have come since the search are shown before anything is replaced") {

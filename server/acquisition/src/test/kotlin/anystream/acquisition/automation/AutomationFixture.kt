@@ -439,6 +439,7 @@ internal class AutomationFixture(
     suspend fun addForeignFile(
         version: WantedVersionRow,
         releaseTitle: String,
+        origin: ReleaseOrigin = ReleaseOrigin.FILE_NAME,
     ) {
         val path = tracking.fs.getPath("/movie/${version.metadataId}.mkv")
         tracking.writeLibraryFile(releaseTitle, path)
@@ -450,7 +451,7 @@ internal class AutomationFixture(
                 mediaLinkId = file.id,
                 versionId = version.id,
                 releaseTitle = releaseTitle,
-                origin = ReleaseOrigin.FILE_NAME,
+                origin = origin,
                 release = ReleaseParser(clock).parse(releaseTitle)?.encode(),
                 tier = 0,
             ),

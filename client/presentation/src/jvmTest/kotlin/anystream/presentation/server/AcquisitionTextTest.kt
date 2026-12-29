@@ -316,6 +316,11 @@ class AcquisitionTextTest :
                 )
             event(AcquisitionEventKind.REPLACED).fileOrRelease shouldBe "Folder/Old.mkv"
             event(AcquisitionEventKind.REPLACED).details().shouldBeEmpty()
+            event(AcquisitionEventKind.KEPT).run {
+                label shouldBe "Old file kept"
+                fileOrRelease shouldBe "Folder/Old.mkv"
+                details().shouldBeEmpty()
+            }
             event(AcquisitionEventKind.FAILED).fileOrRelease shouldBe "Release"
             event(AcquisitionEventKind.FAILED).details() shouldContainExactly listOf("Old.mkv")
         }

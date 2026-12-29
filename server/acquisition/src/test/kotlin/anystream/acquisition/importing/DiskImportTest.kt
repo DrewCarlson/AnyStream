@@ -47,6 +47,7 @@ import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.PlaybackState
 import anystream.models.PlaybackStateId
+import anystream.models.RecycledFileId
 import anystream.models.UserId
 import anystream.util.ObjectId
 import anystream.util.RECYCLE_BIN
@@ -155,14 +156,18 @@ private class DiskServer(
         fixture.metadata.insertMetadata(fixture.createMovie("other", "Other Movie", year = 2020))
         val first = fixture.users.addUser("first")
         val second = fixture.users.addUser("second")
-        val movie = fixture.addPresent(MOVIE_PATH, ids("movie"))
+        val movie = fixture.addReplaceable(MOVIE_PATH, ids("movie"))
         val version = fixture.addVersion("movie", 2)
         val release = fixture.releaseOf(version.id, "Quiet.River.2024.2160p.WEB-DL.x265-GROUP")
-        val another = fixture.addPresent(VERSION_PATH, ids("movie"), createVideo(1.1, 2160, mark = "version"), release)
+        val another = fixture.addReplaceable(VERSION_PATH, ids("movie"), createVideo(1.1, 2160, mark = "version"), release)
         // As large as the old one, so that it can only be told apart by more than its size.
-        val other = fixture.addPresent("/movies/Other Movie (2020)/Other Movie (2020).mkv", ids("other"), createVideo(1.0, mark = "other"))
-        val episode = fixture.addPresent(EPISODE_PATH, ids("e1"))
-        val next = fixture.addPresent(EPISODE_PATH.replace("01 - Title 1", "02 - Title 2"), ids("e2"), createVideo(1.0, mark = "next"))
+        val other = fixture.addReplaceable(
+            "/movies/Other Movie (2020)/Other Movie (2020).mkv",
+            ids("other"),
+            createVideo(1.0, mark = "other"),
+        )
+        val episode = fixture.addReplaceable(EPISODE_PATH, ids("e1"))
+        val next = fixture.addReplaceable(EPISODE_PATH.replace("01 - Title 1", "02 - Title 2"), ids("e2"), createVideo(1.0, mark = "next"))
         listOf(movie to 50, other to 20, episode to 40, next to 10).forEach { (link, minutes) -> watch(first, link, minutes.minutes) }
         watch(second, another, 30.minutes)
         scan()
@@ -448,7 +453,7 @@ class DiskImportTest :
                     val inBin = fixture.recycledFiles().single()
                     setOf(fixture.markOf(MOVIE_PATH), fixture.markOf(fixture.fs.getPath(inBin.path))) shouldBe setOf("old", "new")
                     // It can still be put back.
-                    fixture.history.restore(inBin.id, EVERYBODY)
+                    fixture.restoreShown(inBin.id)
                     fixture.recycledFiles().single().mediaLinkId shouldBe findLink(MOVIE_PATH).id
                 }
             }
@@ -467,7 +472,7 @@ class DiskImportTest :
                             .shouldNotBeNull()
                             .let { fixture.links.deleteById(it.id) }
                         first.deleteExisting()
-                        fixture.addPresent(oldPath, ids("other"), createVideo(1.0, 720, mark = "old"))
+                        fixture.addReplaceable(oldPath, ids("other"), createVideo(1.0, 720, mark = "old"))
                         makeReady()
                         val name = "Other.Movie.2020.1080p.WEB-DL.x264-GROUP"
                         val id = fixture.addDownload(name, "other", ids("other"), mapOf("$name.mkv" to createVideo(mark = "new")))
@@ -498,7 +503,7 @@ class DiskImportTest :
                                     it.originalPath ==
                                         fixture.at(oldPath.replace(".avi", ending)).toString()
                                 }
-                                fixture.history.restore(other.id, EVERYBODY)
+                                fixture.restoreShown(other.id)
                                 listOf(".avi", ".mkv").filter { fixture.at(oldPath.replace(".avi", it)).exists() } shouldBe listOf(ending)
                             }
                             checkRecords()
@@ -517,7 +522,7 @@ class DiskImportTest :
                 withServer { crashes ->
                     withClue("Stopped at point $point") {
                         // Watched up to the first episode.
-                        val both = fixture.addPresent(EPISODES_PATH, ids("e1", "e2"), createVideo(1.2, 720, mark = "both"))
+                        val both = fixture.addReplaceable(EPISODES_PATH, ids("e1", "e2"), createVideo(1.2, 720, mark = "both"))
                         scan()
                         makeReady()
                         val positions = describe().positions
@@ -645,6 +650,9 @@ class DiskImportTest :
             }
         }
     })
+
+private suspend fun ImportFixture.restoreShown(id: RecycledFileId) =
+    history.restore(id, EVERYBODY, history.findInTheWay(id, ContentAccess.All).files)
 
 private val EVERYBODY = Requester(userId = null, access = ContentAccess.All)
 

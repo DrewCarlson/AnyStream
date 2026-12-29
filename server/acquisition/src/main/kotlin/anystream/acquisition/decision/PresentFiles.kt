@@ -22,8 +22,12 @@ import anystream.acquisition.importing.resolution
 import anystream.acquisition.importing.withMeasured
 import anystream.acquisition.release.ReleaseName
 import anystream.db.ReplaceableFile
+import anystream.models.MediaLink
+import anystream.models.MediaLinkReleaseRow
+import anystream.models.PresentFileVersion
 import anystream.models.ReleaseOrigin
 import anystream.models.WantedVersionId
+import anystream.models.api.PresentFileInfo
 import anystream.models.normalizeLanguage
 
 /** Not the official code, but the metadata has it. */
@@ -48,19 +52,53 @@ internal fun ReplaceableFile.toPresentFile(
     return PresentFile(
         id = link.id,
         items = titleIds,
-        isBound = versionId != null && release?.versionId == versionId,
+        isBound = versionId != null && release?.versionId == versionId && isFromServer,
         release = name,
         tier = if (name == null) release?.tier else profile.tierOf(name.quality),
         points = name
             ?.takeIf { stored != null && release?.origin != ReleaseOrigin.FILE_NAME }
             ?.let { profile.countPoints(it, link.sizeBytes, originalLanguage) },
         importedAt = release?.importedAt,
-        name = link.filePath
-            .orEmpty()
-            .replace('\\', '/')
-            .substringAfterLast('/'),
+        name = link.fileName,
+        path = link.filePath,
+        sizeBytes = link.sizeBytes,
+        modifiedAt = link.modifiedAt,
     )
 }
+
+/**
+ * Whether the server has put the file there itself. That is forgotten once a scan finds another file at its path, and all others
+ * belong to somebody else.
+ */
+internal val ReplaceableFile.isFromServer: Boolean get() = release.isFromServer
+
+internal val MediaLinkReleaseRow?.isFromServer: Boolean get() = this?.origin == ReleaseOrigin.IMPORTED
+
+internal val MediaLink.fileName: String get() = filePath.orEmpty().replace('\\', '/').substringAfterLast('/')
+
+/** Whether it's still the very file. Never without its size or time, as it can be any then. */
+internal fun PresentFileVersion.isSameAs(link: MediaLink): Boolean =
+    id == link.id && path != null && path == link.filePath && hasVersion(link.sizeBytes, link.modifiedAt)
+
+internal fun PresentFileVersion.isSameAs(file: PresentFile): Boolean =
+    id == file.id && path != null && path == file.path && hasVersion(file.sizeBytes, file.modifiedAt)
+
+private fun PresentFileVersion.hasVersion(
+    size: Long?,
+    time: Long?,
+): Boolean = sizeBytes != null && modifiedAt != null && sizeBytes == size && modifiedAt == time
+
+/** The same for a file that a person was shown. */
+internal fun PresentFileInfo.isSameAs(link: MediaLink): Boolean =
+    id == link.id && name == link.fileName && hasVersion(link.sizeBytes, link.modifiedAt)
+
+internal fun PresentFileInfo.isSameAs(file: PresentFile): Boolean =
+    id == file.id && name == file.name && hasVersion(file.sizeBytes, file.modifiedAt)
+
+private fun PresentFileInfo.hasVersion(
+    size: Long?,
+    time: Long?,
+): Boolean = sizeBytes != null && modifiedAt != null && sizeBytes == size && modifiedAt == time
 
 /** Of a file or download, for which it doesn't matter anymore what its site has said. */
 internal fun QualityProfile.countPoints(

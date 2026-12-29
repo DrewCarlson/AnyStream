@@ -162,9 +162,9 @@ fun forcedTypes(): List<ForcedType> =
             converter = "anystream.db.converter.MetadataIdListConverter",
         ),
         forcedType(
-            userType = "kotlin.collections.List<anystream.models.MediaLinkId>",
+            userType = "kotlin.collections.List<anystream.models.PresentFileVersion>",
             includeExpression = "acquisition.present_files",
-            converter = "anystream.db.converter.MediaLinkIdListConverter",
+            converter = "anystream.db.converter.PresentFileListConverter",
         ),
         forcedType(
             userType = "kotlin.collections.List<kotlin.String>",

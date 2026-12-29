@@ -43,6 +43,7 @@ import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 import kotlin.io.path.fileSize
+import kotlin.io.path.getLastModifiedTime
 import kotlin.io.path.isRegularFile
 
 /** Nobody would miss these videos. */
@@ -195,7 +196,10 @@ class RemovalCheck(
         own: List<Path>,
     ): Result {
         val link = file.mediaLinkId?.let { mediaLinkDao.findById(it) }
-        return link?.let { find(it, own, file.sizeBytes) } ?: Result.Kept(AcquisitionKeptReason.LIBRARY_FILE_MISSING)
+        // Somebody has exchanged it when the release is gone, whatever its size is.
+        val isExchanged = file.kind == AcquisitionFileKind.VIDEO && link != null && releaseDao.find(link.id) == null
+        if (link == null || isExchanged) return Result.Kept(AcquisitionKeptReason.LIBRARY_FILE_MISSING)
+        return find(link, own, file.sizeBytes)
     }
 
     /** A later download that has replaced the file. Null without one that is still there. */
@@ -238,12 +242,21 @@ class RemovalCheck(
     ): Result {
         val path = link.filePath?.let(fs::getPath) ?: return Result.Kept(AcquisitionKeptReason.LIBRARY_FILE_MISSING)
         if (!library.isConnected(path)) return Result.Unknown
-        val isThere = path.isFileOfSize(size)
+        val isThere = path.isFileOfSize(size) && path.hasTimeOf(link)
         // It would go away together with the download.
         val isOwn = isThere && downloadFiles.isOneOf(own, path)
         return if (isThere && !isOwn) Result.Removable else Result.Kept(AcquisitionKeptReason.LIBRARY_FILE_MISSING)
     }
 }
+
+private suspend fun Path.hasTimeOf(link: MediaLink): Boolean =
+    runInterruptible(Dispatchers.IO) {
+        try {
+            link.modifiedAt == null || getLastModifiedTime().toMillis() == link.modifiedAt
+        } catch (_: IOException) {
+            false
+        }
+    }
 
 internal suspend fun Path.isFileOfSize(size: Long?): Boolean =
     runInterruptible(Dispatchers.IO) {

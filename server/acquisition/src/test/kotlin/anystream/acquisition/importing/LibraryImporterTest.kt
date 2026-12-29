@@ -144,7 +144,7 @@ class LibraryImporterTest :
 
         test("the start completes files at a step in between, and goes on with the rest") {
             withFixture { scope ->
-                addPresent(MOVIE_PATH, ids("movie"))
+                addReplaceable(MOVIE_PATH, ids("movie"))
                 val id = addMovieDownload()
                 // Between the old file and the new one.
                 operations.beforeRename = { throw Crash() }
@@ -166,7 +166,7 @@ class LibraryImporterTest :
 
         test("a cancelled import leaves no half files") {
             withFixture { scope ->
-                val old = addPresent(MOVIE_PATH, ids("movie"))
+                val old = addReplaceable(MOVIE_PATH, ids("movie"))
                 val importer = createImporter(scope)
                 val id = addMovieDownload()
                 playing += old.id
@@ -195,7 +195,7 @@ class LibraryImporterTest :
                 importer.request(id)
                 eventually(5.seconds) { row(id).reason shouldBe AcquisitionReason.FILE_EXISTS }
                 states.move(id, AcquisitionState.NEEDS_ATTENTION, AcquisitionState.IMPORTING)
-                importer.request(id, replacesFile = true)
+                importer.request(id, targets.findInPlace(row(id)))
                 eventually(5.seconds) { row(id).state shouldBe AcquisitionState.SEEDING }
                 markOf(MOVIE_PATH) shouldBe "new"
             }
@@ -216,7 +216,7 @@ class LibraryImporterTest :
 
         test("a cancelled download leaves nothing behind, also when its disk is away") {
             withFixture { scope ->
-                addPresent(MOVIE_PATH, ids("movie"))
+                addReplaceable(MOVIE_PATH, ids("movie"))
                 val id = addMovieDownload()
                 // Between the old file and the new one.
                 operations.beforeRename = { throw Crash() }
@@ -277,7 +277,7 @@ class LibraryImporterTest :
 
         test("one that can't be finished at the start doesn't stop the others") {
             withFixture { scope ->
-                addPresent(MOVIE_PATH, ids("movie"))
+                addReplaceable(MOVIE_PATH, ids("movie"))
                 val broken = addMovieDownload(id = "broken")
                 val id = addEpisodeDownload("S01E01", items = ids("e1"))
                 operations.beforeRename = { throw Crash() }

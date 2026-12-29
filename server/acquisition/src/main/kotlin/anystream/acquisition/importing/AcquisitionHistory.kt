@@ -19,6 +19,8 @@ package anystream.acquisition.importing
 
 import anystream.acquisition.AcquisitionException
 import anystream.acquisition.automation.ClockCheck
+import anystream.acquisition.decision.fileName
+import anystream.acquisition.decision.isFromServer
 import anystream.acquisition.decision.toText
 import anystream.acquisition.tracking.Requester
 import anystream.db.AcquisitionDao
@@ -32,6 +34,7 @@ import anystream.db.UserDao
 import anystream.db.WantedItemDao
 import anystream.db.WantedTitleDao
 import anystream.di.ServerScope
+import anystream.disc.FileVersion
 import anystream.library.files.LibraryFiles
 import anystream.library.files.RecycleRefusal
 import anystream.library.files.RecycleRequest
@@ -54,6 +57,8 @@ import anystream.models.api.AcquisitionHistoryResponse
 import anystream.models.api.AcquisitionProblem
 import anystream.models.api.BlockedRelease
 import anystream.models.api.BlockedReleasesResponse
+import anystream.models.api.FileInTheWay
+import anystream.models.api.FilesInTheWay
 import anystream.models.api.RecycledFileInfo
 import anystream.models.api.RecycledFilesResponse
 import anystream.models.api.WantedKey
@@ -79,6 +84,8 @@ internal const val LITTLE_SPACE = 5_000_000_000L
 
 /** Long enough to notice that a new file isn't good. */
 private val KEPT_IN_ANY_CASE = 1.days
+
+private val KINDS_OF_OLD_FILES = setOf(AcquisitionEventKind.REPLACED, AcquisitionEventKind.KEPT, AcquisitionEventKind.RESTORED)
 
 /** What happened to downloads and the files that they replaced. */
 @SingleIn(ServerScope::class)
@@ -140,7 +147,7 @@ class AcquisitionHistory(
         return events.mapNotNull { event ->
             val episode = event.metadataId?.let(episodes::get)
             // An old file has its own quality, which may not be known.
-            val isAboutRelease = event.kind != AcquisitionEventKind.REPLACED && event.kind != AcquisitionEventKind.RESTORED
+            val isAboutRelease = event.kind !in KINDS_OF_OLD_FILES
             AcquisitionEvent(
                 id = event.id ?: return@mapNotNull null,
                 happenedAt = event.happenedAt,
@@ -180,16 +187,37 @@ class AcquisitionHistory(
             },
         )
 
+    /** The file that would have to move into the recycle bin for a replaced one, unless the server has added it itself. */
+    suspend fun findInTheWay(
+        id: RecycledFileId,
+        access: ContentAccess,
+    ): FilesInTheWay {
+        val recycled = findVisible(id, access)
+        val isTaken = fs.getPath(recycled.originalPath).isPresent()
+        val present = if (isTaken) mediaLinkDao.findByFilePath(recycled.originalPath) else findReplacement(recycled)
+        val file = present?.takeUnless { releaseDao.find(it.id).isFromServer }?.run {
+            FileInTheWay(
+                index = 0,
+                fileName,
+                sizeBytes ?: return@run null,
+                modifiedAt ?: return@run null,
+            )
+        }
+        return FilesInTheWay(listOfNotNull(file))
+    }
+
     /**
      * Puts a replaced file back. The file that took its path moves into the recycle bin, and the title keeps its version from
      * then on, as it isn't replaced again by itself. Throws an [AcquisitionException] when that isn't possible, and nothing has
      * changed then.
      *
+     * @param shown what [findInTheWay] has told the person. Without it, only a file of the server gives way.
      * @return the movie or show, whose stored releases may not be downloaded anymore.
      */
     suspend fun restore(
         id: RecycledFileId,
         requester: Requester,
+        shown: List<FileInTheWay> = emptyList(),
     ): MetadataId {
         val titleId = findVisible(id, requester.access).titleId
         locks.withLock(titleId) {
@@ -203,7 +231,7 @@ class AcquisitionHistory(
             // Before the file is back, as it could be replaced again right away.
             val keeping = keepFile(file)
             try {
-                if (path.isPresent()) restoreToTakenPath(file, path) else restoreToFreePath(file)
+                if (path.isPresent()) restoreToTakenPath(file, path, shown) else restoreToFreePath(file, shown)
             } catch (e: AcquisitionException) {
                 keeping.forEach { key -> wantedItemDao.update(key.versionId, key.metadataId) { it.copy(keepsFile = false) } }
                 throw e
@@ -266,11 +294,12 @@ class AcquisitionHistory(
     private suspend fun restoreToTakenPath(
         file: RecycledFileRow,
         path: Path,
+        shown: List<FileInTheWay>,
     ) {
         // A file that nobody knows can't be restored later on.
         val current = mediaLinkDao.findByFilePath(path.toString()) ?: throw AcquisitionException(AcquisitionProblem.FILE_EXISTS)
-        checkUnused(current)
         val release = releaseDao.find(current.id)
+        checkMayLeave(current, shown)
         val titles = mediaLinkDao.findTitles(current)
         val subtitles = dao.findImportedSubtitles(release, titles, mediaLinkDao)
         val moved = when (
@@ -286,13 +315,12 @@ class AcquisitionHistory(
         throw AcquisitionException(restored.toProblem())
     }
 
-    private suspend fun restoreToFreePath(file: RecycledFileRow) {
-        val current = recycledFileDao.findReplacement(file.id)?.let { mediaLinkDao.findById(it) }?.takeIf { link ->
-            val titles = mediaLinkDao.findTitles(link)
-            // One with more episodes is still needed.
-            titles.isNotEmpty() && file.metadataIds.containsAll(titles) && link.filePath != file.originalPath
-        }
-        current?.let { checkUnused(it) }
+    private suspend fun restoreToFreePath(
+        file: RecycledFileRow,
+        shown: List<FileInTheWay>,
+    ) {
+        val current = findReplacement(file)
+        current?.let { checkMayLeave(it, shown) }
         val restored = when (val result = library.restore(file.id)) {
             is RestoreResult.Restored -> result.link
             else -> throw AcquisitionException(result.toProblem())
@@ -302,6 +330,23 @@ class AcquisitionHistory(
         val result = library.recycle(request)
         // Then the title has both files, and nothing is lost.
         if (result is RecycleResult.Refused) logger.warn("The file that replaced {} stays: {}", file.id, result.reason)
+    }
+
+    /** The file with another name that has replaced this one. */
+    private suspend fun findReplacement(file: RecycledFileRow): MediaLink? =
+        recycledFileDao.findReplacement(file.id)?.let { mediaLinkDao.findById(it) }?.takeIf { link ->
+            val titles = mediaLinkDao.findTitles(link)
+            // One with more episodes is still needed.
+            titles.isNotEmpty() && file.metadataIds.containsAll(titles) && link.filePath != file.originalPath
+        }
+
+    private suspend fun checkMayLeave(
+        link: MediaLink,
+        shown: List<FileInTheWay>,
+    ) {
+        val isShown = shown.any { it.name == link.fileName && link.hasVersion(FileVersion(it.sizeBytes, it.modifiedAt)) }
+        if (!isShown && !releaseDao.find(link.id).isFromServer) throw AcquisitionException(AcquisitionProblem.FILES_CHANGED)
+        checkUnused(link)
     }
 
     private suspend fun checkUnused(link: MediaLink) {
@@ -335,6 +380,7 @@ class AcquisitionHistory(
         val isReplacement = new == null ||
             (titles.isNotEmpty() && mediaLinkDao.findTitles(old).containsAll(titles) && new.filePath != oldPath)
         if (!isReplacement || new?.id in playing.findPlaying()) return
+        if (new != null && !releaseDao.find(new.id).isFromServer) return
         // With one, a person had restored it completely, and both are wanted if the other one came back.
         val events = dao.findEvents(ContentAccess.All, EVENTS_OF_DOWNLOAD, titleId = titleId).events
         val replacedAt = events.firstOrNull { it.acquisitionId == replaced.acquisitionId && it.kind == AcquisitionEventKind.REPLACED }

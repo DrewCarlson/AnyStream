@@ -26,6 +26,7 @@ import anystream.acquisition.tracking.Requester
 import anystream.acquisition.wanted.WantedItems
 import anystream.db.UserAccessDao
 import anystream.di.ServerScope
+import anystream.json
 import anystream.models.AcquisitionId
 import anystream.models.AcquisitionState
 import anystream.models.DownloadClientId
@@ -34,11 +35,14 @@ import anystream.models.Permission
 import anystream.models.RecycledFileId
 import anystream.models.api.AcquisitionDetails
 import anystream.models.api.AcquisitionProblem
-import anystream.models.api.AcquisitionTarget
 import anystream.models.api.AddAcquisitionBody
 import anystream.models.api.AssignFilesBody
 import anystream.models.api.DownloadLibrariesResponse
+import anystream.models.api.FilesInTheWay
+import anystream.models.api.ImportDownloadBody
 import anystream.models.api.MAX_DOWNLOAD_FILE_BYTES
+import anystream.models.api.PresentFilesBody
+import anystream.models.api.PresentFilesResponse
 import anystream.service.acquisition.ClientDownloads
 import anystream.util.contentAccess
 import anystream.util.limitBody
@@ -46,11 +50,13 @@ import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode.Companion.Forbidden
 import io.ktor.http.HttpStatusCode.Companion.NoContent
 import io.ktor.http.HttpStatusCode.Companion.NotFound
 import io.ktor.http.HttpStatusCode.Companion.UnprocessableEntity
 import io.ktor.server.auth.authenticate
+import io.ktor.server.request.header
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.RoutingContext
@@ -60,6 +66,8 @@ import io.ktor.server.routing.post
 import io.ktor.server.routing.put
 import io.ktor.server.routing.route
 import io.ktor.server.util.getOrFail
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 import org.drewcarlson.ktor.permissions.withPermission
 
 /** Files are sent in Base64, which needs a third more. */
@@ -86,12 +94,19 @@ class AcquisitionRoutes(
                 route("/acquisitions") {
                     get { getQueue() }
                     post { addAcquisition() }
+                    post("/present-files") { findPresentFiles() }
                     get("/libraries") { answerAcquisition { DownloadLibrariesResponse(queue.findLibraries(access())) } }
                     get("/history") { getHistory() }
                     get("/recycled") { answerAcquisition { history.findRecycled(access()) } }
+                    get("/recycled/{id}/files-in-the-way") {
+                        answerAcquisition { history.findInTheWay(RecycledFileId(call.parameters.getOrFail("id")), access()) }
+                    }
                     post("/recycled/{id}/restore") {
+                        // Older clients send nothing.
+                        val hasBody = call.request.header(HttpHeaders.ContentType) != null
+                        val body = if (hasBody) receiveAcquisitionBody<FilesInTheWay>() ?: return@post else FilesInTheWay()
                         change {
-                            val titleId = history.restore(RecycledFileId(call.parameters.getOrFail("id")), requester())
+                            val titleId = history.restore(RecycledFileId(call.parameters.getOrFail("id")), requester(), body.files)
                             wantedItems.refresh(listOf(titleId))
                         }
                     }
@@ -101,8 +116,17 @@ class AcquisitionRoutes(
                         post("/pause") { change { queue.pause(id(), access()) } }
                         post("/resume") { change { queue.resume(id(), access()) } }
                         post("/retry") {
-                            val replacesFile = flagParameter("replace") ?: return@post
-                            change { queue.retry(id(), replacesFile, requester()) }
+                            val replacesFiles = flagParameter("replace") ?: return@post
+                            change {
+                                // Older clients don't say which files somebody has seen.
+                                if (replacesFiles) throw AcquisitionException(AcquisitionProblem.NOT_POSSIBLE_NOW)
+                                queue.retry(id(), requester())
+                            }
+                        }
+                        get("/files-in-the-way") { answerAcquisition { files.findInTheWay(id(), access()) ?: throw notFound() } }
+                        post("/replace") {
+                            val body = receiveAcquisitionBody<FilesInTheWay>() ?: return@post
+                            change { files.replace(id(), body.files, requester()) }
                         }
                         get("/files") { answerAcquisition { files.find(id(), access()) ?: throw notFound() } }
                         put("/files") {
@@ -152,8 +176,13 @@ class AcquisitionRoutes(
         val body = receiveAcquisitionBody<AddAcquisitionBody>() ?: return
         answerAcquisition {
             val added = downloads.read(body.link, body.file, body.fileName)
-            queue.add(added.source, added.name, body.target, requester(), body.password, body.seeds)
+            queue.add(added.source, added.name, body.target, requester(), body.password, body.seeds, body.replacedFiles)
         }
+    }
+
+    private suspend fun RoutingContext.findPresentFiles() {
+        val body = receiveAcquisitionBody<PresentFilesBody>() ?: return
+        answerAcquisition { PresentFilesResponse(queue.findPresentFiles(body.target, body.releaseTitle, access())) }
     }
 
     private suspend fun RoutingContext.getDetails() {
@@ -184,8 +213,14 @@ class AcquisitionRoutes(
     /** Nobody knows the library or the age limit of what is in a client, so it's only for users without limits. */
     private suspend fun RoutingContext.importDownload() {
         if (access().isLimited) return call.respond(Forbidden)
-        val target = receiveAcquisitionBody<AcquisitionTarget>() ?: return
+        val content = receiveAcquisitionBody<JsonObject>() ?: return
+        val body = try {
+            // Older clients only send the target.
+            if ("target" in content) json.decodeFromJsonElement(content) else ImportDownloadBody(json.decodeFromJsonElement(content))
+        } catch (_: IllegalArgumentException) {
+            return call.respond(UnprocessableEntity)
+        }
         val clientId = DownloadClientId(call.parameters.getOrFail("clientId"))
-        answerAcquisition { queue.assign(clientId, call.parameters.getOrFail("id"), target, requester()) }
+        answerAcquisition { queue.assign(clientId, call.parameters.getOrFail("id"), body.target, requester(), body.replacedFiles) }
     }
 }

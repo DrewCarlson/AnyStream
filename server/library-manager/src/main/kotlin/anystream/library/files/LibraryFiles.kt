@@ -56,8 +56,8 @@ interface LibraryFiles {
      * Moves a file into the recycle bin of its library folder or disk, with the same checks that apply before a file is deleted.
      * The entry is stored before the file is moved.
      *
-     * Without [RecycleRequest.keepsRecord], the subtitles that only belong to it are moved as well, positions move to the
-     * new file, and the record is removed.
+     * Without [RecycleRequest.keepsRecord], positions move to the new file, and the record is removed. The subtitles that only belong
+     * to it are moved as well, but none that somebody else has added or changed.
      */
     suspend fun recycle(request: RecycleRequest): RecycleResult
 
@@ -83,7 +83,7 @@ class KnownFile(
     val libraryId: LibraryId,
     /** The movie, or the episodes in their order. */
     val titleIds: List<MetadataId>,
-    /** Its media link is filled in. Null for subtitles. */
+    /** Its media link is filled in. Null when the server hasn't imported it. */
     val release: MediaLinkReleaseRow? = null,
     /** The import whose step is saved together with it. */
     val acquisitionId: AcquisitionId? = null,
@@ -100,7 +100,7 @@ class RecycleRequest(
     val keepsRecord: Boolean,
     /** The new file, which gets its positions. */
     val replacedBy: MediaLinkId? = null,
-    /** Subtitles that only fit to it. Without [keepsRecord], all go with it that no other file uses. */
+    /** Subtitles that only fit to it. Without [keepsRecord], all imported ones go with it that no other file uses. */
     val subtitles: List<MediaLink> = emptyList(),
 )
 

@@ -51,13 +51,19 @@ import anystream.models.api.DownloadLibrariesResponse
 import anystream.models.api.DownloadLibrary
 import anystream.models.api.DownloadReleaseBody
 import anystream.models.api.FileAssignment
+import anystream.models.api.FileInTheWay
 import anystream.models.api.FileNamePreviewBody
 import anystream.models.api.FileNamePreviewResponse
+import anystream.models.api.FilesInTheWay
+import anystream.models.api.ImportDownloadBody
 import anystream.models.api.LibraryImportSettings
 import anystream.models.api.LibraryImportsResponse
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MonitoringPreview
 import anystream.models.api.Notification
+import anystream.models.api.PresentFileInfo
+import anystream.models.api.PresentFilesBody
+import anystream.models.api.PresentFilesResponse
 import anystream.models.api.QualityProfileInfo
 import anystream.models.api.QualityProfilesResponse
 import anystream.models.api.RecycledFileInfo
@@ -154,14 +160,25 @@ class AcquisitionsApiClient(
             .checkAcquisition()
             .body()
 
+    /** What a download for the [target] could replace, to be shown before [add] or [assignDownload]. */
+    suspend fun getPresentFiles(
+        target: AcquisitionTarget,
+        releaseTitle: String?,
+    ): List<PresentFileInfo> =
+        core.http
+            .post("$ACQUISITIONS/present-files") { jsonBody(PresentFilesBody(target, releaseTitle)) }
+            .checkAcquisition()
+            .body<PresentFilesResponse>()
+            .files
+
     /** Imports a download that is in a client already. The client chooses its [id], so it can have any character. */
     suspend fun assignDownload(
         clientId: DownloadClientId,
         id: String,
-        target: AcquisitionTarget,
+        body: ImportDownloadBody,
     ): AcquisitionInfo =
         core.http
-            .post("/api/client-downloads/$clientId/${id.encodeURLPathPart()}/import") { jsonBody(target) }
+            .post("/api/client-downloads/$clientId/${id.encodeURLPathPart()}/import") { jsonBody(body) }
             .checkAcquisition()
             .body()
 
@@ -173,12 +190,27 @@ class AcquisitionsApiClient(
         core.http.post("$ACQUISITIONS/$id/resume").checkAcquisition()
     }
 
-    /** @param replacesFile whether a file that is in the way moves into the recycle bin. */
-    suspend fun retry(
+    suspend fun retry(id: AcquisitionId) {
+        core.http.post("$ACQUISITIONS/$id/retry").checkAcquisition()
+    }
+
+    /** The files that have the places of downloaded ones, as they are now. */
+    suspend fun getFilesInTheWay(id: AcquisitionId): List<FileInTheWay> =
+        core.http
+            .get("$ACQUISITIONS/$id/files-in-the-way")
+            .checkAcquisition()
+            .body<FilesInTheWay>()
+            .files
+
+    /**
+     * Moves the [files] into the recycle bin, so that the import can go on. Fails with [AcquisitionProblem.FILES_CHANGED] when they
+     * aren't those that are there.
+     */
+    suspend fun replaceFiles(
         id: AcquisitionId,
-        replacesFile: Boolean = false,
+        files: List<FileInTheWay>,
     ) {
-        core.http.post("$ACQUISITIONS/$id/retry") { parameter("replace", replacesFile) }.checkAcquisition()
+        core.http.post("$ACQUISITIONS/$id/replace") { jsonBody(FilesInTheWay(files)) }.checkAcquisition()
     }
 
     /**
@@ -243,8 +275,23 @@ class AcquisitionsApiClient(
             .body<RecycledFilesResponse>()
             .files
 
-    suspend fun restore(id: RecycledFileId) {
-        core.http.post("$ACQUISITIONS/recycled/$id/restore").checkAcquisition()
+    /** The file that has to make room for a replaced one, unless the server has added it itself. */
+    suspend fun getFilesInTheWay(id: RecycledFileId): List<FileInTheWay> =
+        core.http
+            .get("$ACQUISITIONS/recycled/$id/files-in-the-way")
+            .checkAcquisition()
+            .body<FilesInTheWay>()
+            .files
+
+    /**
+     * @param files what a person agreed to move into the recycle bin for it. Fails with [AcquisitionProblem.FILES_CHANGED] when
+     *   others are there.
+     */
+    suspend fun restore(
+        id: RecycledFileId,
+        files: List<FileInTheWay> = emptyList(),
+    ) {
+        core.http.post("$ACQUISITIONS/recycled/$id/restore") { jsonBody(FilesInTheWay(files)) }.checkAcquisition()
     }
 
     suspend fun getBlocked(cursor: String? = null): BlockedReleasesResponse =

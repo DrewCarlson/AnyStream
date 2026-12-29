@@ -41,6 +41,7 @@ import anystream.models.api.ChooseFileBody
 import anystream.models.api.ClientDownloadsProblem
 import anystream.models.api.FileAssignment
 import anystream.models.api.FileNamePatterns
+import anystream.models.api.ImportDownloadBody
 import anystream.models.api.LibraryImportSettings
 import anystream.models.api.MonitoringPreview
 import anystream.models.api.Notification
@@ -83,12 +84,16 @@ class AcquisitionsApiClientTest :
             client.getQueue(setOf(AcquisitionState.NEEDS_ATTENTION))
             client.pause(id)
             client.resume(id)
-            client.retry(id, replacesFile = true)
+            client.retry(id)
+            client.getFilesInTheWay(id).shouldBeEmpty()
+            client.replaceFiles(id, emptyList())
+            client.getPresentFiles(target, "Name").shouldBeEmpty()
             client.remove(id, withFiles = true)
             client.getFiles(id).files.shouldBeEmpty()
             client.getLibraries().shouldBeEmpty()
             client.getHistory(MetadataId("movie"), cursor = "20")
             client.getRecycled().shouldBeEmpty()
+            client.getFilesInTheWay(RecycledFileId("file")).shouldBeEmpty()
             client.restore(RecycledFileId("file"))
             client.getBlocked().releases.shouldBeEmpty()
             client.unblock(7)
@@ -108,12 +113,16 @@ class AcquisitionsApiClientTest :
                 "GET /api/acquisitions?state=NEEDS_ATTENTION",
                 "POST /api/acquisitions/abc/pause?",
                 "POST /api/acquisitions/abc/resume?",
-                "POST /api/acquisitions/abc/retry?replace=true",
+                "POST /api/acquisitions/abc/retry?",
+                "GET /api/acquisitions/abc/files-in-the-way?",
+                "POST /api/acquisitions/abc/replace?",
+                "POST /api/acquisitions/present-files?",
                 "DELETE /api/acquisitions/abc?withFiles=true&block=false",
                 "GET /api/acquisitions/abc/files?",
                 "GET /api/acquisitions/libraries?",
                 "GET /api/acquisitions/history?metadataId=movie&cursor=20",
                 "GET /api/acquisitions/recycled?",
+                "GET /api/acquisitions/recycled/file/files-in-the-way?",
                 "POST /api/acquisitions/recycled/file/restore?",
                 "GET /api/blocked-releases?",
                 "DELETE /api/blocked-releases/7?",
@@ -153,7 +162,7 @@ class AcquisitionsApiClientTest :
                 paths += request.url.encodedPath
                 respondJson(INFO)
             }
-            AcquisitionsApiClient(core).assignDownload(DownloadClientId("client"), "a/b?c", target)
+            AcquisitionsApiClient(core).assignDownload(DownloadClientId("client"), "a/b?c", ImportDownloadBody(target))
             paths shouldBe listOf("/api/client-downloads/client/a%2Fb%3Fc/import")
             engine.close()
         }

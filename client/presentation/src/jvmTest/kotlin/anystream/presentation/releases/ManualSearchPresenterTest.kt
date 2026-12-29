@@ -187,10 +187,17 @@ class ManualSearchPresenterTest :
             server.show { models ->
                 val model = models.search("varnholm")
                 val release = checkNotNull(model.results).releases.single()
-                val refused = shouldThrow<AcquisitionsException> { model.download(release, null, null) }.toRefusedModel().shouldNotBeNull()
+                val refused = shouldThrow<AcquisitionsException> {
+                    model.download(
+                        release,
+                        null,
+                        emptyList(),
+                        null,
+                    )
+                }.toRefusedModel().shouldNotBeNull()
                 server.statuses -= path
                 server.answer(path, startedDownload)
-                model.download(release, null, refused)
+                model.download(release, null, emptyList(), refused)
                 models.awaitModel<ManualSearchModel> {
                     it.results
                         ?.releases
@@ -205,7 +212,7 @@ class ManualSearchPresenterTest :
             val server = server()
             val path = "$SEARCHES/s/download"
             val target = AcquisitionTarget(MetadataId("m"))
-            val file = PresentFileInfo(MediaLinkId("f"), "mine.mkv", isOwn = true)
+            val file = PresentFileInfo(MediaLinkId("f"), "mine.mkv", isOwn = true, sizeBytes = 5, modifiedAt = 7)
             val refusal = Refusal(RefusalReason.FILE_NOT_BOUND)
             val refused = RefusedRelease(release("1", refusal, filesToConfirm = listOf("f")), listOf(file))
             server.answer(SEARCHES, search(release("1")))
@@ -218,6 +225,7 @@ class ManualSearchPresenterTest :
                     model.download(
                         release,
                         target,
+                        emptyList(),
                         null,
                     )
                 }.toRefusedModel().shouldNotBeNull()
@@ -225,11 +233,11 @@ class ManualSearchPresenterTest :
                 question.release?.replacedFiles shouldBe listOf("mine.mkv")
                 server.statuses -= path
                 server.answer(path, startedDownload)
-                model.download(release, target, question)
+                model.download(release, target, emptyList(), question)
             }
             server.sent<DownloadReleaseBody>(HttpMethod.Post, path) shouldContainExactly listOf(
-                DownloadReleaseBody("1", target, replacedFiles = emptySet()),
-                DownloadReleaseBody("1", target, replacedFiles = setOf(file.id)),
+                DownloadReleaseBody("1", target),
+                DownloadReleaseBody("1", target, replacedFiles = listOf(file)),
             )
         }
 

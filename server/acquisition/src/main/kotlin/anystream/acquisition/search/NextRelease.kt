@@ -43,6 +43,7 @@ import anystream.models.AcquisitionState
 import anystream.models.ChosenBy
 import anystream.models.ContentAccess
 import anystream.models.MetadataId
+import anystream.models.PresentFileVersion
 import anystream.models.ProviderProblem
 import anystream.models.ReleaseProviderId
 import anystream.models.ReleaseSearchId
@@ -461,7 +462,8 @@ class NextRelease(
             seeds = stored.seeds,
             searchId = stored.id,
             previousId = failed.id,
-            presentFiles = failed.presentFiles,
+            // Nobody has seen what this one replaces.
+            presentFiles = failed.presentFiles?.map { PresentFileVersion(it.id, it.path, it.sizeBytes, it.modifiedAt) },
             episodeOrder = failed.episodeOrder,
         )
         val target = stored.copy(itemIds = needed).toTarget()

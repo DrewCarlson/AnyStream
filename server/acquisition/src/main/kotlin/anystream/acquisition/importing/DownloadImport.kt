@@ -121,12 +121,12 @@ class DownloadImport(
 
     /**
      * @param isStopped is asked before each file and while one is copied. A file is never left in between.
-     * @param replacedFiles those of the download whose place is taken by a file that may be moved into the recycle bin, see [findConflicts].
+     * @param replacedFiles those in the way that a person was shown and wants to have in the recycle bin.
      * @param waitsForFiles whether missing files can still appear. Clients rename or move some a moment after they are complete.
      */
     suspend fun run(
         id: AcquisitionId,
-        replacedFiles: Set<Int> = emptySet(),
+        replacedFiles: List<FileInPlace> = emptyList(),
         waitsForFiles: Boolean = false,
         isStopped: () -> Boolean = { false },
     ): ImportProgress {
@@ -144,17 +144,6 @@ class DownloadImport(
     }
 
     /**
-     * The files of the download that the last attempt found no place for, as other files are there. A person who wants to replace files
-     * was only told about these.
-     */
-    suspend fun findConflicts(id: AcquisitionId): Set<Int> =
-        dao
-            .findFiles(id)
-            .filter { it.isConflict }
-            .map { it.fileIndex }
-            .toSet()
-
-    /**
      * Completes the files at a step in between, or removes what was written of them. Nothing new is started.
      *
      * @param isAbandoned whether nobody tries the import again, so that files which can't be completed are removed as well.
@@ -167,7 +156,7 @@ class DownloadImport(
         val acquisition = dao.find(id) ?: return
         if (acquisition.libraryId == null || dao.findFiles(id).none { it.isInBetween }) return
         locks.withLock(acquisition.metadataId ?: return) {
-            val attempt = Attempt(acquisition, replacedFiles = emptySet(), waitsForFiles = false, isStopped = { false })
+            val attempt = Attempt(acquisition, replacedFiles = emptyList(), waitsForFiles = false, isStopped = { false })
             for (file in dao.findFiles(id).filter { it.isInBetween }) {
                 val source = contents.find(acquisition, file.sourcePath)
                 val keepsCopies = !isAbandoned && acquisition.state == AcquisitionState.IMPORTING
@@ -193,7 +182,7 @@ class DownloadImport(
 
     private inner class Attempt(
         private var acquisition: AcquisitionRow,
-        private val replacedFiles: Set<Int>,
+        private val replacedFiles: List<FileInPlace>,
         private val waitsForFiles: Boolean,
         private val isStopped: () -> Boolean,
     ) {
@@ -246,11 +235,10 @@ class DownloadImport(
                 file = file,
                 source = source,
                 root = findRoot(file),
-                release = if (file.kind == AcquisitionFileKind.VIDEO) createRelease(file, source) else null,
+                release = if (file.kind == AcquisitionFileKind.VIDEO) createRelease(file, source) else createSubtitleRelease(file),
                 old = old,
                 presentItems = findPresentItems(),
-                replacesFile = file.fileIndex in replacedFiles,
-                keptItems = targets.findKept(acquisition, file.metadataIds),
+                confirmed = replacedFiles.find { it.fileIndex == file.fileIndex },
                 isStopped = isStopped,
             )
 
@@ -284,6 +272,16 @@ class DownloadImport(
                 importedAt = clock.now(),
             )
         }
+
+        /** Tells that the server has added them. They don't count for the version. */
+        private fun createSubtitleRelease(file: AcquisitionFileRow) =
+            MediaLinkReleaseRow(
+                mediaLinkId = file.mediaLinkId ?: MediaLinkId(""),
+                acquisitionId = id,
+                releaseTitle = acquisition.releaseTitle,
+                origin = ReleaseOrigin.IMPORTED,
+                importedAt = clock.now(),
+            )
 
         /** Once for each attempt, also when the file has moved since. */
         private suspend fun measure(
@@ -443,7 +441,8 @@ class DownloadImport(
                 .filter { it.kind == AcquisitionFileKind.VIDEO && it.step != ImportStep.SKIPPED }
                 .flatMap { it.metadataIds }
                 .toSet()
-            val video = NewVideo(file, source, createRelease(file, source), brought + present, present, file.fileIndex in replacedFiles)
+            val confirmed = replacedFiles.find { it.fileIndex == file.fileIndex }
+            val video = NewVideo(file, source, createRelease(file, source), brought + present, present, confirmed)
             var target = targets.findTarget(acquisition, libraryId, title, video, path, profile)
             if (target.obstacle == ImportObstacle.UNKNOWN_FILE) {
                 // It can only be restored when the library knows it.
@@ -469,7 +468,7 @@ class DownloadImport(
                     val name = target.path.fileName.toString()
                     // Replacing the file is only a good choice for those who know that.
                     val detail = if (lost.isEmpty()) name else "$name, which also has ${lost.joinToString()}"
-                    saveProblem(file, AcquisitionReason.FILE_EXISTS, detail)
+                    saveProblem(file.copy(targetPath = target.path.toString()), AcquisitionReason.FILE_EXISTS, detail)
                     return false
                 }
 
@@ -503,8 +502,11 @@ class DownloadImport(
 
             val transfer = if (contents.isRemovedAfterwards(acquisition)) FileTransfer.MOVE else FileTransfer.LINK
             val prepared = prepare(file, target.path, transfer)
+            dao.forgetReplaced(id, file.fileIndex)
             dao.addReplaced(target.others.map { AcquisitionReplacedFileRow(id, it, file.fileIndex, recycledId = null, isDone = false) })
-            return handle(files.import(createJob(prepared, source, target.old)), prepared)
+            val isImported = handle(files.import(createJob(prepared, source, target.old)), prepared)
+            if (isImported) target.kept.forEach { files.recordKept(acquisition, it) }
+            return isImported
         }
 
         private suspend fun registerUnknown(
@@ -513,7 +515,7 @@ class DownloadImport(
             file: AcquisitionFileRow,
         ) {
             try {
-                library.register(KnownFile(path, libraryId, file.metadataIds))
+                library.register(KnownFile(path, libraryId, targets.findTitlesAt(path).ifEmpty { file.metadataIds }))
             } catch (e: IOException) {
                 logger.warn("Failed to add a present file for the import {}", id, e)
                 attention(AcquisitionReason.NOT_WRITABLE, path.fileName.toString())
@@ -732,7 +734,9 @@ class DownloadImport(
             reason: AcquisitionReason,
             detail: String?,
         ) {
-            dao.changeFile(id, file.fileIndex, file.step) { it.copy(problem = reason, problemDetail = detail) }
+            dao.changeFile(id, file.fileIndex, file.step) {
+                it.copy(targetPath = file.targetPath, problem = reason, problemDetail = detail)
+            }
         }
     }
 }
@@ -741,7 +745,7 @@ class DownloadImport(
 private val TAKEN_REASONS = setOf(AcquisitionReason.FILE_EXISTS, AcquisitionReason.SAVED_IN_LIBRARY)
 
 /** Something else is at its place. One that was left out for the same reason isn't imported in any case. */
-private val AcquisitionFileRow.isConflict: Boolean
+internal val AcquisitionFileRow.isConflict: Boolean
     get() = kind == AcquisitionFileKind.VIDEO && step != ImportStep.SKIPPED && problem == AcquisitionReason.FILE_EXISTS
 
 private fun List<String>.describe(): String? {
@@ -783,7 +787,9 @@ private fun List<ClientFile>.withKnownIndexes(known: List<AcquisitionFileRow>): 
     return map { ClientFile(indexes[it.path] ?: next++, it.path, it.sizeBytes) }
 }
 
-/** Subtitles that came with the file of [release]. They only fit to it, so they go where it goes. */
+/**
+ * Subtitles that came with the file of [release]. They only fit to it, so they go where it goes, unless somebody has changed them.
+ */
 internal suspend fun AcquisitionDao.findImportedSubtitles(
     release: MediaLinkReleaseRow?,
     titles: List<MetadataId>,
@@ -794,4 +800,7 @@ internal suspend fun AcquisitionDao.findImportedSubtitles(
         ?.let { findFiles(it) }
         .orEmpty()
         .filter { it.kind == AcquisitionFileKind.SUBTITLE && it.step in PRESENT_STEPS && it.metadataIds.toSet() == titles.toSet() }
-        .mapNotNull { file -> file.mediaLinkId?.let { mediaLinkDao.findById(it) }?.takeIf { it.filePath == file.targetPath } }
+        .mapNotNull { file ->
+            val link = file.mediaLinkId?.let { mediaLinkDao.findById(it) }
+            link?.takeIf { it.filePath == file.targetPath }
+        }

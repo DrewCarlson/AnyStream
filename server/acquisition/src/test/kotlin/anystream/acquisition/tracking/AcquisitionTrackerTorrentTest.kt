@@ -908,7 +908,7 @@ class AcquisitionTrackerTorrentTest :
                 }
                 changes("add") shouldHaveSize 3
                 torrents.createTorrent = create
-                queue.retry(id, replacesFile = false, everybody)
+                queue.retry(id, everybody)
                 poll()
                 row(id).state shouldBe AcquisitionState.CHECKING
             }

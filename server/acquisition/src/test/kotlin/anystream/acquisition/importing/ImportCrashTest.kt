@@ -170,7 +170,7 @@ class ImportCrashTest :
                 checkEveryPoint(
                     start = {
                         operations.canLink = canLink
-                        addPresent(MOVIE_PATH, ids("movie"))
+                        addReplaceable(MOVIE_PATH, ids("movie"))
                         addMovieDownload()
                     },
                     whileStopped = { marksIn("/movies") shouldContain "old" },
@@ -182,7 +182,7 @@ class ImportCrashTest :
             checkEveryPoint(
                 start = {
                     contents.isRemoved = true
-                    addPresent(MOVIE_PATH, ids("movie"))
+                    addReplaceable(MOVIE_PATH, ids("movie"))
                     addMovieDownload { it.fromUsenet() }
                 },
                 whileStopped = { marksIn("/movies") shouldContain "old" },
@@ -195,7 +195,7 @@ class ImportCrashTest :
         test("a new file next to the old one") {
             checkEveryPoint(
                 start = {
-                    addPresent(OTHER_PATH, ids("movie"))
+                    addReplaceable(OTHER_PATH, ids("movie"))
                     addMovieDownload()
                 },
                 whileStopped = { marksIn("/movies") shouldContain "old" },
@@ -209,7 +209,7 @@ class ImportCrashTest :
             val old = "/tv/Dark Harbor/Season 01/Dark Harbor - S01E01-E02 - Both.mkv"
             checkEveryPoint(
                 start = {
-                    addPresent(old, ids("e1", "e2"))
+                    addReplaceable(old, ids("e1", "e2"))
                     addEpisodeDownload("S01E01", "S01E02", items = ids("e1", "e2"))
                 },
                 whileStopped = { marksIn("/tv") shouldContain "old" },
@@ -222,7 +222,7 @@ class ImportCrashTest :
         test("the client can be gone once the old file is in the recycle bin") {
             checkEveryPoint(
                 start = {
-                    addPresent(MOVIE_PATH, ids("movie"))
+                    addReplaceable(MOVIE_PATH, ids("movie"))
                     addMovieDownload()
                 },
                 whileStopped = { contents.isGone = !fs.getPath(MOVIE_PATH).exists() },

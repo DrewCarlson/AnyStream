@@ -240,8 +240,8 @@ internal fun ReleaseSearchInfo.findNotices(): List<String> {
     return listOfNotNull(
         when (ownCount) {
             0 -> null
-            1 -> "This title has a file that you added yourself. It's only replaced if you confirm it."
-            else -> "This title has files that you added yourself. They're only replaced if you confirm it."
+            1 -> "This title has a file that the server didn't add. It's only replaced if you confirm it."
+            else -> "This title has files that the server didn't add. They're only replaced if you confirm it."
         },
         "Another program manages this title.".takeIf { RefusalReason.MANAGED_ELSEWHERE in reasons },
     )
@@ -265,7 +265,9 @@ internal fun FoundRelease.toBody(
     ignoresRefusals = if (files == null) !isAccepted else !isSuitable,
     episodeOrder = episodeOrder,
     requestIds = requestIds,
-    replacedFiles = if (files == null) null else (filesToConfirm + if (replacesKept) keptFiles else emptyList()).toSet(),
+    replacedFiles = (filesToConfirm + if (replacesKept) keptFiles else emptyList()).distinct().mapNotNull { id ->
+        files?.find { it.id == id }
+    },
 )
 
 internal fun AcquisitionTarget.keepingOthers() = AcquisitionTarget(metadataId, episodeIds, libraryId, versionId, keepsOthers = true)

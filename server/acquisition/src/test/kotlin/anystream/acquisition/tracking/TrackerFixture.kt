@@ -43,6 +43,7 @@ import anystream.acquisition.importing.DownloadContents
 import anystream.acquisition.importing.DownloadFiles
 import anystream.acquisition.importing.FakeLibraryFiles
 import anystream.acquisition.importing.FakeOperations
+import anystream.acquisition.importing.FileInPlace
 import anystream.acquisition.importing.ImportEpisode
 import anystream.acquisition.importing.ImportTitle
 import anystream.acquisition.importing.Importer
@@ -111,11 +112,13 @@ import org.jooq.DSLContext
 import java.nio.file.FileSystem
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.FileTime
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.io.path.createDirectories
 import kotlin.io.path.createParentDirectories
 import kotlin.io.path.deleteExisting
 import kotlin.io.path.exists
+import kotlin.io.path.setLastModifiedTime
 import kotlin.io.path.writeText
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
@@ -163,9 +166,9 @@ internal class FakeImporter : Importer {
 
     override fun request(
         id: AcquisitionId,
-        replacesFile: Boolean,
+        replacedFiles: List<FileInPlace>,
     ) {
-        requests += id to replacesFile
+        requests += id to replacedFiles.isNotEmpty()
     }
 
     override fun resume(id: AcquisitionId) {
@@ -267,6 +270,7 @@ internal class TrackerFixture(
             metadataDao,
             libraryDao,
             wantedDao,
+            itemDao,
             MediaLinkReleaseDao(db),
             QualityProfileDao(db),
             { titles[it] },
@@ -544,7 +548,8 @@ internal class TrackerFixture(
             step = ImportStep.PLANNED,
         )
         dao.saveFiles(id, listOf(file))
-        val link = files.register(KnownFile(libraryFile, library.libraryId(MediaKind.MOVIE), file.metadataIds))
+        val release = MediaLinkReleaseRow(MediaLinkId("none"), origin = ReleaseOrigin.IMPORTED)
+        val link = files.register(KnownFile(libraryFile, library.libraryId(MediaKind.MOVIE), file.metadataIds, release))
         dao.changeFile(id, 0, ImportStep.PLANNED) { it.copy(step = ImportStep.DONE, mediaLinkId = link.id) }
     }
 
@@ -553,6 +558,7 @@ internal class TrackerFixture(
         path: Path = libraryFile,
     ) {
         path.createParentDirectories().writeText(content)
+        path.setLastModifiedTime(FileTime.fromMillis(1_000))
     }
 
     fun hasLibraryFile(): Boolean = libraryFile.exists()

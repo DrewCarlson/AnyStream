@@ -86,7 +86,7 @@ enum class RefusalReason(
     UNKNOWN_FILE,
 
     /** A person restored or chose the present file. */
-    FILE_KEPT,
+    FILE_KEPT(isNotice = true),
 
     // Other downloads
     ALREADY_DOWNLOADING,

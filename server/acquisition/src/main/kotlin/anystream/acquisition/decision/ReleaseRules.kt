@@ -355,7 +355,10 @@ private fun checkFiles(
         .distinctBy { it.id }
         .associate { file ->
             val isAgreed = state.isOfPerson && file.id in state.agreedFiles
-            file.id to file.refusalsFor(replacement, profile, state.now).filterNot { isAgreed && it.isNotice }
+            // For all others, the episode itself says so.
+            val isKept = state.isOfPerson && contents.items.any { it.keepsFile && it.id in file.items }
+            val kept = listOfNotNull(Refusal(RefusalReason.FILE_KEPT).takeIf { isKept })
+            file.id to (file.refusalsFor(replacement, profile, state.now) + kept).filterNot { isAgreed && it.isNotice }
         }
 
     fun WantedItemState.findRefusals(): List<Refusal> =

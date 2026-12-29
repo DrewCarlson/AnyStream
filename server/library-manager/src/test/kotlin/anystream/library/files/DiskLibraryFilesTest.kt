@@ -203,6 +203,10 @@ class DiskLibraryFilesTest :
                 points = 5,
             )
 
+        /** As if the server had imported these subtitles. */
+        suspend fun markImported(path: String) =
+            releaseDao.save(createRelease().copy(mediaLinkId = find(path).shouldNotBeNull().id, versionId = null))
+
         fun known(
             path: String,
             root: Directory,
@@ -431,6 +435,7 @@ class DiskLibraryFilesTest :
             scanner.scan(root)
             val old = match("/movies/Old/A.mkv", movie, user)
             releaseDao.save(createRelease("Old release").copy(mediaLinkId = old.id))
+            markImported("/movies/Old/A.en.srt")
             write("/movies/New/A.mkv", "new")
             val new = files.register(known("/movies/New/A.mkv", root, listOf(movie)))
 
@@ -454,7 +459,10 @@ class DiskLibraryFilesTest :
             val restored = files.restore(file.id).shouldBeInstanceOf<RestoreResult.Restored>().link
             restored.run { listOf(id, metadataId, filePath) } shouldBe listOf(old.id, movie, "/movies/Old/A.mkv")
             fs.getPath("/movies/Old/A.en.srt").exists() shouldBe true
-            find("/movies/Old/A.en.srt")?.metadataId shouldBe movie
+            find("/movies/Old/A.en.srt").shouldNotBeNull().run {
+                metadataId shouldBe movie
+                releaseDao.find(id)?.origin shouldBe ReleaseOrigin.IMPORTED
+            }
             releaseDao.find(old.id).shouldNotBeNull().run { releaseTitle to versionId } shouldBe ("Old release" to null)
             recycledFileDao.find(file.id).shouldBeNull()
             bin().notExists() shouldBe true
@@ -468,6 +476,7 @@ class DiskLibraryFilesTest :
             write("/movies/A.en.srt")
             scanner.scan(root)
             val old = match("/movies/A.mkv", movie)
+            markImported("/movies/A.de.srt")
             val german = find("/movies/A.de.srt").shouldNotBeNull()
             val request = RecycleRequest(old, listOf(movie), "Title", keepsRecord = true, subtitles = listOf(german))
 
@@ -481,12 +490,39 @@ class DiskLibraryFilesTest :
             find("/movies/A.de.srt")?.metadataId shouldBe movie
         }
 
+        for (keepsRecord in listOf(true, false)) {
+            val place = if (keepsRecord) "at the same path" else "at another path"
+            test("subtitles that somebody has added or changed stay when their video is replaced $place") {
+                val root = addRoot()
+                val movie = titles.addMovie("movie", hasFile = false)
+                val names = listOf("own", "same", "scanned", "unscanned", "touched").associateWith { "/movies/A/A.$it.srt" }
+                write("/movies/A/A.mkv")
+                names.values.forEach { write(it, "00:01:02") }
+                scanner.scan(root)
+                val old = match("/movies/A/A.mkv", movie)
+                (names - "own").values.forEach { markImported(it) }
+                // Another time in the subtitles doesn't change their size.
+                write(names.getValue("scanned"), "00:01:07")
+                scanner.scan(root)
+                val subtitles = names.values.map { find(it).shouldNotBeNull() }
+                write(names.getValue("unscanned"), "00:01:09")
+                fs.getPath(names.getValue("touched")).setLastModifiedTime(FileTime.fromMillis(5))
+
+                val file = files.recycleOrFail(RecycleRequest(old, listOf(movie), "Title", keepsRecord, subtitles = subtitles))
+                recycledFileDao.findSubtitles(file.id).map { it.originalPath } shouldBe listOf(names.getValue("same"))
+                (names - "same").values.all { fs.getPath(it).exists() && find(it) != null } shouldBe true
+                fs.getPath(names.getValue("scanned")).readText() shouldBe "00:01:07"
+                fs.getPath(names.getValue("unscanned")).readText() shouldBe "00:01:09"
+            }
+        }
+
         test("subtitles of other files stay when one of them is replaced") {
             val root = addRoot()
             val movie = titles.addMovie("movie", hasFile = false)
             listOf("A.mkv", "A.mp4", "A.en.srt").forEach { write("/movies/A/$it") }
             scanner.scan(root)
             val old = match("/movies/A/A.mkv", movie)
+            markImported("/movies/A/A.en.srt")
             val file = files.recycleOrFail(request(old, keepsRecord = false))
             recycledFileDao.findSubtitles(file.id).shouldBeEmpty()
             fs.getPath("/movies/A/A.en.srt").exists() shouldBe true
@@ -747,6 +783,7 @@ class DiskLibraryFilesTest :
             val movie = titles.addMovie("movie", hasFile = false)
             listOf("A/A.mkv", "A/A.en.srt", "B.mkv", "C.mkv").forEach { write("/movies/$it") }
             scanner.scan(root)
+            markImported("/movies/A/A.en.srt")
             val first = files.recycleOrFail(request(match("/movies/A/A.mkv", movie), keepsRecord = false))
             val second = files.recycleOrFail(request(match("/movies/B.mkv", movie), keepsRecord = false))
             bin().listDirectoryEntries() shouldHaveSize 3

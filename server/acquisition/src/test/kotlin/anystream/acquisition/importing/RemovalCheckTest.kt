@@ -17,6 +17,7 @@
  */
 package anystream.acquisition.importing
 
+import anystream.db.MediaLinkVersion
 import anystream.db.bindFileSystem
 import anystream.db.bindTestDatabase
 import anystream.db.createTestDatabase
@@ -34,12 +35,16 @@ import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
+import java.nio.file.attribute.FileTime
 import kotlin.io.path.createLinkPointingTo
 import kotlin.io.path.createSymbolicLinkPointingTo
 import kotlin.io.path.deleteExisting
+import kotlin.io.path.fileSize
 import kotlin.io.path.moveTo
+import kotlin.io.path.setLastModifiedTime
 import kotlin.io.path.writeBytes
 import kotlin.time.Duration.Companion.minutes
 
@@ -100,6 +105,22 @@ class RemovalCheckTest :
                 check(id) shouldBe RemovalCheck.Result.Removable
                 db.execute("DELETE FROM media_link")
                 shouldKeep(id, AcquisitionKeptReason.LIBRARY_FILE_MISSING)
+            }
+        }
+
+        for (isScanned in listOf(true, false)) {
+            test("a file of the same size that somebody has put there isn't the new one, scanned: $isScanned") {
+                setUp().run {
+                    operations.canLink = false
+                    val id = addMovieDownload()
+                    run(id)
+                    val link = links.findByFilePath(at(MOVIE_PATH).toString()).shouldNotBeNull()
+                    at(MOVIE_PATH).writeBytes(createVideo(mark = "mine"))
+                    at(MOVIE_PATH).fileSize() shouldBe link.sizeBytes
+                    at(MOVIE_PATH).setLastModifiedTime(FileTime.fromMillis(1_000))
+                    if (isScanned) links.replaceFile(MediaLinkVersion(link.id, at(MOVIE_PATH).fileSize(), 1_000))
+                    shouldKeep(id, AcquisitionKeptReason.LIBRARY_FILE_MISSING)
+                }
             }
         }
 

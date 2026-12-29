@@ -679,6 +679,7 @@ val AcquisitionEvent.label: String
         AcquisitionEventKind.STARTED -> "Download started"
         AcquisitionEventKind.IMPORTED -> "Added to your library"
         AcquisitionEventKind.REPLACED -> "File replaced"
+        AcquisitionEventKind.KEPT -> "Old file kept"
         AcquisitionEventKind.FAILED -> "Download failed"
         AcquisitionEventKind.REMOVED -> "Download removed"
         AcquisitionEventKind.RESTORED -> "File restored"
@@ -705,11 +706,12 @@ private val AcquisitionStart.text: String?
         -> null
     }
 
-/** Whether it's about the old file and not about the release. */
-private val AcquisitionEvent.isAboutOldFile: Boolean
-    get() = kind == AcquisitionEventKind.REPLACED || kind == AcquisitionEventKind.RESTORED
+private val KINDS_OF_OLD_FILES = setOf(AcquisitionEventKind.REPLACED, AcquisitionEventKind.KEPT, AcquisitionEventKind.RESTORED)
 
-/** The replaced or restored file, or the release for everything else. */
+/** Whether it's about the old file and not about the release. */
+private val AcquisitionEvent.isAboutOldFile: Boolean get() = kind in KINDS_OF_OLD_FILES
+
+/** The replaced, kept or restored file, or the release for everything else. */
 val AcquisitionEvent.fileOrRelease: String? get() = if (isAboutOldFile) reasonDetail else releaseTitle
 
 /** The rest of it in one line, without the title and [fileOrRelease]. */
@@ -864,6 +866,7 @@ val AcquisitionProblem?.text: String
         AcquisitionProblem.PROVIDER_UNREACHABLE -> "The metadata provider isn't responding. Try again later."
         AcquisitionProblem.SEARCH_NOT_FOUND -> "The results of this search are no longer available. Search again."
         AcquisitionProblem.RELEASE_REFUSED -> "This release can't be downloaded."
+        AcquisitionProblem.FILES_CHANGED -> "The files in your library have changed. Check them again."
         AcquisitionProblem.RELEASE_NOT_LOADED -> "The site didn't provide this release. Try another one."
         null -> "Something went wrong on the server."
     }

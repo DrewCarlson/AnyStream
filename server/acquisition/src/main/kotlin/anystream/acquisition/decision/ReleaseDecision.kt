@@ -122,7 +122,7 @@ data class PresentFile(
     val id: MediaLinkId,
     /** Everything that it has. It may only be replaced when all of them get another file. */
     val items: Set<MetadataId>,
-    /** Whether it belongs to the version. Others are never replaced. */
+    /** Whether the server has put it there for the version. Others are never replaced without a person. */
     val isBound: Boolean,
     /** What was stored at the import, never what its present name says. */
     val release: ReleaseName?,
@@ -133,6 +133,10 @@ data class PresentFile(
     val importedAt: Instant? = null,
     /** Of the file itself, for people. */
     val name: String = "",
+    val path: String? = null,
+    val sizeBytes: Long? = null,
+    /** In milliseconds since 1970. */
+    val modifiedAt: Long? = null,
 )
 
 data class ActiveDownload(

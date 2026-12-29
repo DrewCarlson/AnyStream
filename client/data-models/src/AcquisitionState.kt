@@ -298,6 +298,9 @@ enum class FileTransfer {
 
     /** The download doesn't keep the file, like all of Usenet. */
     MOVE,
+
+    /** Nothing, as the downloaded file was at its place already. */
+    NONE,
 }
 
 /** How far the import of a file is, each is stored before the work on it starts. */
@@ -322,6 +325,9 @@ enum class AcquisitionEventKind {
     STARTED,
     IMPORTED,
     REPLACED,
+
+    /** A file stays next to the new one, as it wasn't the one anymore that the download should have replaced. */
+    KEPT,
     FAILED,
     REMOVED,
     RESTORED,
@@ -331,6 +337,9 @@ enum class AcquisitionEventKind {
 /** How the server knows from which release a file is. */
 enum class ReleaseOrigin {
     IMPORTED,
+
+    /** The file of a download was in the library already, so somebody else has put it there. */
+    PRESENT,
     RADARR,
     SONARR,
     FILE_NAME,

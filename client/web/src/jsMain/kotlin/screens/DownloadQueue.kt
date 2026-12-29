@@ -30,6 +30,7 @@ import anystream.LocalAnyStreamClient
 import anystream.components.CardLink
 import anystream.components.ContextMenuItem
 import anystream.components.Dialog
+import anystream.components.DialogError
 import anystream.components.EmptyState
 import anystream.components.ErrorBar
 import anystream.components.ErrorState
@@ -53,6 +54,7 @@ import anystream.models.api.AcquisitionEvent
 import anystream.models.api.AcquisitionFile
 import anystream.models.api.AcquisitionInfo
 import anystream.models.api.AcquisitionsResponse
+import anystream.models.api.FileInTheWay
 import anystream.models.api.TvShowResponse
 import anystream.presentation.downloads.formatBytes
 import anystream.presentation.releases.DownloadTitle
@@ -92,6 +94,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.web.attributes.ButtonType
+import org.jetbrains.compose.web.attributes.disabled
 import org.jetbrains.compose.web.attributes.type
 import org.jetbrains.compose.web.css.percent
 import org.jetbrains.compose.web.css.width
@@ -134,6 +137,7 @@ internal fun DownloadQueue(
     var toAdd by remember { mutableStateOf<DownloadTitle?>(null) }
     var toSearch by remember { mutableStateOf<Pair<DownloadTitle, ReleasesStart>?>(null) }
     var toReplace by remember { mutableStateOf<AcquisitionInfo?>(null) }
+    var inTheWay by remember { mutableStateOf<AcquisitionInfo?>(null) }
     var isOpening by remember { mutableStateOf(false) }
     var withFiles by remember { mutableStateOf<AcquisitionInfo?>(null) }
     var withDetails by remember { mutableStateOf<AcquisitionInfo?>(null) }
@@ -210,7 +214,7 @@ internal fun DownloadQueue(
             }
 
             AcquisitionAction.REPLACE_FILE -> {
-                change("Couldn't replace the file", acquisition) { client.acquisitions.retry(acquisition.id, replacesFile = true) }
+                inTheWay = acquisition
             }
 
             AcquisitionAction.REMOVE -> {
@@ -269,6 +273,17 @@ internal fun DownloadQueue(
                 ) { client.acquisitions.remove(acquisition.id, withFiles = true, block = true) }
             },
             onClose = { toReplace = null },
+        )
+    }
+    inTheWay?.let { acquisition ->
+        ReplaceFilesDialog(
+            acquisition = acquisition,
+            onDone = {
+                inTheWay = null
+                movesFocus = true
+                retry()
+            },
+            onClose = { inTheWay = null },
         )
     }
     withFiles?.let { acquisition ->
@@ -706,6 +721,89 @@ private fun TryAnotherDialog(
         }
     }
 }
+
+/** Shows the files that are there now, as only these may be replaced. */
+@Composable
+private fun ReplaceFilesDialog(
+    acquisition: AcquisitionInfo,
+    onDone: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val client = LocalAnyStreamClient.current
+    val scope = rememberCoroutineScope()
+    val loaded = rememberLoaded { client.acquisitions.getFilesInTheWay(acquisition.id) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var isWorking by remember { mutableStateOf(false) }
+    val files = loaded.value
+    val hasSeveral = files != null && files.size > 1
+    Dialog(if (hasSeveral) "Replace files?" else "Replace file?", onClose) {
+        P({ classes("text-break") }) { Text(acquisition.displayTitle) }
+        LoadingState(loaded, "Couldn't load the files.")
+        when {
+            files == null -> {}
+
+            files.isEmpty() -> {
+                P({ classes("as-setting-hint") }) { Text("The file is no longer in the way.") }
+            }
+
+            else -> {
+                P({ classes("as-setting-hint") }) {
+                    Text(
+                        if (hasSeveral) {
+                            "These files in your library make room for the download. They stay in the recycle bin for 7 days."
+                        } else {
+                            "This file in your library makes room for the download. It stays in the recycle bin for 7 days."
+                        },
+                    )
+                }
+                Ul({ classes("as-release-files") }) {
+                    files.forEach { file ->
+                        Li {
+                            Text("${file.name} · ${formatBytes(file.sizeBytes)}")
+                            file.lostEpisodesText?.let { Div { Text(it) } }
+                        }
+                    }
+                }
+            }
+        }
+        error?.let { DialogError(it) }
+        Div({ classes("as-dialog-actions") }) {
+            CancelButton(onClose)
+            Button({
+                classes("as-btn-primary")
+                type(ButtonType.Button)
+                if (files == null || isWorking) disabled()
+                onClick {
+                    if (files == null || isWorking) return@onClick
+                    isWorking = true
+                    error = null
+                    scope.launch {
+                        try {
+                            if (files.isEmpty()) {
+                                client.acquisitions.retry(acquisition.id)
+                            } else {
+                                client.acquisitions.replaceFiles(acquisition.id, files)
+                            }
+                            onDone()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Throwable) {
+                            error = e.acquisitionExplanation()
+                            loaded.load()
+                        } finally {
+                            isWorking = false
+                        }
+                    }
+                }
+            }) { Text(if (files?.isEmpty() == true) "Try again" else "Replace") }
+        }
+    }
+}
+
+private val FileInTheWay.lostEpisodesText: String?
+    get() = lostEpisodes
+        .takeIf { it.isNotEmpty() }
+        ?.joinToString(prefix = "The download doesn't have ") { "S${it.season} E${it.number}" }
 
 /** Its files with what becomes of them, and what happened so far. */
 @Composable

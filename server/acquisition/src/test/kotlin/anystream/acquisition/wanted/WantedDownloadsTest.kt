@@ -45,6 +45,7 @@ import anystream.models.ContentAccess
 import anystream.models.MetadataId
 import anystream.models.RefusalReason
 import anystream.models.ReleaseDateType
+import anystream.models.ReleaseOrigin
 import anystream.models.ReleaseSearchId
 import anystream.models.StoredSearchPurpose
 import anystream.models.SuggestReason
@@ -539,7 +540,7 @@ class WantedDownloadsTest :
             AutomationFixture(db).setUp().run {
                 val site = addSite()
                 val version = addMovie()
-                addForeignFile(version, RIVER_720)
+                addForeignFile(version, RIVER_720, ReleaseOrigin.IMPORTED)
                 tracking.fs.getPath("/movie/$RIVER.mkv").writeText("Another file")
                 site.publish(RIVER_1080, 1)
                 feeds.run()

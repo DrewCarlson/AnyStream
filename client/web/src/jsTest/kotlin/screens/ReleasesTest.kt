@@ -352,12 +352,12 @@ class ReleasesTest {
     fun aFileIsNamedBeforeItIsReplaced() =
         runTest {
             answer()
-            val file = PresentFileInfo(MediaLinkId("f"), "my recording.mkv", isOwn = true)
+            val file = PresentFileInfo(MediaLinkId("f"), "my recording.mkv", isOwn = true, sizeBytes = 5, modifiedAt = 7)
             server.results[SEARCHES] =
                 search(release("a", RefusalReason.FILE_NOT_BOUND, filesToConfirm = listOf(file.id)), files = listOf(file))
             openReleases()
             waitUntil { root.all(".as-release.is-primary").isNotEmpty() }
-            assertContains(text(), "This title has a file that you added yourself.")
+            assertContains(text(), "This title has a file that the server didn't add.")
             assertFalse("Not suitable" in text())
             root.all(".as-release.is-primary .as-btn-primary").single().click()
             waitUntil { root.all("dialog").size == 2 }
@@ -367,7 +367,7 @@ class ReleasesTest {
             button("Download and replace").click()
             waitUntil { root.all("dialog").isEmpty() }
             val body = json.decodeFromString<DownloadReleaseBody>(server.changes.last { "releaseId" in it })
-            assertEquals(DownloadReleaseBody("a", replacedFiles = setOf(file.id)), body)
+            assertEquals(DownloadReleaseBody("a", replacedFiles = listOf(file)), body)
         }
 
     @Test

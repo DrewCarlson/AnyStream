@@ -34,7 +34,6 @@ import anystream.models.AcquisitionId
 import anystream.models.AcquisitionStart
 import anystream.models.ChosenBy
 import anystream.models.ContentAccess
-import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.ProviderProblem
 import anystream.models.Refusal
@@ -48,6 +47,7 @@ import anystream.models.UserId
 import anystream.models.api.AcquisitionInfo
 import anystream.models.api.AcquisitionProblem
 import anystream.models.api.AcquisitionTarget
+import anystream.models.api.PresentFileInfo
 import anystream.util.ObjectId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -76,8 +76,8 @@ class StartRequest(
     val episodeOrder: String? = null,
     /** Whether a person wants it against the advice of the server. */
     val ignoresRefusals: Boolean = false,
-    /** The files that a person has agreed to replace. Null when nobody was asked, which only [ignoresRefusals] allows then. */
-    val agreedFiles: Set<MediaLinkId>? = null,
+    /** The files that a person has agreed to replace, as they were shown. Nothing else allows to replace those of others. */
+    val agreedFiles: List<PresentFileInfo> = emptyList(),
     /**
      * Asked for the last time what the release brings, right before its download is added. Nothing else
      * is decided about the title until then. Returns the requests that wait for it, and nothing is added without any.
@@ -201,18 +201,17 @@ class ReleaseStarter(
             chosenBy = request.chosenBy,
             chosenOrder = request.episodeOrder,
             excludedItems = excludedItems,
-            agreedFiles = request.agreedFiles.orEmpty(),
+            agreedFiles = request.agreedFiles,
         )
         judge.compare((request.others + request.release).flatMap { it.locations })
         return judge to judge.judge(request.release.locations)
     }
 
     private fun StartRequest.allows(release: SearchedRelease): Boolean {
+        // Nobody has agreed to lose a file that has come or was exchanged since.
+        if (release.replacedByChoice.any { !it.isAgreed }) return false
         if (release.isAccepted) return true
         if (chosenBy != ChosenBy.PERSON || release.finalRefusals.isNotEmpty()) return false
-        if (agreedFiles == null) return ignoresRefusals
-        // Nobody has agreed to lose a file that has come since.
-        if (release.replacedByChoice.any { !it.isAgreed }) return false
         return ignoresRefusals || release.refusals.all { it.isNotice }
     }
 
@@ -289,7 +288,7 @@ class ReleaseStarter(
             chosenBy = request.chosenBy,
             seeds = request.seeds,
             searchId = search.id,
-            presentFiles = subject.findPresent(release.broughtItems),
+            presentFiles = subject.findPresent(release, isChosen = request.chosenBy == ChosenBy.PERSON),
             episodeOrder = request.episodeOrder,
             ignoresBlocking = request.ignoresRefusals && !release.isAccepted,
         )

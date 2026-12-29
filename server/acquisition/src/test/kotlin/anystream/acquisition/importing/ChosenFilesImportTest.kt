@@ -115,7 +115,7 @@ class ChosenFilesImportTest :
                 vararg agreed: MediaLink,
                 video: ByteArray = createVideo(mark = "new"),
             ): AcquisitionId =
-                addMovieDownload(video) { it.copy(chosenBy = ChosenBy.PERSON, presentFiles = agreed.map { file -> file.id }) }
+                addMovieDownload(video) { it.copy(chosenBy = ChosenBy.PERSON, presentFiles = agreed.map { file -> file.asPresent() }) }
 
             test("goes to the recycle bin, and another one stays") {
                 with(create()) {
@@ -230,7 +230,13 @@ class ChosenFilesImportTest :
                     val old = addWorse(version, OTHER_PATH)
                     library.analyzedState = LifecycleState.MATCHED
                     val id = addPack(version, chosenBy) {
-                        if (chosenBy == ChosenBy.PERSON) it.copy(startedBy = AcquisitionStart.USER, presentFiles = listOf(old.id)) else it
+                        if (chosenBy ==
+                            ChosenBy.PERSON
+                        ) {
+                            it.copy(startedBy = AcquisitionStart.USER, presentFiles = listOf(old.asPresent()))
+                        } else {
+                            it
+                        }
                     }
                     downloads.run(id) shouldBe ImportProgress.ANALYZING
                     choose(version, old).shouldBeEmpty()
@@ -253,7 +259,7 @@ class ChosenFilesImportTest :
                     isChosen = true
                 }
                 val id = addPack(version, ChosenBy.PERSON) {
-                    it.copy(startedBy = AcquisitionStart.USER, presentFiles = listOf(old.id))
+                    it.copy(startedBy = AcquisitionStart.USER, presentFiles = listOf(old.asPresent()))
                 }
                 run(id) shouldBe ImportProgress.FINISHED
                 row(id).run { state to reason } shouldBe (AcquisitionState.NEEDS_ATTENTION to AcquisitionReason.FILE_EXISTS)

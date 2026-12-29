@@ -207,6 +207,22 @@ enum class ImportRecordKind {
 
 internal object ImportRecordKindSerializer : TolerantEnumSerializer<ImportRecordKind>(ImportRecordKind.entries)
 
+/** A file that the library had when a download was started, exactly as it was. */
+@Poko
+@Serializable
+class PresentFileVersion(
+    val id: MediaLinkId,
+    /** Null like the others for downloads of older servers, which only knew the id. */
+    val path: String? = null,
+    val sizeBytes: Long? = null,
+    /** In milliseconds since 1970. */
+    val modifiedAt: Long? = null,
+    /** Whether the download may replace it. Never true when a person had to be asked and wasn't. */
+    val isAgreed: Boolean = false,
+    /** Whether a person had chosen to keep it before that. */
+    val wasKept: Boolean = false,
+)
+
 /** Where a folder of another program is for the server. */
 @Poko
 @Serializable

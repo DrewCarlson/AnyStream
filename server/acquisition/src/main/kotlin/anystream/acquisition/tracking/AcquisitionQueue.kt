@@ -26,6 +26,7 @@ import anystream.acquisition.download.DownloadClientException
 import anystream.acquisition.download.DownloadClientProblem
 import anystream.acquisition.download.DownloadClients
 import anystream.acquisition.download.toModel
+import anystream.acquisition.importing.AcquisitionFiles
 import anystream.acquisition.importing.DownloadContents
 import anystream.acquisition.importing.Importer
 import anystream.acquisition.importing.OtherUse
@@ -53,6 +54,7 @@ import anystream.models.DownloadClientId
 import anystream.models.DownloadProtocol
 import anystream.models.MetadataId
 import anystream.models.OtherReleaseState
+import anystream.models.PresentFileVersion
 import anystream.models.ProviderProblem
 import anystream.models.SuggestReason
 import anystream.models.UserId
@@ -64,6 +66,7 @@ import anystream.models.api.AcquisitionsResponse
 import anystream.models.api.ClientStatus
 import anystream.models.api.DownloadLibrary
 import anystream.models.api.LoadingEpisodes
+import anystream.models.api.PresentFileInfo
 import anystream.models.api.TitleAcquisition
 import anystream.util.ObjectId
 import dev.zacsweers.metro.Inject
@@ -222,6 +225,13 @@ class AcquisitionQueue(
         return targets.findLibraries(access).map { DownloadLibrary(it.id, it.name, it.mediaKind, isSetUp = it.id in setUp) }
     }
 
+    /** What a person has to be shown before [add] or [assign] replaces it. */
+    suspend fun findPresentFiles(
+        target: AcquisitionTarget,
+        releaseTitle: String?,
+        access: ContentAccess,
+    ): List<PresentFileInfo> = targets.findPresentFiles(target, releaseTitle?.let(::cleanReleaseTitle)?.let(parser::parse), access)
+
     /**
      * Stores the download and returns, it's sent in the background. The title gets a wanted version that isn't monitored when
      * it has none in the library.
@@ -230,6 +240,7 @@ class AcquisitionQueue(
      * @param password for unpacking, null when it's part of the name or there is none.
      * @param target null for a download without a title, which is never imported or removed.
      * @param seeds whether a torrent is seeded, null for what is set for the client.
+     * @param replacedFiles those of [findPresentFiles] that the person has agreed to replace. All others stay.
      */
     suspend fun add(
         source: DownloadSource,
@@ -238,6 +249,7 @@ class AcquisitionQueue(
         requester: Requester,
         password: String? = null,
         seeds: Boolean? = null,
+        replacedFiles: List<PresentFileInfo> = emptyList(),
     ): AcquisitionInfo {
         val found = target?.let { targets.find(it, requester.access) }
         val protocol = source.protocol.toModel()
@@ -254,7 +266,11 @@ class AcquisitionQueue(
             title = title,
             start = if (found == null) AcquisitionStart.UNLINKED else AcquisitionStart.USER,
             requester = requester,
-        ).copy(infoHash = hashes.firstOrNull(), seeds = seeds.takeIf { protocol == DownloadProtocol.TORRENT })
+        ).copy(
+            infoHash = hashes.firstOrNull(),
+            seeds = seeds.takeIf { protocol == DownloadProtocol.TORRENT },
+            presentFiles = if (found == null) null else targets.findPresent(found, target, replacedFiles),
+        )
         val usedPassword = password?.trim()?.ifEmpty { null } ?: names.firstNotNullOfOrNull(::findPassword)
         val stored = secrets.encryptSource(source, usedPassword.takeIf { protocol == DownloadProtocol.USENET })
         val blocked = blockedDao.findBlocking(found?.title?.id, protocol, acquisition.infoHash, title, clock.now())
@@ -406,14 +422,17 @@ class AcquisitionQueue(
      * are borrowed: their files are imported, but they are never changed or removed there.
      *
      * @param clientKey the id in the client.
+     * @param replacedFiles see [add].
      */
     suspend fun assign(
         clientId: DownloadClientId,
         clientKey: String,
         target: AcquisitionTarget,
         requester: Requester,
+        replacedFiles: List<PresentFileInfo> = emptyList(),
     ): AcquisitionInfo {
         val found = targets.find(target, requester.access)
+        val files = targets.findPresent(found, target, replacedFiles)
         val connection = clients.find(clientId)?.takeIf { it.settings.isEnabled } ?: throw noClient()
         val download = connection.ask { find(ids = setOf(clientKey)) }.find { it.id == clientKey }
             ?: throw DownloadClientException(DownloadClientProblem.NOT_FOUND, "The client doesn't have this download")
@@ -426,7 +445,7 @@ class AcquisitionQueue(
         // A person can have removed it and added it again, which only the tag tells. One of Usenet has a new id then.
         val isOwn = present != null && !present.isBorrowed && present.metadataId == null &&
             (present.protocol == DownloadProtocol.USENET || tagOf(present.id) in download.tags)
-        if (present != null && (isOwn || !present.state.isFinal)) return link(present, found, target, requester)
+        if (present != null && (isOwn || !present.state.isFinal)) return link(present, found, target, requester, files)
 
         val acquisition = createRow(
             protocol = connection.settings.protocol,
@@ -444,6 +463,7 @@ class AcquisitionQueue(
             sizeBytes = download.sizeBytes.takeIf { it > 0 },
             leftBytes = download.leftBytes.takeIf { download.sizeBytes > 0 },
             folder = download.folder,
+            presentFiles = files,
         )
         return store(acquisition, found, target, requester)
     }
@@ -454,6 +474,7 @@ class AcquisitionQueue(
         found: FoundTarget,
         target: AcquisitionTarget,
         requester: Requester,
+        presentFiles: List<PresentFileVersion>,
     ): AcquisitionInfo {
         val linked = present.withTarget(found, target, requester)
         val next = if (present.state == AcquisitionState.SENDING) AcquisitionState.SENDING else AcquisitionState.CHECKING
@@ -476,6 +497,7 @@ class AcquisitionQueue(
                 chosenBy = ChosenBy.PERSON,
                 userId = requester.userId,
                 completedAt = null,
+                presentFiles = presentFiles,
             )
         } ?: throw AcquisitionException(AcquisitionProblem.NOT_POSSIBLE_NOW)
         tracker.wake()
@@ -505,14 +527,9 @@ class AcquisitionQueue(
         tracker.wake()
     }
 
-    /**
-     * Does the last step of a download that needs attention again.
-     *
-     * @param replacesFile whether the files that were in the way may be moved into the recycle bin.
-     */
+    /** Does the last step of a download that needs attention again. Files in the way stay, see [AcquisitionFiles.replace]. */
     suspend fun retry(
         id: AcquisitionId,
-        replacesFile: Boolean,
         requester: Requester,
     ) {
         val acquisition = findRow(id, requester.access)
@@ -546,8 +563,7 @@ class AcquisitionQueue(
         } ?: throw AcquisitionException(AcquisitionProblem.NOT_POSSIBLE_NOW)
         if (acquisition.reason == AcquisitionReason.FILE_DELETED) allowDeleted(acquisition)
         if (next == AcquisitionState.IMPORTING) {
-            // Nobody was told about files in the way when something else was the problem.
-            importer.request(id, replacesFile && acquisition.reason == AcquisitionReason.FILE_EXISTS)
+            importer.request(id)
         } else {
             tracker.wake()
         }

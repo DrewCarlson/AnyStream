@@ -35,7 +35,9 @@ import anystream.acquisition.tracking.Requester
 import anystream.acquisition.tracking.ReversedSecrets
 import anystream.acquisition.tracking.magnet
 import anystream.acquisition.tracking.targetOf
+import anystream.db.MediaLinkReleaseDao
 import anystream.db.ReleaseBlocking
+import anystream.db.WantedItemDao
 import anystream.db.bindTestDatabase
 import anystream.db.tables.references.ACQUISITION
 import anystream.db.tables.references.RELEASE_SEARCH
@@ -45,9 +47,12 @@ import anystream.models.AcquisitionState
 import anystream.models.ContentAccess
 import anystream.models.DownloadClientType
 import anystream.models.MediaKind
+import anystream.models.MediaLinkId
+import anystream.models.MediaLinkReleaseRow
 import anystream.models.MetadataId
 import anystream.models.ProviderProblem
 import anystream.models.RefusalReason
+import anystream.models.ReleaseOrigin
 import anystream.models.UserId
 import anystream.models.api.AcquisitionProblem
 import anystream.models.api.AcquisitionTarget
@@ -450,13 +455,22 @@ class ReleaseSearchesTest :
         }
 
         context("files that somebody added") {
+            suspend fun SearchFixture.addFile(
+                id: String,
+                showId: String? = null,
+            ): MediaLinkId {
+                val file = tracking.library.addFile(MetadataId(id), showId?.let(::MetadataId))
+                db.execute("UPDATE media_link SET size_bytes = 1000, modified_at = 5000 WHERE id = ?", file.value)
+                return file
+            }
+
             val episodes = SearchReleasesBody(targetOf("show-s1e1"))
             val season = "Dark.Harbor.S01.1080p.WEB-DL.x264-GROUP"
 
             test("say nothing against a release, but are only replaced when the person agrees") {
                 setUp().run {
                     addMovie()
-                    val file = tracking.library.addFile(MetadataId("movie"))
+                    val file = addFile("movie")
                     sites.add(FakeSite("site")).has(match(MOVIE, 1))
                     val found = findAll(movie)
                     found.files.shouldNotBeNull().single().run {
@@ -469,7 +483,7 @@ class ReleaseSearchesTest :
                         isSuitable.shouldBeTrue()
                         filesToConfirm shouldBe listOf(file)
                     }
-                    for (body in listOf(DownloadReleaseBody(hash(1)), DownloadReleaseBody(hash(1), replacedFiles = emptySet()))) {
+                    for (body in listOf(DownloadReleaseBody(hash(1)), DownloadReleaseBody(hash(1), ignoresRefusals = true))) {
                         failureOf { searches.download(found.id, body, tracking.everybody) }.run {
                             problem shouldBe AcquisitionProblem.RELEASE_REFUSED
                             refused.shouldNotBeNull().files.map { it.id } shouldBe listOf(file)
@@ -477,9 +491,14 @@ class ReleaseSearchesTest :
                         }
                     }
                     val row = tracking.row(
-                        searches.download(found.id, DownloadReleaseBody(hash(1), replacedFiles = setOf(file)), tracking.everybody).id,
+                        searches
+                            .download(
+                                found.id,
+                                DownloadReleaseBody(hash(1), replacedFiles = found.files.orEmpty()),
+                                tracking.everybody,
+                            ).id,
                     )
-                    row.presentFiles shouldBe listOf(file)
+                    row.presentFiles.orEmpty().map { it.id to it.isAgreed } shouldBe listOf(file to true)
                     // Nothing else takes its place when it fails, as the person has only agreed to this one.
                     row.startedBy shouldBe AcquisitionStart.USER
                 }
@@ -488,12 +507,12 @@ class ReleaseSearchesTest :
             test("a file that has come since the question isn't replaced") {
                 setUp().run {
                     addMovie()
-                    val file = tracking.library.addFile(MetadataId("movie"))
+                    val file = addFile("movie")
                     sites.add(FakeSite("site")).has(match(MOVIE, 1))
                     val found = findAll(movie)
-                    val other = tracking.library.addFile(MetadataId("movie"))
+                    val other = addFile("movie")
                     for (ignores in listOf(false, true)) {
-                        val body = DownloadReleaseBody(hash(1), ignoresRefusals = ignores, replacedFiles = setOf(file))
+                        val body = DownloadReleaseBody(hash(1), ignoresRefusals = ignores, replacedFiles = found.files.orEmpty())
                         failureOf { searches.download(found.id, body, tracking.everybody) }
                             .refused
                             .shouldNotBeNull()
@@ -507,7 +526,7 @@ class ReleaseSearchesTest :
             test("the file of the searched episode isn't replaced by a season without a question") {
                 setUp().run {
                     addShow()
-                    val file = tracking.library.addFile(MetadataId("show-s1e1"), MetadataId("show"))
+                    val file = addFile("show-s1e1", "show")
                     sites.add(FakeSite("site")).has(match(season, 1))
                     val found = findAll(episodes)
                     found.releases.single().run {
@@ -523,7 +542,7 @@ class ReleaseSearchesTest :
                 test(if (replaces) "a season replaces only those that the person has named" else "a season leaves them") {
                     setUp().run {
                         addShow(episodes = 4)
-                        val files = listOf("show-s1e2", "show-s1e3").map { tracking.library.addFile(MetadataId(it), MetadataId("show")) }
+                        val files = listOf("show-s1e2", "show-s1e3").map { addFile(it, "show") }
                         sites.add(FakeSite("site")).has(match(season, 1))
                         val found = findAll(SearchReleasesBody(targetOf("show-s1")))
                         found.releases.single().run {
@@ -532,22 +551,56 @@ class ReleaseSearchesTest :
                             keptFiles shouldContainExactlyInAnyOrder files
                         }
                         val agreed = files.take(if (replaces) 1 else 0)
-                        val body = DownloadReleaseBody(hash(1), replacedFiles = agreed.toSet())
+                        val body = DownloadReleaseBody(hash(1), replacedFiles = found.files.orEmpty().filter { it.id in agreed })
                         val row = tracking.row(searches.download(found.id, body, tracking.everybody).id)
-                        row.presentFiles shouldBe agreed
+                        row.presentFiles
+                            .orEmpty()
+                            .filter { it.isAgreed }
+                            .map { it.id } shouldBe agreed
                         tracking.dao.findItems(row.id) shouldHaveSize 2 + agreed.size
                     }
                 }
             }
 
-            test("older clients can still replace them by ignoring everything") {
+            test("a file that was exchanged since the question isn't replaced") {
                 setUp().run {
                     addMovie()
-                    val file = tracking.library.addFile(MetadataId("movie"))
+                    val file = addFile("movie")
                     sites.add(FakeSite("site")).has(match(MOVIE, 1))
                     val found = findAll(movie)
-                    val body = DownloadReleaseBody(hash(1), ignoresRefusals = true)
-                    tracking.row(searches.download(found.id, body, tracking.everybody).id).presentFiles shouldBe listOf(file)
+                    db.execute("UPDATE media_link SET size_bytes = 2000 WHERE id = ?", file.value)
+                    for (ignores in listOf(false, true)) {
+                        val body = DownloadReleaseBody(hash(1), ignoresRefusals = ignores, replacedFiles = found.files.orEmpty())
+                        failureOf { searches.download(found.id, body, tracking.everybody) }
+                            .refused
+                            .shouldNotBeNull()
+                            .files
+                            .single()
+                            .sizeBytes shouldBe 2_000
+                    }
+                    tracking.dao.findEntries(ContentAccess.All).shouldBeEmpty()
+                }
+            }
+
+            test("one that the server has added is only replaced with a question when a person keeps it") {
+                setUp().run {
+                    val version = tracking.addWantedMovie().id
+                    WantedItemDao(db).update(version, MetadataId("movie")) { it.copy(keepsFile = true) }
+                    val file = addFile("movie")
+                    MediaLinkReleaseDao(db).save(MediaLinkReleaseRow(file, version, origin = ReleaseOrigin.IMPORTED))
+                    sites.add(FakeSite("site")).has(match(MOVIE, 1))
+                    val found = findAll(movie)
+                    found.releases.single().run {
+                        refusals.map { it.reason } shouldContain RefusalReason.FILE_KEPT
+                        filesToConfirm shouldBe listOf(file)
+                    }
+                    failureOf { searches.download(found.id, DownloadReleaseBody(hash(1)), tracking.everybody) }.problem shouldBe
+                        AcquisitionProblem.RELEASE_REFUSED
+                    val body = DownloadReleaseBody(hash(1), replacedFiles = found.files.orEmpty())
+                    tracking.row(searches.download(found.id, body, tracking.everybody).id).presentFiles.orEmpty().single().run {
+                        isAgreed shouldBe true
+                        wasKept shouldBe true
+                    }
                 }
             }
         }

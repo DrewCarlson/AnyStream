@@ -39,12 +39,15 @@ import anystream.models.api.AcquisitionProblem
 import anystream.models.api.AddAcquisitionBody
 import anystream.models.api.ClientDownloadInfo
 import anystream.models.api.ClientDownloadsProblem
+import anystream.models.api.ImportDownloadBody
 import anystream.models.api.MAX_DOWNLOAD_FILE_BYTES
 import anystream.presentation.releases.DownloadTargetState
 import anystream.presentation.releases.DownloadTitle
 import anystream.presentation.server.acquisitionExplanation
 import anystream.presentation.server.downloadsExplanation
 import anystream.presentation.server.title
+import io.ktor.http.URLDecodeException
+import io.ktor.http.decodeURLQueryComponent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.web.attributes.ButtonType
@@ -104,7 +107,15 @@ internal fun AddDownloadDialog(
             val secret = password.trim().takeIf { it.isNotEmpty() && chosen?.isNzb == true }
             when {
                 goal != null -> {
-                    val body = AddAcquisitionBody(goal, address, content, chosen?.name, secret, seeds.takeIf { canSeed })
+                    val body = AddAcquisitionBody(
+                        target = goal,
+                        link = address,
+                        file = content,
+                        fileName = chosen?.name,
+                        password = secret,
+                        seeds = seeds.takeIf { canSeed },
+                        replacedFiles = target.replacedFiles,
+                    )
                     added = client.acquisitions.add(body)
                 }
 
@@ -175,7 +186,7 @@ internal fun AddDownloadDialog(
         }
         fileError?.let { DialogError(it) }
         Div({ classes("as-dialog-part") }) {
-            DownloadTargetFields(target, isFixed = title != null, isEnabled, canConfigure, onChange)
+            DownloadTargetFields(target, isFixed = title != null, isEnabled, canConfigure, chosen?.name ?: link.magnetName, onChange)
             if (!hasTitle) {
                 P({ classes("as-setting-hint", "mt-2", "mb-0") }) {
                     Text(
@@ -216,6 +227,17 @@ private val File.isNzb: Boolean get() = name.endsWith(".nzb", ignoreCase = true)
 /** Others are only recognized by the server. */
 private val String.isNzbAddress: Boolean get() = trim().substringBefore('?').endsWith(".nzb", ignoreCase = true)
 
+/** Of a magnet link, which doesn't have to say it. */
+private val String.magnetName: String?
+    get() {
+        val name = substringAfter('?', "").split('&').find { it.startsWith("dn=") } ?: return null
+        return try {
+            name.removePrefix("dn=").decodeURLQueryComponent(plusIsSpace = true)
+        } catch (_: URLDecodeException) {
+            null
+        }
+    }
+
 /** Puts a download that is already in the client into a library. */
 @Composable
 internal fun ImportDownloadDialog(
@@ -231,12 +253,16 @@ internal fun ImportDownloadDialog(
         confirmLabel = "Import",
         target = target,
         canConfirm = target.title != null,
-        onConfirm = { target.toTarget(client)?.let { client.acquisitions.assignDownload(download.clientId, download.id, it) } },
+        onConfirm = {
+            target.toTarget(client)?.let {
+                client.acquisitions.assignDownload(download.clientId, download.id, ImportDownloadBody(it, target.replacedFiles))
+            }
+        },
         onDone = onImported,
         onClose = onClose,
     ) { isEnabled, onChange ->
         P({ classes("as-download-release") }) { Text(download.name) }
-        DownloadTargetFields(target, isFixed = false, isEnabled, canConfigure, onChange)
+        DownloadTargetFields(target, isFixed = false, isEnabled, canConfigure, download.name, onChange)
         P({ classes("as-setting-hint", "mt-3", "mb-0") }) {
             Text(
                 if (download.isOwn && download.acquisitionId != null) {
@@ -266,10 +292,11 @@ internal fun DownloadDialog(
     explain: (Throwable) -> String = { if (it is AcquisitionsException) it.acquisitionExplanation() else it.downloadsExplanation() },
     content: @Composable (isEnabled: Boolean, onChange: () -> Unit) -> Unit,
 ) {
+    val client = LocalAnyStreamClient.current
     val scope = rememberCoroutineScope()
     var error by remember { mutableStateOf<String?>(null) }
     var isWorking by remember { mutableStateOf(false) }
-    val isPossible = canConfirm && !isWorking && !target.hasNoLibrary
+    val isPossible = canConfirm && !isWorking && !target.hasNoLibrary && !target.isLoadingFiles
 
     fun confirm() {
         if (!isPossible) return
@@ -283,6 +310,7 @@ internal fun DownloadDialog(
                 throw e
             } catch (e: Throwable) {
                 target.onFailure(e)
+                if ((e as? AcquisitionsException)?.problem == AcquisitionProblem.FILES_CHANGED) target.reloadFiles(client)
                 error = when {
                     e !is AcquisitionsException -> explain(e)
 

@@ -164,6 +164,10 @@ class PresentFileInfo(
     val name: String,
     /** Whether somebody has added it, and not the server. */
     val isOwn: Boolean = false,
+    /** Null for older servers, which can't tell whether it has changed. */
+    val sizeBytes: Long? = null,
+    /** In milliseconds since 1970. */
+    val modifiedAt: Long? = null,
 )
 
 /** The state of a search, its results come in one after the other. */
@@ -213,10 +217,10 @@ class DownloadReleaseBody(
     /** The requests that it's chosen for. Nothing is downloaded when somebody has decided against all of them. */
     val requestIds: Set<Int> = emptySet(),
     /**
-     * The files that the person has agreed to replace, see [FoundRelease.filesToConfirm]. All others that the server wouldn't
-     * replace by itself stay. Null for older clients, which only know [ignoresRefusals].
+     * The files that the person was shown and has agreed to replace, see [FoundRelease.filesToConfirm]. They only count as long as
+     * nothing about them has changed. A release that would replace others that the server keeps is refused.
      */
-    val replacedFiles: Set<MediaLinkId>? = null,
+    val replacedFiles: List<PresentFileInfo> = emptyList(),
 )
 
 /** A site that can be chosen for a search, without its settings. */

@@ -165,7 +165,7 @@ class AcquisitionTrackerUsenetTest :
                 }
                 findBlocked(id, "movie").shouldBeNull()
 
-                queue.retry(id, replacesFile = false, everybody)
+                queue.retry(id, everybody)
                 usenet.requests.last { it["mode"] == "retry" }["value"] shouldBe jobOf(id)
                 repeat(2) { poll() }
                 row(id).state shouldBe AcquisitionState.DOWNLOADING

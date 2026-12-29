@@ -131,6 +131,7 @@ internal val AcquisitionProblem.status: HttpStatusCode
         AcquisitionProblem.NOT_WRITABLE,
         AcquisitionProblem.IMPORT_RUNNING,
         AcquisitionProblem.RELEASE_REFUSED,
+        AcquisitionProblem.FILES_CHANGED,
         -> Conflict
 
         AcquisitionProblem.PROVIDER_UNREACHABLE,

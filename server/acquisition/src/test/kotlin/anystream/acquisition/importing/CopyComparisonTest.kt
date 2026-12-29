@@ -51,7 +51,7 @@ class CopyComparisonTest :
 
         test("a copy is compared before the old file goes away") {
             setUp().run {
-                addPresent(MOVIE_PATH, ids("movie"))
+                addReplaceable(MOVIE_PATH, ids("movie"))
                 val id = addMovieDownload()
                 val copying = mutableListOf<CopyActivity.Copying?>()
                 operations.afterCopy = { copying += copies.find(id) }
@@ -79,7 +79,7 @@ class CopyComparisonTest :
 
         test("a copy that differs is made again") {
             setUp().run {
-                addPresent(MOVIE_PATH, ids("movie"))
+                addReplaceable(MOVIE_PATH, ids("movie"))
                 val id = addMovieDownload()
                 operations.damagedCopies = 1
                 run(id) shouldBe ImportProgress.FINISHED
@@ -96,7 +96,7 @@ class CopyComparisonTest :
                 val name = if (isUsenet) "a moved Usenet file" else "a copied torrent"
                 test("$name that differs twice needs a person, ${if (hasOld) "with an old file" else "at a free path"}") {
                     setUp().run {
-                        if (hasOld) addPresent(MOVIE_PATH, ids("movie"))
+                        if (hasOld) addReplaceable(MOVIE_PATH, ids("movie"))
                         contents.isRemoved = isUsenet
                         val id = addMovieDownload { if (isUsenet) it.fromUsenet() else it }
                         operations.damagedCopies = 2
@@ -125,7 +125,7 @@ class CopyComparisonTest :
         for (hasOld in listOf(false, true)) {
             test("a whole copy is only compared after a restart, ${if (hasOld) "with an old file" else "at a free path"}") {
                 setUp().run {
-                    if (hasOld) addPresent(MOVIE_PATH, ids("movie"))
+                    if (hasOld) addReplaceable(MOVIE_PATH, ids("movie"))
                     val id = addMovieDownload()
                     operations.beforeCompare = { throw Crash() }
                     runCatching { run(id) }.exceptionOrNull().shouldBeInstanceOf<Crash>()
@@ -143,7 +143,7 @@ class CopyComparisonTest :
 
         test("a copy that a crash has damaged is made again") {
             setUp().run {
-                addPresent(MOVIE_PATH, ids("movie"))
+                addReplaceable(MOVIE_PATH, ids("movie"))
                 val id = addMovieDownload()
                 operations.beforeCompare = { throw Crash() }
                 runCatching { run(id) }
@@ -160,7 +160,7 @@ class CopyComparisonTest :
 
         test("a copy whose download is gone can't be compared") {
             setUp().run {
-                addPresent(MOVIE_PATH, ids("movie"))
+                addReplaceable(MOVIE_PATH, ids("movie"))
                 val id = addMovieDownload()
                 operations.beforeCompare = { throw Crash() }
                 runCatching { run(id) }
@@ -175,7 +175,7 @@ class CopyComparisonTest :
 
         test("nobody waits for a comparison when the download is removed") {
             setUp().run {
-                addPresent(MOVIE_PATH, ids("movie"))
+                addReplaceable(MOVIE_PATH, ids("movie"))
                 val id = addMovieDownload()
                 operations.beforeCompare = { throw Crash() }
                 runCatching { run(id) }
@@ -192,7 +192,7 @@ class CopyComparisonTest :
         for (stopsAt in CopyStep.entries) {
             test("stops while ${stopsAt.name}") {
                 setUp().run {
-                    addPresent(MOVIE_PATH, ids("movie"))
+                    addReplaceable(MOVIE_PATH, ids("movie"))
                     val id = addMovieDownload()
                     downloads.run(id) { copies.find(id)?.step == stopsAt }
                     marksIn("/movies") shouldContainExactly listOf("old")

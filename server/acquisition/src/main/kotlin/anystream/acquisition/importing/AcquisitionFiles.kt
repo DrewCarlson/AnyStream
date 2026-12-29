@@ -22,9 +22,11 @@ import anystream.acquisition.AcquisitionStates
 import anystream.acquisition.download.ClientFile
 import anystream.acquisition.download.DownloadClientException
 import anystream.acquisition.download.withoutTags
+import anystream.acquisition.tracking.Requester
 import anystream.db.AcquisitionDao
 import anystream.db.AcquisitionEntry
 import anystream.di.ServerScope
+import anystream.disc.FileVersion
 import anystream.models.AcquisitionFileKind
 import anystream.models.AcquisitionFileRow
 import anystream.models.AcquisitionId
@@ -40,6 +42,8 @@ import anystream.models.api.AcquisitionFile
 import anystream.models.api.AcquisitionFilesResponse
 import anystream.models.api.AcquisitionProblem
 import anystream.models.api.FileAssignment
+import anystream.models.api.FileInTheWay
+import anystream.models.api.FilesInTheWay
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import java.nio.file.FileSystem
@@ -125,6 +129,57 @@ class AcquisitionFiles(
         val present = dao.findEntry(id, access) ?: throw AcquisitionException(AcquisitionProblem.DOWNLOAD_NOT_FOUND)
         return toResponse(present, title, dao.findFiles(id))
     }
+
+    /** What has the places of downloaded files now, for a person to decide about it. Null when the user can't see the download. */
+    suspend fun findInTheWay(
+        id: AcquisitionId,
+        access: ContentAccess,
+    ): FilesInTheWay? {
+        val acquisition = dao.findEntry(id, access)?.acquisition ?: return null
+        val title = titles.load(acquisition)
+        val files = if (acquisition.isInTheWay) targets.findInPlace(acquisition) else emptyList()
+        return FilesInTheWay(
+            files.map { file ->
+                val lost = file.lostItems.mapNotNull { title?.findEpisode(it) }
+                FileInTheWay(
+                    index = file.fileIndex,
+                    name = file.name,
+                    sizeBytes = file.version.sizeBytes,
+                    modifiedAt = file.version.modifiedAt,
+                    lostEpisodes = lost.map { AcquisitionEpisode(it.id, it.season, it.number, it.title) },
+                )
+            },
+        )
+    }
+
+    /**
+     * Goes on with an import, for which the [files] in the way move into the recycle bin. Throws an [AcquisitionException] when they
+     * aren't those that are there now, so that the person can look again.
+     */
+    suspend fun replace(
+        id: AcquisitionId,
+        files: List<FileInTheWay>,
+        requester: Requester,
+    ) {
+        val acquisition = dao.findEntry(id, requester.access)?.acquisition
+            ?: throw AcquisitionException(AcquisitionProblem.DOWNLOAD_NOT_FOUND)
+        if (!acquisition.isInTheWay) throw AcquisitionException(AcquisitionProblem.NOT_POSSIBLE_NOW)
+        val present = targets.findInPlace(acquisition)
+        val isSame = present.isNotEmpty() && present.size == files.size &&
+            present.all { file -> files.any { file.isSameAs(it) } }
+        if (!isSame) throw AcquisitionException(AcquisitionProblem.FILES_CHANGED)
+        states.move(id, AcquisitionState.NEEDS_ATTENTION, AcquisitionState.IMPORTING, userId = requester.userId)
+            ?: throw AcquisitionException(AcquisitionProblem.NOT_POSSIBLE_NOW)
+        importer.request(id, present)
+    }
+
+    private val FileInPlace.name: String get() = path.fileName.toString()
+
+    private fun FileInPlace.isSameAs(shown: FileInTheWay): Boolean =
+        shown.index == fileIndex && shown.name == name && version == FileVersion(shown.sizeBytes, shown.modifiedAt)
+
+    private val AcquisitionRow.isInTheWay: Boolean
+        get() = state == AcquisitionState.NEEDS_ATTENTION && reason == AcquisitionReason.FILE_EXISTS && completedAt != null
 
     /** Those of a new plan aren't stored. */
     private suspend fun findRows(

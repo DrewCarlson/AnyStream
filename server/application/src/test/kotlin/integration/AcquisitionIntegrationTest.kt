@@ -71,11 +71,15 @@ import anystream.models.api.CreateApiKeyResponse
 import anystream.models.api.DownloadClientBody
 import anystream.models.api.DownloadClientSettings
 import anystream.models.api.FileNamePatterns
+import anystream.models.api.FilesInTheWay
+import anystream.models.api.ImportDownloadBody
 import anystream.models.api.LibraryImportSettings
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MonitoringPreview
 import anystream.models.api.MovieResponse
 import anystream.models.api.MoviesResponse
+import anystream.models.api.PresentFilesBody
+import anystream.models.api.PresentFilesResponse
 import anystream.models.api.RecycledFilesResponse
 import anystream.models.api.SearchWantedBody
 import anystream.models.api.UpdateEpisodesBody
@@ -397,7 +401,13 @@ class AcquisitionIntegrationTest :
                     megabytes: Int,
                     count: Int,
                 ) {
-                    val id = addDownload(admin, AddAcquisitionBody(AcquisitionTarget(movie), link = link))
+                    val target = AcquisitionTarget(movie)
+                    val present = json.decodeFromString<PresentFilesResponse>(
+                        send(admin, HttpMethod.Post, "acquisitions/present-files", json.encodeToString(PresentFilesBody(target, release)))
+                            .bodyAsText(),
+                    )
+                    present.files.map { it.isOwn } shouldBe List(count - 1) { false }
+                    val id = addDownload(admin, AddAcquisitionBody(target, link = link, replacedFiles = present.files))
                     val key = program.awaitDownload(count)
                     program.startLoading(key, release, megabytes)
                     awaitState(admin, id, AcquisitionState.DOWNLOADING)
@@ -417,6 +427,7 @@ class AcquisitionIntegrationTest :
                 val recycled = get<RecycledFilesResponse>(admin, "acquisitions/recycled").files.single()
                 recycled.sizeBytes shouldBe 16L * MEGABYTE
                 recycled.deleteAt - recycled.movedAt shouldBe 7.days
+                get<FilesInTheWay>(admin, "acquisitions/recycled/${recycled.id}/files-in-the-way").files.shouldBeEmpty()
                 send(admin, HttpMethod.Post, "acquisitions/recycled/${recycled.id}/restore").status shouldBe HttpStatusCode.NoContent
                 fs.getPath(checkNotNull(present.filePath)).fileSize() shouldBe 16L * MEGABYTE
                 findFiles(admin, movie) shouldHaveSize 1
@@ -616,6 +627,7 @@ class AcquisitionIntegrationTest :
                         Triple(HttpMethod.Post, "acquisitions/$id/resume", null),
                         Triple(HttpMethod.Post, "acquisitions/$id/retry", null),
                         Triple(HttpMethod.Delete, "acquisitions/$id", null),
+                        Triple(HttpMethod.Get, "acquisitions/recycled/$id/files-in-the-way", null),
                         Triple(HttpMethod.Post, "acquisitions/recycled/$id/restore", null),
                         Triple(HttpMethod.Delete, "blocked-releases/${content.blocked.getValue(id)}", null),
                         Triple(HttpMethod.Get, "wanted/$id", null),
@@ -851,6 +863,22 @@ class AcquisitionIntegrationTest :
                 send(admin, HttpMethod.Get, "acquisitions/unknown")
                     .shouldFailWith(HttpStatusCode.NotFound, AcquisitionProblem.DOWNLOAD_NOT_FOUND)
                 programs.qBittorrent.requests.shouldBeEmpty()
+
+                // Older clients send the target without anything around it.
+                val target = AcquisitionTarget(MetadataId("unknown"))
+                for (body in listOf(json.encodeToString(target), json.encodeToString(ImportDownloadBody(target)))) {
+                    send(admin, HttpMethod.Post, "client-downloads/client/abc/import", body)
+                        .shouldFailWith(HttpStatusCode.NotFound, AcquisitionProblem.TITLE_NOT_FOUND)
+                }
+                send(admin, HttpMethod.Post, "client-downloads/client/abc/import", "{}").status shouldBe
+                    HttpStatusCode.UnprocessableEntity
+                // They can't say which files a person has seen.
+                send(admin, HttpMethod.Post, "acquisitions/unknown/retry?replace=true")
+                    .shouldFailWith(HttpStatusCode.Conflict, AcquisitionProblem.NOT_POSSIBLE_NOW)
+                send(admin, HttpMethod.Get, "acquisitions/unknown/files-in-the-way")
+                    .shouldFailWith(HttpStatusCode.NotFound, AcquisitionProblem.DOWNLOAD_NOT_FOUND)
+                send(admin, HttpMethod.Post, "acquisitions/unknown/replace", json.encodeToString(FilesInTheWay()))
+                    .shouldFailWith(HttpStatusCode.NotFound, AcquisitionProblem.DOWNLOAD_NOT_FOUND)
 
                 val names = json.encodeToString(LibraryImportSettings(FileNamePatterns("{Movie Title}", "{Unknown Token}")))
                 val library = findLibrary(admin, MediaKind.MOVIE)

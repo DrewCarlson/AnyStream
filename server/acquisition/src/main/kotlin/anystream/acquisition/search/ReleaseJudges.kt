@@ -30,6 +30,7 @@ import anystream.acquisition.decision.WantedItemState
 import anystream.acquisition.decision.WantedRelease
 import anystream.acquisition.decision.countPoints
 import anystream.acquisition.decision.hasAired
+import anystream.acquisition.decision.isSameAs
 import anystream.acquisition.decision.toLanguage
 import anystream.acquisition.decision.toPresentFile
 import anystream.acquisition.download.ConnectedDownloadClient
@@ -88,6 +89,7 @@ import anystream.models.WantedFileState
 import anystream.models.WantedItemRow
 import anystream.models.api.AcquisitionProblem
 import anystream.models.api.AcquisitionTarget
+import anystream.models.api.PresentFileInfo
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.Dispatchers
@@ -197,7 +199,7 @@ class ReleaseJudges(
      * @param round null to load everything for this title.
      * @param firstFoundAt when its first good release was found. Null for what is stored with the title.
      * @param excludedItems episodes that may not be downloaded now, whatever a release has.
-     * @param agreedFiles see [DecisionState.agreedFiles].
+     * @param agreedFiles what a person has agreed to replace, as it was shown. Changed files aren't those anymore.
      */
     internal suspend fun load(
         target: AcquisitionTarget?,
@@ -207,7 +209,7 @@ class ReleaseJudges(
         round: JudgingRound? = null,
         firstFoundAt: Instant? = null,
         excludedItems: Set<MetadataId> = emptySet(),
-        agreedFiles: Set<MediaLinkId> = emptySet(),
+        agreedFiles: Collection<PresentFileInfo> = emptyList(),
     ): ReleaseJudge {
         val now = clock.now()
         val found = target?.let { targets.find(it, access) }
@@ -228,11 +230,12 @@ class ReleaseJudges(
             reservedBytes = if (isOfPerson) FREE_BYTES_KEPT else maxOf(present.space.keptBytes, FREE_BYTES_KEPT),
             // One in the future comes from a wrong clock.
             firstFoundAt = foundAt?.coerceAtMost(now),
-            agreedFiles = agreedFiles,
         )
+        val subject = found?.let { loadTitle(it, target.keepsOthers, chosenOrder, state, items, present, excludedItems) }
+        val agreed = subject?.files.orEmpty().filter { file -> agreedFiles.any { it.isSameAs(file) } }
         return ReleaseJudge(
-            subject = found?.let { loadTitle(it, target.keepsOthers, chosenOrder, state, items, present, excludedItems) },
-            state = state,
+            subject = subject,
+            state = state.copy(agreedFiles = agreed.mapTo(mutableSetOf()) { it.id }),
             freeBytes = present.freeBytes.mapValues { (_, bytes) -> bytes - comingBytes },
             blocked = present.blocked
                 .filter { it.metadataId == null || it.metadataId == found?.title?.id }

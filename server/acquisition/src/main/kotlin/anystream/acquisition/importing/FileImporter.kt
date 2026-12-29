@@ -17,6 +17,7 @@
  */
 package anystream.acquisition.importing
 
+import anystream.acquisition.decision.isFromServer
 import anystream.acquisition.download.DownloadClientException
 import anystream.db.AcquisitionDao
 import anystream.db.MediaLinkDao
@@ -24,6 +25,7 @@ import anystream.db.MediaLinkReleaseDao
 import anystream.db.RecycledFileDao
 import anystream.db.toEvent
 import anystream.di.ServerScope
+import anystream.disc.readFileVersion
 import anystream.library.files.KnownFile
 import anystream.library.files.LibraryFiles
 import anystream.library.files.RecycleRefusal
@@ -48,6 +50,7 @@ import anystream.models.MediaLinkId
 import anystream.models.MediaLinkReleaseRow
 import anystream.models.MetadataId
 import anystream.models.RecycledFileId
+import anystream.models.ReleaseOrigin
 import anystream.util.createTemporaryName
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -96,9 +99,8 @@ class FileImport(
     val old: MediaLink? = null,
     /** Everything of the download that is in the library already. */
     val presentItems: Set<MetadataId> = emptySet(),
-    val replacesFile: Boolean = false,
-    /** Those of the file whose present one a person had chosen to keep when this was planned. */
-    val keptItems: Set<MetadataId> = emptySet(),
+    /** The file at the target that a person wants to have replaced. */
+    val confirmed: FileInPlace? = null,
     /** Asked while the file is copied and compared, which can take long. */
     val isStopped: () -> Boolean = { false },
 )
@@ -336,7 +338,9 @@ class FileImporter(
             // The server deletes its own downloads one day, and with it the only file.
             if (isThere && !acquisition.isBorrowed && isOnlyFile(source)) fail(AcquisitionReason.SAVED_IN_LIBRARY, target)
             createFolders()
-            change { it.copy(step = ImportStep.TRANSFERRING, problem = null, problemDetail = null) }
+            // Whoever has put it there, it isn't a file of the server.
+            val transfer = if (isThere && !isImported()) FileTransfer.NONE else file.transfer
+            change { it.copy(step = ImportStep.TRANSFERRING, transfer = transfer, problem = null, problemDetail = null) }
             if (!isThere && !link(target, source)) copyAndCompare(source)
             moveTo(ImportStep.PLACED)
         }
@@ -530,13 +534,22 @@ class FileImporter(
          * this path before.
          */
         private suspend fun isLinked(path: Path): Boolean {
-            if (job.source == null) return path == target && target.hasSize(file.sizeBytes)
-            if (!isSameFile(path, job.source)) return false
+            if (job.source == null || !isSameFile(path, job.source)) return false
             checkReadable(job.source)
             return true
         }
 
         private suspend fun isTemporaryComplete(): Boolean = temporary.toString() in completedCopies && temporary.hasSize(file.sizeBytes)
+
+        /**
+         * Whether the new file is at the target, when the temporary one is gone. The server can have been stopped right after it was
+         * moved, and somebody can have put another one there since. Copies have the time of the download.
+         */
+        private suspend fun isInPlace(): Boolean {
+            val source = job.source ?: return false
+            if (!target.hasSize(file.sizeBytes)) return false
+            return isSameFile(target, source) || target.versionOrNull() == source.versionOrNull()
+        }
 
         // Taking a free path
 
@@ -551,7 +564,7 @@ class FileImporter(
                 } catch (_: IOException) {
                     giveUp(AcquisitionReason.NOT_WRITABLE, target.parent)
                 }
-            } else if (!target.hasSize(file.sizeBytes)) {
+            } else if (!isInPlace()) {
                 startAgain()
                 throw Stopped(FileResult.Changed)
             }
@@ -564,24 +577,12 @@ class FileImporter(
                 .filter { it.fileIndex == file.fileIndex && !it.isDone }
                 .mapNotNull { mediaLinkDao.findById(it.mediaLinkId) }
 
-        /** Without it nothing is changed. The copy isn't needed anymore, or a person is asked first. */
+        /** Without it nothing is changed, and it's planned again: the copy isn't needed anymore, or a person is asked first. */
         private suspend fun checkReplaceable(old: MediaLink) {
-            when (findChange(old)) {
-                FileChange.HAS_TO_STAY -> {
-                    startAgain()
-                    throw Stopped(FileResult.Changed)
-                }
-
-                FileChange.IS_CHOSEN -> {
-                    giveUp(AcquisitionReason.FILE_EXISTS, old.filePath?.let(fs::getPath) ?: target)
-                }
-
-                null -> {}
-            }
+            if (targets.mayReplace(acquisition, old, job.confirmed)) return
+            startAgain()
+            throw Stopped(FileResult.Changed)
         }
-
-        private suspend fun findChange(old: MediaLink): FileChange? =
-            targets.findChange(acquisition, mediaLinkDao.findTitles(old), job.replacesFile, job.keptItems)
 
         // Taking the path of another file
 
@@ -595,11 +596,13 @@ class FileImporter(
                 startAgain()
                 throw Stopped(FileResult.Changed)
             }
+            checkReplaceable(old)
+            val isConfirmed = job.confirmed?.isSameAs(old) == true
             val isCovered = (job.presentItems + file.metadataIds).containsAll(mediaLinkDao.findTitles(old))
-            if (!isCovered && !job.replacesFile) giveUp(AcquisitionReason.FILE_EXISTS, target)
+            if (!isCovered && !isConfirmed) giveUp(AcquisitionReason.FILE_EXISTS, target)
             // A person can decide that another download loses its file, but not that this one does.
             if (isOwnFile(acquisition, target)) giveUp(AcquisitionReason.SAVED_IN_LIBRARY, target)
-            if (!job.replacesFile && isFileOfDownload(acquisition, target)) giveUp(AcquisitionReason.FILE_EXISTS, target)
+            if (!isConfirmed && isFileOfDownload(acquisition, target)) giveUp(AcquisitionReason.FILE_EXISTS, target)
             if (isInUse(acquisition, old.id)) wait(AcquisitionWaitingReason.FILE_IN_USE)
             moveTo(ImportStep.OLD_IN_BIN)
         }
@@ -655,8 +658,7 @@ class FileImporter(
                         placing.withLock { operations.rename(temporary, target) }
                     } catch (_: FileAlreadyExistsException) {
                         // Somebody was faster. Both the old and the new file are kept until a person has decided.
-                        if (!job.replacesFile) fail(AcquisitionReason.FILE_EXISTS, target)
-                        replaceUnknown()
+                        replaceUnknown(job.confirmed ?: fail(AcquisitionReason.FILE_EXISTS, target))
                     } catch (_: IOException) {
                         if (!library.isConnected(target)) wait(AcquisitionWaitingReason.LIBRARY_DISCONNECTED)
                         putOldBack(findRecycled())
@@ -664,8 +666,8 @@ class FileImporter(
                     }
                 }
 
-                !target.hasSize(file.sizeBytes) -> {
-                    // The new file is gone, whoever removed it.
+                !isInPlace() -> {
+                    // The new file is gone, whoever removed it. Another one at its place stays, and a person is asked.
                     if (!target.isPresent()) putOldBack(findRecycled())
                     startAgain()
                     throw Stopped(FileResult.Changed)
@@ -673,11 +675,18 @@ class FileImporter(
             }
         }
 
-        /** The file that somebody has put at the path meanwhile goes to the recycle bin as well. */
-        private suspend fun replaceUnknown() {
+        /** The file that somebody has put at the path meanwhile goes to the recycle bin as well, once a person was shown it. */
+        private suspend fun replaceUnknown(confirmed: FileInPlace) {
+            val present = try {
+                onDisk { target.readFileVersion() }
+            } catch (_: IOException) {
+                null
+            }
+            if (confirmed.path != target || confirmed.version != present) fail(AcquisitionReason.FILE_EXISTS, target)
             recordReplaced(acquisition, file)
-            library.register(KnownFile(target, requireNotNull(acquisition.libraryId), file.metadataIds, release = null))
-            findOld()?.let { dao.finishReplaced(acquisition.id, it.id, recycleOld(it)) }
+            val added = library.register(KnownFile(target, requireNotNull(acquisition.libraryId), file.metadataIds, release = null))
+            if (!confirmed.isSameAs(added)) fail(AcquisitionReason.FILE_EXISTS, target)
+            dao.finishReplaced(acquisition.id, added.id, recycleOld(added))
             moveTo(ImportStep.RENAMED)
             throw Stopped(FileResult.Changed)
         }
@@ -720,12 +729,17 @@ class FileImporter(
 
         private suspend fun register() {
             // A link needs no time, so it's there before anybody could be asked. The chosen file stays the one of the version.
-            val hasPlace = findOthers().all { findChange(it) == null }
+            val hasPlace = findOthers().none { targets.isStillChosen(acquisition, it) }
+            val origin = if (file.transfer == FileTransfer.NONE) ReleaseOrigin.PRESENT else ReleaseOrigin.IMPORTED
             val known = KnownFile(
                 path = target,
                 libraryId = requireNotNull(acquisition.libraryId),
                 titleIds = file.metadataIds,
-                release = job.release?.copy(versionId = job.release.versionId.takeIf { hasPlace }, importedAt = clock.now()),
+                release = job.release?.copy(
+                    versionId = job.release.versionId.takeIf { hasPlace },
+                    origin = origin,
+                    importedAt = clock.now(),
+                ),
                 acquisitionId = acquisition.id,
                 fileIndex = file.fileIndex,
             )
@@ -764,9 +778,16 @@ class FileImporter(
             }
         }
 
+        /** Whether the file at the target is one that the server has put there, and still the same. */
+        private suspend fun isImported(): Boolean {
+            val link = findOld() ?: return false
+            return releaseDao.find(link.id).isFromServer && target.versionOrNull()?.let(link::hasVersion) == true
+        }
+
         private suspend fun deleteSource() {
             val source = job.source ?: return
-            if (!target.hasSize(file.sizeBytes) || isOnlyFile(source)) return
+            // Otherwise the download can have the last one.
+            if (!isImported() || isOnlyFile(source)) return
             try {
                 operations.delete(source)
             } catch (e: IOException) {
@@ -794,7 +815,15 @@ class FileImporter(
             // Without the new file, all others stay.
             if (isUsable) {
                 locks.withChoices(requireNotNull(acquisition.metadataId)) {
-                    replaced.forEach { if (mayReplaceOther(acquisition, it, newId)) replaceOther(acquisition, it, newId) }
+                    replaced.forEach { other ->
+                        val old = mediaLinkDao.findById(other.mediaLinkId)
+                        when {
+                            // It was moved, but the server was stopped before it could store that.
+                            old == null -> dao.finishReplaced(acquisition.id, other.mediaLinkId, findMoved(acquisition, other.mediaLinkId))
+
+                            mayReplaceOther(acquisition, old, newId) -> replaceOther(acquisition, old, newId)
+                        }
+                    }
                 }
             }
             recordReplaced(acquisition, file)
@@ -840,28 +869,22 @@ class FileImporter(
     /** The new file isn't the one of the version anymore when a person has chosen another one since. */
     private suspend fun mayReplaceOther(
         acquisition: AcquisitionRow,
-        replaced: AcquisitionReplacedFileRow,
+        old: MediaLink,
         newId: MediaLinkId,
     ): Boolean {
-        val old = mediaLinkDao.findById(replaced.mediaLinkId) ?: return true
         val isOutdated = acquisition.versionId != null && releaseDao.find(newId)?.versionId != acquisition.versionId
-        if (!isOutdated && !targets.isRenumbered(acquisition, mediaLinkDao.findTitles(old))) return true
-        logger.info("A file stays next to the new one, as it was chosen or can be another episode by now: {}", old.id)
+        if (!isOutdated && targets.mayReplace(acquisition, old)) return true
+        logger.info("A file stays next to the new one, as it was chosen or exchanged, or can be another episode by now: {}", old.id)
+        recordKept(acquisition, old)
         dao.finishReplaced(acquisition.id, old.id, recycledId = null)
         return false
     }
 
     private suspend fun replaceOther(
         acquisition: AcquisitionRow,
-        replaced: AcquisitionReplacedFileRow,
+        old: MediaLink,
         newId: MediaLinkId,
     ) {
-        val old = mediaLinkDao.findById(replaced.mediaLinkId)
-        if (old == null) {
-            // It was moved, but the server was stopped before it could store that.
-            dao.finishReplaced(acquisition.id, replaced.mediaLinkId, findMoved(acquisition, replaced.mediaLinkId))
-            return
-        }
         val present = dao
             .findFiles(acquisition.id)
             .filter { it.step in PRESENT_STEPS && it.kind == AcquisitionFileKind.VIDEO }
@@ -876,6 +899,7 @@ class FileImporter(
         if (isInUse(acquisition, old.id)) wait(AcquisitionWaitingReason.FILE_IN_USE)
         if (old.filePath?.let { isFileOfDownload(acquisition, fs.getPath(it)) } == true) {
             logger.info("A file stays next to the new one, as a download client still has it: {}", old.id)
+            recordKept(acquisition, old)
             return dao.finishReplaced(acquisition.id, old.id, recycledId = null)
         }
         val request = RecycleRequest(old, titles, acquisition.title.orEmpty(), keepsRecord = false, replacedBy = newId)
@@ -890,12 +914,19 @@ class FileImporter(
 
             is RecycleResult.Refused -> {
                 when (result.reason) {
-                    RecycleRefusal.DISCONNECTED -> wait(AcquisitionWaitingReason.LIBRARY_DISCONNECTED)
+                    RecycleRefusal.DISCONNECTED -> {
+                        wait(AcquisitionWaitingReason.LIBRARY_DISCONNECTED)
+                    }
 
-                    RecycleRefusal.NOT_WRITABLE -> fail(AcquisitionReason.NOT_WRITABLE, old.filePath?.let(fs::getPath)?.parent)
+                    RecycleRefusal.NOT_WRITABLE -> {
+                        fail(AcquisitionReason.NOT_WRITABLE, old.filePath?.let(fs::getPath)?.parent)
+                    }
 
                     // It isn't the file anymore that should have been replaced, so both stay.
-                    RecycleRefusal.CHANGED, RecycleRefusal.USED_BY_OTHERS -> null
+                    RecycleRefusal.CHANGED, RecycleRefusal.USED_BY_OTHERS -> {
+                        recordKept(acquisition, old)
+                        null
+                    }
                 }
             }
         }
@@ -943,6 +974,18 @@ class FileImporter(
             val event = acquisition.toEvent(AcquisitionEventKind.REPLACED, clock.now(), old.metadataIds)
             dao.addEvent(event.copy(quality = findQuality(old.release), reasonDetail = old.originalPath.shownName, recycledId = id))
         }
+    }
+
+    /** Tells people once that the library has an [old] file and the new one. */
+    internal suspend fun recordKept(
+        acquisition: AcquisitionRow,
+        old: MediaLink,
+    ) {
+        val name = old.filePath?.shownName ?: return
+        val events = dao.findEvents(ContentAccess.All, EVENTS_CHECKED, acquisitionId = acquisition.id).events
+        if (events.any { it.kind == AcquisitionEventKind.KEPT && it.reasonDetail == name }) return
+        val event = acquisition.toEvent(AcquisitionEventKind.KEPT, clock.now(), mediaLinkDao.findTitles(old))
+        dao.addEvent(event.copy(quality = releaseDao.find(old.id)?.release?.let(::findQuality), reasonDetail = name))
     }
 
     companion object {
