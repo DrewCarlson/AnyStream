@@ -92,6 +92,7 @@ import anystream.presentation.books.BookScreenModel
 import anystream.presentation.books.BookSelection
 import anystream.presentation.books.BookSeriesScreenModel
 import anystream.presentation.books.ReadingPosition
+import anystream.presentation.calendar.CalendarView
 import anystream.presentation.collection.CollectionScreenModel
 import anystream.presentation.collection.CollectionsScreenModel
 import anystream.presentation.downloads.SavedScreenModel
@@ -142,6 +143,9 @@ import anystream.ui.books.BookReaderScreen
 import anystream.ui.books.BookScreen
 import anystream.ui.books.BookSeriesScreen
 import anystream.ui.books.EpubReader
+import anystream.ui.calendar.CalendarOnScreen
+import anystream.ui.calendar.CalendarScreen
+import anystream.ui.calendar.newEpisode
 import anystream.ui.collection.CollectionScreen
 import anystream.ui.collection.CollectionsScreen
 import anystream.ui.components.BottomNavigation
@@ -335,6 +339,9 @@ private val screens = mapOf<String, @Composable () -> Unit>(
         val upcoming = UpcomingEpisode(MetadataId("2"), "Next", MetadataId("show"), "Show", 1, 2, LocalDate(2026, 1, 1))
         NewEpisodesScreen(NewEpisodesScreenModel(listOf(episode), listOf(upcoming)), {}, {})
     },
+    "calendar agenda" to { CalendarScreen(CalendarOnScreen(CalendarView.AGENDA, listOf(newEpisode(1))).model, {}, {}) },
+    "calendar week" to { CalendarScreen(CalendarOnScreen(CalendarView.WEEK).model, {}, {}) },
+    "calendar month" to { CalendarScreen(CalendarOnScreen(CalendarView.MONTH).model, {}, {}) },
     "problem reports" to {
         val report = ProblemReport(id = 1, title = "Movie", metadataId = MetadataId("1"), createdAt = epoch)
         ProblemReportsScreen(ProblemReportsScreenModel(listOf(report)), {}, {})

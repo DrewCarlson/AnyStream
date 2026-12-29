@@ -57,7 +57,8 @@ enum class LibraryList(
     val label: String,
     val route: Routes,
 ) {
-    NEW_EPISODES("New episodes", Routes.NewEpisodes),
+    /** Its badge counts the new episodes. */
+    NEW_EPISODES("Calendar", Routes.NewEpisodes),
     WATCHLIST("Watchlist", Routes.Watchlist),
     REQUESTS("Requests", Routes.Requests),
     PLAYLISTS("Playlists", Routes.Playlists),
@@ -97,7 +98,7 @@ internal fun libraryLists(
     val hasVideos = hasShows || MediaKind.MOVIE in kinds
     return LibraryList.entries.mapNotNull { list ->
         when (list) {
-            LibraryList.NEW_EPISODES -> newEpisodes?.takeIf { hasShows }?.let { count ->
+            LibraryList.NEW_EPISODES -> newEpisodes?.takeIf { hasVideos }?.let { count ->
                 val badge = count.toBadge()
                 LibraryListModel(list, badge, badge?.let { "New episodes: $it" })
             }

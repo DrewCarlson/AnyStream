@@ -89,6 +89,7 @@ import anystream.ui.books.BookLibraryScreen
 import anystream.ui.books.BookReaderScreen
 import anystream.ui.books.BookScreen
 import anystream.ui.books.BookSeriesScreen
+import anystream.ui.calendar.CalendarScreen
 import anystream.ui.collection.CollectionScreen
 import anystream.ui.collection.CollectionsScreen
 import anystream.ui.forms.LocalFormServer
@@ -114,7 +115,6 @@ import anystream.ui.podcast.PodcastScreen
 import anystream.ui.podcast.PodcastsScreen
 import anystream.ui.profile.DevicePairingScannerScreen
 import anystream.ui.profile.HistoryScreen
-import anystream.ui.profile.NewEpisodesScreen
 import anystream.ui.profile.ProblemReportsScreen
 import anystream.ui.profile.ProfilesScreen
 import anystream.ui.requests.PlayWhenReadyScreen
@@ -253,8 +253,8 @@ internal fun AppScreen(
         }
 
         is CalendarScreenModel -> {
-            NewEpisodesScreen(
-                model = screenModel.newEpisodes,
+            CalendarScreen(
+                model = screenModel,
                 modifier = Modifier
                     .padding(topPadding)
                     .consumeWindowInsets(topPadding),

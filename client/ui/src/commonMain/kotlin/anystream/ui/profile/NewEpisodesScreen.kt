@@ -57,20 +57,35 @@ internal fun NewEpisodesScreen(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val episodes = model.episodes
     Column(modifier.fillMaxSize()) {
         ScreenHeader(title = "New episodes", onBackClick = onBackClick, modifier = Modifier.listWidth()) {
-            if (episodes != null) {
-                val follow = MenuAction(
-                    label = FOLLOW_LABEL,
-                    isSelected = model.followsWatched,
-                    detail = "You can also follow shows from their pages",
-                    onClick = { model.onSetFollowsWatched(!model.followsWatched) },
-                )
-                OverflowMenu(listOf(MenuGroup(follow)), isFilled = false)
-            }
+            OverflowMenu(listOf(MenuGroup(model.followAction)), isFilled = false)
         }
-        val failure = model.failure
+        NewEpisodesList(model, onMediaClick)
+    }
+}
+
+/** Null until the choice is known. */
+internal val NewEpisodesScreenModel.followAction: MenuAction?
+    get() = episodes?.let {
+        MenuAction(
+            label = FOLLOW_LABEL,
+            isSelected = followsWatched,
+            detail = "You can also follow shows from their pages",
+            onClick = { onSetFollowsWatched(!followsWatched) },
+        )
+    }
+
+/** What has arrived, with what airs next below it. */
+@Composable
+internal fun NewEpisodesList(
+    model: NewEpisodesScreenModel,
+    onMediaClick: (metadataId: MetadataId) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val episodes = model.episodes
+    val failure = model.failure
+    Column(modifier.fillMaxSize()) {
         when {
             episodes != null -> {
                 if (failure != null) SettingsMessage(failure, Modifier.listWidth(), isError = true)

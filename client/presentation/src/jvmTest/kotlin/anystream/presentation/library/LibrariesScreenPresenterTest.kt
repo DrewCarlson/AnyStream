@@ -150,6 +150,9 @@ class LibrariesScreenPresenterTest :
             lists(music) shouldBe listOf(LibraryList.MUSIC_PLAYLISTS)
             lists(audiobooks, canSave = true) shouldBe listOf(LibraryList.PODCASTS, LibraryList.SAVED)
             lists(shows, music, audiobooks, canSave = true, requests = 0) shouldBe LibraryList.entries.toList()
+            // Movies are in the calendar too.
+            val movies = Library(LibraryId("movies"), MediaKind.MOVIE, "Movies")
+            lists(movies).first() shouldBe LibraryList.NEW_EPISODES
             // An older server doesn't tell of new episodes.
             lists(shows, newEpisodes = null) shouldBe listOf(LibraryList.WATCHLIST, LibraryList.PLAYLISTS, LibraryList.HISTORY)
         }

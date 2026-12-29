@@ -87,7 +87,8 @@ internal class MenuGroup(
 /**
  * The button for everything that isn't needed often. It is only there when one of the [groups] has an action.
  *
- * @param icon for a menu of its own, like the order of a list. [state] is what is chosen there.
+ * @param icon for a menu of its own, like the order of a list. [state] is what is chosen there, and [badge] a short
+ * text at its corner.
  */
 @Composable
 internal fun OverflowMenu(
@@ -99,11 +100,12 @@ internal fun OverflowMenu(
     isFirst: Boolean = false,
     icon: ImageVector = Icons.Rounded.MoreVert,
     state: String? = null,
+    badge: String? = null,
 ) {
     if (groups.all { it.actions.isEmpty() }) return
     var isOpen by rememberSaveable { mutableStateOf(false) }
     Box(modifier) {
-        RoundIconButton(icon, label, onClick = { isOpen = true }, isFilled = isFilled, isFirst = isFirst, state = state)
+        RoundIconButton(icon, label, onClick = { isOpen = true }, isFilled = isFilled, isFirst = isFirst, state = state, badge = badge)
         if (isOpen) ActionMenu(groups, onDismiss = { isOpen = false }, title = title)
     }
 }

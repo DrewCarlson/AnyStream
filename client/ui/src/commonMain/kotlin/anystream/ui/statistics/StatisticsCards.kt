@@ -19,6 +19,7 @@ package anystream.ui.statistics
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -64,6 +65,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -82,6 +86,7 @@ import anystream.presentation.statistics.StatsText
 import anystream.presentation.statistics.TableModel
 import anystream.ui.components.MediaImage
 import anystream.ui.components.RoundIconButton
+import anystream.ui.components.isVertical
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.util.LocalImageProvider
@@ -325,7 +330,7 @@ internal fun <T> BarList(
     }
 }
 
-/** One of a few choices that are all visible. Scrolls sideways with large text. */
+/** One of a few choices that are all visible. Scrolls sideways with large text. Up and Down lead to the selected one. */
 @Composable
 internal fun <T> SegmentChoice(
     label: String,
@@ -333,27 +338,32 @@ internal fun <T> SegmentChoice(
     selected: T,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
+    padding: Dp = Space.m,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val selectedFocus = remember { FocusRequester() }
     Row(
         modifier
             .semantics { contentDescription = label }
             .background(scheme.surfaceContainerHighest, Corners.full)
             .clip(Corners.full)
             .horizontalScroll(rememberScrollState())
+            .focusProperties { onEnter = { if (requestedFocusDirection.isVertical) selectedFocus.requestFocus() } }
+            .focusGroup()
             .selectableGroup(),
     ) {
         options.forEach { (value, name) ->
             val isSelected = value == selected
             Box(
                 modifier = Modifier
+                    .then(if (isSelected) Modifier.focusRequester(selectedFocus) else Modifier)
                     .keepsFocus()
                     .focusShape(Corners.full)
                     .background(if (isSelected) scheme.onSurface else Color.Transparent, Corners.full)
                     .selectable(isSelected, role = Role.RadioButton) { onSelect(value) }
                     .heightIn(min = 48.dp)
                     .widthIn(min = 48.dp)
-                    .padding(horizontal = Space.m),
+                    .padding(horizontal = padding),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
