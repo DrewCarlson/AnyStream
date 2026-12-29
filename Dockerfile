@@ -3,7 +3,7 @@ FROM azul/zulu-openjdk:21-latest AS build
 COPY . /build-project
 WORKDIR /build-project
 
-RUN ./gradlew :server:application:installShadowDist --console=plain --no-daemon
+RUN ./gradlew :client:web:jsBrowserProductionDist :server:application:installShadowDist -PbuildWebClient=false --console=plain --no-daemon
 
 FROM azul/zulu-openjdk:21-jre-latest
 

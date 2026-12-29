@@ -114,7 +114,14 @@ jobs:
       - name: Build Server and Web Client
         run: >
           ./gradlew
+          :client:web:jsBrowserProductionDist
           :server:application:installShadowDist
+          -PbuildWebClient=false
+
+      - name: Build Release Archives
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: >
+          ./gradlew
           :server:application:shadowDistZip
           :server:application:shadowDistTar
 

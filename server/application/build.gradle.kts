@@ -83,7 +83,10 @@ dependencies {
 
     implementation(libsCommon.ktor.serialization)
     implementation(libsCommon.ktor.server.core)
-    implementation(libsCommon.ktor.server.netty)
+    implementation(libsCommon.ktor.server.netty) {
+        // HTTP/3 isn't used and has large native files for all systems.
+        exclude(group = "io.netty", module = "netty-codec-http3")
+    }
     implementation(libsCommon.ktor.server.sessions)
     implementation(libsCommon.ktor.server.metrics)
     implementation(libsCommon.ktor.server.partialContent)
