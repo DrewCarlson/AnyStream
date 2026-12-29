@@ -168,13 +168,14 @@ class WebAppTest {
         }
 
     @Test
-    fun theOldAddressLeadsToTheDownloads() =
+    fun theOwnRequestsHaveAnAddress() =
         runTest {
             val app = open("/requests")
             waitUntil { fields.size == 2 }
             logIn()
-            waitUntil { address == "/downloads" }
-            assertEquals("/downloads", address)
+            assertEquals("/requests", address)
+            waitUntil { document.querySelector("h1")?.textContent == "Requests" }
+            assertEquals("Requests", document.querySelector("h1")?.textContent)
             app.client.user.logout()
         }
 

@@ -37,6 +37,8 @@ import anystream.presentation.newepisodes.FollowModel
 import anystream.presentation.playlist.PlaylistPickerModel
 import anystream.presentation.prepared.PreparedVersionsModel
 import anystream.presentation.problem.ProblemFormModel
+import anystream.presentation.requests.RequestReleasesModel
+import anystream.presentation.requests.TitleStatusModel
 import anystream.presentation.subtitles.SubtitleFinderModel
 import kotlin.time.Duration
 
@@ -49,6 +51,12 @@ sealed interface MediaScreenModel : ScreenModel {
         val management: ManagementModel = ManagementModel(),
         /** Null when the library has no file for this title. */
         val play: PlayModel?,
+        /** How a movie or show gets here, and how to request it. Null where the page finds it out itself. */
+        val status: TitleStatusModel? = null,
+        /** Chooses a release for the request of the user, null for those who can't. */
+        val onChooseRelease: (() -> Unit)? = null,
+        /** Shown while a release is chosen for the request. */
+        val releases: RequestReleasesModel? = null,
         /** The seasons of a show. */
         val seasons: List<TvSeason> = emptyList(),
         /** One of the [seasons] with its episodes. */
@@ -153,6 +161,8 @@ data class EpisodeModel(
     /** Both marks are possible for what was started. */
     val canMarkWatched: Boolean = !isWatched || progress != null,
     val canMarkUnwatched: Boolean = isWatched || progress != null,
+    /** How far its download on the server is, like "Downloading · 43%". Only without a file. */
+    val status: String? = null,
 )
 
 data class EpisodeDownloadModel(

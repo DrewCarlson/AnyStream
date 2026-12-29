@@ -29,7 +29,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
 import anystream.client.AnyStreamClient
-import anystream.components.CardLink
 import anystream.components.ContextMenuItem
 import anystream.components.LocalToaster
 import anystream.components.focusPage
@@ -40,13 +39,12 @@ import anystream.models.Permission
 import anystream.models.TvSeason
 import anystream.models.WantedState
 import anystream.models.api.EpisodeResponse
-import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MovieResponse
 import anystream.models.api.SeasonResponse
 import anystream.models.api.TitleAcquisition
 import anystream.models.api.TvShowResponse
-import anystream.models.api.WantedStatus
 import anystream.models.api.WantedTitleInfo
+import anystream.presentation.releases.DownloadTitle
 import anystream.presentation.releases.SeasonActionsModel
 import anystream.presentation.releases.ShowMonitoringProps
 import anystream.presentation.releases.ShowNotice
@@ -60,13 +58,11 @@ import anystream.presentation.releases.WantedAction
 import anystream.presentation.releases.WantedItemModel
 import anystream.presentation.releases.WantedTitlePresenter
 import anystream.presentation.releases.WantedTitleProps
-import anystream.presentation.server.availabilityText
+import anystream.presentation.requests.acquisition
 import anystream.presentation.server.goesOn
-import anystream.presentation.server.shownProgress
 import anystream.presentation.server.text
 import anystream.screens.AddDownloadDialog
 import anystream.screens.DownloadHistoryDialog
-import anystream.screens.DownloadTitle
 import anystream.screens.ReleasesDialog
 import anystream.screens.ReleasesStart
 import anystream.screens.ShowFeedback
@@ -79,17 +75,11 @@ import anystream.screens.rememberWantedDialogs
 import anystream.screens.settings.sections.SettingsButton
 import anystream.screens.showAdded
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.web.css.percent
-import org.jetbrains.compose.web.css.width
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.P
 import org.jetbrains.compose.web.dom.Text
-import kotlin.time.Duration.Companion.seconds
-
-private val PROGRESS_INTERVAL = 15.seconds
 
 /** The page has its own entry for the releases, and buttons for the others. */
 private val MENU_ACTIONS = setOf(
@@ -111,23 +101,6 @@ private val SHOWN_WITH_FILE = setOf(WantedState.SUGGESTED, WantedState.WAITING, 
 
 /** The line of the download says the same. */
 private val SHOWN_BY_DOWNLOAD = setOf(WantedState.DOWNLOADING, WantedState.NEEDS_ATTENTION)
-
-/** What is downloaded for the title of the page at the moment. The episodes of a season have their own. */
-internal val MediaLookupResponse.acquisition: TitleAcquisition?
-    get() = when (val response = this) {
-        is MovieResponse -> response.acquisition
-        is TvShowResponse -> response.acquisition
-        is EpisodeResponse -> response.acquisition
-        is SeasonResponse -> null
-    }
-
-/** For everybody, users who don't manage downloads only get the state and the date. */
-internal val MediaLookupResponse.wantedStatus: WantedStatus?
-    get() = when (val response = this) {
-        is MovieResponse -> response.wanted
-        is EpisodeResponse -> response.wanted
-        is SeasonResponse, is TvShowResponse -> null
-    }
 
 /** What users who manage downloads can do for a title. */
 internal class TitleDownloads(
@@ -242,11 +215,10 @@ internal class TitleDownloadAction(
     val isEnabled: Boolean = true,
 )
 
-/** Shows the dialogs of the returned actions, and calls [onChanged] when the state of a download is different. */
+/** Shows the dialogs of the returned actions, and calls [onChanged] when somebody has changed a download. */
 @Composable
 internal fun rememberTitleDownloads(
     details: MediaDetails,
-    isActive: Boolean,
     /** Whose releases are shown first on the page of a show. */
     seasonId: MetadataId?,
     /** The one whose episodes are on the page. */
@@ -258,12 +230,6 @@ internal fun rememberTitleDownloads(
     val permissions by remember { client.user.permissions }.collectAsState(client.user.userPermissions())
     val canDownload = Permission.check(Permission.ManageTorrents, permissions.orEmpty())
     val currentOnChanged by rememberUpdatedState(onChanged)
-    LaunchedEffect(isActive) {
-        while (isActive) {
-            delay(PROGRESS_INTERVAL)
-            currentOnChanged()
-        }
-    }
     val id = details.item.mediaId
     val kind = if (details.response is MovieResponse) MediaKind.MOVIE else MediaKind.TV
     var canAdd by remember(id) { mutableStateOf(false) }
@@ -592,51 +558,6 @@ internal fun WantedLines(
                     }
                 }
             }
-        }
-    }
-}
-
-/** What everybody can know about a title that isn't there. */
-private val WantedStatus.publicText: String?
-    get() = when (state) {
-        WantedState.NOT_RELEASED, WantedState.NO_DATE -> availabilityText()
-        WantedState.MISSING -> "Not found yet"
-        else -> null
-    }
-
-/**
- * How far the download of the title is. Says that there is nothing to play when there is neither one nor a file.
- *
- * @param isExplained whether [WantedLines] say it better.
- */
-@Composable
-internal fun AvailabilityLine(
-    acquisition: TitleAcquisition?,
-    canPlay: Boolean,
-    wanted: WantedStatus? = null,
-    isExplained: Boolean = false,
-) {
-    val text = acquisition?.text(canPlay)
-    if (acquisition == null || text == null) {
-        if (!canPlay && !isExplained) {
-            P({ classes("as-media-availability") }) { Text(wanted?.publicText ?: "Nothing to play in your library") }
-        }
-        return
-    }
-    Div({ classes("as-media-download") }) {
-        P({
-            classes("as-media-availability")
-            attr("role", "status")
-        }) {
-            // Only those who manage downloads get its id, others can't open that page.
-            if (acquisition.acquisitionId == null) Text(text) else CardLink("/downloads", { classes("as-download-link") }) { Text(text) }
-        }
-        val progress = acquisition.shownProgress
-        if (progress != null) {
-            Div({
-                classes("as-download-progress")
-                attr("aria-hidden", "true")
-            }) { Div({ style { width((progress * 100).percent) } }) }
         }
     }
 }

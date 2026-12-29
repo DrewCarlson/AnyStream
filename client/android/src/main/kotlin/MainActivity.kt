@@ -111,6 +111,12 @@ open class MainActivity : AppCompatActivity() {
             val screen = appModel.appUiModel.screen
             val isFollowing = screen is NewEpisodesScreenModel || (screen as? MediaScreenModel.Loaded)?.follow?.isFollowing == true
             LaunchedEffect(isFollowing) { if (isFollowing) askForNotifications() }
+            LaunchedEffect(Unit) { app.sentRequests.collect { askForNotifications() } }
+            val ownRequests by appGraph.client.requests.own
+                .collectAsState()
+            LaunchedEffect(ownRequests) {
+                if (ownRequests?.news?.isEmpty() == true) NewEpisodesWorker.cancelRequestNews(applicationContext)
+            }
             SplashScreen(isPlayed = playsSplash, isStarted = isLaunchScreenGone) {
                 App(
                     appGraph = appGraph,
@@ -122,6 +128,7 @@ open class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        (application as App).isVisible = true
         appGraph.activityProvider.set(this)
         appGraph.watchNextPublisher.refresh()
         appGraph.mediaTransfers?.onAppVisible()
@@ -139,6 +146,7 @@ open class MainActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        (application as App).isVisible = false
         appGraph.watchNextPublisher.refresh()
         ContinueWatchingWorker.refresh(this)
         super.onStop()
@@ -164,6 +172,7 @@ open class MainActivity : AppCompatActivity() {
     private fun openLink(intent: Intent) {
         when (val action = intent.action) {
             ACTION_SEARCH, ACTION_DOWNLOADS, ACTION_CONTINUE -> return openShortcut(action)
+            ACTION_REQUESTS -> return appGraph.deepLinks.open(AppShortcut.REQUESTS)
         }
         val url = intent.dataString ?: return
         if (url.startsWith(OidcLauncher.MOBILE_CALLBACK_URI)) {

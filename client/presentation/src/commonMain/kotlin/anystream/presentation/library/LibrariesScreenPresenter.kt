@@ -36,6 +36,7 @@ import anystream.models.LibrarySort
 import anystream.models.MediaKind
 import anystream.models.MetadataId
 import anystream.models.Movie
+import anystream.models.Permission
 import anystream.models.TvShow
 import anystream.models.api.Audiobook
 import anystream.models.api.Notification
@@ -94,6 +95,7 @@ class LibrariesScreenPresenter(
     override fun model(props: LibrariesScreenProps): LibrariesScreenModel {
         val libraries by client.library.libraries.collectAsState()
         val newEpisodes by client.newEpisodes.unseenCount.collectAsState()
+        val requests = requestsBadge()
         val saved by remember {
             downloads?.run { combine(items, audio) { videos, audio -> savedSummary(videos.orEmpty(), audio.orEmpty()) } } ?: flowOf(null)
         }.collectAsState(null)
@@ -139,7 +141,9 @@ class LibrariesScreenPresenter(
                     .map { library -> previews[library.id].let { LibraryTileModel(library, it?.count, it?.coverIds.orEmpty()) } }
                     .takeIf { it.isNotEmpty() || content.isLoaded }
             },
-            lists = remember(libraries, newEpisodes, saved) { libraryLists(libraries, newEpisodes, canSave = downloads != null, saved) },
+            lists = remember(libraries, newEpisodes, saved, requests) {
+                libraryLists(libraries, newEpisodes, canSave = downloads != null, saved, requests)
+            },
             onlyLibrary = if (onlyLibrary == null || libraryModel == null) {
                 null
             } else {
@@ -154,6 +158,15 @@ class LibrariesScreenPresenter(
             message = message,
             onMessageShown = { message = null },
         )
+    }
+
+    /** Null for users without requests who can't have any, or who have better ways to get something. */
+    @Composable
+    private fun requestsBadge(): Int? {
+        val own by client.requests.own.collectAsState()
+        val permissions by remember { client.user.permissions }.collectAsState(client.user.userPermissions())
+        val asks = own?.canRequest == true && !Permission.check(Permission.ManageTorrents, permissions.orEmpty())
+        return own?.takeIf { asks || it.latest.isNotEmpty() }?.news?.size
     }
 
     private suspend fun loadPreviews(

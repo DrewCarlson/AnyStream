@@ -120,10 +120,7 @@ internal fun ActionMenu(
     title: String? = null,
 ) {
     if (windowSize == WindowSize.COMPACT) {
-        BottomSheet(onDismiss) {
-            if (title != null) SheetTitle(title)
-            MenuContent(groups, onDismiss)
-        }
+        MenuSheet(groups, onDismiss, title)
     } else {
         DropdownMenu(
             expanded = true,
@@ -138,6 +135,20 @@ internal fun ActionMenu(
         ) {
             MenuContent(groups, onDismiss)
         }
+    }
+}
+
+/** At the right of TVs, where a menu opens while OK is held. */
+@Composable
+internal fun MenuSheet(
+    groups: List<MenuGroup>,
+    onDismiss: () -> Unit,
+    title: String?,
+    description: String? = null,
+) {
+    BottomSheet(onDismiss) {
+        if (title != null) SheetTitle(title, description)
+        MenuContent(groups, onDismiss)
     }
 }
 

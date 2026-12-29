@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -68,6 +69,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -199,6 +201,51 @@ internal fun FormButton(
                 textAlign = TextAlign.Center,
                 color = if (kind == ButtonKind.DANGEROUS) problemColor else Color.Unspecified,
             )
+        }
+    }
+}
+
+/**
+ * Beside each other as long as no word has to be broken, else below each other.
+ *
+ * @param isEqual whether they share the width, else they are as wide as their text and at the end.
+ */
+@Composable
+internal fun ButtonRow(
+    modifier: Modifier = Modifier,
+    isEqual: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    Layout(content, modifier) { buttons, constraints ->
+        if (buttons.isEmpty()) return@Layout layout(constraints.minWidth, constraints.minHeight) {}
+        val space = 10.dp.roundToPx()
+        val spaces = space * (buttons.size - 1)
+        val width = constraints.maxWidth
+        val share = (width - spaces) / buttons.size
+        val isBeside = if (isEqual) {
+            buttons.all { it.minIntrinsicWidth(Constraints.Infinity) <= share }
+        } else {
+            buttons.sumOf { it.maxIntrinsicWidth(Constraints.Infinity) } + spaces <= width
+        }
+        val buttonConstraints = when {
+            !isBeside -> Constraints(minWidth = width, maxWidth = width)
+            isEqual -> Constraints(minWidth = share, maxWidth = share)
+            else -> Constraints(maxWidth = width)
+        }
+        val placed = buttons.map { it.measure(buttonConstraints) }
+        val height = if (isBeside) placed.maxOf { it.height } else placed.sumOf { it.height } + spaces
+        layout(width, height) {
+            var x = if (isBeside) width - placed.sumOf { it.width } - spaces else 0
+            var y = 0
+            placed.forEach { button ->
+                if (isBeside) {
+                    button.placeRelative(x, (height - button.height) / 2)
+                    x += button.width + space
+                } else {
+                    button.placeRelative(0, y)
+                    y += button.height + space
+                }
+            }
         }
     }
 }

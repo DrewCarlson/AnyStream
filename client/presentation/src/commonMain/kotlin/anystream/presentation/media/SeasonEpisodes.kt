@@ -68,6 +68,11 @@ internal class KeptSeasons {
         loaded.clear()
         reloads += 1
     }
+
+    /** What is shown stays meanwhile. */
+    fun refresh() {
+        reloads += 1
+    }
 }
 
 /**

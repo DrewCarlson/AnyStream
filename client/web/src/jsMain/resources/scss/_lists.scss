@@ -77,6 +77,9 @@
   a:focus-visible { outline: 2px solid var(--as-color-focus); outline-offset: 2px; border-radius: 4px; }
 }
 
+.as-request-picture { flex-shrink: 0; .as-download-poster { width: 64px; } }
+.as-own-requests { margin: 0; .as-list-row { align-items: flex-start; } .as-list-tag { margin-top: 2px; } .as-list-picture { width: 64px; aspect-ratio: 2 / 3; } }
+
 .as-list-row-actions { display: flex; flex-shrink: 0; gap: var(--as-space-4); }
 
 .as-list-tag {

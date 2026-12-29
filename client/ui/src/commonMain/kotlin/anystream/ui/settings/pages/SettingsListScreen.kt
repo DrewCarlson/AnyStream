@@ -67,6 +67,7 @@ import anystream.ui.util.scrollsVertically
  * what the server does.
  *
  * @param onOpen for a page, a result of the search or a thing.
+ * @param waitingRequests how many requests somebody has to look at.
  */
 @Composable
 internal fun SettingsListScreen(
@@ -76,6 +77,7 @@ internal fun SettingsListScreen(
     user: UserPublic?,
     onOpen: (Routes) -> Unit,
     modifier: Modifier = Modifier,
+    waitingRequests: Int = 0,
 ) {
     Column(
         modifier
@@ -90,7 +92,7 @@ internal fun SettingsListScreen(
         SettingsSearch(settings, Modifier.padding(horizontal = Space.m, vertical = Space.xs))
         val results = settings.search.results
         if (results == null) {
-            ServerCard(model, menu)
+            ServerCard(model, menu, waitingRequests)
             Pages(settings, onOpen)
             SignOutGroup(menu)
         } else {
@@ -126,6 +128,7 @@ private fun PersonRow(
 private fun ServerCard(
     model: SettingsListScreenModel,
     menu: MainMenuModel,
+    waitingRequests: Int,
 ) {
     val onServerClicked = menu.onServerClicked
     val onDownloadsClicked = menu.onDownloadsClicked
@@ -152,7 +155,18 @@ private fun ServerCard(
             ActivityMenuRow(activity, menu.onActivityClicked)
         }
         if (onDownloadsClicked != null) {
-            OpenRow("Downloads", onDownloadsClicked, icon = Icons.Rounded.CloudDownload, detail = model.downloadsText)
+            OpenRow(
+                title = "Downloads",
+                onClick = onDownloadsClicked,
+                icon = Icons.Rounded.CloudDownload,
+                detail = model.downloadsText,
+                modifier = Modifier.semantics {
+                    if (waitingRequests > 0) stateDescription = "Requests: $waitingRequests"
+                },
+            ) {
+                CountBadge(waitingRequests)
+                Chevron()
+            }
         }
     }
 }

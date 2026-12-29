@@ -123,7 +123,10 @@ import anystream.models.Library
 import anystream.models.UserPublic
 import anystream.presentation.app.MainMenuModel
 import anystream.presentation.app.MenuEntry
-import anystream.presentation.newepisodes.toBadge
+import anystream.presentation.requests.RequestCounts
+import anystream.presentation.requests.TabBadge
+import anystream.presentation.requests.libraryBadge
+import anystream.presentation.requests.serverBadge
 import anystream.presentation.server.ActivityIcon
 import anystream.presentation.server.ActivityMenuText
 import anystream.presentation.server.menuText
@@ -157,12 +160,6 @@ private val TABS = listOf(HOME, LIBRARY, SEARCH, SETTINGS)
 private val DOWNLOADS = NavigationTab(Routes.Downloads, "Downloads", Icons.Outlined.Download, Icons.Rounded.Download)
 private val SERVER = NavigationTab(Routes.SettingsPage("overview"), "Server", Icons.Outlined.Dns, Icons.Rounded.Dns)
 
-private class TabBadge(
-    val text: String,
-    /** The number alone says nothing. */
-    val description: String,
-)
-
 private val selectedColor = colors.primary
 
 /** Red text of this size would be hard to read. */
@@ -190,6 +187,7 @@ internal fun sideNavigationWidth(isTelevision: Boolean): Dp = if (isTelevision) 
 
 /**
  * @param attentionCount what waits on the page of the server.
+ * @param requests what is new in the lists of requests.
  * @param user whose picture is shown for the settings, null for an icon.
  */
 @Composable
@@ -200,6 +198,7 @@ internal fun BottomNavigation(
     newEpisodesCount: Int? = null,
     attentionCount: Int = 0,
     user: UserPublic? = null,
+    requests: RequestCounts = RequestCounts(),
 ) {
     val density = LocalDensity.current
     CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(MAX_LABEL_SCALE))) {
@@ -213,7 +212,11 @@ internal fun BottomNavigation(
                 BottomTab(
                     tab = tab,
                     isSelected = tab.route == selectedTab,
-                    badge = badgeOf(tab.route, newEpisodesCount, attentionCount),
+                    badge = when (tab) {
+                        LIBRARY -> libraryBadge(newEpisodesCount, requests.news)
+                        SETTINGS -> serverBadge(attentionCount, requests.waiting)
+                        else -> null
+                    },
                     user = user,
                     onClick = { onTabClick(tab.route) },
                     modifier = Modifier.weight(1f),
@@ -287,6 +290,7 @@ internal fun SideNavigation(
     isListBeside: Boolean = false,
     isActive: Boolean = true,
     settingsFocus: FocusRequester? = null,
+    requests: RequestCounts = RequestCounts(),
 ) {
     val keyFocus = LocalKeyFocus.current
     val focusManager = LocalFocusManager.current
@@ -325,7 +329,9 @@ internal fun SideNavigation(
         hasPlace -> selectedTab
         else -> Routes.Libraries
     }
-    val attentionTab = if (hasServerEntries && menu.onServerClicked != null) SERVER.route else SETTINGS.route
+    // What waits is where it can be seen without opening the settings.
+    val attentionTab = if (hasServerEntries && menu.onServerClicked != null) SERVER else SETTINGS
+    val requestsTab = if (hasServerEntries && menu.onDownloadsClicked != null) DOWNLOADS else SETTINGS
 
     @Composable
     fun Tab(
@@ -333,7 +339,11 @@ internal fun SideNavigation(
         onClick: () -> Unit = { onTabClick(tab.route) },
     ) {
         val isSelected = tab.route == selectedRoute
-        val badge = badgeOf(tab.route, newEpisodesCount, menu.attentionCount, attentionTab)
+        val badge = if (tab == LIBRARY) {
+            libraryBadge(newEpisodesCount, requests.news)
+        } else {
+            serverBadge(if (tab == attentionTab) menu.attentionCount else 0, if (tab == requestsTab) requests.waiting else 0)
+        }
         // The list of the settings gets the focus from here.
         val opensList = isListBeside && (tab == SETTINGS || tab == SERVER)
         SideTab(
@@ -558,22 +568,8 @@ private fun SideTab(
 
 internal val FocusDirection.isVertical: Boolean get() = this == FocusDirection.Up || this == FocusDirection.Down
 
-/** @param attentionTab leads to the page of the server. */
-private fun badgeOf(
-    route: Routes,
-    newEpisodesCount: Int?,
-    attentionCount: Int,
-    attentionTab: Routes = Routes.Settings,
-): TabBadge? =
-    when (route) {
-        Routes.Libraries -> newEpisodesCount.toBadge()?.let { TabBadge(it, "New episodes: $it") }
-        attentionTab -> attentionCount.toBadge()?.let { TabBadge(it, "Needs attention: $it") }
-        else -> null
-    }
-
 /** The icon isn't read to the user, because there is a label. */
-private fun Modifier.describesBadge(badge: TabBadge?): Modifier =
-    if (badge == null) this else semantics { stateDescription = badge.description }
+private fun Modifier.describesBadge(badge: TabBadge?): Modifier = if (badge == null) this else semantics { stateDescription = badge.spoken }
 
 @Composable
 private fun TabIcon(
@@ -591,7 +587,7 @@ private fun TabIcon(
                     tab.route == Routes.Settings -> Modifier.offset(x = 6.dp, y = (-2).dp)
 
                     // The label beside it as well.
-                    tab == SERVER && badge.text.length > 2 -> Modifier.offset(x = (-6).dp)
+                    (tab == SERVER || tab == DOWNLOADS) && badge.text.length > 2 -> Modifier.offset(x = (-6).dp)
 
                     else -> Modifier
                 }

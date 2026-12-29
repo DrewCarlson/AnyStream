@@ -126,6 +126,8 @@ class LinksTest :
                 models.awaitModel<AppUiModel> { it.screen is VideoPlayerModel }
                 links.open(AppShortcut.DOWNLOADS)
                 models.awaitModel<AppUiModel> { it.screenKeys == listOf("libraries/libraries", "libraries/saved") }
+                links.open(AppShortcut.REQUESTS)
+                models.awaitModel<AppUiModel> { it.screenKeys == listOf("libraries/libraries", "libraries/requests") }
             }
         }
 

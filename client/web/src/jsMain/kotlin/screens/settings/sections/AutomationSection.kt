@@ -163,6 +163,7 @@ internal class Choice<T>(
     val value: T,
     val title: String,
     val hint: String?,
+    val isEnabled: Boolean = true,
 )
 
 /** One of a few, each with what it means. */
@@ -189,7 +190,7 @@ internal fun <T> Choices(
                 }) {
                     RadioInput(checked = isSelected) {
                         name(name)
-                        if (!isEnabled) disabled()
+                        if (!isEnabled || !option.isEnabled) disabled()
                         onChange { onSelect(option.value) }
                     }
                     Span({ classes("as-setting-text") }) {

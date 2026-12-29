@@ -58,6 +58,10 @@ data class ServerDownloadsProps(
     val lastLoaded: LastLoaded = LastLoaded(),
     /** Leads to the settings for downloads. */
     val onSettingsClicked: () -> Unit = {},
+    /** How many requests somebody has to look at. */
+    val waitingRequests: Int = 0,
+    /** Leads to the requests of all users. */
+    val onRequestsClicked: () -> Unit = {},
 )
 
 /** What the server downloads, in the order of [ServerDownloadGroup]. */
@@ -70,6 +74,9 @@ data class ServerDownloadsScreenModel(
     val feedback: ServerFeedback = ServerFeedback(),
     /** Null for those who can't change them. */
     val onSettingsClicked: (() -> Unit)? = null,
+    /** How many requests somebody has to look at, for the row that leads to them. */
+    val waitingRequests: Int = 0,
+    val onRequestsClicked: () -> Unit = {},
     val onRetry: () -> Unit = {},
 ) : ScreenModel
 
@@ -162,6 +169,8 @@ class ServerDownloadsPresenter(
             onSettingsClicked = props.onSettingsClicked.takeIf {
                 Permission.check(Permission.ConfigureSystem, permissions.orEmpty())
             },
+            waitingRequests = props.waitingRequests,
+            onRequestsClicked = props.onRequestsClicked,
             onRetry = { scope.launch { content.load() } },
         )
     }

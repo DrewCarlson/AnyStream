@@ -49,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
@@ -79,13 +80,16 @@ internal fun OptionRow(
     onChoose: () -> Unit,
     modifier: Modifier = Modifier,
     detail: String? = null,
+    isEnabled: Boolean = true,
 ) = PressSurface(
-    pressModifier = Modifier.selectable(selected = isChosen, role = Role.RadioButton, onClick = onChoose),
+    pressModifier = Modifier
+        .selectable(selected = isChosen, role = Role.RadioButton) { if (isEnabled) onChoose() }
+        .semantics { if (!isEnabled) disabled() },
     modifier = modifier.takesFormFocus(isChosen),
     shape = OptionCorners,
     color = OptionColor,
 ) {
-    RowContent(title, detail = detail) { RadioMark(isChosen) }
+    RowContent(title, Modifier.alpha(if (isEnabled) 1f else 0.5f), detail = detail) { RadioMark(isChosen) }
 }
 
 /** An answer beside others. */

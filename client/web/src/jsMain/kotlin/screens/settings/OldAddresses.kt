@@ -48,7 +48,6 @@ private val OLD_SETTINGS = mapOf(
 
 private val OLD_PAGES = mapOf(
     "admin/settings" to SETTINGS_ADDRESS,
-    "requests" to "/downloads",
 )
 
 /**

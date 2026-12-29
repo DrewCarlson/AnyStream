@@ -17,6 +17,7 @@
  */
 package anystream.ui.components
 
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -28,11 +29,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import anystream.ui.theme.Corners
+import anystream.ui.theme.Space
 
 /** An active filter, pressing it removes the filter. */
 @Composable
@@ -60,6 +63,8 @@ internal fun ChoiceChip(
     description: String? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
+    // The space around the text doesn't grow with it.
+    val extra = Space.s * (LocalDensity.current.fontScale - 1).coerceIn(0f, 1f)
     FilterChip(
         selected = isSelected,
         onClick = onClick,
@@ -70,7 +75,9 @@ internal fun ChoiceChip(
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = if (description == null) Modifier else Modifier.semantics { contentDescription = description },
+                modifier = Modifier
+                    .padding(horizontal = extra, vertical = extra / 2)
+                    .then(if (description == null) Modifier else Modifier.semantics { contentDescription = description }),
             )
         },
         leadingIcon = icon?.let { { ChipIcon(it) } },

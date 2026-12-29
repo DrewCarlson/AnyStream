@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -83,6 +84,7 @@ internal val LibraryList.icon: ImageVector
     get() = when (this) {
         LibraryList.NEW_EPISODES -> Icons.Rounded.Notifications
         LibraryList.WATCHLIST -> Icons.Rounded.Bookmark
+        LibraryList.REQUESTS -> Icons.Rounded.CloudDownload
         LibraryList.PLAYLISTS -> Icons.AutoMirrored.Rounded.PlaylistPlay
         LibraryList.MUSIC_PLAYLISTS -> Icons.AutoMirrored.Rounded.QueueMusic
         LibraryList.PODCASTS -> Icons.Rounded.Podcasts

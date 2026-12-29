@@ -19,6 +19,8 @@ package anystream.presentation.app
 
 import anystream.models.UserId
 import anystream.presentation.core.ScreenModel
+import anystream.presentation.requests.RequestCounts
+import anystream.presentation.requests.RequestMessage
 import anystream.presentation.settings.pages.SettingsModel
 import anystream.routing.Routes
 
@@ -49,6 +51,10 @@ data class AppUiModel(
     val linkPrompt: LinkPrompt? = null,
     /** How many episodes of followed shows the user hasn't seen, null when it isn't known. */
     val newEpisodesCount: Int? = null,
+    /** What the badges of the requests show. */
+    val requestCounts: RequestCounts = RequestCounts(),
+    /** What has become of a request, until it was shown. */
+    val requestMessage: RequestMessage? = null,
     /** For [AppProps.savedScreens], null when there is nothing to return to. */
     val saveScreens: () -> String? = { null },
     /** What the menu has besides the tabs. */

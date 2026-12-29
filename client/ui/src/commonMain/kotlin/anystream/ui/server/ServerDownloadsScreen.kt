@@ -47,6 +47,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import anystream.presentation.downloads.ServerDownloadItem
 import anystream.presentation.downloads.ServerDownloadsScreenModel
+import anystream.presentation.newepisodes.toBadge
 import anystream.presentation.server.DownloadControl
 import anystream.presentation.server.ServerDownloadGroup
 import anystream.ui.components.DeleteDialog
@@ -60,6 +61,7 @@ import anystream.ui.components.ScreenHeader
 import anystream.ui.components.WatchedProgress
 import anystream.ui.music.rowMotion
 import anystream.ui.profile.LoadingList
+import anystream.ui.settings.NavigationRow
 import anystream.ui.settings.RetryMessage
 import anystream.ui.settings.SettingsHeading
 import anystream.ui.settings.SettingsMessage
@@ -87,6 +89,8 @@ internal fun ServerDownloadsScreen(
                 val hasSettings = !downloads.isNullOrEmpty() || model.problems.isEmpty()
                 model.onSettingsClicked?.takeIf { hasSettings }?.let { PageActionButton(Icons.Rounded.Settings, "Settings", it) }
             }
+            // Requests also wait without a program that downloads.
+            RequestsRow(model)
             when {
                 downloads == null && model.hasFailed -> ErrorState("Couldn't load the downloads.", model.onRetry)
 
@@ -103,6 +107,16 @@ internal fun ServerDownloadsScreen(
             }
         }
     }
+}
+
+@Composable
+private fun RequestsRow(model: ServerDownloadsScreenModel) {
+    NavigationRow(
+        label = "Requests",
+        onClick = model.onRequestsClicked,
+        modifier = Modifier.listWidth(),
+        badge = model.waitingRequests.toBadge(),
+    )
 }
 
 @Composable

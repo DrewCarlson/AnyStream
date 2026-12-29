@@ -85,6 +85,7 @@ import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.music.produceAddToMusicPlaylist
 import anystream.presentation.pairing.PairingScannerScreenModel
 import anystream.presentation.player.VideoPlayerModel
+import anystream.presentation.requests.NewTitleScreenModel
 import anystream.presentation.settings.pages.SettingsModel
 import anystream.routing.Routes
 import anystream.ui.components.BottomNavigation
@@ -104,6 +105,7 @@ import anystream.ui.music.MusicSheet
 import anystream.ui.music.MusicSheetState
 import anystream.ui.music.hasMusicSheet
 import anystream.ui.music.rememberMusicSheetState
+import anystream.ui.requests.RequestMessageBar
 import anystream.ui.theme.AppTheme
 import anystream.ui.theme.Motion
 import anystream.ui.together.InvitationDialog
@@ -255,6 +257,7 @@ fun App(
                                     isListBeside = isListBeside,
                                     isActive = isActive,
                                     settingsFocus = settingsFocus,
+                                    requests = appUiModel.requestCounts,
                                 )
                             },
                             list = { isActive ->
@@ -367,6 +370,7 @@ fun App(
                                     newEpisodesCount = appUiModel.newEpisodesCount,
                                     attentionCount = menu.attentionCount,
                                     user = user,
+                                    requests = appUiModel.requestCounts,
                                 )
                             }
                         }
@@ -375,7 +379,7 @@ fun App(
                     val bottomHeight = insets.calculateBottomPadding()
                     val screen = appUiModel.screen
                     // Images reach to the edge there, everything else keeps its distance.
-                    val hasEndMargin = screen is HomeScreenModel || screen is MediaScreenModel
+                    val hasEndMargin = screen is HomeScreenModel || screen is MediaScreenModel || screen is NewTitleScreenModel
                     val page = ScreenPage(
                         model = appUiModel,
                         // Only images may be where a TV cuts off the picture.
@@ -420,7 +424,10 @@ fun App(
                 FocusRings(isShown = LocalKeyFocus.current.isShown) { InvitationDialog(client.together) }
                 if (isTogetherOpen) TogetherSheet(client, offer = offer, onDismiss = { isTogetherOpen = false })
             }
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) { TogetherMessages(client.together) }
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                RequestMessageBar(appUiModel.requestMessage, isTelevision)
+                TogetherMessages(client.together)
+            }
         }
     }
 }

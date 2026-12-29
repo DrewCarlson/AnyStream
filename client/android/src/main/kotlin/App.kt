@@ -28,7 +28,10 @@ import dev.zacsweers.metro.createGraphFactory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 
 class App :
@@ -42,9 +45,17 @@ class App :
     /** What the system kept when it ended the app. Has to be set before [appModels] is used. */
     var savedScreens: String? = null
 
+    /** Whether the user sees the app, which tells everything new by itself then. */
+    var isVisible = false
+
+    private val _sentRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** Emits when the user has requested a title. */
+    val sentRequests: SharedFlow<Unit> = _sentRequests.asSharedFlow()
+
     val appModels: StateFlow<AppModel> by lazy {
         scope.launchMolecule(RecompositionMode.Immediate) {
-            appGraph.appPresenter.model(AppProps(savedScreens = savedScreens))
+            appGraph.appPresenter.model(AppProps(savedScreens = savedScreens, onRequestSent = { _sentRequests.tryEmit(Unit) }))
         }
     }
 

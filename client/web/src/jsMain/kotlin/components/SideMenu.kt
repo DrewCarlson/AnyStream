@@ -32,6 +32,8 @@ import anystream.screens.PLAYLIST_ICON
 import anystream.screens.settings.HISTORY_ADDRESS
 import anystream.screens.settings.SETTINGS_ADDRESS
 import anystream.screens.settings.overviewAddress
+import anystream.state.LocalRequestCounts
+import anystream.util.RequestsMemory
 import anystream.util.bootstrapIcon
 import anystream.util.selectedBootstrapIcon
 import anystream.util.tooltip
@@ -88,7 +90,17 @@ fun SideMenu() {
         Div({ classes("as-sidebar-footer") }) {
             MenuActivity(permissions, isExpanded)
             if (Permission.check(Permission.ManageTorrents, permissions)) {
-                SideNavItem("Downloads", "bi-cloud-download", "/downloads", isExpanded, selectedIcon = "bi-cloud-download-fill")
+                val waiting = LocalRequestCounts.current.waiting
+                SideNavItem(
+                    text = "Downloads",
+                    icon = "bi-cloud-download",
+                    path = "/downloads",
+                    isExpanded = isExpanded,
+                    selectedIcon = "bi-cloud-download-fill",
+                    badge = waiting.toBadge(),
+                    // Some of them were approved, but need somebody again.
+                    badgeText = "requests: $waiting",
+                )
             }
             if (OverviewPage.allowed(permissions).isNotEmpty()) ServerItem(isExpanded)
             SettingsItem(isExpanded)
@@ -164,6 +176,7 @@ internal enum class YourList(
     NEW_EPISODES("New episodes", "bi-bell", "bi-bell-fill", "/new-episodes"),
     WATCHLIST("Watchlist", "bi-bookmark", "bi-bookmark-fill", WATCHLIST_ADDRESS),
     PLAYLISTS("Playlists", PLAYLIST_ICON, PLAYLIST_ICON, "/playlists"),
+    REQUESTS("Requests", "bi-inbox", "bi-inbox-fill", "/requests"),
     HISTORY("History", "bi-clock-history", "bi-clock-history", HISTORY_ADDRESS),
 }
 
@@ -175,14 +188,29 @@ internal fun YourLists(
     canView: Boolean,
     entry: @Composable (list: YourList, badge: String?) -> Unit,
 ) {
-    val unseenCount by LocalAnyStreamClient.current.newEpisodes.unseenCount
-        .collectAsState()
+    val client = LocalAnyStreamClient.current
+    val unseenCount by client.newEpisodes.unseenCount.collectAsState()
+    val own by client.requests.own.collectAsState()
+    val permissions by remember(client) { client.user.permissions }.collectAsState(client.user.userPermissions())
+    // Who can download needs no list for it, unless there is something in it.
+    val asks = own?.canRequest == true && !Permission.check(Permission.ManageTorrents, permissions.orEmpty())
+    val userId = client.user.authedUser()?.id
+    val memory = remember(userId) { RequestsMemory(userId) }
+    val hasRequests = if (own == null) memory.isShown else asks || own?.latest?.isNotEmpty() == true
+    LaunchedEffect(memory, own, hasRequests) { if (own?.userId == userId && userId != null) memory.isShown = hasRequests }
     YourList.entries.forEach { list ->
         if (!canView && list != YourList.HISTORY) return@forEach
         val isNew = list == YourList.NEW_EPISODES
         // Older servers don't have them.
         if (isNew && unseenCount == null) return@forEach
-        key(list) { entry(list, unseenCount.takeIf { isNew }.toBadge()) }
+        val isRequests = list == YourList.REQUESTS
+        if (isRequests && !hasRequests) return@forEach
+        val newCount = when {
+            isNew -> unseenCount
+            isRequests -> own?.news?.size
+            else -> null
+        }
+        key(list) { entry(list, newCount.toBadge()) }
     }
 }
 

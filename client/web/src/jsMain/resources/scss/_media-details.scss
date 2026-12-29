@@ -67,6 +67,10 @@
 }
 .as-media-availability { color: var(--as-color-text-secondary); margin: var(--as-space-16) 0 0; font-size: var(--as-text-item); }
 .as-media-download .as-download-progress { max-width: 320px; }
+.as-media-answer { max-width: 60ch; margin: var(--as-space-4) 0 0; font-size: var(--as-text-item); white-space: pre-line; overflow-wrap: anywhere; }
+.as-new-seasons { max-width: 720px; margin: 0; padding: 0; list-style: none;
+  li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--as-space-4) var(--as-space-16); padding: var(--as-space-12) 0; font-size: var(--as-text-item); overflow-wrap: anywhere; + li { border-top: 1px solid var(--as-border); } }
+}
 .as-media-version { display: flex; align-items: center; gap: var(--as-space-12); margin-top: var(--as-space-16); color: var(--as-color-text-secondary); font-size: var(--as-text-detail);
   select { width: auto; min-width: 0; }
 }

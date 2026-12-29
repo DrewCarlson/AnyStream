@@ -217,7 +217,7 @@ internal fun WatchingCard(
     }
 }
 
-private fun Modifier.cardClickable(
+internal fun Modifier.cardClickable(
     title: String?,
     subtitle: String?,
     onClick: (() -> Unit)?,

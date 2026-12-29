@@ -71,6 +71,10 @@ import anystream.presentation.playlist.PlaylistScreenModel
 import anystream.presentation.playlist.PlaylistsScreenModel
 import anystream.presentation.podcast.PodcastScreenModel
 import anystream.presentation.podcast.PodcastsScreenModel
+import anystream.presentation.requests.NewTitleScreenModel
+import anystream.presentation.requests.RequestCounts
+import anystream.presentation.requests.RequestMessage
+import anystream.presentation.requests.RequestsScreenModel
 import anystream.presentation.settings.AllSettingsProps
 import anystream.presentation.settings.pages.SettingsModel
 import anystream.routing.Routes
@@ -97,9 +101,11 @@ import anystream.screens.settings.leaveOldAddress
 import anystream.screens.settings.pageKey
 import anystream.screens.settings.pathParts
 import anystream.state.LocalMediaImageVersions
+import anystream.state.LocalRequestCounts
 import anystream.state.MediaImageVersions
 import anystream.util.GoogleCast
 import anystream.util.authorName
+import anystream.util.rememberPageVisible
 import app.softwork.routingcompose.BrowserRouter
 import app.softwork.routingcompose.RouteBuilder
 import app.softwork.routingcompose.Router
@@ -250,6 +256,27 @@ private fun RunResultToasts(client: AnyStreamClient) {
     }
 }
 
+/** Tells the user what became of a request, but not while something is watched. */
+@Composable
+private fun RequestToast(
+    message: RequestMessage?,
+    isPageVisible: Boolean,
+) {
+    val client = LocalAnyStreamClient.current
+    val toaster = LocalToaster.current
+    val playing by playerMediaLinkId.collectAsState()
+    if (message == null || !isPageVisible || playing != null) return
+    LaunchedEffect(message.notice) {
+        val notice = message.notice
+        val told = client.user.authedUser()?.let { client.shownRequestNews.read(it.id) }
+        // Otherwise it was told in another tab.
+        if (told == null || told < notice.until) {
+            toaster.show(notice.title, detail = notice.text, action = ToastAction("Open", onClick = message.onOpen))
+        }
+        message.onShown()
+    }
+}
+
 fun webApp(
     appGraph: JsAppGraph,
     startOver: () -> Unit = { window.location.assign("/home") },
@@ -303,7 +330,8 @@ private fun RouteBuilder.AppContent(appGraph: JsAppGraph) {
     var currentRoute by remember { mutableStateOf<Routes>(Routes.Home) }
     var isWebExclusiveRoute by remember { mutableStateOf(false) }
     val isOld = leaveOldAddress()
-    ScreenContainer(appGraph) {
+    var requestCounts by remember { mutableStateOf(RequestCounts()) }
+    ScreenContainer(appGraph, requestCounts) {
         route("home") {
             isWebExclusiveRoute = false
             noMatch { currentRoute = Routes.Home }
@@ -349,7 +377,7 @@ private fun RouteBuilder.AppContent(appGraph: JsAppGraph) {
             }
         }
         // Addresses of earlier versions, which leaveOldAddress() replaces.
-        listOf("requests", "problems", "admin").forEach { old ->
+        listOf("problems", "admin").forEach { old ->
             route(old) { noMatch { isWebExclusiveRoute = true } }
         }
         route("history") {
@@ -370,6 +398,10 @@ private fun RouteBuilder.AppContent(appGraph: JsAppGraph) {
                 WatchlistScreen()
             }
         }
+        route("requests") {
+            isWebExclusiveRoute = false
+            noMatch { currentRoute = Routes.Requests }
+        }
         route("search") {
             noMatch {
                 isWebExclusiveRoute = true
@@ -377,10 +409,8 @@ private fun RouteBuilder.AppContent(appGraph: JsAppGraph) {
             }
         }
         route("title") {
-            string { id ->
-                isWebExclusiveRoute = true
-                NewTitleScreen(id.decodeURLPart())
-            }
+            isWebExclusiveRoute = false
+            string { id -> currentRoute = Routes.NewTitle(id.decodeURLPart()) }
             noMatch { redirect("/search") }
         }
         route("settings") {
@@ -468,13 +498,18 @@ private fun RouteBuilder.AppContent(appGraph: JsAppGraph) {
         val launchInviteCode = remember { Url(window.location.href).parameters["inviteCode"] }
         val webRouter = WebRouter(Router.current)
         val isAuthenticated by client.user.authenticated.collectAsState(client.user.isAuthenticated())
+        val isPageVisible = rememberPageVisible()
         val appModel = appGraph.appPresenter.model(
             AppProps(
                 inviteCode = launchInviteCode,
                 externalRouter = webRouter,
                 externalRoute = if (isAuthenticated || Routes.isOnboardingRoute(currentRoute)) currentRoute else Routes.Login,
+                isVisible = isPageVisible && !isWebExclusiveRoute,
             ),
         )
+        val newCounts = appModel.appUiModel.requestCounts
+        SideEffect { requestCounts = newCounts }
+        RequestToast(appModel.appUiModel.requestMessage, isPageVisible)
 
         if (!isWebExclusiveRoute) {
             ThemeMusicEffect(appModel.appUiModel.screen)
@@ -557,6 +592,14 @@ private fun RouteBuilder.AppContent(appGraph: JsAppGraph) {
                     PlaylistScreen(screenModel)
                 }
 
+                is NewTitleScreenModel -> {
+                    (currentRoute as? Routes.NewTitle)?.let { NewTitleScreen(it.remoteId, screenModel) }
+                }
+
+                is RequestsScreenModel -> {
+                    RequestsScreen(screenModel)
+                }
+
                 is NewEpisodesScreenModel -> {
                     NewEpisodesScreen(screenModel)
                 }
@@ -573,6 +616,7 @@ private fun RouteBuilder.AppContent(appGraph: JsAppGraph) {
 @Composable
 private fun ScreenContainer(
     appGraph: JsAppGraph,
+    requestCounts: RequestCounts,
     content: ContentBuilder<HTMLDivElement>,
 ) {
     val client = appGraph.client
@@ -594,7 +638,7 @@ private fun ScreenContainer(
         LaunchedEffect(usesGoogleCast) { if (!usesGoogleCast) GoogleCast.turnOff() }
     }
     if (hasMenu) SkipLink()
-    CompositionLocalProvider(LocalSettings provides settings) {
+    CompositionLocalProvider(LocalSettings provides settings, LocalRequestCounts provides requestCounts) {
         anystream.components.ResponsiveNavigation(
             // The way to the login passes other pages, which can't load anything yet.
             hasMenu = hasMenu && isAuthenticated,

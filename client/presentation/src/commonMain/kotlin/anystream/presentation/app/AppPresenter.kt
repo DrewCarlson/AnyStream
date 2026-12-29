@@ -56,6 +56,8 @@ class AppPresenter(
                 authState = authState,
                 inviteCode = props.inviteCode,
                 savedScreens = props.savedScreens,
+                onRequestSent = props.onRequestSent,
+                isVisible = props.isVisible,
             ),
         )
         return AppModel(

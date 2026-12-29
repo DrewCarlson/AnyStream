@@ -18,6 +18,9 @@
 package anystream.ui.search
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import anystream.models.Library
@@ -28,10 +31,14 @@ import anystream.models.Person
 import anystream.models.TagId
 import anystream.models.UserMediaState
 import anystream.models.api.SearchResponse
+import anystream.presentation.releases.NewTitlesModel
 import anystream.presentation.search.BrowsedLibrary
 import anystream.presentation.search.SearchScreenModel
+import anystream.routing.Routes
 import anystream.ui.ScreenFixture
 import anystream.ui.movie
+import anystream.ui.requests.newTitles
+import anystream.ui.settings.pages.textsOf
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldNotContain
@@ -85,6 +92,59 @@ class SearchScreenTest :
             phone { SearchScreen(SearchScreenModel("movie", state), {}, {}, {}, emptyFlow()) }.use { screen ->
                 screen.names shouldNotContain "All"
                 screen.names shouldContain "Movie 8"
+            }
+        }
+
+        test("titles that aren't in the library are below the results, also when nothing else was found") {
+            val opened = mutableListOf<Routes>()
+            var searched = 0
+            val found = SearchScreenModel("dune", SearchScreenModel.State.Loaded(results, "dune"), newTitles = newTitles)
+            listOf(found, found.copy(state = SearchScreenModel.State.NoResults("dune"))).forEach { model ->
+                phone {
+                    SearchScreen(
+                        model = model.copy(onSearchUsed = { searched++ }),
+                        onMediaClick = {},
+                        onPlayMediaClick = {},
+                        onPersonClick = {},
+                        scrollToTopRequests = emptyFlow(),
+                        onNewTitleClick = { opened += it.route },
+                    )
+                }.use { screen ->
+                    screen.names shouldContain "Not in your library"
+                    screen.textsOf("Dune: Prophecy") shouldContain "Show · Waiting for approval"
+                    screen.names shouldNotContain "No results for \"dune\"."
+                    screen.click("Dune")
+                }
+            }
+            opened shouldBe List(2) { Routes.NewTitle("tmdb:movie:1") }
+            searched shouldBe 2
+        }
+
+        test("the field says when it also finds what isn't in the library") {
+            mapOf(false to "Search your library", true to "Search movies and more").forEach { (findsNewTitles, label) ->
+                phone { SearchScreen(SearchScreenModel(findsNewTitles = findsNewTitles), {}, {}, {}, emptyFlow()) }.use { screen ->
+                    screen.names.any { label in it } shouldBe true
+                }
+            }
+        }
+
+        test("only a search that is over says that nothing was found") {
+            var retries = 0
+            var titles by mutableStateOf(NewTitlesModel(null, isSearching = true, failure = null, onRetry = { retries++ }))
+            phone {
+                val model = SearchScreenModel("dune", SearchScreenModel.State.NoResults("dune"), newTitles = titles)
+                SearchScreen(model, {}, {}, {}, emptyFlow())
+            }.use { screen ->
+                screen.names shouldContain "Searching…"
+                screen.names shouldNotContain "No results for \"dune\"."
+                titles = NewTitlesModel(null, isSearching = false, failure = "Couldn't search", onRetry = { retries++ })
+                screen.advance(1.seconds)
+                screen.click("Try again")
+                retries shouldBe 1
+                titles = NewTitlesModel(emptyList(), isSearching = false, failure = null, onRetry = {})
+                screen.advance(1.seconds)
+                screen.names shouldContain "No results for \"dune\"."
+                screen.names shouldNotContain "Not in your library"
             }
         }
 

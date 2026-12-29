@@ -34,6 +34,7 @@ import anystream.models.api.TvShowResponse
 import anystream.models.api.UpNext
 import anystream.models.completedPercent
 import anystream.models.isComplete
+import anystream.presentation.server.text
 import kotlin.time.Duration
 
 private val MediaLink.isPlayable: Boolean
@@ -137,6 +138,7 @@ internal fun SeasonResponse.toEpisodeModels(
             download = downloads[link?.id],
             canMarkWatched = userState?.canMarkWatched ?: (!isWatched || progress != null),
             canMarkUnwatched = userState?.canMarkUnwatched ?: (isWatched || progress != null),
+            status = if (link == null) acquisitions[episode.id]?.text() else null,
         )
     }
 }

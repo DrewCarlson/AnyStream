@@ -68,6 +68,7 @@ import anystream.ui.manage.ManagementSheets
 import anystream.ui.playlist.PlaylistPicker
 import anystream.ui.prepared.PreparedVersions
 import anystream.ui.problem.ProblemDialog
+import anystream.ui.requests.RequestDialogs
 import anystream.ui.subtitles.SubtitleFinderSheet
 import anystream.ui.theme.Motion
 import anystream.ui.theme.Space
@@ -103,6 +104,7 @@ fun MediaScreen(
     onCollectionClick: (collectionId: CollectionId) -> Unit = {},
     onShowDevices: ((mediaLinkId: MediaLinkId) -> Unit)? = null,
     onSceneClick: (mediaLinkId: MediaLinkId, start: Duration) -> Unit = { _, _ -> },
+    onRequestsClick: () -> Unit = {},
 ) {
     // What was open before is there at once.
     val hadSkeleton = remember { model !is MediaScreenModel.Loaded }
@@ -119,6 +121,7 @@ fun MediaScreen(
                     onBackClick = onBackClick,
                     onShowDevices = onShowDevices,
                     onSceneClick = onSceneClick,
+                    onRequestsClick = onRequestsClick,
                     modifier = modifier.fadesIn(hadSkeleton),
                 )
             }
@@ -146,7 +149,7 @@ fun MediaScreen(
 }
 
 @Composable
-private fun MediaStatus(
+internal fun MediaStatus(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
@@ -170,6 +173,7 @@ private fun MediaDetails(
     onBackClick: () -> Unit,
     onShowDevices: ((mediaLinkId: MediaLinkId) -> Unit)?,
     onSceneClick: (mediaLinkId: MediaLinkId, start: Duration) -> Unit,
+    onRequestsClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val details = model.details
@@ -179,16 +183,9 @@ private fun MediaDetails(
         snackbarState.showSnackbar(listOfNotNull(feedback.title, feedback.detail).joinToString("\n"))
         model.onFeedbackShown()
     }
-    val uriHandler = LocalUriHandler.current
+    model.status?.let { RequestDialogs(it, model.releases, snackbarState) }
     val scope = rememberCoroutineScope()
-    val onTrailerClick = { url: String ->
-        try {
-            uriHandler.openUri(url)
-        } catch (_: Exception) {
-            scope.launch { snackbarState.showSnackbar("Couldn't open the trailer") }
-        }
-        Unit
-    }
+    val onTrailerClick = rememberTrailerOpener(snackbarState)
     val sharing = rememberLinkSharing()
     val share = model.shareUrl?.let { url ->
         sharing?.run {
@@ -245,6 +242,7 @@ private fun MediaDetails(
                     share = share,
                     onShowDevices = model.play?.let { play -> onShowDevices?.let { { it(play.mediaLinkId) } } },
                     onMetadataClick = onMetadataClick,
+                    onRequestsClick = onRequestsClick,
                     scrollOffset = { if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset else 0 },
                 )
             }
@@ -316,6 +314,19 @@ private fun MediaDetails(
             topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding(),
         )
         SnackbarHost(snackbarState, Modifier.align(Alignment.BottomCenter).padding(bottom = navigationBarHeight()))
+    }
+}
+
+@Composable
+internal fun rememberTrailerOpener(messages: SnackbarHostState): (url: String) -> Unit {
+    val uriHandler = LocalUriHandler.current
+    val scope = rememberCoroutineScope()
+    return { url ->
+        try {
+            uriHandler.openUri(url)
+        } catch (_: Exception) {
+            scope.launch { messages.showSnackbar("Couldn't open the trailer") }
+        }
     }
 }
 

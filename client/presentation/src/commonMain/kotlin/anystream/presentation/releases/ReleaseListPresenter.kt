@@ -28,6 +28,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
 import anystream.client.api.AcquisitionsException
+import anystream.client.api.RequestsException
 import anystream.models.MetadataId
 import anystream.models.RefusalReason
 import anystream.models.ReleaseSearchId
@@ -38,6 +39,7 @@ import anystream.models.api.DownloadReleaseBody
 import anystream.models.api.FoundRelease
 import anystream.models.api.SearchReleasesBody
 import anystream.presentation.core.Presenter
+import anystream.presentation.requests.ALREADY_DECIDED
 import anystream.presentation.server.acquisitionExplanation
 import anystream.presentation.server.text
 import anystream.presentation.settings.pages.startToFinish
@@ -50,6 +52,10 @@ data class ReleaseListProps(
     /** Of the server. Null as long as it isn't decided. */
     val target: AcquisitionTarget?,
     val onAdded: (AcquisitionInfo) -> Unit,
+    /** The requests that a release is chosen for. */
+    val requestIds: Set<Int> = emptySet(),
+    /** Somebody has decided about all of them in the meantime. */
+    val onAlreadyDecided: () -> Unit = {},
 )
 
 class ReleaseListModel(
@@ -88,7 +94,7 @@ class ReleaseListPresenter(
     @Composable
     override fun model(props: ReleaseListProps): ReleaseListModel {
         val search = remember { ReleaseSearch() }
-        val downloads = rememberReleaseDownloads(client, props.onAdded)
+        val downloads = rememberReleaseDownloads(client, props.onAdded, props.onAlreadyDecided)
         LaunchedEffect(props.target) {
             downloads.error = null
             props.target?.let { search.start(SearchReleasesBody(target = it)) }
@@ -126,6 +132,7 @@ class ReleaseListPresenter(
                             target = target?.takeIf { isKept }?.keepingOthers(),
                             ignoresRefusals = !model.isSuitable,
                             episodeOrder = order,
+                            requestIds = props.requestIds,
                         ),
                     )
                 }
@@ -189,6 +196,7 @@ internal class ReleaseDownloads(
     private val start: (suspend () -> Unit) -> Unit,
     private val client: AnyStreamClient,
     private val onAdded: (AcquisitionInfo) -> Unit,
+    private val onAlreadyDecided: () -> Unit,
 ) {
     private var adding by mutableStateOf<String?>(null)
     private var added by mutableStateOf(emptySet<String>())
@@ -214,7 +222,8 @@ internal class ReleaseDownloads(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                error = e.releaseExplanation()
+                error = if (e is RequestsException) ALREADY_DECIDED else e.releaseExplanation()
+                if (e is RequestsException) onAlreadyDecided()
             } finally {
                 adding = null
             }
@@ -226,10 +235,14 @@ internal class ReleaseDownloads(
 internal fun rememberReleaseDownloads(
     client: AnyStreamClient,
     onAdd: (AcquisitionInfo) -> Unit,
+    onRefuse: () -> Unit = {},
 ): ReleaseDownloads {
     val scope = rememberCoroutineScope()
     val currentOnAdd by rememberUpdatedState(onAdd)
-    return remember(client) { ReleaseDownloads({ scope.startToFinish(it) }, client) { currentOnAdd(it) } }
+    val currentOnRefuse by rememberUpdatedState(onRefuse)
+    return remember(client) {
+        ReleaseDownloads({ scope.startToFinish(it) }, client, { currentOnAdd(it) }, { currentOnRefuse() })
+    }
 }
 
 /** Why a release couldn't be downloaded. */

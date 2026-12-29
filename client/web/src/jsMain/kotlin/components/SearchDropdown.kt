@@ -18,6 +18,9 @@
 package anystream.components
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import anystream.LocalAnyStreamClient
 import anystream.components.media.PersonImage
 import anystream.models.MetadataId
 import anystream.models.api.SearchResponse
@@ -25,6 +28,7 @@ import anystream.music.Cover
 import anystream.presentation.audiobook.authorNames
 import anystream.presentation.collection.sizeLabel
 import anystream.routing.Routes
+import anystream.screens.canAddTitles
 import js.uri.encodeURIComponent
 import org.jetbrains.compose.web.css.percent
 import org.jetbrains.compose.web.css.width
@@ -61,7 +65,7 @@ fun SearchDropdown(
 
             SearchDropdownState.Failed -> FailedState(onRetry)
 
-            SearchDropdownState.Empty -> EmptyState(query)
+            SearchDropdownState.Empty -> EmptyState(query, onPick)
 
             is SearchDropdownState.Results -> ResultsState(
                 response = state.response,
@@ -115,13 +119,26 @@ private fun FailedState(onRetry: () -> Unit) {
 }
 
 @Composable
-private fun EmptyState(query: String) {
+private fun EmptyState(
+    query: String,
+    onPick: () -> Unit,
+) {
+    val client = LocalAnyStreamClient.current
+    val own by client.requests.own.collectAsState()
+    val hasNewTitles = canAddTitles() || own?.canRequest == true
+
     Div({ classes("as-search-empty") }) {
         Div({ classes("as-search-empty-title") }) {
             Text("No results for \"$query\"")
         }
         Div({ classes("as-search-empty-body") }) {
             Text("Check the spelling or try another title.")
+        }
+    }
+    if (hasNewTitles) {
+        CardLink(searchUrl(query), { classes("as-search-see-all") }, afterClick = onPick) {
+            Text("Search for new titles")
+            I({ classes("bi", "bi-arrow-right", "ms-2") })
         }
     }
 }

@@ -18,6 +18,7 @@
 package anystream.ui.search
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -37,6 +38,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -68,10 +70,13 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import anystream.models.MediaKind
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.presentation.media.MediaCardModel
 import anystream.presentation.media.description
+import anystream.presentation.releases.NewTitle
+import anystream.presentation.releases.NewTitlesModel
 import anystream.presentation.search.SearchResult
 import anystream.presentation.search.SearchResultType
 import anystream.presentation.search.SearchScreenModel.State
@@ -85,6 +90,8 @@ import anystream.ui.components.PosterCover
 import anystream.ui.components.RoundIconButton
 import anystream.ui.components.WatchedOverlay
 import anystream.ui.components.opensMenu
+import anystream.ui.settings.RetryMessage
+import anystream.ui.settings.SettingsMessage
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.util.LocalImageProvider
@@ -111,6 +118,7 @@ internal class ResultActions(
     val onOpen: (SearchResult) -> Unit,
     val onPlay: (MediaLinkId) -> Unit,
     val onMenu: (MediaCardModel) -> Unit,
+    val onOpenNew: (NewTitle) -> Unit,
 )
 
 @Composable
@@ -119,6 +127,7 @@ internal fun SearchResults(
     actions: ResultActions,
     scrollToTopRequests: Flow<Unit>,
     modifier: Modifier = Modifier,
+    newTitles: NewTitlesModel? = null,
 ) {
     var chosenType by rememberSaveable { mutableStateOf<SearchResultType?>(null) }
     // The next results can be without it.
@@ -137,18 +146,7 @@ internal fun SearchResults(
         if (state.groups.size > 1) {
             TypeChips(state.groups.map { it.type }, shownType, onChoose = { chosenType = it })
         }
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(MIN_ROW_WIDTH),
-            state = gridState,
-            modifier = Modifier.fillMaxSize().scrollsToEnds(gridState),
-            horizontalArrangement = Arrangement.spacedBy(Space.xs),
-            // The rows have room around them for the color of the pressed one.
-            contentPadding = PaddingValues(
-                start = screenMargin - Space.xs,
-                end = screenEndMargin - Space.xs,
-                bottom = Space.l + navigationBarHeight(),
-            ),
-        ) {
+        ResultGrid(gridState) {
             if (bestMatch != null) {
                 sectionTitle("Best match")
                 item(key = bestMatch.key, span = { GridItemSpan(maxLineSpan) }, contentType = "best") { BestMatch(bestMatch, actions) }
@@ -158,7 +156,81 @@ internal fun SearchResults(
                 if (shownType == null) sectionTitle(section.type.title, showAll)
                 items(section.results, key = SearchResult::key, contentType = SearchResult::type) { ResultRow(it, actions) }
             }
+            if (newTitles != null && shownType == null) newTitles(newTitles, actions)
         }
+    }
+}
+
+/** When only these were found. */
+@Composable
+internal fun NewTitles(
+    model: NewTitlesModel,
+    actions: ResultActions,
+    scrollToTopRequests: Flow<Unit>,
+) {
+    val gridState = rememberLazyGridState()
+    LaunchedEffect(gridState, scrollToTopRequests) {
+        scrollToTopRequests.collect { launch { gridState.animateScrollToItem(0) } }
+    }
+    ResultGrid(gridState) { newTitles(model, actions) }
+}
+
+@Composable
+private fun ResultGrid(
+    state: LazyGridState,
+    content: LazyGridScope.() -> Unit,
+) = LazyVerticalGrid(
+    columns = GridCells.Adaptive(MIN_ROW_WIDTH),
+    state = state,
+    modifier = Modifier.fillMaxSize().scrollsToEnds(state),
+    horizontalArrangement = Arrangement.spacedBy(Space.xs),
+    // The rows have room around them for the color of the pressed one.
+    contentPadding = PaddingValues(
+        start = screenMargin - Space.xs,
+        end = screenEndMargin - Space.xs,
+        bottom = Space.l + navigationBarHeight(),
+    ),
+    content = content,
+)
+
+private fun LazyGridScope.newTitles(
+    model: NewTitlesModel,
+    actions: ResultActions,
+) {
+    if (model.isEmpty) return
+    sectionTitle("Not in your library")
+    val failure = model.failure
+    val titles = model.titles.orEmpty()
+    items(titles, key = { "new ${it.remoteId}" }, contentType = { "new" }) { NewTitleRow(it, onClick = { actions.onOpenNew(it) }) }
+    if (failure != null) {
+        item(key = "new failed", span = { GridItemSpan(maxLineSpan) }) { RetryMessage(failure, model.onRetry) }
+    } else if (model.isSearching && titles.isEmpty()) {
+        item(key = "new loading", span = { GridItemSpan(maxLineSpan) }) { SettingsMessage("Searching…") }
+    }
+}
+
+@Composable
+private fun NewTitleRow(
+    title: NewTitle,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .keepsFocus()
+            .focusShape(Corners.small)
+            .clickable(onClickLabel = "Open details", role = Role.Button, onClick = onClick)
+            .padding(Space.xs),
+        horizontalArrangement = Arrangement.spacedBy(Space.s),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MediaImage(
+            urls = remember(title.posterUrl) { listOfNotNull(title.posterUrl) },
+            title = "",
+            modifier = Modifier.height(84.dp).aspectRatio(POSTER_ASPECT_RATIO).clip(Corners.small),
+        )
+        val kind = if (title.kind == MediaKind.MOVIE) "Movie" else "Show"
+        ResultText(title.title, listOfNotNull(kind, title.status ?: title.year?.toString()).joinToString(" · "), Modifier.weight(1f))
     }
 }
 

@@ -28,6 +28,9 @@ internal const val ACTION_CONTINUE = "anystream.action.CONTINUE"
 internal const val ACTION_SEARCH = "anystream.action.SEARCH"
 internal const val ACTION_DOWNLOADS = "anystream.action.DOWNLOADS"
 
+/** Only of a notification. */
+internal const val ACTION_REQUESTS = "anystream.action.REQUESTS"
+
 /** What a long press on the icon of the app offers. Not in a file, as that can't name the package of debug builds. */
 internal fun publishShortcuts(context: Context) {
     if (context.packageManager.isTelevision) return

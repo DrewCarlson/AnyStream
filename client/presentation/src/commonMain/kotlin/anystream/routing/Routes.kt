@@ -290,6 +290,26 @@ sealed class Routes {
         override val path: String = "saved"
     }
 
+    /** A movie or show that isn't in the library, by its id at the metadata provider. */
+    @Serializable
+    data class NewTitle(
+        val remoteId: String,
+    ) : Routes() {
+        override val path: String = "title/$remoteId"
+    }
+
+    /** What the user has requested. */
+    @Serializable
+    data object Requests : Routes() {
+        override val path: String = "requests"
+    }
+
+    /** What all users have requested, for those who manage downloads. */
+    @Serializable
+    data object RequestsToReview : Routes() {
+        override val path: String = "downloads/requests"
+    }
+
     /** What the server downloads. Devices can still have stored a page with the usual name, which was for what they saved. */
     @Serializable
     @SerialName("server-downloads")
@@ -354,6 +374,7 @@ sealed class Routes {
                 is MusicPlaylist,
                 MusicPlaylists,
                 NewEpisodes,
+                is NewTitle,
                 is Overview,
                 PairingScanner,
                 is Person,
@@ -366,6 +387,8 @@ sealed class Routes {
                 ProblemReports,
                 Profiles,
                 is ReadBook,
+                Requests,
+                RequestsToReview,
                 Saved,
                 Search,
                 Settings,

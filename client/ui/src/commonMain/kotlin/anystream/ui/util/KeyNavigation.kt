@@ -744,6 +744,21 @@ internal fun Modifier.takesFocus(isEnabled: Boolean = true): Modifier {
     return focusRequester(element)
 }
 
+/**
+ * For a main button that appears later. The focus of a remote control goes on to it from where the screen started, but stays when the
+ * user has moved it. Has to be in front of [keepsFocus].
+ */
+@Composable
+internal fun Modifier.takesFocusFromFirst(): Modifier {
+    val screen = LocalScreenFocus.current
+    if (screen == null || !LocalKeyFocus.current.isTelevision) return this
+    // This element is only the first one after it was composed.
+    val wasAtFirst = remember { screen.isAtFirst }
+    val element = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (wasAtFirst) element.requestFocus() }
+    return focusRequester(element)
+}
+
 /** [KeyNavigation] for a dialog or sheet. Composed there, because it doesn't share the focus of the screen. */
 @Suppress("ktlint:compose:modifier-composed-check")
 internal fun Modifier.arrowKeys(): Modifier =

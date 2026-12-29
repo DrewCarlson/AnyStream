@@ -142,6 +142,12 @@ internal class ServerActions(
     fun run(
         failure: String,
         action: suspend () -> String?,
+    ) = run({ failure }, action)
+
+    /** @param explain what to tell when it fails. */
+    fun run(
+        explain: (Throwable) -> String,
+        action: suspend () -> String?,
     ) {
         if (isRunning) return
         isRunning = true
@@ -152,9 +158,9 @@ internal class ServerActions(
                 message = result
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Throwable) {
+            } catch (e: Throwable) {
                 hasFailed = true
-                message = failure
+                message = explain(e)
             } finally {
                 isRunning = false
             }

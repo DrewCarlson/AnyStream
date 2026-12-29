@@ -250,14 +250,14 @@ private fun SearchResults(
     val states = rememberWatchStates(userStates, load = state, onChanged = onRefresh)
     val menu = rememberContextMenuState()
     val titles = collectMatches(response)
-    val newTitles = if (canAddTitles()) rememberNewTitles(state.query, remember(response) { titles.map { it.id }.toSet() }) else null
+    val newTitles = rememberNewTitles(state.query, remember(response) { titles.map { it.id }.toSet() })
     if (!response.hasResult()) {
-        if (newTitles == null || (newTitles.titles?.isEmpty() == true)) {
+        if (newTitles.isEmpty) {
             EmptyState("bi-search", "No results for \"${state.query}\"", "Check the spelling or try another title.")
         } else {
             P({ classes("as-search-none") }) { Text("Nothing in your library matches \"${state.query}\".") }
         }
-        newTitles?.let { NewTitles(it) }
+        NewTitles(newTitles)
         return
     }
     // A single title would only be there twice.
@@ -311,7 +311,7 @@ private fun SearchResults(
             response.people.forEach { person -> key(person.id) { PersonCard(person) } }
         }
     }
-    newTitles?.let { NewTitles(it) }
+    NewTitles(newTitles)
     menu.Render()
 }
 

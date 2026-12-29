@@ -84,6 +84,12 @@ import anystream.models.api.WantedVersion
 import anystream.presentation.media.MediaScreenPresenter
 import anystream.presentation.media.MediaScreenProps
 import anystream.presentation.media.WatchedChanges
+import anystream.presentation.releases.ReleaseListPresenter
+import anystream.presentation.requests.NewTitleScreenPresenter
+import anystream.presentation.requests.NewTitleScreenProps
+import anystream.presentation.requests.RequestReleasesPresenter
+import anystream.presentation.requests.TitleStatusPresenter
+import anystream.routing.newTitleAddress
 import anystream.settle
 import anystream.util.RecentSearches
 import anystream.waitUntil
@@ -393,26 +399,38 @@ class ReleasesTest {
     @Test
     fun othersDoNotSeeWhatIsMissing() =
         runTest {
+            server.bodies["/api/requests/search"] = "[]"
             openSearch(setOf(Permission.ViewCollection))
             waitUntil { "No results" in text() }
             settle()
             assertFalse("Not in your library" in text())
             assertTrue(server.requests.none { LOOKUP in it })
-
-            composition?.dispose()
-            show { NewTitleScreen("wire:movie:77") }
-            waitUntil { "You can't add titles" in text() }
-            assertTrue(server.requests.none { LOOKUP in it })
         }
+
+    private fun answerPage(
+        remoteId: String,
+        page: MediaLookupResponse,
+    ) {
+        val path = "/api/requests/titles/$remoteId"
+        server.bodies[path] = json.encodeToString(page)
+        server.bodies[path.replace(":", "%3A")] = server.bodies.getValue(path)
+    }
+
+    private fun showNewTitle(remoteId: String) {
+        val client = server.client
+        val releases = RequestReleasesPresenter(client, ReleaseListPresenter(client))
+        val presenter = NewTitleScreenPresenter(client, TitleStatusPresenter(client), releases)
+        val props = NewTitleScreenProps(remoteId, hasOwnDownloads = true)
+        show { NewTitleScreen(remoteId, presenter.model(props)) }
+    }
 
     @Test
     fun aTitleIsAddedToTheLibrary() =
         runTest {
             answer()
-            server.bodies["$LOOKUP/wire%3Amovie%3A77"] = json.encodeToString<MediaLookupResponse>(MovieResponse(movie("wire:movie:77")))
-            server.bodies["$LOOKUP/wire:movie:77"] = server.bodies.getValue("$LOOKUP/wire%3Amovie%3A77")
+            answerPage("wire:movie:77", MovieResponse(movie("wire:movie:77")))
             server.results["/api/wanted"] = json.encodeToString(WantedTitleInfo(MetadataId("added")))
-            show { NewTitleScreen("wire:movie:77") }
+            showNewTitle("wire:movie:77")
             waitUntil { buttons("Add to library").isNotEmpty() }
             button("Add to library").click()
             waitUntil { root.all("dialog select").isNotEmpty() }
@@ -432,12 +450,10 @@ class ReleasesTest {
             server.bodies["/api/acquisitions/libraries"] = json.encodeToString(DownloadLibrariesResponse(listOf(shows)))
             val harbor = TvShow(MetadataId("wire:tv:5"), "Harbor", 1, "", firstAirDate = null, createdAt = Instant.fromEpochSeconds(0))
             val seasons = listOf(1, 2).map { TvSeason(MetadataId("s$it"), "Season $it", "", it, airDate = null, tmdbId = null) }
-            val page = json.encodeToString<MediaLookupResponse>(TvShowResponse(harbor, seasons))
-            server.bodies["$LOOKUP/wire%3Atv%3A5"] = page
-            server.bodies["$LOOKUP/wire:tv:5"] = page
+            answerPage("wire:tv:5", TvShowResponse(harbor, seasons))
             server.results["/api/wanted/preview"] = json.encodeToString(MonitoringPreview(missingCount = 62))
             server.results["/api/wanted"] = json.encodeToString(WantedTitleInfo(MetadataId("added")))
-            show { NewTitleScreen("wire:tv:5") }
+            showNewTitle("wire:tv:5")
             waitUntil { buttons("Add to library").isNotEmpty() }
             button("Add to library").click()
             waitUntil { "62 episodes have aired" in text() }

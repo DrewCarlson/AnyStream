@@ -131,7 +131,7 @@ private val FIELD_MARGIN = 24.dp
 /** A sheet that is pulled down this far closes. */
 private val CLOSING_DISTANCE = 96.dp
 
-private enum class FramePlace {
+internal enum class FramePlace {
     /** Phones. */
     SCREEN,
 
@@ -189,6 +189,7 @@ internal fun FormFrame(
     isLow: Boolean = false,
     second: FormAction? = null,
     question: ClosingQuestion? = null,
+    canSend: Boolean = true,
     page: Int = progress?.first ?: 0,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -251,7 +252,14 @@ internal fun FormFrame(
                             focus = frame.focus,
                         )
 
-                        button == PartButton.FORM && mainText != null -> HeaderButtons(mainText, onMain, isBusy, second, frame.focus)
+                        button == PartButton.FORM && mainText != null -> HeaderButtons(
+                            mainText,
+                            onMain,
+                            isBusy,
+                            second,
+                            frame.focus,
+                            canSend,
+                        )
                     }
                 }
                 FrameContent(
@@ -283,6 +291,7 @@ internal fun FormFrame(
                         isBusy = isBusy,
                         second = second,
                         focus = frame.focus,
+                        canSend = canSend,
                     )
                 }
             }
@@ -354,7 +363,7 @@ private fun isForward(
 
 @Suppress("ktlint:compose:modifier-not-used-at-root")
 @Composable
-private fun FrameSurface(
+internal fun FrameSurface(
     place: FramePlace,
     title: String,
     canPull: Boolean,
@@ -645,11 +654,14 @@ private fun ColumnScope.FrameButtons(
     isBusy: Boolean,
     second: FormAction?,
     focus: FormFocus,
+    canSend: Boolean = true,
 ) {
     val focusManager = LocalFocusManager.current
     val main = rememberMainFocus(focus)
     if (place != FramePlace.SHEET) HorizontalDivider(color = colors.outlineVariant)
-    Row(
+    // Those of a dialog are as wide as their text.
+    val isWide = place != FramePlace.DIALOG
+    ButtonRow(
         modifier = Modifier
             .fillMaxWidth()
             .onKeyEvent { event ->
@@ -657,20 +669,19 @@ private fun ColumnScope.FrameButtons(
                     (focusManager.moveFocus(event) || focus.returnToFields())
             }.padding(horizontal = fieldSpace)
             .padding(top = 10.dp, bottom = if (place == FramePlace.PANEL) TV_MARGIN else 18.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
-        verticalAlignment = Alignment.CenterVertically,
+        isEqual = isWide,
     ) {
-        val isWide = place != FramePlace.DIALOG
         if (!isWide) FormButton("Cancel", onCancel, isEnabled = !isBusy)
         if (second != null) {
-            FormButton(second.text, second.onRun, modifier = if (isWide) Modifier.weight(1f) else Modifier, isEnabled = !isBusy)
+            FormButton(second.text, second.onRun, isEnabled = !isBusy)
         }
         FormButton(
             text = mainText,
             onClick = onMain,
-            modifier = (if (isWide) Modifier.weight(1f) else Modifier.widthIn(min = 150.dp)).focusRequester(main),
+            modifier = (if (isWide) Modifier else Modifier.widthIn(min = 150.dp)).focusRequester(main),
             kind = ButtonKind.MAIN,
             isBusy = isBusy,
+            isEnabled = canSend,
         )
     }
 }
@@ -693,8 +704,16 @@ private fun RowScope.HeaderButtons(
     isBusy: Boolean,
     second: FormAction?,
     focus: FormFocus,
+    canSend: Boolean = true,
 ) {
     val main = rememberMainFocus(focus)
     if (second != null) FormButton(second.text, second.onRun, Modifier.padding(end = Space.xs), isEnabled = !isBusy)
-    FormButton(mainText, onMain, Modifier.padding(end = Space.s).focusRequester(main), kind = ButtonKind.MAIN, isBusy = isBusy)
+    FormButton(
+        text = mainText,
+        onClick = onMain,
+        modifier = Modifier.padding(end = Space.s).focusRequester(main),
+        kind = ButtonKind.MAIN,
+        isBusy = isBusy,
+        isEnabled = canSend,
+    )
 }

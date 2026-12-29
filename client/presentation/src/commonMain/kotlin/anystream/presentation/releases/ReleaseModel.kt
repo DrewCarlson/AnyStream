@@ -28,6 +28,7 @@ import anystream.presentation.account.timeAgo
 import anystream.presentation.downloads.formatBytes
 import anystream.presentation.server.languagesText
 import anystream.presentation.server.text
+import anystream.presentation.settings.things.toDayAndTime
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Instant
@@ -216,9 +217,19 @@ private val SearchedProvider.isRunning: Boolean get() = state == SearchedProvide
 
 private val SearchedProvider.failureText: String?
     get() = when (state) {
-        SearchedProviderState.FAILED -> "$name: ${problem.text}"
-        SearchedProviderState.SKIPPED -> "$name: ${if (problem == null) "The site can't be searched for this" else problem.text}"
-        else -> null
+        SearchedProviderState.FAILED -> {
+            "$name: ${problem.text}"
+        }
+
+        SearchedProviderState.SKIPPED -> {
+            val pause = pausedUntil?.takeIf { it > Clock.System.now() }?.let { "Paused until ${it.toDayAndTime()}" }
+            val reasons = listOfNotNull(problem?.text, pause)
+            "$name: ${reasons.joinToString(" · ").ifEmpty { "The site can't be searched for this" }}"
+        }
+
+        else -> {
+            null
+        }
     }
 
 /** Whether nothing could be searched, since no site is on. */

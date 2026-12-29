@@ -40,6 +40,8 @@ import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.media.PlayModel
 import anystream.presentation.media.STANDARD_EDITION
 import anystream.presentation.model.MenuOptionIcon
+import anystream.presentation.requests.TitleStatusModel
+import anystream.presentation.requests.acquisition
 import anystream.presentation.server.goesOn
 import anystream.presentation.server.text
 import anystream.screens.PLAYLIST_ICON
@@ -71,6 +73,7 @@ internal fun MediaHero(
     model: MediaScreenModel.Loaded,
     play: PlayModel?,
     watchState: UserMediaState?,
+    status: TitleStatusModel,
     downloads: TitleDownloads,
     onWatchedChange: (Boolean) -> Unit,
     onSelectFile: (MediaLinkId) -> Unit,
@@ -85,6 +88,7 @@ internal fun MediaHero(
     // From a link to a moment of it.
     val moment = remember(details.item.mediaId) { parseMoment(window.location.search) }
         ?.takeIf { it < (details.runtime ?: Duration.INFINITE) }
+    val requestMenu = rememberRequestMenu(status)
     val isVideo = details.response is MovieResponse || details.response is EpisodeResponse
     Section({ classes("as-media-hero", "is-title") }) {
         MediaBackButton()
@@ -115,7 +119,7 @@ internal fun MediaHero(
                 play?.let { ResumeLine(it) }
                 val acquisition = details.response.acquisition
                 val wanted = downloads.shownWanted(acquisition, canPlay = play != null)
-                AvailabilityLine(acquisition, canPlay = play != null, details.response.wantedStatus, isExplained = wanted.isNotEmpty())
+                TitleStatusLine(status, canPlay = play != null, isExplained = wanted.isNotEmpty())
                 val download = downloads.main?.takeIf { play == null && (acquisition?.text() == null || !acquisition.goesOn) }
                 WantedLines(wanted, download?.action, downloads.onWantedAction)
                 Div({ classes("as-media-actions") }) {
@@ -132,6 +136,8 @@ internal fun MediaHero(
                             Text(if (linked == null) play.label else "Play from ${linked.formatted()}")
                         }
                     }
+                    if (play == null && status.isPlayExpected) ExpectedPlayButton()
+                    status.ask?.takeIf { it.isMain && download == null }?.let { AskButton(it) }
                     if (download != null) {
                         Button({
                             classes("as-media-play")
@@ -159,21 +165,24 @@ internal fun MediaHero(
                             isActive = value != null,
                         ) { isRating = true }
                     }
-                    details.extras.trailerId?.let { id ->
-                        A("https://www.youtube.com/watch?v=${encodeURIComponent(id)}", {
-                            classes("as-iconbtn")
-                            attr("target", "_blank")
-                            attr("rel", "noopener noreferrer")
-                            tooltip("Watch the trailer on YouTube")
-                        }) { MediaIcon("film") }
-                    }
-                    MoreMenu(details, model, play, linked != null, downloads.menuItems(shown = download))
+                    details.extras.trailerId?.let { TrailerLink(it) }
+                    MoreMenu(details, model, play, linked != null, requestMenu + downloads.menuItems(shown = download))
                 }
                 val files = details.response.mediaLinks.filter { it.canPlay() }
                 if (isVideo && play != null && files.size > 1) VersionSelect(details, files, play.mediaLinkId, onSelectFile)
             }
         }
     }
+}
+
+@Composable
+internal fun TrailerLink(id: String) {
+    A("https://www.youtube.com/watch?v=${encodeURIComponent(id)}", {
+        classes("as-iconbtn")
+        attr("target", "_blank")
+        attr("rel", "noopener noreferrer")
+        tooltip("Watch the trailer on YouTube")
+    }) { MediaIcon("film") }
 }
 
 /** In place of [MediaHero]. */

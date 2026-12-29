@@ -74,6 +74,7 @@ import anystream.models.MetadataId
 import anystream.models.TagId
 import anystream.models.api.MusicTrack
 import anystream.presentation.media.MediaCardModel
+import anystream.presentation.releases.NewTitle
 import anystream.presentation.search.SearchResult
 import anystream.presentation.search.SearchScreenModel
 import anystream.presentation.search.SearchScreenModel.State
@@ -103,6 +104,9 @@ import kotlinx.coroutines.flow.Flow
 
 private const val SEARCH_LABEL = "Search your library"
 
+/** For those who can request what isn't there. */
+private const val SEARCH_ALL_LABEL = "Search movies and more"
+
 @Composable
 internal fun SearchScreen(
     model: SearchScreenModel,
@@ -117,6 +121,7 @@ internal fun SearchScreen(
     onArtistClick: (metadataId: MetadataId) -> Unit = {},
     onPlayTrackClick: (MusicTrack) -> Unit = {},
     onBookClick: (metadataId: MetadataId) -> Unit = {},
+    onNewTitleClick: (NewTitle) -> Unit = {},
 ) {
     val field = remember { SearchFieldState(model.query) }
 
@@ -152,8 +157,9 @@ internal fun SearchScreen(
         },
     )
     val currentOnPlay by rememberUpdatedState(remembered(onPlayMediaClick))
+    val currentOnNewTitle by rememberUpdatedState(remembered(onNewTitleClick))
     // Always the same ones, so the results aren't composed again for every letter that is typed.
-    val actions = remember { ResultActions({ currentOnOpen(it) }, { currentOnPlay(it) }, { menuCard = it }) }
+    val actions = remember { ResultActions({ currentOnOpen(it) }, { currentOnPlay(it) }, { menuCard = it }, { currentOnNewTitle(it) }) }
 
     LaunchedEffect(scrollToTopRequests) {
         // The tab was selected again.
@@ -178,6 +184,7 @@ internal fun SearchScreen(
             onValueChange = ::changeQuery,
             onClear = ::clearQuery,
             onDone = model.onSearchUsed,
+            label = if (model.findsNewTitles) SEARCH_ALL_LABEL else SEARCH_LABEL,
             modifier = Modifier
                 .padding(start = screenMargin, top = Space.s, end = screenEndMargin, bottom = Space.xs)
                 .widthIn(max = 720.dp)
@@ -206,7 +213,7 @@ internal fun SearchScreen(
                 State.Loading -> Skeleton { SkeletonList(MIN_ROW_WIDTH, pictureWidth = 56.dp, aspectRatio = POSTER_ASPECT_RATIO) }
 
                 is State.Loaded -> Box(Modifier.fillMaxSize()) {
-                    SearchResults(state, actions, scrollToTopRequests)
+                    SearchResults(state, actions, scrollToTopRequests, newTitles = model.newTitles)
                     MessageBar(
                         message = model.message,
                         onDismiss = model.onMessageShown,
@@ -214,12 +221,16 @@ internal fun SearchScreen(
                     )
                 }
 
-                is State.NoResults -> EmptyState(
-                    message = "No results for \"${state.query}\".",
-                    icon = Icons.Rounded.SearchOff,
-                    actionLabel = "Clear search",
-                    onAction = ::clearQuery,
-                )
+                is State.NoResults -> if (model.hasNoResults) {
+                    EmptyState(
+                        message = "No results for \"${state.query}\".",
+                        icon = Icons.Rounded.SearchOff,
+                        actionLabel = "Clear search",
+                        onAction = ::clearQuery,
+                    )
+                } else {
+                    model.newTitles?.let { NewTitles(it, actions, scrollToTopRequests) }
+                }
 
                 is State.LoadingFailed -> ErrorState("Couldn't search your library.", state.onRetry)
             }
@@ -242,6 +253,7 @@ private fun SearchField(
     onValueChange: (TextFieldValue) -> Unit,
     onClear: () -> Unit,
     onDone: () -> Unit,
+    label: String,
     modifier: Modifier = Modifier,
 ) {
     val focusManager = LocalFocusManager.current
@@ -256,7 +268,7 @@ private fun SearchField(
             value = state.value,
             readOnly = isReadOnly,
             onValueChange = onValueChange,
-            placeholder = { Text(SEARCH_LABEL, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            placeholder = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
             trailingIcon = {
                 if (state.value.text.isNotEmpty()) {
@@ -288,7 +300,7 @@ private fun SearchField(
                 .focusRequester(state.focusRequester)
                 .then(keys)
                 // The placeholder is gone when something is typed.
-                .semantics { contentDescription = SEARCH_LABEL },
+                .semantics { contentDescription = label },
         )
     }
 }

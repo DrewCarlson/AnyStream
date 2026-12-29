@@ -30,7 +30,9 @@ import anystream.client.api.AcquisitionsException
 import anystream.components.DialogError
 import anystream.components.DialogFrame
 import anystream.components.EmptyState
+import anystream.components.ErrorState
 import anystream.components.activity.Disclosure
+import anystream.components.settings.FooterButton
 import anystream.components.settings.focusInPlace
 import anystream.components.settings.hasLostFocus
 import anystream.models.MediaKind
@@ -38,19 +40,26 @@ import anystream.models.MetadataId
 import anystream.models.api.AcquisitionInfo
 import anystream.models.api.AcquisitionProblem
 import anystream.models.api.AcquisitionTarget
+import anystream.presentation.releases.DownloadTargetState
+import anystream.presentation.releases.DownloadTitle
 import anystream.presentation.releases.EmptyReleases
 import anystream.presentation.releases.ReleaseListModel
 import anystream.presentation.releases.ReleaseListPresenter
 import anystream.presentation.releases.ReleaseListProps
 import anystream.presentation.releases.ReleaseModel
+import anystream.presentation.requests.RequestAction
+import anystream.presentation.requests.RequestReleasesModel
+import anystream.screens.settings.sections.LoadingText
 import kotlinx.browser.document
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.web.attributes.ButtonType
+import org.jetbrains.compose.web.attributes.disabled
 import org.jetbrains.compose.web.attributes.type
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.H2
 import org.jetbrains.compose.web.dom.H3
+import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
 import org.jetbrains.compose.web.dom.Ul
 import kotlin.time.Duration.Companion.milliseconds
@@ -94,7 +103,106 @@ internal fun ReleasesDialog(
         if (model.needsLibrary) state.onFailure(AcquisitionsException(AcquisitionProblem.LIBRARY_REQUIRED))
     }
     var openId by remember { mutableStateOf<String?>(null) }
-    val heading = "Releases for ${title.name}"
+    ReleasesFrame(
+        heading = "Releases for ${title.name}",
+        model = model,
+        onClose = onClose,
+        choices = { TargetFields(title, state) },
+        footer = { FooterButton("Close", onClick = onClose) },
+    ) { onOpen ->
+        if (state.hasNoLibrary) {
+            DialogError("There's no library for ${if (title.kind == MediaKind.MOVIE) "movies" else "shows"} yet.")
+        } else {
+            model.empty?.takeIf { !model.needsLibrary || state.choices.size < 2 }?.let { NoReleases(it, canConfigure) }
+            Releases(model, onOpen)
+        }
+    }
+}
+
+/** The releases for what was requested, which stay open as long as something is missing. */
+@Composable
+internal fun RequestReleasesDialog(
+    model: RequestReleasesModel,
+    canConfigure: Boolean,
+) {
+    val list = model.releases
+    ReleasesFrame(
+        heading = model.heading,
+        model = list,
+        error = model.error,
+        onClose = model.onClose,
+        footer = {
+            FooterButton(if (model.hasAdded) "Done" else "Close", onClick = model.onClose)
+            model.onFindRest?.let { onFindRest ->
+                Button({
+                    classes("as-btn-primary")
+                    type(ButtonType.Button)
+                    if (model.isBusy) disabled()
+                    onClick { onFindRest() }
+                }) { Text(RequestAction.FIND_REST.label) }
+            }
+        },
+    ) { onOpen ->
+        val failure = model.failure
+        when {
+            failure != null -> {
+                ErrorState(failure, body = null, model.onRetry)
+            }
+
+            list == null -> {
+                LoadingText()
+            }
+
+            else -> {
+                Div({ if (model.seasons.isNotEmpty()) classes("as-request-releases") }) {
+                    if (model.seasons.isNotEmpty()) RequestedSeasons(model)
+                    Div {
+                        list.empty?.let { NoReleases(it, canConfigure) }
+                        Releases(list, onOpen)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RequestedSeasons(model: RequestReleasesModel) {
+    Div({
+        classes("as-request-seasons")
+        attr("role", "group")
+        attr("aria-label", "Seasons")
+    }) {
+        model.seasons.forEach { season ->
+            key(season.number) {
+                Button({
+                    type(ButtonType.Button)
+                    attr("aria-pressed", season.isSelected.toString())
+                    onClick { model.onSelectSeason(season.number) }
+                }) {
+                    Span { Text(season.label) }
+                    Span({ classes("as-setting-hint") }) { Text(season.text) }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * @param model null as long as it isn't known what to search for
+ * @param content gets what shows the details of a release
+ */
+@Composable
+private fun ReleasesFrame(
+    heading: String,
+    model: ReleaseListModel?,
+    error: String? = null,
+    onClose: () -> Unit,
+    choices: @Composable () -> Unit = {},
+    footer: @Composable () -> Unit,
+    content: @Composable (onOpen: (ReleaseModel) -> Unit) -> Unit,
+) {
+    var openId by remember { mutableStateOf<String?>(null) }
     DialogFrame(heading, onClose, attrs = { classes("as-form-dialog", "as-releases-dialog") }) {
         Div({ classes("as-form") }) {
             Div({ classes("as-form-header") }) {
@@ -102,31 +210,18 @@ internal fun ReleasesDialog(
                     tabIndex(-1)
                     attr("autofocus", "")
                 }) { Text(heading) }
-                TargetFields(title, state)
-                ReleaseSearchStatus(model.status, model.onSearchAgain)
+                choices()
+                model?.let { ReleaseSearchStatus(it.status, it.onSearchAgain) }
             }
-            Div({ classes("as-form-body") }) {
-                if (state.hasNoLibrary) {
-                    DialogError("There's no library for ${if (title.kind == MediaKind.MOVIE) "movies" else "shows"} yet.")
-                } else {
-                    model.empty?.takeIf { !model.needsLibrary || state.choices.size < 2 }?.let { NoReleases(it, canConfigure) }
-                    Releases(model) { openId = it.id }
-                }
-            }
-            model.error?.takeIf { openId == null }?.let { ReleaseError(it) }
-            Div({ classes("as-form-footer") }) {
-                Button({
-                    classes("as-btn-secondary")
-                    type(ButtonType.Button)
-                    onClick { onClose() }
-                }) { Text("Close") }
-            }
+            Div({ classes("as-form-body") }) { content { openId = it.id } }
+            (error ?: model?.error?.takeIf { openId == null })?.let { ReleaseError(it) }
+            Div({ classes("as-form-footer") }) { footer() }
         }
-        openId?.let(model::find)?.let { release ->
+        openId?.let { model?.find(it) }?.let { release ->
             ReleaseDetailsDialog(
                 release = release,
-                error = model.error,
-                onDownload = { order -> model.onDownload(release, order) },
+                error = model?.error,
+                onDownload = { order -> model?.onDownload(release, order) },
                 onClose = { openId = null },
             )
         }

@@ -42,4 +42,8 @@ data class AppProps(
     val externalRoute: Routes? = null,
     /** From [AppUiModel.saveScreens], to start with the screens that were open. */
     val savedScreens: String? = null,
+    /** After each request, to ask whether the system may tell what becomes of it. */
+    val onRequestSent: () -> Unit = {},
+    /** Whether the user looks at the screen of the route. Browsers tell it, whose tabs and pages can hide it. */
+    val isVisible: Boolean = true,
 )

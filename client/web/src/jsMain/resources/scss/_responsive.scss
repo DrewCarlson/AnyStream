@@ -23,7 +23,7 @@
 }
 .as-folder-drill-path, .as-item-drill-path { overflow-wrap: anywhere; min-width: 0; }
 .as-activity-toolbar, .as-activity-section-title, .as-folder-drill-header { flex-wrap: wrap; }
-.as-activity-tabs { flex-shrink: 0; flex-wrap: wrap; overflow: visible; }
+.as-activity-tabs { flex-shrink: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .as-activity-tab { white-space: nowrap; flex-shrink: 0; margin-bottom: 0; }
 @media (max-width: 575px) {
   .as-activity-tab { padding-inline: 8px; gap: 4px; font-size: 12px; }

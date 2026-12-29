@@ -28,6 +28,7 @@ import anystream.models.MetadataId
 import anystream.models.Permission
 import anystream.models.TagId
 import anystream.models.UserId
+import anystream.models.api.MediaLookupResponse
 import anystream.presentation.audiobook.AudiobookGroupKey
 import anystream.presentation.audiobook.AudiobookLibraryScreenPresenter
 import anystream.presentation.audiobook.AudiobookLibraryScreenProps
@@ -77,6 +78,7 @@ import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.media.MediaScreenPresenter
 import anystream.presentation.media.MediaScreenProps
 import anystream.presentation.media.WatchedChanges
+import anystream.presentation.media.toDetails
 import anystream.presentation.music.AlbumScreenPresenter
 import anystream.presentation.music.ArtistScreenPresenter
 import anystream.presentation.music.MusicDetailsProps
@@ -105,6 +107,14 @@ import anystream.presentation.problem.ProblemReportsScreenPresenter
 import anystream.presentation.problem.ProblemReportsScreenProps
 import anystream.presentation.profile.ProfilesScreenPresenter
 import anystream.presentation.profile.ProfilesScreenProps
+import anystream.presentation.requests.NewTitleScreenPresenter
+import anystream.presentation.requests.NewTitleScreenProps
+import anystream.presentation.requests.RequestsScreenPresenter
+import anystream.presentation.requests.RequestsScreenProps
+import anystream.presentation.requests.RequestsToReviewPresenter
+import anystream.presentation.requests.RequestsToReviewProps
+import anystream.presentation.requests.requestCounts
+import anystream.presentation.requests.requestMessage
 import anystream.presentation.search.SearchScreenPresenter
 import anystream.presentation.search.SearchScreenProps
 import anystream.presentation.search.SearchSession
@@ -143,6 +153,8 @@ data class AppUiProps(
     val inviteCode: String? = null,
     val authState: AuthState,
     val savedScreens: String? = null,
+    val onRequestSent: () -> Unit = {},
+    val isVisible: Boolean = true,
 )
 
 /** Of the web client, whose pages are in the history of the browser. */
@@ -174,6 +186,9 @@ private class Sessions(
     val changes: WatchedChanges,
 ) {
     val search = SearchSession()
+
+    /** That the page of a title has just found, so that its new page doesn't start from a spinner. */
+    var storedTitle: Pair<MetadataId, MediaLookupResponse>? = null
     val libraries = LibrarySessions(client.librarySelections, userId)
     val music = MusicLibrarySessions(client.librarySelections, userId)
     val audiobooks = AudiobookSessions()
@@ -238,6 +253,9 @@ class AppUiPresenter(
     private val signOut: SignOut,
     private val allSettingsPresenter: AllSettingsPresenter,
     private val savedScreenPresenter: SavedScreenPresenter,
+    private val newTitleScreenPresenter: NewTitleScreenPresenter,
+    private val requestsScreenPresenter: RequestsScreenPresenter,
+    private val requestsToReviewPresenter: RequestsToReviewPresenter,
     private val serverDownloadsPresenter: ServerDownloadsPresenter,
     private val overviewPresenter: OverviewPresenter,
     private val overviewPagePresenter: OverviewPagePresenter,
@@ -280,6 +298,7 @@ class AppUiPresenter(
 
         LaunchedEffect(Unit) { client.newEpisodes.keepUnseenCount() }
         val newEpisodesCount by client.newEpisodes.unseenCount.collectAsState()
+        LaunchedEffect(Unit) { client.requests.keepNews() }
 
         // These live outside their screens so that they are still there when returning from details.
         val userId = (props.authState as? AuthState.Authed)?.user?.id
@@ -309,6 +328,7 @@ class AppUiPresenter(
         val screenUserId = userId.takeUnless { Routes.isOnboardingRoute(currentRoute) }
         // The same title can be open in two tabs. The pages of the login share what was entered.
         val pageKey = screenKey.takeUnless { props.externalRoute != null || Routes.isOnboardingRoute(currentRoute) }
+        val requestCounts = requestCounts(client, screenUserId)
         val screen = key(screenUserId, pageKey) {
             produceScreenModel(
                 props = if (linkedServer == null) props else props.copy(serverUrl = linkedServer),
@@ -318,6 +338,7 @@ class AppUiPresenter(
                 sessions = sessions,
                 lastLoaded = lastLoaded.getOrPut(screenKey, ::LastLoaded),
                 onKeepPage = { internalRouter.keepShownPage(isListBeside) },
+                waitingRequests = requestCounts.waiting,
             )
         }
 
@@ -413,6 +434,8 @@ class AppUiPresenter(
             canGoBack = leavesSettings || screens.canGoBack,
             linkPrompt = linkPrompt,
             newEpisodesCount = newEpisodesCount,
+            requestCounts = requestCounts,
+            requestMessage = requestMessage(client, screenUserId, currentRoute.takeIf { props.isVisible }, onOpen = router::pushRoute),
             settings = settings,
             menu = menu,
             settingsPlace = settingsPlaces.find((currentRoute as? Routes.SettingsPage)?.place),
@@ -482,6 +505,7 @@ class AppUiPresenter(
         sessions: Sessions,
         lastLoaded: LastLoaded,
         onKeepPage: () -> Unit,
+        waitingRequests: Int,
     ): ScreenModel {
         val changes = sessions.changes
         return when (route) {
@@ -521,6 +545,10 @@ class AppUiPresenter(
                         onPlay = { router.pushRoute(Routes.Player(it)) },
                         onPlayFrom = { file, listId -> router.pushRoute(Routes.Player(file, listId)) },
                         onDownloadsClicked = { router.pushRoute(Routes.Saved) },
+                        storedTitle = sessions.storedTitle?.takeIf { it.first == route.metadataId }?.second,
+                        // The web page loads its title and season on its own.
+                        hasStatus = props.externalRoute == null,
+                        onRequestSent = props.onRequestSent,
                     ),
                 )
             }
@@ -761,9 +789,42 @@ class AppUiPresenter(
                 )
             }
 
+            is Routes.NewTitle -> {
+                newTitleScreenPresenter.model(
+                    NewTitleScreenProps(
+                        remoteId = route.remoteId,
+                        lastLoaded = lastLoaded,
+                        isVisible = props.isVisible,
+                        // The web client has a form for all of it.
+                        hasOwnDownloads = props.externalRoute != null,
+                        onStored = { response ->
+                            val id = response.toDetails().mediaId
+                            sessions.storedTitle = id to response
+                            router.replaceTop(Routes.Details(id))
+                        },
+                        onRequestSent = props.onRequestSent,
+                    ),
+                )
+            }
+
+            Routes.Requests -> {
+                requestsScreenPresenter.model(RequestsScreenProps(lastLoaded, props.isVisible, props.onRequestSent))
+            }
+
+            Routes.RequestsToReview -> {
+                requestsToReviewPresenter.model(
+                    RequestsToReviewProps(lastLoaded, onShowDownload = { router.pushRoute(Routes.Downloads) }),
+                )
+            }
+
             Routes.Downloads -> {
                 serverDownloadsPresenter.model(
-                    ServerDownloadsProps(lastLoaded, onSettingsClicked = { router.pushRoute(Routes.SettingsPage("downloads")) }),
+                    ServerDownloadsProps(
+                        lastLoaded = lastLoaded,
+                        onSettingsClicked = { router.pushRoute(Routes.SettingsPage("downloads")) },
+                        waitingRequests = waitingRequests,
+                        onRequestsClicked = { router.pushRoute(Routes.RequestsToReview) },
+                    ),
                 )
             }
 

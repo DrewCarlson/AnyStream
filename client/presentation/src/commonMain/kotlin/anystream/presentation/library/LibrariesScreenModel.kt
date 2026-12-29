@@ -59,6 +59,7 @@ enum class LibraryList(
 ) {
     NEW_EPISODES("New episodes", Routes.NewEpisodes),
     WATCHLIST("Watchlist", Routes.Watchlist),
+    REQUESTS("Requests", Routes.Requests),
     PLAYLISTS("Playlists", Routes.Playlists),
     MUSIC_PLAYLISTS("Music playlists", Routes.MusicPlaylists),
     PODCASTS("Podcasts", Routes.Podcasts),
@@ -82,12 +83,14 @@ data class LibraryListModel(
  * @param newEpisodes how many weren't seen, null when the server doesn't tell.
  * @param canSave whether something can be saved on this platform.
  * @param saved what is on this device, null when there is nothing.
+ * @param requests how many of the own ones have news, null when the user has none and can't have any.
  */
 internal fun libraryLists(
     libraries: List<Library>,
     newEpisodes: Int?,
     canSave: Boolean,
     saved: String? = null,
+    requests: Int? = null,
 ): List<LibraryListModel> {
     val kinds = libraries.mapTo(mutableSetOf(), Library::mediaKind)
     val hasShows = kinds.isEmpty() || MediaKind.TV in kinds
@@ -100,6 +103,11 @@ internal fun libraryLists(
             }
 
             LibraryList.WATCHLIST, LibraryList.PLAYLISTS, LibraryList.HISTORY -> LibraryListModel(list).takeIf { hasVideos }
+
+            LibraryList.REQUESTS -> requests?.let { count ->
+                val badge = count.toBadge()
+                LibraryListModel(list, badge, badge?.let { "Requests: $it" })
+            }
 
             LibraryList.MUSIC_PLAYLISTS -> LibraryListModel(list).takeIf { MediaKind.MUSIC in kinds }
 

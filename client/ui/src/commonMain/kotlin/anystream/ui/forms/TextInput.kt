@@ -79,6 +79,9 @@ import anystream.ui.util.composePlatform
 
 private val FIELD_HEIGHT = 52.dp
 
+/** A field with several lines scrolls after them. */
+private const val LINES_MAX = 6
+
 /** What a key at the end of the keyboard does. */
 internal class FieldEnd(
     /** Whether another field follows. */
@@ -118,7 +121,7 @@ internal fun fieldTextStyle(isMono: Boolean = false): TextStyle {
     return if (isMono) style.copy(fontFamily = FontFamily.Monospace) else style
 }
 
-/** A field with one line. */
+/** @param lines how many it shows without a text. With more than one, Enter begins a new line. */
 @Composable
 internal fun TextInput(
     value: String,
@@ -133,6 +136,7 @@ internal fun TextInput(
     isMono: Boolean = false,
     hasClear: Boolean = true,
     contentType: ContentType? = null,
+    lines: Int = 1,
 ) = TextInput(
     text = rememberFieldText(value, onValueChange),
     onValueChange = onValueChange,
@@ -146,6 +150,7 @@ internal fun TextInput(
     isMono = isMono,
     hasClear = hasClear,
     contentType = contentType,
+    lines = lines,
 )
 
 /**
@@ -166,6 +171,7 @@ internal fun TextInput(
     isMono: Boolean = false,
     hasClear: Boolean = true,
     contentType: ContentType? = null,
+    lines: Int = 1,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
@@ -174,7 +180,8 @@ internal fun TextInput(
             state = text.state,
             modifier = modifier
                 .takesFormFocus()
-                .then(keys)
+                // Up and Down lead to the other lines.
+                .then(if (lines > 1) Modifier else keys)
                 .fillMaxWidth()
                 .semantics {
                     contentDescription = name
@@ -190,7 +197,7 @@ internal fun TextInput(
                 text.report(onValueChange)
                 if (keyboard.imeAction == ImeAction.Done) end.onDone() else performDefaultAction()
             },
-            lineLimits = TextFieldLineLimits.SingleLine,
+            lineLimits = if (lines > 1) TextFieldLineLimits.MultiLine(lines, LINES_MAX) else TextFieldLineLimits.SingleLine,
             interactionSource = interactionSource,
             cursorBrush = SolidColor(Color.White),
             decorator = { field ->

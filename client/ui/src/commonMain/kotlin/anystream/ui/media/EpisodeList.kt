@@ -162,7 +162,7 @@ internal fun EpisodeRow(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            EpisodeFacts(item)
+            EpisodeFacts(item, maxLines = 2)
             if (episode.overview.isNotBlank()) {
                 Text(
                     text = episode.overview,
@@ -292,7 +292,10 @@ private fun EpisodeMenu(
 
 /** How long it is and whether it is on this device. */
 @Composable
-private fun EpisodeFacts(item: EpisodeModel) {
+private fun EpisodeFacts(
+    item: EpisodeModel,
+    maxLines: Int = 1,
+) {
     val facts = remember(item) { item.facts() }
     val download = item.download
     if (facts.isEmpty() && download == null) return
@@ -309,7 +312,7 @@ private fun EpisodeFacts(item: EpisodeModel) {
             text = facts,
             style = MaterialTheme.typography.bodySmall,
             color = SecondaryTextColor,
-            maxLines = 1,
+            maxLines = maxLines,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -324,7 +327,8 @@ private fun EpisodeModel.facts(): String {
         runtime?.asFriendlyString()
     }
     if (mediaLinkId != null) return time.orEmpty()
-    return listOfNotNull(episode.airDate?.toDateString(), "Not in your library").joinToString(" · ")
+    // The end is cut when there is no room for it.
+    return listOfNotNull(status ?: "Not in your library", episode.airDate?.toDateString()).joinToString(" · ")
 }
 
 @Composable

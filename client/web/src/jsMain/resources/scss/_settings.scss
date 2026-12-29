@@ -146,6 +146,8 @@ a.as-setting-row {
 }
 @media (max-width: 575px) {
   .as-setting-row.as-download.is-title:has(> .as-download-action) > .as-download-action { padding-left: calc(44px + var(--as-space-8)); }
+  // Three buttons fit into one line when they start below the picture.
+  .as-setting-row.as-download.is-title:has(> .as-download-action) > .as-request-actions { padding-left: 0; }
   .as-btn-secondary.is-short > span { display: none; }
 }
 
@@ -412,6 +414,46 @@ button.as-thing-main {
   font-size: var(--as-text-item);
   > .bi { color: var(--as-color-text-secondary); }
   > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+}
+
+// ── Requests ────────────────────────────────────────────────────
+// As high with the menu as without it.
+.as-request-filters { display: flex; align-items: center; min-height: 44px; gap: var(--as-space-8); margin-bottom: var(--as-space-8); .as-chips { flex: 1; min-width: 0; } }
+.as-request-status {
+  margin-top: 2px;
+  font-size: var(--as-text-detail);
+  .as-download-progress { max-width: 320px; }
+}
+.as-request-answer { color: var(--as-color-text-secondary); white-space: pre-line; overflow-wrap: anywhere; }
+.as-request-warning { color: #ffb347; }
+.as-request-review { display: flex; gap: var(--as-space-16); > div { flex: 1; min-width: 0; } }
+
+// The seasons are beside the releases, or above them when there is no space for both.
+.as-request-releases { display: grid; grid-template-columns: 180px minmax(0, 1fr); align-items: start; gap: var(--as-space-24); }
+.as-request-seasons {
+  position: sticky;
+  top: 0;
+  display: grid;
+  gap: var(--as-space-4);
+  button {
+    display: grid;
+    min-height: 48px;
+    padding: var(--as-space-8) var(--as-space-12);
+    border: 0;
+    border-radius: var(--as-radius-small);
+    background: none;
+    color: inherit;
+    font-size: var(--as-text-item);
+    text-align: start;
+    white-space: nowrap;
+    &:hover { background: var(--as-surface-hover); }
+    &[aria-pressed="true"] { background: var(--as-surface-active); }
+    &:focus-visible { outline: 2px solid var(--as-color-focus); outline-offset: -2px; }
+  }
+}
+@media (max-width: 767px) {
+  .as-request-releases { grid-template-columns: minmax(0, 1fr); gap: var(--as-space-12); }
+  .as-request-seasons { position: static; display: flex; margin: 0 calc(-1 * var(--as-space-24)); padding: 2px var(--as-space-24); overflow-x: auto; scrollbar-width: none; button { flex: none; background: var(--as-surface); } }
 }
 
 // ── Import from other programs ──────────────────────────────────

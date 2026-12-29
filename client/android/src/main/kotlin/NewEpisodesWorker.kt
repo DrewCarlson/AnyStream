@@ -18,10 +18,12 @@
 package anystream.android
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
@@ -36,41 +38,56 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import anystream.models.MetadataId
+import anystream.models.UserId
 import anystream.presentation.newepisodes.NewEpisodesNotice
 import anystream.presentation.newepisodes.toNotices
+import anystream.presentation.requests.findRequestNotice
 import anystream.routing.DeepLink
+import anystream.routing.Routes
 import anystream.routing.toServerAddress
 import anystream.ui.util.isTelevision
 import kotlinx.coroutines.CancellationException
 import java.util.concurrent.TimeUnit
 import kotlin.time.Instant
 
+/** Also of the channel for new episodes. */
 private const val NAME = "new-episodes"
+private const val REQUESTS = "requests"
 private const val INTERVAL_HOURS = 4L
 private const val NOTIFICATION_ID = 1
 
-/** Asks the server for new episodes of followed shows, as it can't reach a closed app. */
+/** Asks the server for new episodes of followed shows and for news about requests, as it can't reach a closed app. */
 class NewEpisodesWorker(
     context: Context,
     parameters: WorkerParameters,
 ) : CoroutineWorker(context, parameters) {
-    private val client = (context.applicationContext as App).appGraph.client
+    private val app = context.applicationContext as App
+    private val client = app.appGraph.client
 
     override suspend fun doWork(): Result {
-        try {
-            findNewEpisodes()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            // The server is away or an older one, the next time is soon enough.
-            println("[new-episodes] failed to load: $e")
+        val userId = client.user.authedUser()?.id
+        if (userId != null && client.core.serverUrl != null) {
+            attempt("new-episodes") { findNewEpisodes(userId) }
+            attempt("requests") { findRequestNews(userId) }
         }
         return Result.success()
     }
 
-    private suspend fun findNewEpisodes() {
-        val userId = client.user.authedUser()?.id ?: return
-        if (client.core.serverUrl == null) return
+    private suspend fun attempt(
+        name: String,
+        task: suspend () -> Unit,
+    ) {
+        try {
+            task()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The server is away or an older one, the next time is soon enough.
+            println("[$name] failed to load: $e")
+        }
+    }
+
+    private suspend fun findNewEpisodes(userId: UserId) {
         val episodes = client.newEpisodes.get().episodes
         if (client.user.authedUser()?.id != userId) return
         val newest = episodes.maxOfOrNull { it.arrivedAt.toEpochMilliseconds() } ?: 0
@@ -82,37 +99,73 @@ class NewEpisodesWorker(
         show(episodes.toNotices(since = Instant.fromEpochMilliseconds(last)))
     }
 
+    private suspend fun findRequestNews(userId: UserId) {
+        // Without the permission the app tells it when it is opened.
+        if (app.isVisible || !canNotify(REQUESTS, "Requests")) return
+        val notice = findRequestNotice(client, userId, onAllSeen = { cancelRequestNews(applicationContext) }) ?: return
+        if (app.isVisible) return
+        val route = notice.opens
+        val intent = if (route is Routes.Details) createLink(route.metadataId) else createIntent(ACTION_REQUESTS)
+        notify(REQUESTS, REQUESTS, notice.title, notice.text, intent)
+        client.shownRequestNews.write(userId, notice.until)
+    }
+
     private fun show(notices: List<NewEpisodesNotice>) {
+        if (notices.isEmpty() || !canNotify(NAME, "New episodes")) return
+        // Replaces the one that is still there for the show.
+        notices.forEach { notify(NAME, "$NAME-${it.showId}", it.title, it.text, createLink(it.opens)) }
+    }
+
+    /** Whether the user wants to see what [notify] sends to this channel, which exists afterwards. */
+    private fun canNotify(
+        channel: String,
+        name: String,
+    ): Boolean {
         val manager = NotificationManagerCompat.from(applicationContext)
-        if (notices.isEmpty() || !manager.areNotificationsEnabled()) return
+        if (!manager.areNotificationsEnabled()) return false
         if (
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             applicationContext.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
-            return
+            return false
         }
-        val channel = NotificationChannelCompat
-            .Builder(NAME, NotificationManagerCompat.IMPORTANCE_DEFAULT)
-            .setName("New episodes")
-            .build()
-        manager.createNotificationChannel(channel)
-        notices.forEach { notice ->
-            val notification = NotificationCompat
-                .Builder(applicationContext, NAME)
-                .setSmallIcon(R.drawable.ic_new_episodes)
-                .setContentTitle(notice.title)
-                .setContentText(notice.text)
-                .setContentIntent(createIntent(notice.opens))
-                .setAutoCancel(true)
-                .build()
-            // Replaces the one that is still there for the show.
-            manager.notify("$NAME-${notice.showId}", NOTIFICATION_ID, notification)
-        }
+        manager.createNotificationChannel(
+            NotificationChannelCompat.Builder(channel, NotificationManagerCompat.IMPORTANCE_DEFAULT).setName(name).build(),
+        )
+        return manager.getNotificationChannelCompat(channel)?.importance != NotificationManagerCompat.IMPORTANCE_NONE
     }
 
-    private fun createIntent(id: MetadataId): PendingIntent {
+    /** @param tag another notification with it is replaced. */
+    @SuppressLint("MissingPermission")
+    private fun notify(
+        channel: String,
+        tag: String,
+        title: String,
+        text: String?,
+        intent: Intent,
+    ) {
+        val notification = NotificationCompat
+            .Builder(applicationContext, channel)
+            .setSmallIcon(R.drawable.ic_new_episodes)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setContentIntent(open(intent))
+            .setAutoCancel(true)
+            .build()
+        NotificationManagerCompat.from(applicationContext).notify(tag, NOTIFICATION_ID, notification)
+    }
+
+    private fun createLink(id: MetadataId): Intent {
         val link = DeepLink(id, client.core.serverUrl?.takeIf { it.toServerAddress() != null })
-        val intent = Intent(Intent.ACTION_VIEW, link.toUrl().toUri(), applicationContext, MainActivity::class.java)
+        return createIntent(Intent.ACTION_VIEW, link.toUrl().toUri())
+    }
+
+    private fun createIntent(
+        action: String,
+        link: Uri? = null,
+    ) = Intent(action, link, applicationContext, MainActivity::class.java)
+
+    private fun open(intent: Intent): PendingIntent {
         return PendingIntent.getActivity(
             applicationContext,
             0,
@@ -122,6 +175,9 @@ class NewEpisodesWorker(
     }
 
     companion object {
+        /** For news about requests that the user has seen in the app. */
+        fun cancelRequestNews(context: Context) = NotificationManagerCompat.from(context).cancel(REQUESTS, NOTIFICATION_ID)
+
         /** Not on a TV, which has no place for notifications. */
         fun schedule(context: Context) {
             if (context.packageManager.isTelevision) return

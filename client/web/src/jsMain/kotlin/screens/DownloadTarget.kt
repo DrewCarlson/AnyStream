@@ -29,7 +29,6 @@ import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
 import anystream.client.AnyStreamClient
 import anystream.client.AnyStreamClientException
-import anystream.client.api.AcquisitionsException
 import anystream.components.CardImage
 import anystream.components.DialogError
 import anystream.components.ErrorBar
@@ -38,20 +37,12 @@ import anystream.components.LinkedText
 import anystream.components.PosterImage
 import anystream.components.activity.BiIcon
 import anystream.models.Episode
-import anystream.models.LibraryId
 import anystream.models.MediaKind
 import anystream.models.MetadataId
-import anystream.models.TvSeason
-import anystream.models.WantedVersionId
-import anystream.models.api.AcquisitionProblem
-import anystream.models.api.AcquisitionTarget
-import anystream.models.api.AddWantedBody
-import anystream.models.api.DownloadLibrary
-import anystream.models.api.SeasonResponse
-import anystream.models.api.TvShowResponse
 import anystream.models.api.WantedLookupResult
-import anystream.models.api.WantedTitleInfo
-import anystream.models.api.WantedVersion
+import anystream.presentation.releases.DownloadTargetState
+import anystream.presentation.releases.DownloadTitle
+import anystream.presentation.releases.rememberShowParts
 import anystream.presentation.server.acquisitionExplanation
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CancellationException
@@ -82,164 +73,6 @@ import kotlin.time.Duration.Companion.milliseconds
 
 private val SEARCH_DELAY = 400.milliseconds
 private const val MAX_RESULTS = 12
-
-/** A movie or show that a download can be for. */
-internal class DownloadTitle(
-    val kind: MediaKind,
-    val name: String,
-    /** Null when the server doesn't have it yet. It's then added by its [remoteId]. */
-    val metadataId: MetadataId?,
-    val remoteId: String? = null,
-    val year: Int? = null,
-    val posterUrl: String? = null,
-    val hasFiles: Boolean = false,
-    /** One with its files, if it's known. */
-    val libraryId: LibraryId? = null,
-    /** The movie or show, also for a season or an episode. */
-    val rootId: MetadataId? = metadataId,
-    val wanted: WantedTitleInfo? = null,
-    /** Whether it's a season or an episode, so that there is nothing else to choose. */
-    val isPart: Boolean = false,
-) {
-    val details: String get() = listOfNotNull(if (kind == MediaKind.MOVIE) "Movie" else "Show", year?.toString()).joinToString(" · ")
-}
-
-/** What a download is for, as it's chosen in a dialog. */
-internal class DownloadTargetState(
-    title: DownloadTitle?,
-) {
-    var title by mutableStateOf(title)
-        private set
-
-    /** Null for the whole show. */
-    var seasonId by mutableStateOf<MetadataId?>(null)
-    var episodeId by mutableStateOf<MetadataId?>(null)
-    var libraryId by mutableStateOf<LibraryId?>(null)
-    var versionId by mutableStateOf<WantedVersionId?>(null)
-    var keepsFiles by mutableStateOf(false)
-
-    /** Null until they are loaded. */
-    var libraries by mutableStateOf<List<DownloadLibrary>?>(null)
-        private set
-    private var hasFailed by mutableStateOf(false)
-    private var wanted by mutableStateOf(title?.wanted)
-
-    /** Whether the server couldn't tell the library itself. */
-    var needsLibrary by mutableStateOf(false)
-        private set
-
-    /** Whether what had the focus is replaced by something else. */
-    var movesFocus = false
-        private set
-
-    val choices: List<DownloadLibrary> get() = libraries.orEmpty().filter { it.mediaKind == title?.kind }
-    val versions: List<WantedVersion> get() = wanted?.versions.orEmpty()
-
-    /** To the server at least, which looks at the whole show. */
-    private val isLibraryKnown: Boolean get() = title?.run { hasFiles || isPart } == true || versions.isNotEmpty()
-    val choosesLibrary: Boolean get() = choices.size > 1 && (needsLibrary || !isLibraryKnown)
-    val choosesVersion: Boolean get() = versions.size > 1
-    val versionOptions: List<Pair<WantedVersionId?, String>>
-        get() = versions.map { version ->
-            version.id to (version.label ?: choices.find { it.id == version.libraryId }?.name ?: "Without a name")
-        }
-
-    /** Where it goes, null when only the server knows. */
-    val library: DownloadLibrary?
-        get() {
-            val version = versions.find { it.id == versionId } ?: versions.singleOrNull()
-            return when {
-                choosesLibrary -> choices.find { it.id == libraryId } ?: choices.find { it.id == title?.libraryId } ?: choices.first()
-                version != null -> choices.find { it.id == version.libraryId }
-                else -> choices.singleOrNull()
-            }
-        }
-
-    /** Only known once the libraries are. */
-    val hasNoLibrary: Boolean get() = title != null && libraries != null && choices.isEmpty()
-
-    /** Whether the user would have to choose one, but there is nothing to choose from. */
-    val isMissingLibraries: Boolean get() = title != null && hasFailed && libraries == null && (needsLibrary || !isLibraryKnown)
-
-    suspend fun loadLibraries(client: AnyStreamClient) {
-        if (libraries != null) return
-        hasFailed = false
-        try {
-            libraries = client.acquisitions.getLibraries()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Throwable) {
-            hasFailed = true
-        }
-    }
-
-    /** The versions of the title, which its own page doesn't know. */
-    suspend fun loadWanted(client: AnyStreamClient) {
-        val id = title?.rootId ?: return
-        if (wanted != null) return
-        try {
-            wanted = client.acquisitions.getWanted(id)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Throwable) {
-            // The server uses them anyway.
-        }
-    }
-
-    fun choose(title: DownloadTitle?) {
-        movesFocus = true
-        this.title = title
-        wanted = title?.wanted
-        libraryId = null
-        seasonId = null
-        episodeId = null
-        versionId = null
-        keepsFiles = false
-        needsLibrary = false
-    }
-
-    /**
-     * Adds the title to the server when it isn't there, but not again after something else didn't work.
-     *
-     * @return null without a title.
-     */
-    suspend fun toTarget(client: AnyStreamClient): AcquisitionTarget? {
-        val title = title ?: return null
-        loadLibraries(client)
-        val metadataId = title.metadataId ?: addTo(client, title)
-        return AcquisitionTarget(
-            metadataId = episodeId ?: seasonId ?: metadataId,
-            libraryId = library?.id.takeIf { choosesLibrary || needsLibrary },
-            versionId = versionId ?: versions.firstOrNull()?.id.takeIf { choosesVersion },
-            keepsOthers = keepsFiles,
-        )
-    }
-
-    private suspend fun addTo(
-        client: AnyStreamClient,
-        title: DownloadTitle,
-    ): MetadataId {
-        val library = library ?: throw AcquisitionsException(AcquisitionProblem.LIBRARY_REQUIRED, null)
-        val remoteId = title.remoteId ?: throw AcquisitionsException(AcquisitionProblem.TITLE_NOT_FOUND, null)
-        val wanted = client.acquisitions.addWanted(AddWantedBody(remoteId, WantedVersion(libraryId = library.id)))
-        this.title = DownloadTitle(
-            kind = title.kind,
-            name = title.name,
-            metadataId = wanted.metadataId,
-            remoteId = remoteId,
-            year = title.year,
-            posterUrl = title.posterUrl,
-            wanted = wanted,
-        )
-        this.wanted = wanted
-        return wanted.metadataId
-    }
-
-    /** Shows what the server has to be told. */
-    fun onFailure(cause: Throwable) {
-        if ((cause as? AcquisitionsException)?.problem == AcquisitionProblem.LIBRARY_REQUIRED) needsLibrary = true
-    }
-}
 
 /**
  * The title of a download, and what else has to be known about it. Shows nothing about libraries and versions as long
@@ -277,7 +110,7 @@ internal fun DownloadTargetFields(
     }
     if (!isFixed) {
         Div({ classes("as-setting-row", "as-download") }) {
-            DownloadTitlePoster(title)
+            TitlePoster(title.metadataId, title.posterUrl, title.name)
             Div({ classes("as-setting-text") }) {
                 Div({ classes("as-setting-label") }) { Text(title.name) }
                 Div({ classes("as-setting-hint") }) { Text(title.details) }
@@ -351,28 +184,10 @@ internal fun EpisodeFields(
     isEnabled: Boolean = true,
 ) {
     val client = LocalAnyStreamClient.current
-    var seasons by remember(showId) { mutableStateOf<List<TvSeason>>(emptyList()) }
-    var episodes by remember(state.seasonId) { mutableStateOf<List<Episode>>(emptyList()) }
-    LaunchedEffect(showId) {
-        try {
-            seasons = (client.library.lookupMedia(showId) as? TvShowResponse)?.seasons.orEmpty()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Throwable) {
-            // The whole show is still possible.
-        }
-    }
     val seasonId = state.seasonId
-    LaunchedEffect(seasonId) {
-        if (seasonId == null) return@LaunchedEffect
-        try {
-            episodes = (client.library.lookupMedia(seasonId) as? SeasonResponse)?.episodes.orEmpty().sortedBy { it.number }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Throwable) {
-            // The same for the whole season.
-        }
-    }
+    val parts = rememberShowParts(client, showId, seasonId)
+    val seasons = parts.seasons
+    val episodes = parts.episodes
     if (seasons.isEmpty()) return
     DialogSelect(
         label = "Season",
@@ -474,7 +289,7 @@ private fun TitleButton(
         if (!isEnabled) disabled()
         onClick { onChoose(title) }
     }) {
-        DownloadTitlePoster(title)
+        TitlePoster(title.metadataId, title.posterUrl, title.name)
         Span({ classes("as-title-result-text") }) {
             Span { Text(title.name) }
             Span({ classes("as-setting-hint") }) {
@@ -485,9 +300,12 @@ private fun TitleButton(
 }
 
 @Composable
-private fun DownloadTitlePoster(title: DownloadTitle) {
-    val id = title.metadataId
-    val url = title.posterUrl
+internal fun TitlePoster(
+    id: MetadataId?,
+    /** Of the metadata provider, comes first. */
+    url: String?,
+    title: String,
+) {
     var isMissing by remember(url) { mutableStateOf(false) }
     when {
         url != null && !isMissing -> {
@@ -510,7 +328,7 @@ private fun DownloadTitlePoster(title: DownloadTitle) {
         }
 
         else -> {
-            DownloadPoster(id, title.name)
+            DownloadPoster(id, title)
         }
     }
 }
@@ -520,6 +338,7 @@ private fun DownloadTitlePoster(title: DownloadTitle) {
 internal fun DownloadPoster(
     id: MetadataId?,
     title: String,
+    providerUrl: String? = null,
 ) {
     Span({
         classes("as-download-poster")
@@ -528,7 +347,7 @@ internal fun DownloadPoster(
         if (id == null) {
             Span({ classes("as-poster-fallback") }) { BiIcon("bi-file-earmark-arrow-down") }
         } else {
-            PosterImage(listOf(CardImage(id)), title, 120)
+            PosterImage(listOf(CardImage(id)), title, 120, providerUrl = providerUrl)
         }
     }
 }

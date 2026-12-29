@@ -39,19 +39,27 @@ import anystream.components.OverflowMenu
 import anystream.components.PageHeader
 import anystream.components.ToastLevel
 import anystream.components.Toaster
+import anystream.components.activity.BiIcon
 import anystream.components.focusPage
 import anystream.components.settings.focusInPlace
 import anystream.components.settings.hasLostFocus
 import anystream.models.AcquisitionState
 import anystream.models.Permission
+import anystream.models.RequestFilter
 import anystream.models.WantedState
 import anystream.models.api.AcquisitionInfo
 import anystream.models.api.ClientStatus
+import anystream.presentation.core.LastLoaded
 import anystream.presentation.releases.AutomationPresenter
 import anystream.presentation.releases.AutomationProps
 import anystream.presentation.releases.DownloadSetupPresenter
 import anystream.presentation.releases.DownloadSetupProps
 import anystream.presentation.releases.ManualSearchSession
+import anystream.presentation.releases.ReleaseListPresenter
+import anystream.presentation.requests.RequestReleasesPresenter
+import anystream.presentation.requests.RequestReviewPresenter
+import anystream.presentation.requests.RequestsToReviewPresenter
+import anystream.presentation.requests.RequestsToReviewProps
 import anystream.presentation.server.AdviceReader
 import anystream.presentation.server.advice
 import anystream.presentation.server.needsChange
@@ -62,6 +70,8 @@ import anystream.screens.settings.sections.Loaded
 import anystream.screens.settings.sections.LoadingText
 import anystream.screens.settings.sections.rememberLoaded
 import anystream.screens.settings.settingsAddress
+import anystream.state.LocalRequestCounts
+import anystream.util.rememberPageVisible
 import app.softwork.routingcompose.Router
 import io.ktor.http.HttpStatusCode
 import kotlinx.browser.document
@@ -71,6 +81,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.Nav
+import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
 import org.w3c.dom.HTMLElement
 import kotlin.time.Duration.Companion.milliseconds
@@ -93,6 +104,7 @@ enum class DownloadsTab(
     val path: String,
 ) {
     QUEUE("Queue", "/downloads"),
+    REQUESTS("Requests", "/downloads/requests"),
     WANTED("Wanted", "/downloads/wanted"),
     SEARCH("Search", "/downloads/search"),
     HISTORY("History", "/downloads/history"),
@@ -166,9 +178,15 @@ fun DownloadsScreen(tab: DownloadsTab = DownloadsTab.QUEUE) {
     }
     var hasWanted by remember(client) { mutableStateOf(false) }
     LaunchedEffect(client, tab) { hasWanted = client.hasWantedTitles() ?: hasWanted }
+    val waitingRequests = LocalRequestCounts.current.waiting
+    var hasRequests by remember(client) { mutableStateOf(false) }
+    LaunchedEffect(client, tab, waitingRequests) { hasRequests = waitingRequests > 0 || client.hasRequests() ?: hasRequests }
+    val requestsPlace = remember(client) { LastLoaded() }
     val tabs = DownloadsTab.entries.filter {
         when (it) {
             DownloadsTab.QUEUE -> true
+
+            DownloadsTab.REQUESTS -> tab == it || hasRequests
 
             DownloadsTab.WANTED -> tab == it || hasWanted
 
@@ -196,11 +214,12 @@ fun DownloadsScreen(tab: DownloadsTab = DownloadsTab.QUEUE) {
                 if (queue.hasFailed) ErrorState("Couldn't load your downloads", onRetry = refresh) else LoadingText()
                 return@Div
             }
-            if (!hasClients && loaded.acquisitions.isEmpty() && tab != DownloadsTab.HISTORY && tab != DownloadsTab.WANTED && !hasWanted) {
+            val isEmpty = !hasClients && loaded.acquisitions.isEmpty() && !hasWanted && !hasRequests
+            if (isEmpty && tab !in LISTS_OF_THEIR_OWN) {
                 if (canConfigure) {
                     DownloadSetup(setup)
                 } else {
-                    EmptyState("bi-download", "Downloads aren't set up yet", "Ask a server administrator to connect a download client.")
+                    EmptyState("bi-download", NOT_SET_UP, ASK_FOR_CLIENT)
                 }
                 return@Div
             }
@@ -210,15 +229,33 @@ fun DownloadsScreen(tab: DownloadsTab = DownloadsTab.QUEUE) {
                     attr("aria-label", "Downloads")
                 }) {
                     tabs.forEach { shown ->
-                        val count = loaded.acquisitions
-                            .count { it.state == AcquisitionState.NEEDS_ATTENTION }
-                            .takeIf { shown == DownloadsTab.QUEUE && it > 0 }
+                        val count = when (shown) {
+                            DownloadsTab.QUEUE -> loaded.acquisitions.count { it.state == AcquisitionState.NEEDS_ATTENTION }
+                            DownloadsTab.REQUESTS -> waitingRequests
+                            else -> 0
+                        }.takeIf { it > 0 }
                         ActivityTab(shown.name, shown.label, count, tab.name, accent = count != null) { router.navigate(shown.path) }
                     }
                 }
             }
-            if (tab == DownloadsTab.QUEUE && setup.isIncomplete) DownloadSetup(setup)
+            if ((tab == DownloadsTab.QUEUE || (tab == DownloadsTab.REQUESTS && !hasClients)) && setup.isIncomplete) DownloadSetup(setup)
             when (tab) {
+                DownloadsTab.REQUESTS -> {
+                    if (!hasClients && !canConfigure) NotSetUp()
+                    // Nothing can be downloaded without it, whatever is approved.
+                    ClientFailures(clients, reader, canConfigure, refresh)
+                    val presenter = remember(client) {
+                        val releases = RequestReleasesPresenter(client, ReleaseListPresenter(client))
+                        RequestsToReviewPresenter(client, RequestReviewPresenter(client), releases)
+                    }
+                    val props = RequestsToReviewProps(
+                        lastLoaded = requestsPlace,
+                        isVisible = rememberPageVisible(),
+                        onShowDownload = { router.navigate(DownloadsTab.QUEUE.path) },
+                    )
+                    RequestsTab(presenter.model(props), canConfigure)
+                }
+
                 DownloadsTab.WANTED -> {
                     AutomationNotices(automation)
                     // Nothing can be downloaded without it, whatever is suggested below.
@@ -293,6 +330,20 @@ fun DownloadsScreen(tab: DownloadsTab = DownloadsTab.QUEUE) {
     }
 }
 
+/** Shown although nothing can be downloaded yet. */
+private val LISTS_OF_THEIR_OWN = setOf(DownloadsTab.REQUESTS, DownloadsTab.HISTORY, DownloadsTab.WANTED)
+
+@Composable
+private fun NotSetUp() {
+    Div({ classes("as-automation-notice") }) {
+        BiIcon("bi-info-circle")
+        Span { Text("$NOT_SET_UP. $ASK_FOR_CLIENT") }
+    }
+}
+
+private const val NOT_SET_UP = "Downloads aren't set up yet"
+private const val ASK_FOR_CLIENT = "Ask a server administrator to connect a download client."
+
 @Composable
 private fun AllDownloadsForbidden() {
     EmptyState("bi-lock", "You can't see all downloads", "They can be for libraries that you don't have access to.")
@@ -322,6 +373,16 @@ private suspend fun AnyStreamClient.hasWantedTitles(): Boolean? =
     try {
         // The counts are the same for each state, and this one mostly has few titles.
         acquisitions.getWantedList(WantedState.FILE_GONE).counts.any { it.count > 0 && it.state != WantedState.NOT_MONITORED }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Throwable) {
+        null
+    }
+
+/** Whether anybody has requested something. Null when nobody knows, older servers have no requests. */
+private suspend fun AnyStreamClient.hasRequests(): Boolean? =
+    try {
+        RequestFilter.entries.any { requests.getAll(it).requests.isNotEmpty() }
     } catch (e: CancellationException) {
         throw e
     } catch (_: Throwable) {

@@ -24,6 +24,7 @@ import anystream.models.TagId
 import anystream.models.api.SearchResponse
 import anystream.presentation.core.ScreenModel
 import anystream.presentation.media.MediaCardAction
+import anystream.presentation.releases.NewTitlesModel
 
 data class SearchScreenModel(
     val query: String = "",
@@ -43,7 +44,14 @@ data class SearchScreenModel(
     /** Something that failed and was undone. */
     val message: String? = null,
     val onMessageShown: () -> Unit = {},
+    /** What isn't in the library but can be requested, below the results. Null when nothing was searched. */
+    val newTitles: NewTitlesModel? = null,
+    /** Whether a search also finds what isn't in the library, to request it. */
+    val findsNewTitles: Boolean = false,
 ) : ScreenModel {
+    /** Whether nothing was found anywhere. */
+    val hasNoResults: Boolean get() = state is State.NoResults && newTitles?.isEmpty != false
+
     sealed interface State {
         /** Nothing to search for. */
         data object Idle : State

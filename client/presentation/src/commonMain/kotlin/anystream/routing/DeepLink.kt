@@ -75,13 +75,14 @@ fun String.toServerAddress(): String? {
     return "$protocol://$host" + if (port.isEmpty() || port == defaultPort) "" else ":$port"
 }
 
-/** What a shortcut on the home screen of the device leads to. */
+/** What a shortcut on the home screen of the device, or a notification of the system, leads to. */
 enum class AppShortcut(
     /** Begins with the tab. */
     internal val stack: List<Routes>,
 ) {
     SEARCH(listOf(Routes.Search)),
     DOWNLOADS(listOf(Routes.Libraries, Routes.Saved)),
+    REQUESTS(listOf(Routes.Libraries, Routes.Requests)),
 }
 
 /** Keeps the last link that was opened until the user is signed in. */

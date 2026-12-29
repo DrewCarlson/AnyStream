@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -45,6 +46,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
@@ -64,8 +66,8 @@ import anystream.models.PersonalRating
 import anystream.presentation.media.MediaDetailsModel
 import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.media.RatingModel
+import anystream.ui.components.MediaImage
 import anystream.ui.components.POSTER_ASPECT_RATIO
-import anystream.ui.components.PosterCard
 import anystream.ui.components.Skeleton
 import anystream.ui.components.SkeletonBox
 import anystream.ui.components.SkeletonRow
@@ -107,11 +109,7 @@ private val headerPosterWidth: Dp
         else -> 200.dp
     }
 
-/**
- * The title and the actions in front of the backdrop. Wide windows also have room for the poster and the summary.
- *
- * @param scrollOffset how far the page has moved, which the backdrop follows more slowly.
- */
+/** The header of a title in the library. */
 @Composable
 internal fun MediaHeader(
     model: MediaScreenModel.Loaded,
@@ -121,12 +119,45 @@ internal fun MediaHeader(
     share: ShareAction?,
     onShowDevices: (() -> Unit)?,
     onMetadataClick: (metadataId: MetadataId) -> Unit,
+    onRequestsClick: () -> Unit,
     scrollOffset: () -> Int = { 0 },
 ) {
     val details = model.details
     val file = details.files.find { it.id == model.play?.mediaLinkId }
+    val images = LocalImageProvider.current
+    // The poster of an episode is a still image, the one of its show fits here.
+    val posterId = details.showId?.takeIf { details.mediaType == MediaType.TV_EPISODE } ?: details.mediaId
+    TitleHeader(
+        details = details,
+        backdropUrl = images.url("backdrop", details.showId ?: details.mediaId, 1280),
+        posterUrl = images.url("poster", posterId, 300),
+        isWide = isWide,
+        onMetadataClick = onMetadataClick,
+        badges = file?.badges.orEmpty(),
+        personalRating = model.personalRating?.value,
+        scrollOffset = scrollOffset,
+    ) { MediaActions(model, isWide, onPlayClick, onTrailerClick, share, onShowDevices, onRequestsClick) }
+}
+
+/**
+ * The title and the actions in front of the backdrop. Wide windows also have room for the poster and the summary.
+ *
+ * @param scrollOffset how far the page has moved, which the backdrop follows more slowly.
+ */
+@Composable
+internal fun TitleHeader(
+    details: MediaDetailsModel,
+    backdropUrl: String?,
+    posterUrl: String?,
+    isWide: Boolean,
+    onMetadataClick: (metadataId: MetadataId) -> Unit,
+    badges: List<String> = emptyList(),
+    personalRating: Int? = null,
+    scrollOffset: () -> Int = { 0 },
+    actions: @Composable () -> Unit,
+) {
     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-        Backdrop(details.showId ?: details.mediaId, isWide, scrollOffset)
+        Backdrop(backdropUrl, isWide, scrollOffset)
         Row(
             modifier = Modifier
                 .contentWidth()
@@ -135,22 +166,19 @@ internal fun MediaHeader(
             horizontalArrangement = Arrangement.spacedBy(Space.l),
         ) {
             if (isWide) {
-                PosterCard(
-                    title = null,
-                    // The poster of an episode is a still image, the one of its show fits here.
-                    mediaId = details.showId?.takeIf { details.mediaType == MediaType.TV_EPISODE } ?: details.mediaId,
-                    onClick = null,
-                    onPlayClick = null,
-                    width = headerPosterWidth,
+                MediaImage(
+                    urls = remember(posterUrl) { listOfNotNull(posterUrl) },
+                    title = "",
+                    modifier = Modifier.width(headerPosterWidth).aspectRatio(POSTER_ASPECT_RATIO).clip(Corners.small),
                 )
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.m)) {
-                MediaMetadata(details, file?.badges.orEmpty(), model.personalRating?.value, isWide, onMetadataClick)
+                MediaMetadata(details, badges, personalRating, isWide, onMetadataClick)
                 val hasSummary = isWide && details.hasSummary
                 // It would move the play button out of sight on phones.
                 val isSummaryLast = isShortWindow && !LocalKeyFocus.current.isTelevision
                 if (hasSummary && !isSummaryLast) MediaSummary(details)
-                MediaActions(model, isWide, onPlayClick, onTrailerClick, share, onShowDevices)
+                actions()
                 if (hasSummary && isSummaryLast) MediaSummary(details)
             }
         }
@@ -159,13 +187,12 @@ internal fun MediaHeader(
 
 @Composable
 private fun Backdrop(
-    metadataId: MetadataId,
+    url: String?,
     isWide: Boolean,
     scrollOffset: () -> Int,
 ) {
     val background = MaterialTheme.colorScheme.background
     val hasMotion = !prefersReducedMotion() && !LocalKeyFocus.current.isTelevision
-    val images = LocalImageProvider.current
     val context = LocalPlatformContext.current
     // In short windows the text starts close to the top.
     val topAlpha = if (isShortWindow) 0.6f else 0.2f
@@ -177,10 +204,10 @@ private fun Backdrop(
             .then(if (hasMotion) Modifier.graphicsLayer { translationY = scrollOffset() * BACKDROP_LAG } else Modifier),
     ) {
         AsyncImage(
-            model = remember(context, images, metadataId) {
+            model = remember(context, url) {
                 ImageRequest
                     .Builder(context)
-                    .data(images.url("backdrop", metadataId, 1280))
+                    .data(url)
                     .crossfade(Motion.SCREEN)
                     .build()
             },

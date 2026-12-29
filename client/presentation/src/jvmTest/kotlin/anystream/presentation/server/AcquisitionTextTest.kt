@@ -149,6 +149,7 @@ class AcquisitionTextTest :
                 AcquisitionEvent(1, Instant.fromEpochSeconds(0), AcquisitionEventKind.STARTED, startedBy = start).details()
             event(AcquisitionStart.FEED) shouldBe listOf("Found among the newest releases")
             event(AcquisitionStart.PLANNED_SEARCH) shouldBe listOf("Found by a search")
+            event(AcquisitionStart.REQUEST) shouldBe listOf("Requested")
         }
 
         test("a download tells its progress, speed and quality") {

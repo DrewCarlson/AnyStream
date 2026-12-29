@@ -24,6 +24,7 @@ import anystream.client.attention
 import anystream.components.activity.BiIcon
 import anystream.components.together.DevicesButton
 import anystream.screens.settings.SETTINGS_ADDRESS
+import anystream.state.LocalRequestCounts
 import anystream.util.ExternalClickMask
 import anystream.util.rememberDomElement
 import app.softwork.routingcompose.Router
@@ -84,17 +85,23 @@ fun Navbar() {
 private fun MenuButton(navigation: MobileNavigationState) {
     val client = LocalAnyStreamClient.current
     val attention by remember(client) { client.attention }.collectAsState(Attention())
+    val requests = LocalRequestCounts.current
     val needsAttention = attention.count > 0
+    val label = when {
+        needsAttention -> "Menu, needs attention"
+        requests.waiting > 0 || requests.news > 0 -> "Menu, news about requests"
+        else -> "Menu"
+    }
     Button({
         classes("as-iconbtn", "position-relative", "as-topbar-menu")
         type(ButtonType.Button)
-        attr("aria-label", if (needsAttention) "Menu, needs attention" else "Menu")
+        attr("aria-label", label)
         attr("aria-controls", "primary-navigation")
         attr("aria-expanded", navigation.open.toString())
         onClick { navigation.open = true }
     }) {
         BiIcon("bi-list")
-        if (needsAttention) Div({ classes("as-iconbtn-badge") })
+        if (label != "Menu") Div({ classes("as-iconbtn-badge") })
     }
 }
 

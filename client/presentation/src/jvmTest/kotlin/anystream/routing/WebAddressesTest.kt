@@ -31,7 +31,7 @@ class WebAddressesTest :
         test("no link of the web client has an address of the settings of its own") {
             val sources = File("../web/src/jsMain/kotlin").walk().filter { it.extension == "kt" }.toList()
             sources.shouldNotBeEmpty()
-            val address = Regex("\"/(settings|problems|requests|admin)[/\"?#$]")
+            val address = Regex("\"/(settings|problems|admin)[/\"?#$]")
             sources
                 .filter { it.name !in ADDRESS_FILES }
                 .flatMap { file -> file.readLines().filter { address in it }.map { "${file.name}: ${it.trim()}" } }

@@ -33,6 +33,7 @@ import anystream.components.settings.focusInPlace
 import anystream.models.DownloadProtocol
 import anystream.models.api.AcquisitionInfo
 import anystream.models.api.AcquisitionProblem
+import anystream.presentation.releases.DownloadTargetState
 import anystream.presentation.releases.ManualSearchModel
 import anystream.presentation.releases.ManualSearchPresenter
 import anystream.presentation.releases.ManualSearchProps

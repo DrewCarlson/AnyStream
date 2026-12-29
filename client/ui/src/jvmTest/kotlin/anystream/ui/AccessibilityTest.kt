@@ -151,6 +151,7 @@ import anystream.ui.login.WelcomeScreen
 import anystream.ui.media.LibrariesScreen
 import anystream.ui.media.LibraryScreen
 import anystream.ui.media.MediaScreen
+import anystream.ui.media.NewTitleScreen
 import anystream.ui.media.WatchlistScreen
 import anystream.ui.music.AlbumScreen
 import anystream.ui.music.ArtistScreen
@@ -163,6 +164,21 @@ import anystream.ui.profile.HistoryScreen
 import anystream.ui.profile.NewEpisodesScreen
 import anystream.ui.profile.ProblemReportsScreen
 import anystream.ui.profile.ProfilesScreen
+import anystream.ui.requests.DenialForm
+import anystream.ui.requests.ReleaseListScreen
+import anystream.ui.requests.RequestForm
+import anystream.ui.requests.RequestReview
+import anystream.ui.requests.RequestsScreen
+import anystream.ui.requests.RequestsToReviewScreen
+import anystream.ui.requests.denial
+import anystream.ui.requests.downloading
+import anystream.ui.requests.form
+import anystream.ui.requests.newTitle
+import anystream.ui.requests.newTitles
+import anystream.ui.requests.ownRequests
+import anystream.ui.requests.releases
+import anystream.ui.requests.requestsToReview
+import anystream.ui.requests.review
 import anystream.ui.saved.SavedScreen
 import anystream.ui.search.SearchScreen
 import anystream.ui.server.OverviewPageScreen
@@ -256,6 +272,21 @@ private val screens = mapOf<String, @Composable () -> Unit>(
             emptyFlow(),
         )
     },
+    "search with new titles" to {
+        val state = SearchScreenModel.State.NoResults("dune")
+        SearchScreen(SearchScreenModel("dune", state, newTitles = newTitles), {}, {}, {}, emptyFlow())
+    },
+    "new title" to { NewTitleScreen(newTitle, {}, {}) },
+    "new title on its way" to { NewTitleScreen(newTitle.copy(status = downloading), {}, {}) },
+    "movie on its way" to {
+        MediaScreen(movieModel.copy(play = null, status = downloading.copy(requestedBy = "Requested by Anna")), {}, {}, {}, {})
+    },
+    "request form" to { RequestForm(form) },
+    "requests" to { RequestsScreen(ownRequests, {}, {}, {}) },
+    "requests to review" to { RequestsToReviewScreen(requestsToReview, {}, {}) },
+    "review of a request" to { RequestReview(review) },
+    "denial of a request" to { DenialForm(denial) },
+    "releases for a request" to { ReleaseListScreen(releases) },
     "person" to {
         val titles = (1..4).map { PersonTitleModel(TitleModel(MetadataId("$it"), "Movie $it", "2020"), "Role") }
         PersonScreen(PersonScreenModel.Loaded(Person(TagId("person"), "Actor", null), titles, emptyList(), emptyMap()), {}, {})

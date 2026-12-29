@@ -18,28 +18,32 @@
 package anystream.screens
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
+import anystream.client.AnyStreamClient
 import anystream.components.CardLink
-import anystream.components.EmptyState
 import anystream.components.ErrorBar
-import anystream.components.ErrorState
 import anystream.components.LocalToaster
+import anystream.components.OverflowMenu
 import anystream.components.SectionHeader
 import anystream.components.activity.BiIcon
+import anystream.components.media.AskButton
+import anystream.components.media.ExpectedPlayButton
 import anystream.components.media.MediaBackButton
 import anystream.components.media.MediaDetails
 import anystream.components.media.MediaHeroSkeleton
 import anystream.components.media.MediaIcon
+import anystream.components.media.MediaPageError
 import anystream.components.media.MediaRatings
 import anystream.components.media.MediaSummary
+import anystream.components.media.TitleStatusLine
+import anystream.components.media.TrailerLink
+import anystream.components.media.rememberRequestMenu
 import anystream.models.MediaKind
 import anystream.models.MetadataId
 import anystream.models.Permission
@@ -48,28 +52,26 @@ import anystream.presentation.releases.NewTitle
 import anystream.presentation.releases.NewTitlesModel
 import anystream.presentation.releases.NewTitlesPresenter
 import anystream.presentation.releases.NewTitlesProps
+import anystream.presentation.releases.NewTitlesSession
+import anystream.presentation.releases.NewTitlesSource
 import anystream.presentation.releases.VersionForm
-import anystream.screens.settings.sections.Loaded
-import anystream.util.tooltip
+import anystream.presentation.requests.NewSeason
+import anystream.presentation.requests.NewTitleScreenModel
+import anystream.routing.address
 import app.softwork.routingcompose.Router
-import io.ktor.http.encodeURLPathPart
-import js.uri.encodeURIComponent
-import kotlinx.coroutines.launch
 import org.jetbrains.compose.web.attributes.ButtonType
 import org.jetbrains.compose.web.attributes.type
-import org.jetbrains.compose.web.dom.A
 import org.jetbrains.compose.web.dom.Article
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.H1
+import org.jetbrains.compose.web.dom.H2
 import org.jetbrains.compose.web.dom.Img
-import org.jetbrains.compose.web.dom.P
+import org.jetbrains.compose.web.dom.Li
 import org.jetbrains.compose.web.dom.Section
 import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
-
-/** The page of a title that the server doesn't have yet. */
-internal fun newTitleAddress(remoteId: String): String = "/title/${remoteId.encodeURLPathPart()}"
+import org.jetbrains.compose.web.dom.Ul
 
 /** Whether the user may add titles. */
 @Composable
@@ -78,6 +80,16 @@ internal fun canAddTitles(): Boolean {
     val permissions by remember { client.user.permissions }.collectAsState(client.user.userPermissions())
     return Permission.check(Permission.ManageTorrents, permissions.orEmpty())
 }
+
+/** Who may add titles sees all of them, everybody else what they can request. */
+private val newTitlesSource: NewTitlesSource
+    @Composable get() = if (canAddTitles()) NewTitlesSource.METADATA_PROVIDER else NewTitlesSource.REQUESTS
+
+/** Kept while other pages are open, as going back leads to the same results. */
+private var lastSession: Pair<AnyStreamClient, NewTitlesSession>? = null
+
+private fun sessionOf(client: AnyStreamClient): NewTitlesSession =
+    lastSession?.takeIf { it.first === client }?.second ?: NewTitlesSession().also { lastSession = client to it }
 
 /**
  * What the metadata provider finds, below the results of the libraries.
@@ -90,13 +102,13 @@ internal fun rememberNewTitles(
     foundIds: Set<MetadataId>,
 ): NewTitlesModel {
     val client = LocalAnyStreamClient.current
-    return remember(client) { NewTitlesPresenter(client) }.model(NewTitlesProps(query, foundIds))
+    val session = remember(client) { sessionOf(client) }
+    return remember(client) { NewTitlesPresenter(client) }.model(NewTitlesProps(query, foundIds, newTitlesSource, session))
 }
 
 @Composable
 internal fun NewTitles(model: NewTitlesModel) {
-    val titles = model.titles.orEmpty()
-    if (titles.isEmpty() && !model.isSearching && model.failure == null) return
+    if (model.isEmpty) return
     SectionHeader("Not in your library")
     model.failure?.let { ErrorBar(it, model.onRetry) }
     if (model.isSearching) {
@@ -108,13 +120,14 @@ internal fun NewTitles(model: NewTitlesModel) {
             Text("Searching…")
         }
     }
-    Div({ classes("as-poster-grid") }) { titles.forEach { key(it.remoteId) { NewTitleCard(it) } } }
+    Div({ classes("as-poster-grid") }) { model.titles.orEmpty().forEach { key(it.remoteId) { NewTitleCard(it) } } }
 }
 
 @Composable
 private fun NewTitleCard(title: NewTitle) {
-    val url = title.metadataId?.let { "/media/$it" } ?: newTitleAddress(title.remoteId)
-    val details = listOfNotNull(if (title.kind == MediaKind.MOVIE) "Movie" else "Show", title.year?.toString()).joinToString(" · ")
+    val url = title.route.address
+    val kind = if (title.kind == MediaKind.MOVIE) "Movie" else "Show"
+    val details = title.status ?: listOfNotNull(kind, title.year?.toString()).joinToString(" · ")
     Article({ classes("as-poster-card") }) {
         Div({ classes("as-poster") }) {
             CardLink(url, {
@@ -169,88 +182,91 @@ private fun RemoteImage(
     }
 }
 
+/**
+ * A movie or show that the server doesn't have.
+ *
+ * @param remoteId of the metadata provider
+ */
 @Composable
-fun NewTitleScreen(remoteId: String) {
-    val client = LocalAnyStreamClient.current
-    if (!canAddTitles()) {
-        EmptyState("bi-lock", "You can't add titles", "Ask a server administrator for access.")
-        return
-    }
-    key(remoteId) {
-        val page = remember { Loaded { client.acquisitions.getTitlePage(remoteId) } }
-        val scope = rememberCoroutineScope()
-        LaunchedEffect(Unit) { page.load() }
-        val response = page.value
-        when {
-            response != null -> NewTitlePage(remoteId, remember(response) { MediaDetails(response) })
-            page.hasFailed -> ErrorState("Couldn't load this title") { scope.launch { page.load() } }
-            else -> MediaHeroSkeleton()
-        }
+fun NewTitleScreen(
+    remoteId: String,
+    model: NewTitleScreenModel,
+) {
+    when (model) {
+        NewTitleScreenModel.Loading -> MediaHeroSkeleton()
+        is NewTitleScreenModel.NotFound -> MediaPageError(model.message, message = null, onRetry = null)
+        is NewTitleScreenModel.LoadingFailed -> MediaPageError(model.message, "Check your connection and try again.", model.onRetry)
+        is NewTitleScreenModel.Loaded -> key(remoteId) { NewTitlePage(remoteId, model) }
     }
 }
 
 @Composable
 private fun NewTitlePage(
     remoteId: String,
-    details: MediaDetails,
+    model: NewTitleScreenModel.Loaded,
 ) {
     val router = Router.current
-    val storedId = details.item.mediaId.takeIf { it.value != remoteId }
-    if (storedId != null) {
-        LaunchedEffect(storedId) { router.navigate("/media/$storedId", replace = true) }
-        return
-    }
     val toaster = LocalToaster.current
+    val status = model.status
+    val details = remember(model.response) { MediaDetails(model.response) }
+    val canAdd = canAddTitles()
     var isAdding by remember { mutableStateOf(false) }
-    val extras = details.extras
-    var isBackdropMissing by remember { mutableStateOf(false) }
+    val menu = rememberRequestMenu(status)
+    var isBackdropMissing by remember(model.backdropUrl) { mutableStateOf(false) }
     Div({ classes("as-media-page") }) {
         Div({
             classes("as-media-backdrop")
             attr("aria-hidden", "true")
         }) {
-            extras.backdropUrl?.takeIf { !isBackdropMissing }?.let { RemoteImage(it) { isBackdropMissing = true } }
+            model.backdropUrl?.takeIf { !isBackdropMissing }?.let { RemoteImage(it) { isBackdropMissing = true } }
         }
         Section({ classes("as-media-hero", "is-title") }) {
             MediaBackButton()
             Div({ classes("as-media-hero-content") }) {
-                Div({ classes("as-media-poster") }) { HeroPoster(extras.posterUrl) }
+                Div({ classes("as-media-poster") }) { HeroPoster(model.posterUrl) }
                 Div({ classes("as-media-heading") }) {
                     H1 { Text(details.title) }
                     Div({ classes("as-media-meta") }) {
                         details.facts.forEach { Span { Text(it) } }
                         details.rating?.takeIf(String::isNotBlank)?.let { Span { Text(it) } }
                     }
-                    if (details.item.genres.isNotEmpty()) {
-                        Div({ classes("as-media-genres") }) { details.item.genres.forEach { Span { Text(it.name) } } }
+                    if (model.genres.isNotEmpty()) {
+                        Div({ classes("as-media-genres") }) { model.genres.forEach { Span { Text(it) } } }
                     }
                     if (details.ratings.isNotEmpty()) MediaRatings(details, personalRating = null)
                     MediaSummary(details)
-                    P({ classes("as-media-availability") }) { Text("Not in your library") }
+                    TitleStatusLine(status, canPlay = false)
                     Div({ classes("as-media-actions") }) {
-                        Button({
-                            classes("as-media-play")
-                            type(ButtonType.Button)
-                            onClick { isAdding = true }
-                        }) {
-                            MediaIcon("plus-lg")
-                            Text("Add to library")
+                        when {
+                            canAdd -> {
+                                Button({
+                                    classes("as-media-play")
+                                    type(ButtonType.Button)
+                                    onClick { isAdding = true }
+                                }) {
+                                    MediaIcon("plus-lg")
+                                    Text("Add to library")
+                                }
+                            }
+
+                            status.isPlayExpected -> {
+                                ExpectedPlayButton()
+                            }
+
+                            else -> {
+                                status.ask?.takeIf { it.isMain }?.let { AskButton(it) }
+                            }
                         }
-                        extras.trailerId?.let { id ->
-                            A("https://www.youtube.com/watch?v=${encodeURIComponent(id)}", {
-                                classes("as-iconbtn")
-                                attr("target", "_blank")
-                                attr("rel", "noopener noreferrer")
-                                tooltip("Watch the trailer on YouTube")
-                            }) { MediaIcon("film") }
-                        }
+                        details.extras.trailerId?.let { TrailerLink(it) }
+                        OverflowMenu(listOf(menu))
                     }
                 }
             }
         }
+        if (model.seasons.isNotEmpty()) NewSeasons(model.seasons)
     }
     if (isAdding) {
-        val show = details.response as? TvShowResponse
+        val show = model.response as? TvShowResponse
         VersionDialog(
             heading = "Add ${details.title}",
             confirmLabel = "Add to library",
@@ -261,6 +277,31 @@ private fun NewTitlePage(
         )
     }
 }
+
+@Composable
+private fun NewSeasons(seasons: List<NewSeason>) {
+    Section({
+        classes("as-media-section")
+        attr("aria-labelledby", SEASONS_TITLE)
+    }) {
+        H2({
+            classes("as-media-section-title")
+            id(SEASONS_TITLE)
+        }) { Text("Seasons") }
+        Ul({ classes("as-new-seasons") }) {
+            seasons.forEach { season ->
+                key(season.number) {
+                    Li {
+                        Span { Text(season.name) }
+                        season.details?.let { Span({ classes("as-media-muted") }) { Text(it) } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private const val SEASONS_TITLE = "new-seasons-title"
 
 @Composable
 private fun HeroPoster(url: String?) {

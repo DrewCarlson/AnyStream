@@ -20,6 +20,7 @@ package anystream.routing
 import anystream.playFromPlaylist
 import anystream.playerMediaLinkId
 import app.softwork.routingcompose.Router
+import io.ktor.http.encodeURLPathPart
 import kotlinx.browser.window
 
 // TODO: BrowserRouter is not customizable and can only push routes,
@@ -29,7 +30,7 @@ class WebRouter(
     private val router: Router,
 ) : CommonRouter {
     override fun replaceTop(route: Routes) {
-        router.navigate("/${route.path}")
+        router.navigate(route.address, replace = true)
     }
 
     override fun pushRoute(route: Routes) {
@@ -39,7 +40,7 @@ class WebRouter(
             if (playlistId == null) playerMediaLinkId.value = route.mediaLinkId else playFromPlaylist(route.mediaLinkId, playlistId)
             return
         }
-        router.navigate("/${route.path}")
+        router.navigate(route.address)
     }
 
     override fun replaceStack(routes: List<Routes>) {
@@ -49,7 +50,7 @@ class WebRouter(
             listOf(Routes.Home) -> ReturnAddress.take()
             else -> null
         }
-        router.navigate(address ?: "/${routes.last().path}", replace = true)
+        router.navigate(address ?: routes.last().address, replace = true)
     }
 
     override fun popCurrentRoute(): Boolean {
@@ -57,3 +58,10 @@ class WebRouter(
         return true
     }
 }
+
+/** The page of the route in the browser. */
+internal val Routes.address: String
+    get() = if (this is Routes.NewTitle) newTitleAddress(remoteId) else "/$path"
+
+/** The page of a title that the server doesn't have yet. */
+internal fun newTitleAddress(remoteId: String): String = "/title/${remoteId.encodeURLPathPart()}"

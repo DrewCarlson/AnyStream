@@ -66,6 +66,11 @@ import anystream.presentation.prepared.preparedTargets
 import anystream.presentation.prepared.producePreparedVersions
 import anystream.presentation.problem.ProblemTarget
 import anystream.presentation.problem.produceProblemForm
+import anystream.presentation.releases.ReleaseListPresenter
+import anystream.presentation.requests.RequestReleasesPresenter
+import anystream.presentation.requests.RequestReleasesProps
+import anystream.presentation.requests.TitleStatusPresenter
+import anystream.presentation.requests.TitleStatusProps
 import anystream.presentation.subtitles.produceSubtitleFinder
 import anystream.routing.Routes
 import dev.zacsweers.metro.AppScope
@@ -87,6 +92,11 @@ data class MediaScreenProps(
     /** Plays a title of a playlist or of a shuffled show. */
     val onPlayFrom: (MediaLinkId, UserListId) -> Unit = { _, _ -> },
     val onDownloadsClicked: () -> Unit = {},
+    /** What another page has loaded of it a moment ago. */
+    val storedTitle: MediaLookupResponse? = null,
+    /** Whether [MediaScreenModel.Loaded.status] is needed. */
+    val hasStatus: Boolean = true,
+    val onRequestSent: () -> Unit = {},
 )
 
 @SingleIn(AppScope::class)
@@ -95,6 +105,9 @@ class MediaScreenPresenter(
     private val client: AnyStreamClient,
     private val downloads: Downloads? = null,
 ) : Presenter<MediaScreenProps, MediaScreenModel> {
+    private val titleStatus = TitleStatusPresenter(client)
+    private val requestReleases = RequestReleasesPresenter(client, ReleaseListPresenter(client))
+
     private sealed class DataState {
         data object Loading : DataState()
 
@@ -129,10 +142,15 @@ class MediaScreenPresenter(
         val changes = props.changes
         val kept = remember { props.lastLoaded.content as? Kept }
         val keptSeasons = remember { kept?.seasons ?: KeptSeasons() }
-        var state by remember { mutableStateOf<DataState>(kept?.state ?: DataState.Loading) }
+        var state by remember {
+            mutableStateOf(
+                kept?.state ?: props.storedTitle?.let { DataState.Loaded(it, changes.revision) } ?: DataState.Loading,
+            )
+        }
         var isUpToDate by remember { mutableStateOf(false) }
         var reloads by remember { mutableIntStateOf(0) }
         var hasNewOrder by remember { mutableStateOf(false) }
+        var hasNewFiles by remember { mutableStateOf(false) }
         LaunchedEffect(changes.settledRevision, reloads) {
             val revision = changes.revision
             try {
@@ -140,6 +158,8 @@ class MediaScreenPresenter(
                 isUpToDate = true
                 if (hasNewOrder) keptSeasons.reload()
                 hasNewOrder = false
+                if (hasNewFiles) keptSeasons.refresh()
+                hasNewFiles = false
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -159,6 +179,10 @@ class MediaScreenPresenter(
                     changes = changes,
                     props = props,
                     onReload = { reloads += 1 },
+                    onNewFiles = {
+                        hasNewFiles = true
+                        reloads += 1
+                    },
                     onMoveEpisodes = {
                         hasNewOrder = true
                         reloads += 1
@@ -188,6 +212,7 @@ class MediaScreenPresenter(
         changes: WatchedChanges,
         props: MediaScreenProps,
         onReload: () -> Unit,
+        onNewFiles: () -> Unit,
         onMoveEpisodes: () -> Unit,
     ): MediaScreenModel.Loaded {
         val pending = changes.since(revision)
@@ -292,21 +317,45 @@ class MediaScreenPresenter(
             is TvShowResponse -> produceEpisodeDownloads(response.tvShow.id)
             else -> emptyMap()
         }
+        val seasonEpisodes = produceSeasonEpisodes(
+            client = client,
+            seasons = seasons,
+            upNextId = (response as? TvShowResponse)?.upNext?.episode?.seasonId,
+            kept = keptSeasons,
+            changes = changes,
+            isMarking = pending.isNotEmpty(),
+            downloads = episodeDownloads,
+        )
+        val status = if (props.hasStatus) {
+            titleStatus.model(
+                TitleStatusProps(
+                    titleId = props.mediaId.value,
+                    response = response,
+                    season = seasonEpisodes?.let { keptSeasons.loaded[it.season.id]?.response },
+                    canPlay = play != null,
+                    lastLoaded = props.lastLoaded.at("status"),
+                    onReload = onNewFiles,
+                    onRequestSent = props.onRequestSent,
+                ),
+            )
+        } else {
+            null
+        }
+        // The list of releases stays open until the user closes it, also when nothing else can be chosen by then.
+        var chosenRequestId by remember { mutableStateOf<Int?>(null) }
+        val requestId = status?.request?.id?.takeIf { status.canChooseRelease }
         return MediaScreenModel.Loaded(
             response = response,
             menuOptions = menuOptions,
             management = produceManagement(client, onReload),
             play = play,
+            status = status,
+            onChooseRelease = requestId?.let { { chosenRequestId = it } },
+            releases = chosenRequestId?.let { id ->
+                requestReleases.model(RequestReleasesProps(setOf(id), details.title, onClose = { chosenRequestId = null }))
+            },
             seasons = seasons,
-            seasonEpisodes = produceSeasonEpisodes(
-                client = client,
-                seasons = seasons,
-                upNextId = (response as? TvShowResponse)?.upNext?.episode?.seasonId,
-                kept = keptSeasons,
-                changes = changes,
-                isMarking = pending.isNotEmpty(),
-                downloads = episodeDownloads,
-            ),
+            seasonEpisodes = seasonEpisodes,
             episodes = remember(response, userStates, episodeDownloads) {
                 (response as? SeasonResponse)?.toEpisodeModels(userStates, episodeDownloads).orEmpty()
             },

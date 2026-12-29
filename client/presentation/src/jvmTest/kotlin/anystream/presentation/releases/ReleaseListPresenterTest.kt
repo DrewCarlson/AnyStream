@@ -35,6 +35,7 @@ import anystream.presentation.present
 import anystream.presentation.settings.things.answer
 import anystream.presentation.settings.things.count
 import anystream.presentation.settings.things.sent
+import anystream.presentation.settings.things.toDayAndTime
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.nulls.shouldBeNull
@@ -46,6 +47,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
 
 private val movie = AcquisitionTarget(MetadataId("m"))
 
@@ -129,6 +131,27 @@ class ReleaseListPresenterTest :
                 val last = models.awaitModel<ReleaseListModel> { !it.status.isSearching }
                 last.status.text shouldBe "1 of 2 sites searched"
                 last.status.failures shouldContainExactly listOf("B: The site took too long to answer")
+            }
+        }
+
+        test("a paused site says until when it isn't asked") {
+            val server = FakeServer()
+            val pausedUntil = Clock.System.now() + 1.hours
+            val skipped = SearchedProviderState.SKIPPED
+            val sites = listOf(
+                site("a", skipped, ProviderProblem.LIMIT_REACHED, pausedUntil),
+                site("b", skipped, ProviderProblem.LIMIT_REACHED, pausedUntil - 2.hours),
+                site("c", skipped, pausedUntil = pausedUntil),
+                site("d", skipped),
+            )
+            server.answer(SEARCHES, search(sites = sites))
+            server.show { models ->
+                models.awaitModel<ReleaseListModel> { it.status.failures.isNotEmpty() }.status.failures shouldContainExactly listOf(
+                    "A: The limit of the site is reached · Paused until ${pausedUntil.toDayAndTime()}",
+                    "B: The limit of the site is reached",
+                    "C: Paused until ${pausedUntil.toDayAndTime()}",
+                    "D: The site can't be searched for this",
+                )
             }
         }
 

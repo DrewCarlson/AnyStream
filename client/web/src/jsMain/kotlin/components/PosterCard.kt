@@ -218,13 +218,15 @@ internal fun PosterImage(
     icon: String = "bi-film",
     /** The main picture of the page, which is loaded before the others. */
     isMain: Boolean = false,
+    /** Of the metadata provider, for when the server has none of the [images]. */
+    providerUrl: String? = null,
 ) {
     val client = LocalAnyStreamClient.current
     val versions = LocalMediaImageVersions.current
     val urls = images.map { (id, type) ->
         val version = versions.version(id, type)
         client.images.buildImageUrl(type.name.lowercase(), id, width) + if (version > 0L) "&t=$version" else ""
-    }
+    } + listOfNotNull(providerUrl)
     var failed by remember(urls) { mutableStateOf(0) }
     val url = urls.getOrNull(failed)
     if (url == null) {
@@ -244,6 +246,8 @@ internal fun PosterImage(
             if (isLoaded) classes("loaded")
             if (isMain) attr("fetchpriority", "high") else attr("loading", "lazy")
             attr("decoding", "async")
+            // Nobody there has to know where the server is.
+            if (url == providerUrl) attr("referrerpolicy", "no-referrer")
             ref { element ->
                 element.onload = {
                     isLoaded = true

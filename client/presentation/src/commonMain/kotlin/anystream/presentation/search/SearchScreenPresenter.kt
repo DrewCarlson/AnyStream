@@ -29,12 +29,17 @@ import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
 import anystream.models.LibraryId
 import anystream.models.MediaKind
+import anystream.models.MetadataId
 import anystream.models.TagId
 import anystream.models.api.SearchResponse
 import anystream.presentation.core.Presenter
 import anystream.presentation.core.latest
 import anystream.presentation.media.WatchedChanges
 import anystream.presentation.media.applyTo
+import anystream.presentation.releases.NewTitlesPresenter
+import anystream.presentation.releases.NewTitlesProps
+import anystream.presentation.releases.NewTitlesSession
+import anystream.presentation.releases.NewTitlesSource
 import anystream.presentation.search.SearchScreenModel.State
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
@@ -63,6 +68,7 @@ class SearchSession {
     internal var query by mutableStateOf("")
         private set
     internal var outcome by mutableStateOf<Outcome?>(null)
+    internal val newTitles = NewTitlesSession()
 
     internal fun changeQuery(newQuery: String) {
         query = newQuery
@@ -82,6 +88,8 @@ class SearchSession {
 class SearchScreenPresenter(
     private val client: AnyStreamClient,
 ) : Presenter<SearchScreenProps, SearchScreenModel> {
+    private val newTitlesPresenter = NewTitlesPresenter(client)
+
     @Composable
     override fun model(props: SearchScreenProps): SearchScreenModel {
         val session = props.session
@@ -130,6 +138,15 @@ class SearchScreenPresenter(
         // Making the results again for every letter that is typed would be slow.
         val outcomeState = remember(outcome, changed) { outcome?.state?.with(changed) }
 
+        // They come after what is in the library, and only for the text that was searched there.
+        val isSearched = outcome != null && outcome.query == query && outcome.state !is State.LoadingFailed
+        val foundIds = remember(outcome) { (outcome?.state as? State.Loaded)?.results?.titleIds().orEmpty() }
+        val newTitles = newTitlesPresenter.model(
+            NewTitlesProps(query.takeIf { isSearched }, foundIds, NewTitlesSource.REQUESTS, session.newTitles),
+        )
+
+        val own by client.requests.own.collectAsState()
+
         return SearchScreenModel(
             query = session.query,
             state = when {
@@ -159,6 +176,8 @@ class SearchScreenPresenter(
             onChange = changes::submit,
             message = changes.message,
             onMessageShown = { changes.message = null },
+            newTitles = newTitles.takeIf { isSearched },
+            findsNewTitles = own?.canRequest == true,
         )
     }
 
@@ -195,3 +214,5 @@ class SearchScreenPresenter(
         )
     }
 }
+
+private fun SearchResponse.titleIds(): Set<MetadataId> = movies.map { it.id }.toSet() + tvShows.map { it.tvShow.id }

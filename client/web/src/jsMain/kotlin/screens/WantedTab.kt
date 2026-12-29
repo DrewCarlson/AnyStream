@@ -40,20 +40,17 @@ import anystream.components.LocalToaster
 import anystream.components.OverflowMenu
 import anystream.components.ToastLevel
 import anystream.components.activity.BiIcon
-import anystream.components.focusPage
 import anystream.components.media.canPlay
 import anystream.components.media.describeVersion
 import anystream.components.settings.QuestionFrame
-import anystream.components.settings.focusInPlace
-import anystream.components.settings.hasLostFocus
 import anystream.models.MediaKind
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.api.AcquisitionInfo
 import anystream.models.api.TvShowResponse
-import anystream.models.api.WantedKey
 import anystream.presentation.releases.AutomationModel
 import anystream.presentation.releases.AutomationPause
+import anystream.presentation.releases.DownloadTitle
 import anystream.presentation.releases.EpisodeMonitoringProps
 import anystream.presentation.releases.WantedAction
 import anystream.presentation.releases.WantedEpisodesPresenter
@@ -69,7 +66,6 @@ import anystream.screens.settings.sections.LoadingState
 import anystream.screens.settings.sections.LoadingText
 import anystream.screens.settings.sections.SettingsButton
 import anystream.screens.settings.sections.rememberLoaded
-import kotlinx.coroutines.delay
 import org.jetbrains.compose.web.attributes.ButtonType
 import org.jetbrains.compose.web.attributes.disabled
 import org.jetbrains.compose.web.attributes.name
@@ -86,13 +82,9 @@ import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
 import org.jetbrains.compose.web.dom.Ul
 import org.w3c.dom.HTMLElement
-import kotlin.time.Duration.Companion.seconds
 
 /** What is worth a button. Everything else is in the menu of the row. */
 private val BUTTONS = setOf(WantedAction.DOWNLOAD, WantedAction.REJECT, WantedAction.DOWNLOAD_AGAIN, WantedAction.CHOOSE_FILE)
-
-/** Later, it has nothing to do with what was pressed. */
-private val FOCUS_WAIT = 10.seconds
 
 /** The movies and shows that the server looks for, and what a person can do about them. */
 @Composable
@@ -103,12 +95,9 @@ internal fun WantedTab(
     val client = LocalAnyStreamClient.current
     val model = remember(client) { WantedListPresenter(client) }.model(WantedListProps)
     ShowFeedback(model.feedback)
-    var changed by remember { mutableStateOf<ChangedRow?>(null) }
+    val focus = rememberRowFocus(model.items?.map { it.key }) { key -> model.items.orEmpty().any { it.key == key && it.isBusy } }
     // Before the list, which can become empty while one of them is open.
-    val onRun = { item: WantedItemModel ->
-        val index = model.items.orEmpty().indexOfFirst { it.key == item.key }
-        changed = ChangedRow(item.key, index.coerceAtLeast(0))
-    }
+    val onRun = { item: WantedItemModel -> focus.note(item.key) }
     val dialogs = rememberWantedDialogs(canConfigure, onAdded, onRun)
     if (model.filters.size > 1 || model.kinds.isNotEmpty()) {
         Div({ classes("as-wanted-filters") }) {
@@ -124,36 +113,14 @@ internal fun WantedTab(
             }
         }
     }
-    var list by remember { mutableStateOf<HTMLElement?>(null) }
     WantedTitles(
         model = model,
-        onList = { list = it },
+        onList = { focus.list = it },
         onAction = dialogs::run,
         // The row of an episode can be gone afterwards, so the one of its show gets the focus.
         episodes = { show -> WantedEpisodes(show, model, canConfigure, onAdded, onRun = { onRun(show) }) },
     )
-
-    // The button that was pressed is gone with its row, or can't be used for a moment. The row can also go later.
-    val items = model.items
-    LaunchedEffect(changed, items) {
-        val row = changed ?: return@LaunchedEffect
-        val index = items?.indexOfFirst { it.key == row.key } ?: return@LaunchedEffect
-        if (!hasLostFocus || items.getOrNull(index)?.isBusy == true) return@LaunchedEffect
-        val rows = list?.takeIf { items.isNotEmpty() }?.children
-        val next = rows?.item(if (index >= 0) index else minOf(row.index, items.lastIndex))
-        if (next == null) focusPage() else next.unsafeCast<HTMLElement>().focusInPlace()
-    }
-    LaunchedEffect(changed) {
-        delay(FOCUS_WAIT)
-        changed = null
-    }
 }
-
-/** Where something was done, so that the next row can get the focus. */
-private class ChangedRow(
-    val key: WantedKey,
-    val index: Int,
-)
 
 @Composable
 private fun WantedTitles(

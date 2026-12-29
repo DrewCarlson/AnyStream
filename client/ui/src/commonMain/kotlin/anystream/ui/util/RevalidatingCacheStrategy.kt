@@ -44,8 +44,11 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
-/** How long a stored picture is used without a question to the server, also one that is missing. */
+/** How long a stored picture is used without a question to the server. */
 private val FreshAge = 10.minutes
+
+/** The same for one that is missing. The server gets those of a new title a moment later. */
+private val MissingAge = 15.seconds
 
 /** How long it is shown while the server is asked in the background. */
 private val ShownAge = 7.days
@@ -123,9 +126,10 @@ internal class RevalidatingCacheStrategy(
         // The time is negative when the clock was changed.
         val url = networkRequest.url
         if (!changed.hasChangedSince(url, cacheResponse.responseMillis)) {
-            if (age in 0..<FreshAge.inWholeMilliseconds) return ReadResult(cacheResponse)
             // The code is that of the last answer, which can be that nothing has changed.
             val isPicture = cacheResponse.code == 200 || cacheResponse.code == 304
+            val freshAge = if (isPicture) FreshAge else MissingAge
+            if (age in 0..<freshAge.inWholeMilliseconds) return ReadResult(cacheResponse)
             if (isPicture && age in 0..<ShownAge.inWholeMilliseconds && !options.getExtra(IsCheck)) {
                 onOutdated(url)
                 return ReadResult(cacheResponse)

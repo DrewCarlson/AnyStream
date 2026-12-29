@@ -345,7 +345,7 @@ internal fun MediaPageLoading(label: String) {
 @Composable
 internal fun MediaPageError(
     title: String,
-    message: String,
+    message: String?,
     onRetry: (() -> Unit)?,
 ) {
     Div({ classes("as-media-page", "as-media-page-plain") }) {

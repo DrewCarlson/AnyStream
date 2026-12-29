@@ -55,6 +55,7 @@ import anystream.models.api.AcquisitionInfo
 import anystream.models.api.AcquisitionsResponse
 import anystream.models.api.TvShowResponse
 import anystream.presentation.downloads.formatBytes
+import anystream.presentation.releases.DownloadTitle
 import anystream.presentation.releases.stopMonitoring
 import anystream.presentation.server.AcquisitionGroup
 import anystream.presentation.server.AdviceReader

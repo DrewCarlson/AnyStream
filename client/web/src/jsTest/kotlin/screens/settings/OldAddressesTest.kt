@@ -68,7 +68,6 @@ class OldAddressesTest {
         "/problems" to "$OVERVIEW/problems",
         "/admin" to "/settings/libraries",
         "/admin/settings" to "/settings",
-        "/requests" to "/downloads",
     )
 
     @Test
@@ -92,7 +91,6 @@ class OldAddressesTest {
             "/settings/history" to "/history",
             "/settings/history/stats" to "/history/stats",
             "/problems" to "/settings/help",
-            "/requests" to "/downloads",
         )
         moved.keys.forEach { assertEquals(own[it] ?: "/settings", move(it, viewer), it) }
 

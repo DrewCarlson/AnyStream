@@ -22,8 +22,11 @@ import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.annotation.ExperimentalCoilApi
 import coil3.disk.DiskCache
+import coil3.network.NetworkRequest
+import coil3.network.NetworkResponse
 import coil3.network.ktor3.KtorNetworkFetcherFactory
 import coil3.request.ImageRequest
+import coil3.request.Options
 import coil3.request.SuccessResult
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.FunSpec
@@ -61,6 +64,25 @@ class RevalidatingCacheStrategyTest :
     FunSpec({
         fun picture(width: Int): ByteArray =
             ByteArrayOutputStream().also { ImageIO.write(BufferedImage(width, 10, BufferedImage.TYPE_INT_RGB), "png", it) }.toByteArray()
+
+        test("a picture that was missing is asked for again soon") {
+            val time = Clock.System.now()
+            var passed = Duration.ZERO
+            val clock = object : Clock {
+                override fun now() = time + passed
+            }
+            val strategy = RevalidatingCacheStrategy(clock) {}
+
+            suspend fun isAsked(code: Int): Boolean {
+                val stored = NetworkResponse(code = code, responseMillis = time.toEpochMilliseconds())
+                val request = NetworkRequest("http://server/image/some-id/backdrop.jpg")
+                return strategy.read(stored, request, Options(PlatformContext.INSTANCE)).request != null
+            }
+            isAsked(404) shouldBe false
+            passed = 20.seconds
+            isAsked(404) shouldBe true
+            isAsked(200) shouldBe false
+        }
 
         test("a picture that was replaced on the server is loaded again") {
             var width = 10

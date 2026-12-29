@@ -29,12 +29,14 @@ import anystream.components.media.ManagementDialogs
 import anystream.components.show
 import anystream.models.*
 import anystream.models.api.*
+import anystream.presentation.core.LastLoaded
 import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.media.toPlayModel
-import anystream.presentation.server.goesOn
-import anystream.presentation.server.text
+import anystream.presentation.requests.TitleStatusPresenter
+import anystream.presentation.requests.TitleStatusProps
 import anystream.state.PlaybackEndEffect
 import anystream.state.rememberWatchStates
+import anystream.util.rememberPageVisible
 import kotlinx.coroutines.CancellationException
 import org.jetbrains.compose.web.dom.*
 
@@ -139,8 +141,20 @@ private fun MediaDetailsPage(
     }
     var selectedFile by remember { mutableStateOf<MediaLinkId?>(null) }
     val play = response.toPlayModel(selectedFile, states.changed)
-    val isDownloading = response.acquisition?.goesOn == true || season?.acquisitions?.values?.any { it.goesOn } == true
-    val downloads = rememberTitleDownloads(details, isDownloading, selectedSeason, season) { reloads++ }
+    val statusPresenter = remember(client) { TitleStatusPresenter(client) }
+    val status = statusPresenter.model(
+        TitleStatusProps(
+            titleId = id.value,
+            response = response,
+            season = season,
+            canPlay = play != null,
+            lastLoaded = remember { LastLoaded() },
+            isVisible = rememberPageVisible(),
+            hasOwnDownloads = true,
+            onReload = { reloads++ },
+        ),
+    )
+    val downloads = rememberTitleDownloads(details, selectedSeason, season) { reloads++ }
     val hasEpisodes = response is TvShowResponse || season != null
     model.playlistPicker?.let { PlaylistPicker(it) }
     model.collectionPicker?.let { CollectionPicker(it) }
@@ -161,6 +175,7 @@ private fun MediaDetailsPage(
             model = model,
             play = play,
             watchState = states[id],
+            status = status,
             downloads = downloads,
             onWatchedChange = { onWatchedChange(id, details.title, it) },
             onSelectFile = {

@@ -40,6 +40,8 @@ import anystream.models.api.AddAcquisitionBody
 import anystream.models.api.ClientDownloadInfo
 import anystream.models.api.ClientDownloadsProblem
 import anystream.models.api.MAX_DOWNLOAD_FILE_BYTES
+import anystream.presentation.releases.DownloadTargetState
+import anystream.presentation.releases.DownloadTitle
 import anystream.presentation.server.acquisitionExplanation
 import anystream.presentation.server.downloadsExplanation
 import anystream.presentation.server.title

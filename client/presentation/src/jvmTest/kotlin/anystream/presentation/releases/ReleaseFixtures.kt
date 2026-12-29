@@ -41,7 +41,8 @@ internal fun site(
     id: String,
     state: SearchedProviderState = SearchedProviderState.DONE,
     problem: ProviderProblem? = null,
-) = SearchedProvider(ReleaseProviderId(id), id.uppercase(), state, problem = problem)
+    pausedUntil: Instant? = null,
+) = SearchedProvider(ReleaseProviderId(id), id.uppercase(), state, problem = problem, pausedUntil = pausedUntil)
 
 internal fun release(
     id: String,

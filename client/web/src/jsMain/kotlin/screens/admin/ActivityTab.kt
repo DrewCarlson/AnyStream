@@ -18,6 +18,8 @@
 package anystream.screens.admin
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import js.objects.unsafeJso
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
@@ -36,6 +38,18 @@ fun ActivityTab(
         if (current == key) classes("active")
         onClick { onClick() }
     }) {
+        if (current == key) {
+            DisposableEffect(Unit) {
+                // On narrow pages the row scrolls.
+                scopeElement.asDynamic().scrollIntoView(
+                    unsafeJso<dynamic> {
+                        this.block = "nearest"
+                        this.inline = "nearest"
+                    },
+                )
+                onDispose {}
+            }
+        }
         Text(label)
         if (count != null) Span({ classes("as-activity-tab-count") }) { Text(count.toString()) }
         if (accent && current != key) {

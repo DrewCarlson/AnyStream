@@ -102,6 +102,13 @@ import anystream.presentation.podcast.PodcastsScreenPresenter
 import anystream.presentation.problem.ProblemReportsScreenModel
 import anystream.presentation.problem.ProblemReportsScreenPresenter
 import anystream.presentation.profile.ProfilesScreenPresenter
+import anystream.presentation.releases.ReleaseListPresenter
+import anystream.presentation.requests.NewTitleScreenPresenter
+import anystream.presentation.requests.RequestReleasesPresenter
+import anystream.presentation.requests.RequestReviewPresenter
+import anystream.presentation.requests.RequestsScreenPresenter
+import anystream.presentation.requests.RequestsToReviewPresenter
+import anystream.presentation.requests.TitleStatusPresenter
 import anystream.presentation.search.SearchScreenModel
 import anystream.presentation.search.SearchScreenModel.State
 import anystream.presentation.search.SearchScreenPresenter
@@ -732,6 +739,7 @@ internal fun appUiPresenter(
     things: Map<ThingKind, ThingsPresenter> = emptyMap(),
 ): AppUiPresenter {
     val signOut = SignOut(client, downloads)
+    val requestReleases = RequestReleasesPresenter(client, ReleaseListPresenter(client))
     return AppUiPresenter(
         client = client,
         deepLinks = deepLinks,
@@ -778,6 +786,9 @@ internal fun appUiPresenter(
         signOut = signOut,
         allSettingsPresenter = AllSettingsPresenter(client, SettingsPresenter(client), things, downloads),
         savedScreenPresenter = SavedScreenPresenter(downloads),
+        newTitleScreenPresenter = NewTitleScreenPresenter(client, TitleStatusPresenter(client), requestReleases),
+        requestsScreenPresenter = RequestsScreenPresenter(client),
+        requestsToReviewPresenter = RequestsToReviewPresenter(client, RequestReviewPresenter(client), requestReleases),
         serverDownloadsPresenter = ServerDownloadsPresenter(client),
         overviewPresenter = OverviewPresenter(client),
         overviewPagePresenter = OverviewPagePresenter(client),

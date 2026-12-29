@@ -22,7 +22,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import anystream.FakeApp
 import anystream.FakeRouter
+import anystream.FakeServer
 import anystream.all
 import anystream.models.Genre
 import anystream.models.LibraryFilters
@@ -351,7 +353,7 @@ class BrowseComponentsTest {
 
     @Test
     fun theSearchBarOffersNothingWhenNothingIsFound() {
-        render { SearchDropdown(SearchDropdownState.Empty, "alien", {}, {}) }
+        render { FakeApp(FakeServer().client, FakeRouter()) { SearchDropdown(SearchDropdownState.Empty, "alien", {}, {}) } }
         assertTrue("No results" in root.textContent!!)
         assertEquals(emptyList(), root.all("a, button"))
     }

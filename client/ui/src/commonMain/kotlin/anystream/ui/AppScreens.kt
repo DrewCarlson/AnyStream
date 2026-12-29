@@ -69,6 +69,9 @@ import anystream.presentation.podcast.PodcastScreenModel
 import anystream.presentation.podcast.PodcastsScreenModel
 import anystream.presentation.problem.ProblemReportsScreenModel
 import anystream.presentation.profile.ProfilesScreenModel
+import anystream.presentation.requests.NewTitleScreenModel
+import anystream.presentation.requests.RequestsScreenModel
+import anystream.presentation.requests.RequestsToReviewModel
 import anystream.presentation.search.SearchScreenModel
 import anystream.presentation.server.OverviewModel
 import anystream.presentation.server.OverviewPageModel
@@ -97,6 +100,7 @@ import anystream.ui.login.WelcomeScreen
 import anystream.ui.media.LibrariesScreen
 import anystream.ui.media.LibraryScreen
 import anystream.ui.media.MediaScreen
+import anystream.ui.media.NewTitleScreen
 import anystream.ui.media.WatchlistScreen
 import anystream.ui.music.AlbumScreen
 import anystream.ui.music.ArtistScreen
@@ -112,6 +116,8 @@ import anystream.ui.profile.HistoryScreen
 import anystream.ui.profile.NewEpisodesScreen
 import anystream.ui.profile.ProblemReportsScreen
 import anystream.ui.profile.ProfilesScreen
+import anystream.ui.requests.RequestsScreen
+import anystream.ui.requests.RequestsToReviewScreen
 import anystream.ui.saved.SavedScreen
 import anystream.ui.search.SearchScreen
 import anystream.ui.server.OverviewPageScreen
@@ -278,6 +284,7 @@ internal fun AppScreen(
                     menu = appUiModel.menu,
                     user = user,
                     onOpen = appUiModel.navigate,
+                    waitingRequests = appUiModel.requestCounts.waiting,
                     modifier = Modifier
                         .padding(topPadding)
                         .consumeWindowInsets(topPadding),
@@ -359,6 +366,37 @@ internal fun AppScreen(
             )
         }
 
+        is RequestsScreenModel -> {
+            RequestsScreen(
+                model = screenModel,
+                modifier = Modifier
+                    .padding(topPadding)
+                    .consumeWindowInsets(topPadding),
+                onOpen = appUiModel.navigate,
+                onSearchClick = { appUiModel.onSelectTab(Routes.Search) },
+                onBackClick = appUiModel.goBack,
+            )
+        }
+
+        is RequestsToReviewModel -> {
+            RequestsToReviewScreen(
+                model = screenModel,
+                modifier = Modifier
+                    .padding(topPadding)
+                    .consumeWindowInsets(topPadding),
+                onOpen = appUiModel.navigate,
+                onBackClick = appUiModel.goBack,
+            )
+        }
+
+        is NewTitleScreenModel -> {
+            NewTitleScreen(
+                model = screenModel,
+                onRequestsClick = { appUiModel.navigate(Routes.RequestsToReview) },
+                onBackClick = appUiModel.goBack,
+            )
+        }
+
         is MediaScreenModel -> {
             MediaScreen(
                 model = screenModel,
@@ -373,6 +411,7 @@ internal fun AppScreen(
                 onBackClick = appUiModel.goBack,
                 onShowDevices = onShowDevices,
                 onSceneClick = { mediaLinkId, start -> appUiModel.navigate(Routes.Player(mediaLinkId, startAt = start)) },
+                onRequestsClick = { appUiModel.navigate(Routes.RequestsToReview) },
             )
         }
 
@@ -718,6 +757,7 @@ internal fun AppScreen(
                     onAudiobookClick = { appUiModel.navigate(Routes.Audiobook(it)) },
                     onPlayTrackClick = { musicPlayer.play(listOf(it)) },
                     onBookClick = { appUiModel.navigate(Routes.Book(it)) },
+                    onNewTitleClick = { appUiModel.navigate(it.route) },
                     scrollToTopRequests = scrollToTopRequests,
                 )
             }

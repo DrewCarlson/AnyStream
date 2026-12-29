@@ -35,6 +35,7 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainInOrder
 import io.kotest.matchers.collections.shouldNotContain
+import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 
 private val pages = settings(
@@ -59,8 +60,9 @@ class SettingsListTest :
             settings: SettingsModel = pages,
             menu: MainMenuModel = MainMenuModel(),
             model: SettingsListScreenModel = SettingsListScreenModel(),
+            waitingRequests: Int = 0,
             onOpen: (Routes) -> Unit = {},
-        ) = phone { SettingsListScreen(settings, model, menu, FakeThings.kim, onOpen) }
+        ) = phone { SettingsListScreen(settings, model, menu, FakeThings.kim, onOpen, waitingRequests = waitingRequests) }
 
         test("a page is opened from the list of a phone") {
             val opened = mutableListOf<Routes>()
@@ -83,6 +85,22 @@ class SettingsListTest :
                 screen.click("Server")
             }
             opened shouldBe 1
+        }
+
+        test("the row of the downloads counts the requests that wait") {
+            val menu = MainMenuModel(onDownloadsClicked = {})
+            val account = settings(listOf(page("account", "Account")))
+            list(account, menu, waitingRequests = 2).use { screen ->
+                screen.textsOf("Downloads") shouldContain "2"
+                screen.node("Downloads").config.getOrNull(SemanticsProperties.StateDescription) shouldBe "Requests: 2"
+            }
+            list(account, menu).use {
+                it
+                    .node("Downloads")
+                    .config
+                    .getOrNull(SemanticsProperties.StateDescription)
+                    .shouldBeNull()
+            }
         }
 
         test("signing out asks and tells what is removed") {

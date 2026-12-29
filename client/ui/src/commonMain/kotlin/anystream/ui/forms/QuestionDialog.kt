@@ -18,9 +18,7 @@
 package anystream.ui.forms
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -103,15 +101,11 @@ internal fun QuestionDialog(
                     )
                 }
                 if (error != null) FieldError(error, Modifier.padding(top = Space.xxs))
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    FormButton(stay, onDismiss, modifier = Modifier.weight(1f).focusRequester(first), isEnabled = !isBusy)
+                ButtonRow(Modifier.fillMaxWidth().padding(top = 18.dp)) {
+                    FormButton(stay, onDismiss, modifier = Modifier.focusRequester(first), isEnabled = !isBusy)
                     FormButton(
                         text = confirm,
                         onClick = onConfirm,
-                        modifier = Modifier.weight(1f),
                         kind = if (isDangerous) ButtonKind.DANGEROUS else ButtonKind.MAIN,
                         isBusy = isBusy,
                     )

@@ -228,7 +228,7 @@ class MediaDownloadTest {
         runTest {
             open(TitleAcquisition(AcquisitionState.DOWNLOADING, progress = 0.45f, secondsLeft = 720))
             assertContains(text(), "Downloading · 45% · 12 min left")
-            assertFalse("Nothing to play" in text())
+            assertFalse("Not in your library" in text())
             assertTrue(root.all(".as-media-availability a").isEmpty())
             // They can't do anything about it, so nothing is asked for them.
             assertTrue(server.requests.none { QUEUE in it })
@@ -287,7 +287,7 @@ class MediaDownloadTest {
     fun aTitleWithoutFilesIsDownloadedFromItsPage() =
         runTest {
             open(permission = Permission.ManageTorrents)
-            assertContains(text(), "Nothing to play in your library")
+            assertContains(text(), "Not in your library")
             root.all(".as-media-play").single { it.textContent == "Add download" }.click()
             waitUntil { root.all("dialog input[type=text]").isNotEmpty() }
             // The title is known already.

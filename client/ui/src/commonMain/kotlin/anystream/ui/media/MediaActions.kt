@@ -109,6 +109,10 @@ import anystream.ui.components.MenuAction
 import anystream.ui.components.MenuGroup
 import anystream.ui.components.WatchedProgress
 import anystream.ui.manage.menuActions
+import anystream.ui.requests.RequestButton
+import anystream.ui.requests.TitleStatus
+import anystream.ui.requests.WithdrawQuestion
+import anystream.ui.requests.menuActions
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Motion
 import anystream.ui.theme.Space
@@ -119,6 +123,7 @@ import anystream.ui.util.focusShape
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.playsWithKey
 import anystream.ui.util.prefersReducedMotion
+import anystream.ui.util.takesFocusFromFirst
 
 internal class ShareAction(
     val label: String,
@@ -134,9 +139,11 @@ internal fun MediaActions(
     onTrailerClick: (url: String) -> Unit,
     share: ShareAction?,
     onShowDevices: (() -> Unit)?,
+    onRequestsClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val play = model.play
+    val status = model.status
     val files = model.details.files
     val hasVersions = play != null && files.size > 1
     // Elsewhere the button tells it.
@@ -146,8 +153,10 @@ internal fun MediaActions(
         modifier = modifier.playsWithKey(onPlayKey),
         verticalArrangement = Arrangement.spacedBy(Space.xs),
     ) {
-        // Older servers don't tell whether a show has episodes.
-        if (play == null && model.details.mediaType != MediaType.TV_SHOW) {
+        if (status != null) {
+            TitleStatus(status, onRequestsClick)
+        } else if (play == null && model.details.mediaType != MediaType.TV_SHOW) {
+            // Older servers don't tell whether a show has episodes.
             Text(
                 text = "Not available in your library",
                 color = SecondaryTextColor,
@@ -158,7 +167,8 @@ internal fun MediaActions(
             horizontalArrangement = Arrangement.spacedBy(Space.m),
             verticalArrangement = Arrangement.spacedBy(Space.xs),
         ) {
-            if (play != null) PlayButton(play, onPlayClick, if (isWide) Modifier.width(220.dp) else Modifier.fillMaxWidth())
+            val width = if (isWide) Modifier.width(220.dp) else Modifier.fillMaxWidth()
+            if (play != null) PlayButton(play, onPlayClick, width) else status?.let { RequestButton(it, width) }
             QuietActions(model, isWide, onPlayClick, onTrailerClick, share, onShowDevices)
         }
         if (hasVersions || download != null) {
@@ -179,7 +189,11 @@ private fun PlayButton(
     Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.xs)) {
         Button(
             onClick = { onPlayClick(play.mediaLinkId) },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).focusHighlight(isFirst = true),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .takesFocusFromFirst()
+                .focusHighlight(isFirst = true),
         ) {
             Icon(Icons.Rounded.PlayArrow, contentDescription = null)
             Text(text = play.label, modifier = Modifier.padding(start = Space.xs))
@@ -228,12 +242,12 @@ private fun QuietActions(
     onShowDevices: (() -> Unit)?,
 ) {
     val actions = model.quietActions(LocalKeyFocus.current.isTelevision)
-    val canPlay = model.play != null
+    val hasMainButton = model.play != null || model.status?.ask?.isMain == true
     Row(if (isWide) Modifier else Modifier.fillMaxWidth()) {
         val size = if (isWide) Modifier.width(88.dp) else Modifier.weight(1f)
         actions.forEachIndexed { index, action ->
-            // Without anything to play the focus starts at the first of the others.
-            val isFirst = !canPlay && index == 0
+            // Without a main button the focus starts at the first of the others.
+            val isFirst = !hasMainButton && index == 0
             when (action) {
                 QuietActionType.WATCHLIST -> {
                     val isListed = model.isInWatchlist == true
@@ -272,7 +286,7 @@ private fun QuietActions(
             onTrailerClick = onTrailerClick,
             share = share,
             onShowDevices = onShowDevices,
-            isFirst = !canPlay && actions.isEmpty(),
+            isFirst = !hasMainButton && actions.isEmpty(),
             modifier = size,
         )
     }
@@ -330,7 +344,7 @@ internal val DownloadActionModel.icon: ImageVector
  * @param label what screen readers say, which also tells what a press does.
  */
 @Composable
-private fun QuietAction(
+internal fun QuietAction(
     icon: ImageVector,
     text: String,
     label: String,
@@ -397,6 +411,7 @@ private fun MoreMenu(
     var isRating by rememberSaveable { mutableStateOf(false) }
     var isKeepingEpisodes by rememberSaveable { mutableStateOf(false) }
     var isShowingFiles by rememberSaveable { mutableStateOf(false) }
+    var isWithdrawing by rememberSaveable { mutableStateOf(false) }
     Box(modifier) {
         QuietAction(
             icon = Icons.Rounded.MoreHoriz,
@@ -417,6 +432,7 @@ private fun MoreMenu(
                     onRateClick = { isRating = true },
                     onKeepEpisodesClick = { isKeepingEpisodes = true },
                     onFilesClick = { isShowingFiles = true },
+                    requestActions = model.status?.menuActions(model.onChooseRelease) { isWithdrawing = true }.orEmpty(),
                 ),
                 onDismiss = { isOpen = false },
                 title = model.details.name,
@@ -427,6 +443,7 @@ private fun MoreMenu(
             RatingSheet(model.details.name, rating, model.onRate, onDismiss = { isRating = false })
         }
         if (isShowingFiles) FilesSheet(model.details.files, onPlayClick, onDismiss = { isShowingFiles = false })
+        if (isWithdrawing) model.status?.let { WithdrawQuestion(it, onDismiss = { isWithdrawing = false }) }
     }
 }
 
@@ -439,6 +456,7 @@ private fun moreActions(
     onRateClick: () -> Unit,
     onKeepEpisodesClick: () -> Unit,
     onFilesClick: () -> Unit,
+    requestActions: List<MenuAction>,
 ): List<MenuGroup> {
     val details = model.details
     val watchedMarks = if (QuietActionType.WATCHED in shownActions) emptyList() else model.watchedMarks()
@@ -480,6 +498,7 @@ private fun moreActions(
                 )
             },
         ),
+        MenuGroup(requestActions),
         MenuGroup(
             MenuAction("Add to playlist", Icons.AutoMirrored.Rounded.PlaylistAdd, onClick = model.onAddToPlaylist),
             model.onAddToCollection?.let { MenuAction("Add to collection", Icons.Rounded.VideoLibrary, onClick = it) },

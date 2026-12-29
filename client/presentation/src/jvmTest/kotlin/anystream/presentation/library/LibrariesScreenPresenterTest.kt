@@ -144,11 +144,12 @@ class LibrariesScreenPresenterTest :
                 vararg libraries: Library,
                 newEpisodes: Int? = 0,
                 canSave: Boolean = false,
-            ) = libraryLists(libraries.toList(), newEpisodes, canSave).map { it.list }
+                requests: Int? = null,
+            ) = libraryLists(libraries.toList(), newEpisodes, canSave, requests = requests).map { it.list }
 
             lists(music) shouldBe listOf(LibraryList.MUSIC_PLAYLISTS)
             lists(audiobooks, canSave = true) shouldBe listOf(LibraryList.PODCASTS, LibraryList.SAVED)
-            lists(shows, music, audiobooks, canSave = true) shouldBe LibraryList.entries.toList()
+            lists(shows, music, audiobooks, canSave = true, requests = 0) shouldBe LibraryList.entries.toList()
             // An older server doesn't tell of new episodes.
             lists(shows, newEpisodes = null) shouldBe listOf(LibraryList.WATCHLIST, LibraryList.PLAYLISTS, LibraryList.HISTORY)
         }
