@@ -19,6 +19,8 @@ dependencies {
     implementation(libsServer.jaffree)
 
     implementation(libsServer.pdfbox)
+    // Many scanned books are compressed with it.
+    runtimeOnly(libsServer.pdfbox.jbig2)
     testImplementation(projects.server.dbModels.testing)
     testImplementation(libsCommon.ktor.server.tests)
     testImplementation(libsServer.jdbc.sqlite)

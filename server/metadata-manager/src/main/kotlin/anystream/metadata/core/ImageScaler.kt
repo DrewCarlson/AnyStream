@@ -198,23 +198,24 @@ class ImageScaler {
         }
         return image
     }
+}
 
-    private fun writeJpeg(
-        image: BufferedImage,
-        output: OutputStream,
-    ) {
-        val writer = ImageIO.getImageWritersByFormatName("jpeg").next()
-        try {
-            MemoryCacheImageOutputStream(output).use {
-                writer.output = it
-                val parameters = writer.defaultWriteParam.apply {
-                    compressionMode = ImageWriteParam.MODE_EXPLICIT
-                    compressionQuality = JPEG_QUALITY
-                }
-                writer.write(null, IIOImage(image, null, null), parameters)
+/** Java uses a lower quality on its own, which can be seen around letters. */
+fun writeJpeg(
+    image: BufferedImage,
+    output: OutputStream,
+) {
+    val writer = ImageIO.getImageWritersByFormatName("jpeg").next()
+    try {
+        MemoryCacheImageOutputStream(output).use {
+            writer.output = it
+            val parameters = writer.defaultWriteParam.apply {
+                compressionMode = ImageWriteParam.MODE_EXPLICIT
+                compressionQuality = JPEG_QUALITY
             }
-        } finally {
-            writer.dispose()
+            writer.write(null, IIOImage(image, null, null), parameters)
         }
+    } finally {
+        writer.dispose()
     }
 }

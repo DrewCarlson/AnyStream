@@ -207,6 +207,7 @@ class BookDao(
                     length = info.length,
                     isRightToLeft = info.isRightToLeft,
                     isConverted = info.isConverted,
+                    hasPages = info.format != BookFormat.EPUB && info.length > 0,
                 )
             }.groupBy({ (bookId) -> bookId }, { (_, file) -> file })
             .mapValues { (_, files) -> files.sortedWith(compareBy(BookFile::format, BookFile::isConverted, BookFile::name)) }

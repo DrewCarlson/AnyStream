@@ -20,6 +20,7 @@ package anystream.routes
 import anystream.books.BookException
 import anystream.books.BookReader
 import anystream.books.BookResource
+import anystream.books.PdfPages
 import anystream.db.BookDao
 import anystream.db.MediaLinkDao
 import anystream.db.UserAccessDao
@@ -83,6 +84,7 @@ class BookRoutes(
     private val userDao: UserDao,
     private val mediaLinkDao: MediaLinkDao,
     private val reader: BookReader,
+    private val pdfPages: PdfPages,
     private val sessions: BookSessions,
     private val fs: FileSystem,
 ) : RoutingController {
@@ -177,7 +179,7 @@ class BookRoutes(
                 book = response.book,
                 file = file,
                 fileUrl = "$url/file/${file.name.encodeURLPathPart()}",
-                pageUrl = "$url/page/".takeIf { file.format == BookFormat.COMIC },
+                pageUrl = "$url/page/".takeIf { file.format == BookFormat.COMIC || file.hasPages },
                 chapters = contents?.chapters.orEmpty().mapIndexed { index, chapter ->
                     BookChapter("$url/epub/${chapter.split('/').joinToString("/") { it.encodeURLPathPart() }}", titles[index])
                 },
@@ -216,10 +218,12 @@ class BookRoutes(
     }
 
     suspend fun RoutingContext.getPage() {
-        val (session, path) = findContent()?.takeIf { (session, _) -> session.file.format == BookFormat.COMIC }
+        val (session, path) = findContent()?.takeIf { (session, _) -> session.file.format != BookFormat.EPUB }
             ?: return call.respond(NotFound)
         val page = call.parameters["page"]?.toIntOrNull()?.takeIf { it in 0 until session.file.length } ?: return call.respond(NotFound)
-        respondResource { reader.readPage(path, page) }
+        if (session.file.format == BookFormat.COMIC) return respondResource { reader.readPage(path, page) }
+        val width = call.parameters["width"]?.toIntOrNull() ?: Int.MAX_VALUE
+        respondResource { pdfPages.read(session.file.mediaLinkId, path, page, width) }
     }
 
     suspend fun RoutingContext.getResource() {

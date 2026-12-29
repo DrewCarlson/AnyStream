@@ -72,3 +72,31 @@ fun epubEntries(
         // Not valid, but in many books.
         "OEBPS/text/two.xhtml" to "<?xml version=\"1.0\"?><html><head><title/></head><body><p>Second&nbsp;chapter<br></p></body></html>",
     ) + files
+
+/** A PDF with a page for each of the [contents], which are drawing commands. */
+fun testPdf(vararg contents: String): ByteArray {
+    val pages = contents.indices.joinToString(" ") { "${3 + it * 2} 0 R" }
+    val objects = listOf("<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [$pages] /Count ${contents.size} >>") +
+        contents.flatMapIndexed { index, content ->
+            listOf(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Contents ${4 + index * 2} 0 R /Resources << >> >>",
+                "<< /Length ${content.length} >>\nstream\n$content\nendstream",
+            )
+        }
+    val file = StringBuilder("%PDF-1.4\n")
+    val offsets = objects.mapIndexed { index, content ->
+        file.length.also { file.append("${index + 1} 0 obj\n$content\nendobj\n") }
+    }
+    val table = file.length
+    file.append("xref\n0 ${objects.size + 1}\n0000000000 65535 f \n")
+    offsets.forEach { file.append("${it.toString().padStart(10, '0')} 00000 n \n") }
+    file.append("trailer\n<< /Size ${objects.size + 1} /Root 1 0 R >>\nstartxref\n$table\n%%EOF\n")
+    return file.toString().encodeToByteArray()
+}
+
+/** Fills a page of a [testPdf]. */
+fun pdfColor(
+    red: Int,
+    green: Int,
+    blue: Int,
+) = "$red $green $blue rg 0 0 300 400 re f"

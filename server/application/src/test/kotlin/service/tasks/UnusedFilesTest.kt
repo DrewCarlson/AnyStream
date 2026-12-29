@@ -19,6 +19,7 @@ package anystream.service.tasks
 
 import anystream.books.BookAuthorImages
 import anystream.books.ConvertedBooks
+import anystream.books.PdfPages
 import anystream.db.MediaLinkDao
 import anystream.db.TestLibrary
 import anystream.db.bindFileSystem
@@ -58,7 +59,8 @@ class UnusedFilesTest :
         val backups = mockk<DatabaseBackups>()
         val files by bindForTest({
             val data = fs.getPath("/data")
-            UnusedFiles(images, people, authors, ConvertedBooks(data), PreviewStore(data), subtitles, MediaLinkDao(db), backups, db, fs)
+            val books = ConvertedBooks(data)
+            UnusedFiles(images, people, authors, books, PdfPages(data), PreviewStore(data), subtitles, MediaLinkDao(db), backups, db, fs)
         })
 
         beforeTest {

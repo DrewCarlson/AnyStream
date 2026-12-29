@@ -97,6 +97,8 @@ data class BookFile(
     val isRightToLeft: Boolean = false,
     /** Whether it is a MOBI file, which the server shows to readers as an EPUB. */
     val isConverted: Boolean = false,
+    /** Whether the server sends each page as a picture. Older servers do that for comics without telling it. */
+    val hasPages: Boolean = false,
 ) {
     /** What users know the file as. */
     val label: String get() = if (isConverted) name.substringAfterLast('.').uppercase() else format.label
@@ -203,7 +205,7 @@ data class OpenBookResponse(
     val file: BookFile,
     /** Of the whole file, to show a PDF or to open it in another app. All addresses are relative to the server. */
     val fileUrl: String,
-    /** Of a comic without the number of the page, which starts at 0. */
+    /** Of a file whose pages are pictures, without the number of the page, which starts at 0. */
     val pageUrl: String? = null,
     /** Of an EPUB, in the order to read them. */
     val chapters: List<BookChapter> = emptyList(),

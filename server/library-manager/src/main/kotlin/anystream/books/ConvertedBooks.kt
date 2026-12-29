@@ -121,11 +121,6 @@ class ConvertedBooks(
         }
     }
 
-    private fun versionOf(file: Path): String {
-        val version = "${file.absolutePathString()}|${file.fileSize()}|${file.getLastModifiedTime().toMillis()}"
-        return MessageDigest.getInstance("SHA-256").digest(version.encodeToByteArray()).toHexString()
-    }
-
     /** Deletes the files that nobody has used since [olderThan]. They are made again when they are needed. */
     fun removeUnused(olderThan: Instant): RemovedFiles {
         var removed = RemovedFiles()
@@ -140,4 +135,10 @@ class ConvertedBooks(
         }
         return removed
     }
+}
+
+/** Another one when the file changes. */
+internal fun versionOf(file: Path): String {
+    val version = "${file.absolutePathString()}|${file.fileSize()}|${file.getLastModifiedTime().toMillis()}"
+    return MessageDigest.getInstance("SHA-256").digest(version.encodeToByteArray()).toHexString()
 }

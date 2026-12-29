@@ -19,6 +19,7 @@ package anystream.service.tasks
 
 import anystream.books.BookAuthorImages
 import anystream.books.ConvertedBooks
+import anystream.books.PdfPages
 import anystream.db.MediaLinkDao
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.METADATA
@@ -70,6 +71,7 @@ class UnusedFiles(
     private val personImages: PersonImageStore,
     private val authorImages: BookAuthorImages,
     private val books: ConvertedBooks,
+    private val pdfPages: PdfPages,
     private val previews: PreviewStore,
     private val subtitles: SubtitleExtractor,
     private val mediaLinkDao: MediaLinkDao,
@@ -96,6 +98,9 @@ class UnusedFiles(
             remove("images of people", onRemoved) { personImages.removeUnused(olderThan, isRequested) },
             remove("images of authors", onRemoved) { authorImages.removeUnused(olderThan, isRequested) },
             remove("converted books", onRemoved) { books.removeUnused(Clock.System.now() - MIN_BOOK_AGE) },
+            remove("pages of PDF files", onRemoved) {
+                pdfPages.removeUnused(Clock.System.now() - MIN_BOOK_AGE) { ids -> mediaLinkDao.findByIds(ids).map { it.id }.toSet() }
+            },
             remove("preview thumbnails", onRemoved) {
                 previews.removeUnused(olderThan, isRequested) { ids -> mediaLinkDao.findByIds(ids).map { it.id }.toSet() }
             },

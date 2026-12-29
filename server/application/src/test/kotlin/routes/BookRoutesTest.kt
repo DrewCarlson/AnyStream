@@ -19,6 +19,7 @@ package anystream.routes
 
 import anystream.books.BookReader
 import anystream.books.ConvertedBooks
+import anystream.books.PdfPages
 import anystream.data.UserSession
 import anystream.db.BookDao
 import anystream.db.BookFileDao
@@ -34,6 +35,8 @@ import anystream.db.bindTestDatabase
 import anystream.json
 import anystream.metadata.testing.epubEntries
 import anystream.metadata.testing.mobi6Records
+import anystream.metadata.testing.pdfColor
+import anystream.metadata.testing.testPdf
 import anystream.metadata.testing.testPicture
 import anystream.metadata.testing.writeArchive
 import anystream.metadata.testing.writeMobi
@@ -85,6 +88,9 @@ import io.ktor.server.testing.testApplication
 import org.drewcarlson.ktor.permissions.PermissionAuthorization
 import java.nio.file.FileSystems
 import java.nio.file.Path
+import javax.imageio.ImageIO
+import kotlin.io.path.readBytes
+import kotlin.io.path.writeBytes
 import kotlin.io.path.writeText
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation as ClientContentNegotiation
 
@@ -107,6 +113,7 @@ class BookRoutesTest :
                     userDao,
                     mediaLinkDao,
                     BookReader(ConvertedBooks(folder.resolve("data"))),
+                    PdfPages(folder.resolve("data")),
                     BookSessions(),
                     FileSystems.getDefault(),
                 )
@@ -212,6 +219,51 @@ class BookRoutesTest :
                     .shouldNotBeNull()
                 client.content("${url}0").bodyAsBytes() shouldBe testPicture(1)
                 listOf("1", "2", "-1", "x").forEach { client.content(url + it).status shouldBe HttpStatusCode.NotFound }
+            }
+        }
+
+        test("a PDF is read page by page and stays as it is") {
+            bookTest { client ->
+                library.addBook("pdf", format = BookFormat.PDF, length = 3)
+                val file = folder.resolve("pages.pdf").apply { writeBytes(testPdf(pdfColor(1, 0, 0), pdfColor(0, 0, 1))) }
+                useFile("pdf", file)
+                val open = client.open("pdf").body<OpenBookResponse>()
+                open.file.hasPages shouldBe true
+                val url = open.pageUrl.shouldNotBeNull()
+
+                suspend fun widthOf(address: String) = ImageIO.read(client.content(address).bodyAsBytes().inputStream()).width
+                client.content("${url}0?width=900").run {
+                    contentType() shouldBe ContentType.Image.JPEG
+                    headers["X-Content-Type-Options"] shouldBe "nosniff"
+                }
+                widthOf("${url}0?width=900") shouldBe 1_280
+                widthOf("${url}1") shouldBe 1_920
+                widthOf("${url}1?width=99999999") shouldBe 1_920
+                // The last one is gone since the file was scanned.
+                listOf("2", "3", "-1", "x").forEach { client.content(url + it).status shouldBe HttpStatusCode.NotFound }
+                file.readBytes() shouldBe testPdf(pdfColor(1, 0, 0), pdfColor(0, 0, 1))
+
+                db.execute("INSERT INTO user_access (user_id, max_age, allows_unrated, all_libraries) VALUES ('user', 6, 0, 1)")
+                // Also when it was already drawn.
+                client.content("${url}0?width=900").status shouldBe HttpStatusCode.NotFound
+                client.content("${url.replace("/content/", "/content/0")}0").status shouldBe HttpStatusCode.NotFound
+            }
+        }
+
+        test("a damaged PDF has no pages, but can still be given to another app") {
+            bookTest { client ->
+                library.addBook("pdf", format = BookFormat.PDF, length = 2)
+                useFile("pdf", folder.resolve("damaged.pdf").apply { writeText("%PDF-") })
+                val open = client.open("pdf").body<OpenBookResponse>()
+                client.content("${open.pageUrl}0").status shouldBe HttpStatusCode.NotFound
+                client.content(open.fileUrl).bodyAsText() shouldBe "%PDF-"
+
+                library.addBook("unknown", format = BookFormat.PDF, length = 0)
+                useFile("unknown", folder.resolve("unknown.pdf").apply { writeText("%PDF-") })
+                client.open("unknown").body<OpenBookResponse>().run {
+                    file.hasPages shouldBe false
+                    pageUrl.shouldBeNull()
+                }
             }
         }
 

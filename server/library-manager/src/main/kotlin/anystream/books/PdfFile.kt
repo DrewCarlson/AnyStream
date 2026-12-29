@@ -17,30 +17,35 @@
  */
 package anystream.books
 
+import anystream.metadata.core.writeJpeg
 import org.apache.pdfbox.Loader
 import org.apache.pdfbox.io.IOUtils
 import org.apache.pdfbox.pdmodel.PDDocument
-import org.apache.pdfbox.pdmodel.PDResources
 import org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException
-import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject
-import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject
 import org.apache.pdfbox.rendering.ImageType
-import org.apache.pdfbox.rendering.PDFRenderer
 import org.slf4j.LoggerFactory
+import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.nio.file.Path
 import java.util.concurrent.Callable
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.TimeoutException
 import javax.imageio.ImageIO
+import kotlin.math.min
+import kotlin.math.sqrt
 
 private const val COVER_SIDE = 900f
-private const val MAX_IMAGE_PIXELS = 40_000_000L
-private const val MAX_FORM_DEPTH = 5
 private const val TIMEOUT_SECONDS = 60L
+private const val PAGE_TIMEOUT_SECONDS = 30L
+
+/** Pages can have any shape. */
+private const val MAX_PAGE_PIXELS = 16_000_000f
+private const val MAX_PAGE_SIDE = 12_000f
+private const val MAX_LATE = 4
 private const val MAX_READERS = 2
 
 /** Titles that programs enter on their own, usually the name of the file that was printed. */
@@ -56,30 +61,87 @@ internal class PdfContents(
 )
 
 internal object PdfFile {
+    private class Task(
+        val file: Path,
+    ) {
+        @Volatile
+        var isRunning = true
+    }
+
     private val logger = LoggerFactory.getLogger(this::class.java)
 
-    /** A damaged file can keep the reader busy forever, it isn't stopped by an interruption. */
+    /** A damaged file can keep the reader busy forever, it isn't always stopped by an interruption. */
     private val threads = Executors.newCachedThreadPool { task -> Thread(task, "pdf-reader").apply { isDaemon = true } }
     private val readers = Semaphore(MAX_READERS)
+
+    /** Those that went on after their time. */
+    private val late: MutableSet<Task> = ConcurrentHashMap.newKeySet()
 
     fun read(file: Path): PdfContents {
         // Waiting for the others doesn't count for the timeout, and a thread that never ends doesn't block them.
         readers.acquire()
         return try {
-            readInTime(file)
+            runInTime(file, TIMEOUT_SECONDS, ::load)
         } finally {
             readers.release()
         }
     }
 
-    private fun readInTime(file: Path): PdfContents {
-        val result = threads.submit(Callable { load(file) })
+    /**
+     * A page as JPEG, null when it doesn't exist.
+     *
+     * @param width of the picture, which is smaller for very high pages.
+     */
+    fun drawPage(
+        file: Path,
+        page: Int,
+        width: Int,
+        seconds: Long = PAGE_TIMEOUT_SECONDS,
+    ): ByteArray? {
+        late.removeIf { !it.isRunning }
+        // Trying it again would only add another thread that never ends.
+        if (late.size >= MAX_LATE || late.any { it.file == file }) throw BookException("The PDF is taking too long to draw")
+        return runInTime(file, seconds) {
+            open(it).use { document ->
+                if (page !in 0 until document.numberOfPages) return@use null
+                val image = try {
+                    draw(document, page) { pageWidth, pageHeight ->
+                        minOf(
+                            width / pageWidth,
+                            sqrt(MAX_PAGE_PIXELS / pageWidth / pageHeight),
+                            MAX_PAGE_SIDE / maxOf(pageWidth, pageHeight),
+                        )
+                    }
+                } catch (e: PdfLimitException) {
+                    throw BookException(e.message.orEmpty(), e)
+                }
+                ByteArrayOutputStream().also { output -> writeJpeg(image, output) }.toByteArray()
+            }
+        }
+    }
+
+    private fun <T> runInTime(
+        file: Path,
+        seconds: Long,
+        block: (Path) -> T,
+    ): T {
+        val task = Task(file)
+        val result = threads.submit(
+            Callable {
+                try {
+                    block(file)
+                } finally {
+                    task.isRunning = false
+                }
+            },
+        )
         return try {
-            result.get(TIMEOUT_SECONDS, SECONDS)
+            result.get(seconds, SECONDS)
         } catch (e: TimeoutException) {
+            late += task
             throw BookException("The PDF took too long to open", e)
         } catch (e: ExecutionException) {
-            throw BookException(
+            throw e.cause as? BookException ?: BookException(
                 if (e.cause is InvalidPasswordException) "The PDF is password-protected" else "The PDF is damaged",
                 e.cause,
             )
@@ -88,50 +150,43 @@ internal object PdfFile {
         }
     }
 
+    /** Never changes the file. */
+    private fun open(file: Path): PDDocument = Loader.loadPDF(file.toFile(), IOUtils.createTempFileOnlyStreamCache())
+
     private fun load(file: Path): PdfContents =
-        Loader.loadPDF(file.toFile(), IOUtils.createTempFileOnlyStreamCache()).use { document ->
+        open(file).use { document ->
             val information = document.documentInformation
             val tags = BookTags(
                 title = information.title.clean()?.takeUnless(PROGRAM_TITLE::matches),
                 author = information.author.clean(),
             )
-            PdfContents(tags, document.numberOfPages, renderCover(document))
+            PdfContents(tags, document.numberOfPages, drawCover(document))
         }
 
     private fun String?.clean(): String? = this?.replace(WHITESPACE, " ")?.trim()?.ifEmpty { null }
 
-    private fun renderCover(document: PDDocument): ByteArray? =
+    private fun drawCover(document: PDDocument): ByteArray? =
         try {
-            val page = document.getPage(0)
-            val size = page.cropBox
-            val side = maxOf(size.width, size.height)
-            if (side <= 0 || hasHugeImage(page.resources, depth = 0)) {
-                null
-            } else {
-                val renderer = PDFRenderer(document).apply { isSubsamplingAllowed = true }
-                val image = renderer.renderImage(0, COVER_SIDE / side, ImageType.RGB)
-                ByteArrayOutputStream().also { ImageIO.write(image, "jpeg", it) }.toByteArray()
-            }
+            val image = draw(document, page = 0) { width, height -> COVER_SIDE / maxOf(width, height) }
+            ByteArrayOutputStream().also { ImageIO.write(image, "jpeg", it) }.toByteArray()
         } catch (e: Throwable) {
             // Java can also miss libraries for fonts or run out of memory, the book is still readable.
             logger.warn("Failed to draw the first page of a PDF", e)
             null
         }
 
-    private fun hasHugeImage(
-        resources: PDResources?,
-        depth: Int,
-    ): Boolean {
-        if (depth > MAX_FORM_DEPTH) return true
-        if (resources == null) return false
-        return resources.xObjectNames.any { name ->
-            when (val content = resources.getXObject(name)) {
-                is PDImageXObject -> listOfNotNull(content, content.softMask, content.mask).any { it.isHuge() }
-                is PDFormXObject -> hasHugeImage(content.resources, depth + 1)
-                else -> false
-            }
-        }
+    /** @param scale for the width and height of the page as it is seen. */
+    private fun draw(
+        document: PDDocument,
+        page: Int,
+        scale: (width: Float, height: Float) -> Float,
+    ): BufferedImage {
+        val pdfPage = document.getPage(page)
+        val size = pdfPage.cropBox
+        val side = min(size.width, size.height)
+        if (!(side > 0) || !size.width.isFinite() || !size.height.isFinite()) throw PdfLimitException("The page has no size")
+        val isTurned = pdfPage.rotation % 180 != 0
+        val pageScale = if (isTurned) scale(size.height, size.width) else scale(size.width, size.height)
+        return LimitedRenderer(document).renderImage(page, pageScale, ImageType.RGB)
     }
-
-    private fun PDImageXObject.isHuge(): Boolean = width.toLong() * height > MAX_IMAGE_PIXELS
 }
