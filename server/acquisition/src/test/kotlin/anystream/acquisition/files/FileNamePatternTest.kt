@@ -376,6 +376,7 @@ class FileNamePatternTest :
                 }
             }
             parse(defaultFileNamePatterns.getValue(FileNameKind.MOVIE_FILE)).preview(MovieFileNameParser()).map { it.name } shouldBe listOf(
+                "Alien (1979) - 1080p",
                 "Alien (1979) {edition-Director's Cut} - 1080p",
                 "Mission - Impossible (1996) - 1080p",
                 "Alien (1979)",

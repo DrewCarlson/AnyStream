@@ -75,30 +75,22 @@ internal val fileNamePresets: List<FileNamePresetInfo> = listOf(
     ),
 )
 
-private val NOT_IN_RELEASES = Regex("""[^\p{L}\p{N}]+""")
 private val movieParser = MovieFileNameParser()
 private val showParser = TvFileNameParser()
 
-/**
- * Whether the patterns can be used, and what they result in.
- *
- * @param titles of the library, shown instead of the invented ones.
- */
+/** Whether the patterns can be used, and what they result in. */
 internal fun previewFileNames(
     patterns: FileNamePatterns,
     kind: MediaKind,
-    titles: List<FileNameValues>,
 ): FileNamePreviewResponse {
     val names = ImportNames.read(patterns, kind)
     val fields = FileNamePatternField.entries.filter(names::has)
-    // The invented ones have everything that is difficult, so the answer doesn't depend on the library.
     val unreadable = fields.filter { field ->
         findExamples(field, kind).any { !isReadable(names.name(field, it), field.toKind(kind), it, kind.parser) }
     }
     val issues = names.issues + unreadable.map { FileNameIssue(it, FileNameIssueKind.NOT_READABLE) }
     val examples = fields.flatMap { field ->
-        val values = titles.map { it.adaptTo(field) }.ifEmpty { findExamples(field, kind) }
-        values.chooseFor(field).map { value ->
+        findExamples(field, kind).chooseFor(field).map { value ->
             val name = names.name(field, value)
             FileNameExample(field, names.locate(field, value, name), isReadable(name, field.toKind(kind), value, kind.parser))
         }
@@ -113,38 +105,6 @@ private fun List<FileNameValues>.chooseFor(field: FileNamePatternField): List<Fi
     val special = several.firstOrNull() ?: single.find { it.edition != first?.edition }
     return listOfNotNull(first, special.takeIf { field == FileNamePatternField.FILE })
 }
-
-/**
- * With a file that the title could have, as nobody has downloaded one yet.
- *
- * @param withSpecialFile adds one with two episodes or an edition.
- */
-internal fun ImportTitle.toExamples(withSpecialFile: Boolean): List<FileNameValues> {
-    if (kind == MediaKind.MOVIE) {
-        val example = toExample(emptyList())
-        return listOfNotNull(example, example.copy(edition = "Director's Cut").takeIf { withSpecialFile })
-    }
-    val first = episodes.firstOrNull { it.season > 0 } ?: episodes.firstOrNull() ?: return emptyList()
-    val second = episodes.find { it.season == first.season && it.number == first.number + 1 }?.takeIf { withSpecialFile }
-    return listOfNotNull(toExample(listOf(first)), second?.let { toExample(listOf(first, it)) })
-}
-
-private fun ImportTitle.toExample(episodes: List<ImportEpisode>): FileNameValues {
-    val file = fileNameExamples(FileNamePatternField.FILE.toKind(kind)).first()
-    val season = episodes.firstOrNull()?.season
-    val part = if (season == null) year?.toString() else "S${season.padded}" + episodes.joinToString("") { "E${it.number.padded}" }
-    val name = listOfNotNull(title.split(NOT_IN_RELEASES).filter(String::isNotEmpty).joinToString("."), part, "1080p.BluRay.x265-GROUP")
-        .joinToString(".")
-    return toValues(episodes).copy(
-        quality = file.quality,
-        media = file.media,
-        releaseGroup = file.releaseGroup,
-        releaseTitle = name,
-        originalFileName = name.lowercase(),
-    )
-}
-
-private val Int.padded: String get() = toString().padStart(2, '0')
 
 private val MediaKind.parser get() = if (this == MediaKind.MOVIE) movieParser else showParser
 

@@ -90,14 +90,14 @@ private val CHECK_TIME = 3.seconds
 
 private val FileNamePatternField.id: String get() = "pattern.$name"
 
-/** What becomes of "Dune: Part Two" and "3:10 to Yuma". */
+/** What becomes of "Mission: Impossible". */
 private val ColonStyle.example: String
     get() = when (this) {
-        ColonStyle.SMART -> "Dune - Part Two, 3-10 to Yuma"
-        ColonStyle.DELETE -> "Dune Part Two, 310 to Yuma"
-        ColonStyle.DASH -> "Dune- Part Two, 3-10 to Yuma"
-        ColonStyle.SPACE_DASH -> "Dune - Part Two, 3 -10 to Yuma"
-        ColonStyle.SPACE_DASH_SPACE -> "Dune -  Part Two, 3 - 10 to Yuma"
+        ColonStyle.SMART -> "Mission - Impossible"
+        ColonStyle.DELETE -> "Mission Impossible"
+        ColonStyle.DASH -> "Mission- Impossible"
+        ColonStyle.SPACE_DASH -> "Mission - Impossible"
+        ColonStyle.SPACE_DASH_SPACE -> "Mission -  Impossible"
     }
 
 private val colonField = choiceField(

@@ -44,7 +44,7 @@ val FileNamePreset?.label: String?
         null -> null
     }
 
-/** What becomes of the colon in "Dune: Part Two". */
+/** What becomes of the colon in "Mission: Impossible". */
 val ColonStyle.label: String
     get() = when (this) {
         ColonStyle.SMART -> "Dash, with spaces if needed"
@@ -152,14 +152,14 @@ private fun placeholders(
 
 private val MOVIE = placeholders(
     "Movie",
-    "{Movie Title}" to "Dune - Part Two",
+    "{Movie Title}" to "Mission - Impossible",
     "{Movie CleanTitle}" to "Title without punctuation",
     "{Movie TitleThe}" to "Matrix, The",
     "{Movie OriginalTitle}" to "Title in the original language",
     "{Movie TitleFirstCharacter}" to "First letter of the title",
     "{Movie Collection}" to "Collection it belongs to",
     "{Movie Certification}" to "Age rating",
-    "{Release Year}" to "2024",
+    "{Release Year}" to "1996",
 )
 
 private val SHOW = placeholders(
@@ -186,8 +186,8 @@ private val EPISODE = placeholders(
 
 private val IDS = placeholders(
     "IDs",
-    "{ImdbId}" to "tt15239678",
-    "{TmdbId}" to "693134",
+    "{ImdbId}" to "tt0117060",
+    "{TmdbId}" to "954",
 )
 
 private val FILE = placeholders(

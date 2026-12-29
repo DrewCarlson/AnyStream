@@ -155,7 +155,7 @@ class FileNameIssue(
     val position: Int? = null,
 )
 
-/** The path of a title of the library, or of an invented one when the library is empty. */
+/** The path of a well known title, which the library doesn't need to have. */
 @Poko
 @Serializable
 class FileNameExample(
@@ -170,7 +170,7 @@ class FileNameExample(
 @Poko
 @Serializable
 class FileNamePreviewBody(
-    /** Null for a library of [mediaKind] that isn't chosen yet. */
+    /** Doesn't change the examples anymore, as titles of the library can be confusing in them. */
     val libraryId: LibraryId? = null,
     val mediaKind: MediaKind,
     val patterns: FileNamePatterns,

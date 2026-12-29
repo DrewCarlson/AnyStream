@@ -20,12 +20,10 @@ package anystream.acquisition.importing
 import anystream.acquisition.AcquisitionStates
 import anystream.acquisition.download.ConnectedDownloadClient
 import anystream.acquisition.download.DownloadClients
-import anystream.acquisition.files.FileNameValues
 import anystream.db.AcquisitionDao
 import anystream.db.DownloadClientDao
 import anystream.db.LibraryDao
 import anystream.db.LibraryImportDao
-import anystream.db.MetadataDao
 import anystream.di.ServerScope
 import anystream.models.AcquisitionReason
 import anystream.models.AcquisitionState
@@ -38,7 +36,6 @@ import anystream.models.LibraryId
 import anystream.models.LibraryImportCheckRow
 import anystream.models.LibraryImportRow
 import anystream.models.MediaKind
-import anystream.models.MediaType
 import anystream.models.api.FileNamePreviewBody
 import anystream.models.api.FileNamePreviewResponse
 import anystream.models.api.LibraryFolderCheck
@@ -54,7 +51,6 @@ import kotlinx.coroutines.launch
 import org.slf4j.LoggerFactory
 import kotlin.time.Clock
 
-private const val SHOWN_TITLES = 2
 private val IMPORTED_KINDS = setOf(MediaKind.MOVIE, MediaKind.TV)
 
 sealed interface SaveImportResult {
@@ -82,8 +78,6 @@ class LibraryImports(
     private val libraryDao: LibraryDao,
     private val clientDao: DownloadClientDao,
     private val acquisitionDao: AcquisitionDao,
-    private val metadataDao: MetadataDao,
-    private val titles: TitleLoader,
     private val clients: DownloadClients,
     private val states: AcquisitionStates,
     private val importer: Importer,
@@ -171,21 +165,7 @@ class LibraryImports(
     /** Returns false when nothing was set. */
     suspend fun delete(libraryId: LibraryId): Boolean = importDao.delete(libraryId)
 
-    /** With titles of the library, and invented ones as long as it has none. */
-    suspend fun preview(body: FileNamePreviewBody): FileNamePreviewResponse =
-        previewFileNames(body.patterns, body.mediaKind, body.libraryId?.let { findTitles(it, body.mediaKind) }.orEmpty())
-
-    private suspend fun findTitles(
-        libraryId: LibraryId,
-        kind: MediaKind,
-    ): List<FileNameValues> {
-        val type = if (kind == MediaKind.MOVIE) MediaType.MOVIE else MediaType.TV_SHOW
-        return metadataDao
-            .findLibraryTitles(type, libraryId, ContentAccess.All)
-            .take(SHOWN_TITLES)
-            .mapNotNull { titles.load(it.id) }
-            .flatMapIndexed { index, title -> title.toExamples(withSpecialFile = index == 0) }
-    }
+    fun preview(body: FileNamePreviewBody): FileNamePreviewResponse = previewFileNames(body.patterns, body.mediaKind)
 
     /** Finds out again how files of a client get into the libraries, null for all clients. */
     suspend fun check(clientId: DownloadClientId? = null) {

@@ -114,11 +114,15 @@ private fun String.comparable(): String {
     return title.replace(AND, "").filter(Char::isLetterOrDigit).ifEmpty { title.filter(Char::isLetterOrDigit) }
 }
 
-/** Different enough to show what a pattern does, also when values are missing. */
+/**
+ * Different enough to show what a pattern does, also when values are missing. The first ones are shown to users, so they are
+ * well known and have simple titles without numbers.
+ */
 fun fileNameExamples(kind: FileNameKind): List<FileNameValues> =
     when (kind) {
         FileNameKind.MOVIE_FOLDER, FileNameKind.MOVIE_FILE -> {
             listOf(
+                movieExample,
                 movieExample.copy(edition = "Director's Cut"),
                 movieExample.copy(title = "Mission: Impossible", year = 1996, imdbId = "tt0117060", tmdbId = 954, collection = null),
                 FileNameValues(title = "Alien", year = 1979),
@@ -128,24 +132,24 @@ fun fileNameExamples(kind: FileNameKind): List<FileNameValues> =
         FileNameKind.SHOW_FOLDER, FileNameKind.SEASON_FOLDER, FileNameKind.EPISODE_FILE -> {
             listOf(
                 showExample,
-                showExample.withEpisodes(EpisodeValue(1, "Secrets"), EpisodeValue(2, "Lies")),
+                showExample.withEpisodes(EpisodeValue(1, "Pilot"), EpisodeValue(2, "Traces to Nowhere")),
                 showExample.withEpisodes(EpisodeValue(1)).copy(quality = null, media = null, releaseGroup = null),
             )
         }
 
         FileNameKind.DAILY_EPISODE_FILE -> {
             listOf(
-                showExample.withEpisodes(EpisodeValue(1, "Secrets", LocalDate(2017, 12, 1))),
+                showExample.withEpisodes(EpisodeValue(1, "Pilot", LocalDate(1990, 4, 8))),
                 showExample.withEpisodes(EpisodeValue(1)),
             )
         }
 
         FileNameKind.ANIME_EPISODE_FILE -> {
             listOf(
-                showExample.withEpisodes(EpisodeValue(1, "Secrets", absoluteNumber = 14)).copy(releaseHash = "0123ABCD"),
+                showExample.withEpisodes(EpisodeValue(1, "Pilot", absoluteNumber = 14)).copy(releaseHash = "0123ABCD"),
                 showExample.withEpisodes(
-                    EpisodeValue(1, "Secrets", absoluteNumber = 14),
-                    EpisodeValue(2, "Lies", absoluteNumber = 15),
+                    EpisodeValue(1, "Pilot", absoluteNumber = 14),
+                    EpisodeValue(2, "Traces to Nowhere", absoluteNumber = 15),
                 ),
                 showExample.withEpisodes(EpisodeValue(1)),
             )
@@ -169,18 +173,18 @@ private val movieExample = FileNameValues(
 )
 
 private val showExample = FileNameValues(
-    title = "Dark",
-    originalTitle = "Dark",
-    originalLanguage = "deu",
-    year = 2017,
-    imdbId = "tt5753856",
-    tmdbId = 70523,
-    episodes = EpisodeValues(1, "Season 1", listOf(EpisodeValue(1, "Secrets"))),
+    title = "Twin Peaks",
+    originalTitle = "Twin Peaks",
+    originalLanguage = "eng",
+    year = 1990,
+    imdbId = "tt0098936",
+    tmdbId = 1920,
+    episodes = EpisodeValues(1, "Season 1", listOf(EpisodeValue(1, "Pilot"))),
     quality = Quality(Resolution.P1080, ReleaseSource.WEB_DL),
-    media = MediaValues("x264", 8, null, null, false, "EAC3", "5.1", listOf("de", "en"), listOf("en")),
+    media = MediaValues("x264", 8, null, null, false, "EAC3", "5.1", listOf("en", "de"), listOf("en")),
     releaseGroup = "GROUP",
-    releaseTitle = "Dark.S01E01.1080p.WEB-DL.x264-GROUP",
-    originalFileName = "dark.s01e01.1080p.web-dl.x264-group",
+    releaseTitle = "Twin.Peaks.S01E01.1080p.WEB-DL.x264-GROUP",
+    originalFileName = "twin.peaks.s01e01.1080p.web-dl.x264-group",
 )
 
 private fun FileNameValues.withEpisodes(vararg episodes: EpisodeValue): FileNameValues =

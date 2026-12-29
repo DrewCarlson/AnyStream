@@ -80,7 +80,7 @@ class LibraryImportsTest :
             val folders = DownloadFolders(libraries, imports, fs, scope)
             val factory = DownloadClientFactory { _, _ -> error("There is no client") }
             val clients = DownloadClients(clientDao, NoSecrets, KnownSecrets { }, factory, folders, fs)
-            return LibraryImports(imports, libraries, clientDao, dao, metadata, titles, clients, states, importer, scope, clock)
+            return LibraryImports(imports, libraries, clientDao, dao, clients, states, importer, scope, clock)
         }
 
         val patterns = FileNamePatterns("{Movie Title} ({Release Year})", "{Movie Title} ({Release Year})")
@@ -111,7 +111,7 @@ class LibraryImportsTest :
             }
         }
 
-        test("the preview shows titles of the library with everything that names can have") {
+        test("the preview shows simple titles that everybody knows, whatever the library has") {
             with(ImportFixture(db, fs).prepare()) {
                 addPresent(MOVIE_PATH, ids("movie"))
                 val pattern =
@@ -121,14 +121,15 @@ class LibraryImportsTest :
                 val movie = service.preview(FileNamePreviewBody(movies.libraryId, MediaKind.MOVIE, names))
                 val paths = movie.examples.filter { it.field == FileNamePatternField.FILE }.map { it.path }
                 paths shouldHaveSize 2
-                paths[0] shouldContain "Bluray-1080p x265 Quiet.River.2024.1080p.BluRay.x265-GROUP"
+                paths[0] shouldBe "Alien (1979)/Alien (1979) Bluray-1080p x265 Alien.1979.1080p.BluRay.x265-GROUP.mkv"
                 paths[1] shouldContain "{edition-Director's Cut}"
 
                 addPresent(EPISODE_PATH, ids("e1"))
                 val episodes = FileNamePatterns("{Series Title}", "{Series Title} S{season:00}E{episode:00} {Release Group}")
                 val show = service.preview(FileNamePreviewBody(shows.libraryId, MediaKind.TV, episodes))
                 val files = show.examples.filter { it.field == FileNamePatternField.FILE }.map { it.path }
-                files.any { "S01E01-E02 GROUP" in it } shouldBe true
+                files shouldContainExactly
+                    listOf("Twin Peaks/Season 01/Twin Peaks S01E01 GROUP.mkv", "Twin Peaks/Season 01/Twin Peaks S01E01-E02 GROUP.mkv")
             }
         }
 

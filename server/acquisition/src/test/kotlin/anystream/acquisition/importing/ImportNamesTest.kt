@@ -99,20 +99,20 @@ class ImportNamesTest :
         context("the check of patterns") {
             for (info in fileNamePresets) {
                 test("accepts ${info.preset} for ${info.mediaKind}") {
-                    val preview = previewFileNames(info.patterns, info.mediaKind, emptyList())
+                    val preview = previewFileNames(info.patterns, info.mediaKind)
                     preview.issues.shouldBeEmpty()
                     preview.examples.all { it.isReadable } shouldBe true
                 }
             }
 
-            fun check(patterns: FileNamePatterns) = previewFileNames(patterns, MediaKind.TV, emptyList()).issues.map { it.field to it.kind }
+            fun check(patterns: FileNamePatterns) = previewFileNames(patterns, MediaKind.TV).issues.map { it.field to it.kind }
 
             val simple = presetOf(FileNamePreset.SIMPLE, MediaKind.TV)
 
-            test("shows titles of the library below their folders") {
-                val preview = previewFileNames(simple, MediaKind.TV, listOf(show.toValues(listOf(episode(1)))))
-                preview.examples.map { it.path } shouldContain "Dark Harbor/Season 01/Dark Harbor - S01E01 - Title 1.mkv"
-                preview.examples.single { it.field == FileNamePatternField.SPECIALS_FOLDER }.path shouldBe "Dark Harbor/Specials"
+            test("shows files below their folders") {
+                val preview = previewFileNames(simple, MediaKind.TV)
+                preview.examples.map { it.path } shouldContain "Twin Peaks/Season 01/Twin Peaks - S01E01 - Pilot.mkv"
+                preview.examples.single { it.field == FileNamePatternField.SPECIALS_FOLDER }.path shouldBe "Twin Peaks/Specials"
             }
 
             test("tells what is wrong and where") {

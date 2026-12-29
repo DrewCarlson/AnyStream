@@ -72,4 +72,4 @@ fun SonarrNames.toPatterns(): FileNamePatterns =
 
 /** The patterns by which the server can't name shows, or not find them again. With one of them, none should be used. */
 fun FileNamePatterns.findUnusableForShows(): List<FileNamePatternField> =
-    previewFileNames(this, MediaKind.TV, titles = emptyList()).issues.mapNotNull { it.field }.distinct()
+    previewFileNames(this, MediaKind.TV).issues.mapNotNull { it.field }.distinct()

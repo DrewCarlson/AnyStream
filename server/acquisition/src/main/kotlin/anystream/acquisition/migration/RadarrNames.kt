@@ -46,4 +46,4 @@ fun RadarrNames.toPatterns(): FileNamePatterns =
     )
 
 /** Whether the server can name movies like that, and find them again. */
-fun FileNamePatterns.areUsableForMovies(): Boolean = previewFileNames(this, MediaKind.MOVIE, titles = emptyList()).issues.isEmpty()
+fun FileNamePatterns.areUsableForMovies(): Boolean = previewFileNames(this, MediaKind.MOVIE).issues.isEmpty()
