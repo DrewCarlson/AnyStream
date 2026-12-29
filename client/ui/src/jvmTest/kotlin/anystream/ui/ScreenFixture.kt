@@ -316,5 +316,9 @@ internal class ScreenFixture(
 
     fun boundsOf(name: String): Rect = node(name).boundsInRoot
 
-    override fun close() = scene.close()
+    override fun close() {
+        scene.close()
+        // Its coroutines only end when they run once more, and keep the whole screen in memory until then.
+        scheduler.runCurrent()
+    }
 }

@@ -241,6 +241,7 @@ internal class PlayerScreenFixture(
     override fun close() {
         timerScope.cancel()
         scene.close()
+        scheduler.runCurrent()
     }
 }
 
