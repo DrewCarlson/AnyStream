@@ -111,6 +111,12 @@ private val SOURCE_PROBLEMS = setOf(DownloadClientProblem.INVALID_SOURCE, Downlo
 
 /** The states in which a torrent should load something. */
 private val LOADING_STATES = setOf(ClientDownloadState.DOWNLOADING, ClientDownloadState.STALLED)
+
+/** The same for a job of Usenet once it's its turn, which its client tells separately. */
+private val USENET_LOADING_STATES = setOf(ClientDownloadState.DOWNLOADING, ClientDownloadState.QUEUED, ClientDownloadState.CHECKING)
+
+/** What Usenet needs after the download. Moving files and scripts of the user can take any time. */
+private val PROCESSING_STATES = setOf(ClientDownloadState.VERIFYING, ClientDownloadState.EXTRACTING)
 private val RUNNING_STATES = LOADING_STATES + setOf(ClientDownloadState.QUEUED, ClientDownloadState.CHECKING)
 
 /** The states in which nothing goes on without a person. */
@@ -171,6 +177,9 @@ class DownloadSteps(
         /** Whether the network seems to be away, which no torrent is to blame for. */
         var isOffline = false
 
+        /** The job of Usenet that should be loading, but isn't. */
+        var stuckId: String? = null
+
         /** What downloads that were started in this round still need. */
         var startedBytes = 0L
     }
@@ -196,6 +205,7 @@ class DownloadSteps(
         val stillThere = removed.filterNot { acquisition -> round.attempt(acquisition) { remove(acquisition) } == true }
 
         round.isOffline = round.hasStoppedAtOnce(open)
+        round.stuckId = round.findStuckJob(open)
         val (unsent, sent) = open.partition { it.state == AcquisitionState.SENDING }
         for (acquisition in sent) {
             val download = round.downloads[acquisition.id]
@@ -228,6 +238,22 @@ class DownloadSteps(
         val quietSince = clock.now() - last
         return stops.count { last - it <= SAME_TIME } > 1 && quietSince >= quietTime && quietSince < LONGEST_OUTAGE + quietTime
     }
+
+    private suspend fun Round.findStuckJob(acquisitions: List<AcquisitionRow>): String? {
+        val idle = acquisitions
+            .filter { it.protocol == DownloadProtocol.USENET && it.state == AcquisitionState.DOWNLOADING }
+            .mapNotNull { row -> downloads[row.id]?.takeIf { it.isIdleSince(row) } }
+        if (idle.isEmpty()) return null
+        return try {
+            connection.ask { listOfNotNull(findCurrent(idle.map { it.id }.toSet())) }.firstOrNull()
+        } catch (_: DownloadClientException) {
+            // Nobody knows why nothing is loaded then.
+            null
+        }
+    }
+
+    private fun ClientDownload.isIdleSince(acquisition: AcquisitionRow): Boolean =
+        state in USENET_LOADING_STATES && waitsFor == null && loadedBytes == acquisition.loadedBytes
 
     /** The settings of the client were deleted, or there is none for new downloads. */
     internal suspend fun followWithoutClient(acquisition: AcquisitionRow) {
@@ -413,13 +439,14 @@ class DownloadSteps(
     ): AcquisitionProgress {
         val elapsed = memory.countPresent(acquisition.id)
         val hasMore = download.loadedBytes > acquisition.loadedBytes
-        val isLoading = download.state == ClientDownloadState.LOADING_METADATA ||
-            (acquisition.protocol == DownloadProtocol.TORRENT && download.state in LOADING_STATES)
+        val isUsenet = acquisition.protocol == DownloadProtocol.USENET
+        val hasNews = isUsenet && hasNewsOfJob(acquisition, download)
+        val isLoading = if (isUsenet) isStuck(download) else download.state in LOADING_STATES + ClientDownloadState.LOADING_METADATA
         // What comes now is something else to wait for.
         val hasNewMetadata = acquisition.clientState == ClientDownloadState.LOADING_METADATA.toModel() &&
             download.state != ClientDownloadState.LOADING_METADATA
         val isChecked = acquisition.state == AcquisitionState.CHECKING
-        val limit = if (isChecked) settings.metadataLimitMinutes.minutes else settings.findIdleLimit(acquisition.progressAt)
+        val limit = if (isChecked) settings.metadataLimitMinutes.minutes else settings.findIdleLimit(acquisition.progressAt, download)
         // Like when the computer was asleep. Nobody knows what happened meanwhile, so that alone is no reason to give up.
         val hasMissedAll = elapsed >= limit && !acquisition.isSuperseded
         val hasSize = download.sizeBytes > 0
@@ -430,7 +457,7 @@ class DownloadSteps(
             leftBytes = if (hasSize) download.leftBytes else acquisition.leftBytes,
             progressAt = if (hasMore) clock.now() else acquisition.progressAt,
             idleSeconds = when {
-                hasMore || hasNewMetadata -> 0
+                hasMore || hasNewMetadata || hasNews -> 0
                 !isLoading || download.isQueued -> acquisition.idleSeconds
                 hasMissedAll -> 0
                 isOffline -> acquisition.idleSeconds
@@ -438,6 +465,25 @@ class DownloadSteps(
             },
         )
     }
+
+    /** Whether a job of Usenet goes on. Its size changes when more is needed to repair it, and what is loaded when it's checked. */
+    private fun hasNewsOfJob(
+        acquisition: AcquisitionRow,
+        download: ClientDownload,
+    ): Boolean {
+        val isProcessed = download.state in PROCESSING_STATES
+        val hasNewActivity = isProcessed && memory.hasNewActivity(acquisition.id, "${download.state} ${download.message}")
+        val wasProcessed = PROCESSING_STATES.any { it.toModel() == acquisition.clientState }
+        return hasNewActivity || isProcessed != wasProcessed || download.loadedBytes != acquisition.loadedBytes
+    }
+
+    /** Whether nothing but the job itself is known to keep it from going on. */
+    private fun Round.isStuck(download: ClientDownload): Boolean =
+        when (download.state) {
+            ClientDownloadState.LOADING_METADATA -> download.waitsFor == null
+            in USENET_LOADING_STATES -> download.id == stuckId
+            else -> download.state in PROCESSING_STATES && !download.isQueued
+        }
 
     /** What changes in a client: the hash and name of a magnet link, the folder, and whether it's private. */
     private suspend fun saveDetails(
@@ -590,7 +636,12 @@ class DownloadSteps(
                 stop(acquisition, download)
             }
 
-            acquisition.metadataId == null || acquisition.isBorrowed || acquisition.protocol != DownloadProtocol.TORRENT -> {
+            acquisition.metadataId == null || acquisition.isBorrowed -> {
+                false
+            }
+
+            // It has waited long enough, but not for itself at the moment.
+            acquisition.protocol == DownloadProtocol.USENET && !isStuck(download) -> {
                 false
             }
 
@@ -605,7 +656,7 @@ class DownloadSteps(
         download: ClientDownload,
         progress: AcquisitionProgress,
     ): Boolean {
-        val hasSources = progress.idleSeconds.seconds < settings.findIdleLimit(progress.progressAt)
+        val hasSources = progress.idleSeconds.seconds < settings.findIdleLimit(progress.progressAt, download)
         if (hasSources) {
             // Loading again after all.
             if (progress.idleSeconds == 0L) states.setSuperseded(acquisition, false)
@@ -887,6 +938,11 @@ class DownloadSteps(
             return true
         }
         memory.countPresent(acquisition.id)
+        val isUnfinished = acquisition.isRemovedUnfinished
+        if (isUnfinished && download.state.isComplete) {
+            keep(acquisition, download, AcquisitionKeptReason.FINISHED_AFTER_ALL)
+            return true
+        }
         val isTakenOver = acquisition.protocol == DownloadProtocol.TORRENT && !download.isStillOf(acquisition)
         if (!acquisition.isBorrowed && !isTakenOver) {
             if (!memory.canTry(acquisition.id)) return false
@@ -905,7 +961,7 @@ class DownloadSteps(
             }
             if (hasChangedRemoval(acquisition)) return false
             memory.countAttempt(acquisition.id)
-            connection.remove(download.id, withFiles)
+            connection.remove(download.id, withFiles, isUnfinished)
             if (connection.ask { find(ids = setOf(download.id)) }.any { it.id == download.id }) return false
         }
         states.endRemoval(acquisition)
@@ -978,9 +1034,14 @@ class DownloadSteps(
     }
 }
 
-/** How long a torrent may load nothing. */
-private fun DownloadClientRow.findIdleLimit(progressAt: Instant?): Duration =
-    if (progressAt == null) startLimitMinutes.minutes else stalledLimitMinutes.minutes
+/** How long nothing may happen. A job of Usenet that has its turn starts at once, so only its processing has another limit. */
+private fun DownloadClientRow.findIdleLimit(
+    progressAt: Instant?,
+    download: ClientDownload,
+): Duration {
+    val isOther = if (protocol == DownloadProtocol.USENET) download.state in PROCESSING_STATES else progressAt == null
+    return if (isOther) startLimitMinutes.minutes else stalledLimitMinutes.minutes
+}
 
 /** Not when a person has added the same torrent again, or has given the tag to another one. */
 private fun ClientDownload.isStillOf(acquisition: AcquisitionRow): Boolean = tagOf(acquisition.id) in tags && canBe(acquisition)
@@ -1022,8 +1083,15 @@ private val AcquisitionRow.canHaveForgottenFiles: Boolean
     get() = protocol == DownloadProtocol.USENET &&
         clientRemoval != null &&
         clientRemoval != AcquisitionRemoval.KEEP_FILES &&
+        !isRemovedUnfinished &&
         !isBorrowed &&
         clientKey != null
+
+/** A job of Usenet that was given up without an error, which can finish until it's removed. Nobody has refused its files then. */
+private val AcquisitionRow.isRemovedUnfinished: Boolean
+    get() = protocol == DownloadProtocol.USENET &&
+        clientRemoval == AcquisitionRemoval.WITH_REFUSED_FILES &&
+        reason in SOURCE_REASONS
 
 /** By the server after the import, and not by a person. */
 private val AcquisitionRow.isRemovedAfterImport: Boolean
@@ -1061,7 +1129,7 @@ private fun AcquisitionRow.isForPrivateTracker(isPrivate: Boolean?): Boolean =
 /** What qBittorrent can add to the names of files that aren't complete. */
 internal const val UNFINISHED_ENDING = ".!qB"
 
-/** Nothing in such a torrent was refused, it just doesn't load. */
+/** Nothing in such a download was refused, it just doesn't go on. */
 private val SOURCE_REASONS = setOf(AcquisitionReason.NO_METADATA, AcquisitionReason.STALLED)
 
 private fun AcquisitionRow.findReasonToKeep(

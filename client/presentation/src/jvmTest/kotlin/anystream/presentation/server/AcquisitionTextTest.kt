@@ -276,6 +276,11 @@ class AcquisitionTextTest :
             }
         }
 
+        test("a download from Usenet doesn't have sources") {
+            AcquisitionReason.STALLED.text(protocol = DownloadProtocol.USENET) shouldBe "The download made no progress"
+            AcquisitionReason.STALLED.text(protocol = DownloadProtocol.TORRENT) shouldBe "No sources were found"
+        }
+
         test("copying and comparing are shown with their progress") {
             acquisition(AcquisitionState.IMPORTING, copyStep = CopyStep.COPYING, copyProgress = 0.21f).line() shouldBe
                 "Copying to your library · 21% · 1080p WEB-DL · 1000 B"

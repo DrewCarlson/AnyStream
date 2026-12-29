@@ -32,10 +32,13 @@ import anystream.models.DownloadClientType
 import anystream.models.DownloadProtocol
 import anystream.models.api.ClientDownloadsProblem
 import anystream.models.api.DOWNLOAD_CLIENT_CATEGORY_DEFAULT
-import anystream.models.api.DOWNLOAD_CLIENT_LIMIT_MIN
+import anystream.models.api.DOWNLOAD_CLIENT_METADATA_LIMIT
+import anystream.models.api.DOWNLOAD_CLIENT_STALLED_LIMIT
+import anystream.models.api.DOWNLOAD_CLIENT_START_LIMIT
 import anystream.models.api.DownloadClientBody
 import anystream.models.api.DownloadClientCheck
 import anystream.models.api.DownloadClientInfo
+import anystream.models.api.DownloadClientLimits
 import anystream.models.api.DownloadClientSettings
 import anystream.models.api.PathMapping
 import anystream.models.api.SettingActionResult
@@ -48,6 +51,7 @@ import anystream.models.api.SettingRejection
 import anystream.models.api.SettingUnit
 import anystream.models.api.SettingValue
 import anystream.models.api.formatSettingNumber
+import anystream.models.api.limitsOf
 import anystream.models.api.roundUpToMinutes
 import anystream.models.api.textOf
 import anystream.presentation.downloads.formatBytes
@@ -76,9 +80,6 @@ import io.ktor.http.parseUrl
 import kotlinx.coroutines.CancellationException
 import kotlin.math.roundToInt
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.days
-import kotlin.time.Duration.Companion.hours
-import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 private const val GONE = "This download client no longer exists."
@@ -100,9 +101,6 @@ private const val REMOVES = "removes"
 private const val NAME = "name"
 private const val CATEGORY = "category"
 private const val FOLDER = "folder"
-private const val METADATA_LIMIT = "limit.metadata"
-private const val START_LIMIT = "limit.start"
-private const val STALLED_LIMIT = "limit.stalled"
 
 private const val CONNECTION = "connection"
 private const val SEEDING = "seeding"
@@ -116,11 +114,9 @@ private const val CONNECTION_TEXT = "The address you open its web page with."
 private const val SECRET_AGAIN = "Enter it again for this address"
 private const val LOST_SECRET = "The saved login can't be read anymore. Enter it again."
 private const val MAPPINGS_TEXT = "Only needed if it runs on another computer or in a container."
-private const val LIMITS_TEXT = "Another release is tried after this time."
 private const val GOALS_TEXT = "Whichever is reached first. If both are No limit, a ratio of 1 or 7 days."
 
 private const val MINUTES_PER_DAY = 24 * 60
-private const val LIMIT_DAYS_MAX = 30
 
 /** How many path mappings can be added at once. */
 private const val NEW_MAPPINGS = 5
@@ -245,37 +241,19 @@ private val folderField = FormField(
     kind = FieldKind.PATH,
 )
 
-/** Only for torrents. Usenet clients find out themselves what can't be complete, and tell it at once. */
-private fun limitFields(type: DownloadClientType): List<FormField> =
-    if (type.isForTorrents) {
-        listOf(
-            limitField(METADATA_LIMIT, "Wait for file details"),
-            limitField(START_LIMIT, "Wait for the start"),
-            limitField(STALLED_LIMIT, "Wait without progress", LIMITS_TEXT),
-        )
-    } else {
-        emptyList()
-    }
+/** Without fields for others than these, as they have no place in the settings that are sent. */
+private val LIMIT_IDS = setOf(DOWNLOAD_CLIENT_METADATA_LIMIT, DOWNLOAD_CLIENT_START_LIMIT, DOWNLOAD_CLIENT_STALLED_LIMIT)
 
-private val LIMIT_PRESETS =
-    listOf(30.seconds, 1.minutes, 5.minutes, 15.minutes, 30.minutes, 1.hours, 6.hours, 12.hours, 1.days, 3.days, 7.days)
-
-private fun limitField(
-    id: String,
-    title: String,
-    help: String? = null,
-) = FormField(
-    SettingField(
-        id = id,
-        type = SettingFieldType.DURATION,
-        title = title,
-        help = help,
-        min = "${DOWNLOAD_CLIENT_LIMIT_MIN.inWholeSeconds}",
-        max = "${LIMIT_DAYS_MAX.days.inWholeSeconds}",
-        presets = LIMIT_PRESETS.map { "${it.inWholeSeconds}" },
-        units = listOf(SettingUnit.SECONDS.name, SettingUnit.MINUTES.name, SettingUnit.HOURS.name, SettingUnit.DAYS.name),
-    ),
-)
+/** As the server describes them. Older ones don't, and only have limits for torrents. */
+private fun LoadedClients?.limitFields(type: DownloadClientType): List<FormField> {
+    val sent = this?.limits?.find { it.type == type }
+    val fields = sent ?: limitsOf(type).takeIf { type.isForTorrents }
+    return fields
+        ?.fields
+        .orEmpty()
+        .filter { it.id in LIMIT_IDS }
+        .map { FormField(it) }
+}
 
 private fun clientPath(index: Int) = "mapping-$index.client"
 
@@ -309,6 +287,7 @@ private fun mappingFields(
 
 private class LoadedClients(
     val clients: List<DownloadClientInfo>,
+    val limits: List<DownloadClientLimits> = emptyList(),
 )
 
 /** The programs that download for the server. */
@@ -323,7 +302,8 @@ class DownloadClientsPresenter(
 ) : ThingsPresenter {
     @Composable
     override fun model(props: ThingsProps): ThingsModel {
-        val state = rememberThings(props, GONE) { LoadedClients(client.serverDownloads.getClients()) }
+        val state =
+            rememberThings(props, GONE) { client.serverDownloads.getClientsWithLimits().let { LoadedClients(it.clients, it.limits) } }
         val checks = remember(props.openId) { DownloadClientChecks() }
         val clients = state.content?.clients
         val info = clients?.find { it.id.value == props.openId }
@@ -338,7 +318,7 @@ class DownloadClientsPresenter(
                 val form = produceForm(props, state, it, checks)
                 state.page(props, it, checks, form)
             },
-            steps = if (props.openId == NEW_THING) produceSteps(props, state, clients.orEmpty()) else null,
+            steps = if (props.openId == NEW_THING) produceSteps(props, state) else null,
         )
     }
 
@@ -440,7 +420,7 @@ class DownloadClientsPresenter(
         props: ThingsProps,
     ): List<ThingGroup> {
         val values = settings.toValues()
-        val limits = limitFields(type).joinToString { it.field.textOf(values.getValue(it.field.id).all, numbers = props.numbers) }
+        val limits = content.limitFields(type).joinToString { it.field.textOf(values.getValue(it.field.id).all, numbers = props.numbers) }
         val mappings = settings.pathMappings.joinToString { "${it.client} → ${it.server}" }
         return listOf(
             ThingGroup(
@@ -491,7 +471,7 @@ class DownloadClientsPresenter(
         secret: String? = null,
     ) {
         val saved = client.serverDownloads.updateClient(info.id, DownloadClientBody(settings, secret, info.id))
-        update { loaded -> LoadedClients(loaded.clients.map { if (it.id == saved.id) saved else it }) }
+        update { loaded -> LoadedClients(loaded.clients.map { if (it.id == saved.id) saved else it }, loaded.limits) }
     }
 
     private fun ThingsState<LoadedClients>.test(
@@ -562,7 +542,7 @@ class DownloadClientsPresenter(
         val type = settings.type ?: return null
         val topic = (if (props.isOneForm) "all" else state.topic) ?: return null
         val name = nameField(type)
-        val limits = limitFields(type)
+        val limits = state.content.limitFields(type)
         // Kept while the form is open, as an answer can have more of them.
         val mappingsCount = remember(props.openId, topic) { settings.pathMappings.size + NEW_MAPPINGS }
         val mappings = mappingFields(type, mappingsCount)
@@ -649,19 +629,20 @@ class DownloadClientsPresenter(
                 onTest = if (isConnection) ({ changes -> test(info, type, FormValues(fields, values, changes)) }) else null,
                 onSaveAnyway = if (isConnection) ({ changes -> save(changes, isTested = false) }) else null,
             ) { changes -> save(changes, isTested = true) }
-            .copy(sections = if (topic == "all") sections(type, mappingsCount) else emptyList())
+            .copy(sections = if (topic == "all") sections(type, limits, mappingsCount) else emptyList())
         return form.without(form.unusedMappings(mappingsCount))
     }
 
     private fun sections(
         type: DownloadClientType,
+        limits: List<FormField>,
         mappingsCount: Int,
     ): List<FormSection> {
         fun List<FormField>.ids() = map { it.field.id }
         return listOf(
             FormSection("Finished downloads", finishedFields(type).ids()),
             FormSection("Advanced", listOf(NAME, CATEGORY, FOLDER), isAdvanced = true),
-            FormSection("Time limits", limitFields(type).ids(), isAdvanced = true),
+            FormSection("Time limits", limits.ids(), isAdvanced = true),
             FormSection("Path mapping", mappingFields(type, mappingsCount).ids(), help = MAPPINGS_TEXT, isAdvanced = true),
         )
     }
@@ -697,26 +678,25 @@ class DownloadClientsPresenter(
     private fun produceSteps(
         props: ThingsProps,
         state: ThingsState<LoadedClients>,
-        clients: List<DownloadClientInfo>,
     ): StepsModel {
         var check by remember { mutableStateOf<DownloadClientCheck?>(null) }
         val model = steps.model(
             StepsProps(
                 id = "download-client",
                 title = "Add download client",
-                steps = { present -> stepsOf(present, clients, props) { check = it } },
+                steps = { present -> stepsOf(present, state.content, props) { check = it } },
                 values = NEW_VALUES,
                 finish = "Add download client",
                 onFinish = { changes ->
                     val type = changes.type
-                    val body = FormValues(fieldsOf(type), NEW_VALUES, changes).toNewBody(type)
+                    val body = FormValues(fieldsOf(type, state.content), NEW_VALUES, changes).toNewBody(type)
                     // One more try can work without what was tested before.
                     create(body, check).also { if (it is StepsResult.Done) state.reload() }
                 },
                 onClose = props.onClose,
                 isOneForm = props.isOneForm,
                 onTest = { changes ->
-                    val body = FormValues(fieldsOf(changes.type), NEW_VALUES, changes).toNewBody(changes.type)
+                    val body = FormValues(fieldsOf(changes.type, state.content), NEW_VALUES, changes).toNewBody(changes.type)
                     test(body)
                 },
                 onLateProblem = state::tellProblem,
@@ -724,22 +704,23 @@ class DownloadClientsPresenter(
             ),
         )
         val type = model.form.present(TYPE)?.let(::findType) ?: DownloadClientType.QBITTORRENT
-        val sections = if (props.isOneForm) sections(type, NEW_MAPPINGS) else emptyList()
+        val sections = if (props.isOneForm) sections(type, state.content.limitFields(type), NEW_MAPPINGS) else emptyList()
         val form = model.form.copy(sections = sections)
         return model.copy(form = form.without(form.unusedMappings(NEW_MAPPINGS)))
     }
 
     private fun stepsOf(
         present: FormValues,
-        clients: List<DownloadClientInfo>,
+        loaded: LoadedClients?,
         props: ThingsProps,
         onChecked: (DownloadClientCheck?) -> Unit,
     ): List<FormStep> {
         val type = findType(present.text(TYPE))
-        val other = clients.findOther(type, id = null)
+        val other = loaded?.clients.orEmpty().findOther(type, id = null)
         val onHelp = other?.let { "Adding it ${otherText(it, type)}" } ?: usedForText(type)
         val on = switchField(ON, "On", onHelp)
-        val more = listOf(nameField(type), categoryField) + folderFields(type) + limitFields(type) + mappingFields(type, NEW_MAPPINGS)
+        val more =
+            listOf(nameField(type), categoryField) + folderFields(type) + loaded.limitFields(type) + mappingFields(type, NEW_MAPPINGS)
         return listOf(
             // Without steps it's where the form for changes has it.
             FormStep(TYPE, "Which client?", fields = listOfNotNull(typeField, on.takeIf { props.isOneForm })),
@@ -750,7 +731,7 @@ class DownloadClientsPresenter(
                 fields = loginFields(type),
                 next = "Connect",
                 onNext = { changes ->
-                    val body = FormValues(fieldsOf(type), NEW_VALUES, changes).toNewBody(type)
+                    val body = FormValues(fieldsOf(type, loaded), NEW_VALUES, changes).toNewBody(type)
                     connect(body, type, props.isOneForm, onChecked)
                 },
             ),
@@ -813,9 +794,11 @@ class DownloadClientsPresenter(
         return StepsResult.Done(StepsEnd("${saved.settings.name} added", warnings.joinToString("\n\n")))
     }
 
-    private fun fieldsOf(type: DownloadClientType) =
-        listOf(typeField, switchField(ON, "On"), urlField(type)) + loginFields(type) + finishedFields(type) + nameField(type) +
-            categoryField + folderFields(type) + limitFields(type) + mappingFields(type, NEW_MAPPINGS)
+    private fun fieldsOf(
+        type: DownloadClientType,
+        loaded: LoadedClients?,
+    ) = listOf(typeField, switchField(ON, "On"), urlField(type)) + loginFields(type) + finishedFields(type) + nameField(type) +
+        categoryField + folderFields(type) + loaded.limitFields(type) + mappingFields(type, NEW_MAPPINGS)
 
     private val List<SettingChange>.type: DownloadClientType get() = findType(find { it.id == TYPE }?.value)
 }
@@ -851,9 +834,9 @@ private fun DownloadClientSettings.toValues(): Map<String, SettingValue> =
         NAME to valueOf(name),
         CATEGORY to valueOf(category),
         FOLDER to valueOf(folder.orEmpty()),
-        METADATA_LIMIT to valueOf("${metadataLimit.inWholeSeconds}"),
-        START_LIMIT to valueOf("${startLimit.inWholeSeconds}"),
-        STALLED_LIMIT to valueOf("${stalledLimit.inWholeSeconds}"),
+        DOWNLOAD_CLIENT_METADATA_LIMIT to valueOf("${metadataLimit.inWholeSeconds}"),
+        DOWNLOAD_CLIENT_START_LIMIT to valueOf("${startLimit.inWholeSeconds}"),
+        DOWNLOAD_CLIENT_STALLED_LIMIT to valueOf("${stalledLimit.inWholeSeconds}"),
     ) + pathMappings.flatMapIndexed { index, mapping ->
         listOf(clientPath(index) to valueOf(mapping.client), serverPath(index) to valueOf(mapping.server))
     }
@@ -939,9 +922,9 @@ private fun FormValues.toSettings(
         },
         seeds = if (isChanged(SEEDS)) isOn(SEEDS) else base.seeds,
         seedsPrivate = if (isChanged(UNSEEDED_PRIVATE)) !isOn(UNSEEDED_PRIVATE) else base.seedsPrivate,
-        metadataLimit = limit(METADATA_LIMIT, base.metadataLimit),
-        startLimit = limit(START_LIMIT, base.startLimit),
-        stalledLimit = limit(STALLED_LIMIT, base.stalledLimit),
+        metadataLimit = limit(DOWNLOAD_CLIENT_METADATA_LIMIT, base.metadataLimit),
+        startLimit = limit(DOWNLOAD_CLIENT_START_LIMIT, base.startLimit),
+        stalledLimit = limit(DOWNLOAD_CLIENT_STALLED_LIMIT, base.stalledLimit),
         removesFinished = if (isChanged(REMOVES)) isOn(REMOVES) else base.removesFinished,
     )
 }

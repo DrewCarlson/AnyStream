@@ -23,6 +23,7 @@ import anystream.config.AnyStreamConfig
 import anystream.db.CONFIGURATION_TAKEN_OVER_SETTING
 import anystream.db.DownloadClientDao
 import anystream.db.LibraryDao
+import anystream.db.USENET_LIMITS_SETTING
 import anystream.models.ContentAccess
 import anystream.models.DownloadClientId
 import anystream.models.DownloadClientRow
@@ -282,6 +283,16 @@ class DownloadClientsIntegrationTest :
             }
         }
 
+        test("each type has the limits that do something for it") {
+            integrationTest(downloadClients = FakeDownloadClients()) {
+                val limits = send(signupAdmin(), HttpMethod.Get).body<DownloadClientsResponse>().limits
+                limits.associate { it.type to it.fields.map { field -> field.id to field.min } } shouldBe mapOf(
+                    DownloadClientType.QBITTORRENT to listOf("limit.metadata" to "30", "limit.start" to "30", "limit.stalled" to "30"),
+                    DownloadClientType.SABNZBD to listOf("limit.stalled" to "30", "limit.start" to "30"),
+                )
+            }
+        }
+
         test("limits of seconds are kept when an older client saves something else") {
             integrationTest(downloadClients = FakeDownloadClients()) {
                 val admin = signupAdmin()
@@ -455,6 +466,7 @@ class DownloadClientsIntegrationTest :
                 taken.settings.isEnabled shouldBe true
                 findDownloads(admin).clients.single().isWorking shouldBe true
                 client.get("/api/settings") { withSession(admin) }.bodyAsText() shouldNotContain CONFIGURATION_TAKEN_OVER_SETTING
+                client.get("/api/settings") { withSession(admin) }.bodyAsText() shouldNotContain USENET_LIMITS_SETTING
             }
         }
 

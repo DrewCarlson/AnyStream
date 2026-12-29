@@ -87,6 +87,13 @@ public interface DownloadClient : AutoCloseable {
     public suspend fun findFreeBytes(): Long? = null
 
     /**
+     * Which of these downloads from Usenet should be loading right now, so that nothing else is to blame when it doesn't: the
+     * client isn't paused, reaches its servers and has none in front of it. Null when it's none of them, or the client doesn't
+     * say it.
+     */
+    public suspend fun findCurrent(ids: Set<String>): String? = null
+
+    /**
      * Stops repairing or unpacking a download, and returns when its files don't change anymore. Does nothing for all others.
      * It can be [failed][ClientDownloadState.FAILED] and somewhere else afterwards.
      */

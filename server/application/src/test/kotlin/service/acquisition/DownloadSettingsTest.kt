@@ -27,6 +27,7 @@ import anystream.db.LibraryImportDao
 import anystream.db.SettingsDao
 import anystream.db.bindFileSystem
 import anystream.db.bindTestDatabase
+import anystream.models.DownloadClientId
 import anystream.models.DownloadClientType
 import anystream.models.api.DownloadClientBody
 import anystream.models.api.DownloadClientSettings
@@ -82,6 +83,39 @@ class DownloadSettingsTest :
             settings(programs).start()
             hidden shouldBe setOf("saved password", "password of one that is off")
             programs.qBittorrent.configs.shouldBeEmpty()
+        }
+
+        test("limits of Usenet from before they did anything are only raised, and only once") {
+            val dao = DownloadClientDao(db)
+
+            fun client(
+                type: DownloadClientType,
+                startSeconds: Int,
+                stalledSeconds: Int,
+            ) = DownloadClientBody(
+                DownloadClientSettings(
+                    type = type,
+                    name = type.name,
+                    url = "http://client.test",
+                    metadataLimitSeconds = 60,
+                    startLimitSeconds = startSeconds,
+                    stalledLimitSeconds = stalledSeconds,
+                ),
+                "secret",
+            )
+
+            suspend fun limits(id: DownloadClientId) =
+                dao.find(id)?.run { listOf(metadataLimitMinutes, startLimitMinutes, stalledLimitMinutes) }
+            val first = settings()
+            val usenet = first.create(client(DownloadClientType.SABNZBD, startSeconds = 300, stalledSeconds = 7 * 24 * 60 * 60)).id
+            val torrents = first.create(client(DownloadClientType.QBITTORRENT, startSeconds = 300, stalledSeconds = 300)).id
+            first.start()
+            limits(usenet) shouldBe listOf(1.0, 360.0, 7 * 1440.0)
+            limits(torrents) shouldBe listOf(1.0, 5.0, 5.0)
+
+            first.update(usenet, client(DownloadClientType.SABNZBD, startSeconds = 300, stalledSeconds = 30))
+            settings().start()
+            limits(usenet) shouldBe listOf(1.0, 5.0, 0.5)
         }
 
         test("a client of the configuration that was deleted doesn't come back") {

@@ -57,6 +57,10 @@ internal class NewsServer : AutoCloseable {
     @Volatile
     var delayMillis = 0L
 
+    /** Whether it ends all connections without an answer. */
+    @Volatile
+    var isAway = false
+
     /** For NZB files. */
     @Volatile
     var linkDelayMillis = 0L
@@ -121,6 +125,7 @@ internal class NewsServer : AutoCloseable {
     }
 
     private fun answer(connection: Socket) {
+        if (isAway) return
         val input = connection.getInputStream().bufferedReader()
         val output = connection.getOutputStream()
 
@@ -128,6 +133,7 @@ internal class NewsServer : AutoCloseable {
         send("200 ready")
         while (true) {
             val line = input.readLine() ?: return
+            if (isAway) return
             val id = line.substringAfter('<', "").substringBefore('>')
             when (line.substringBefore(' ').uppercase()) {
                 "QUIT" -> {

@@ -131,20 +131,31 @@ class ConnectedDownloadClient(
     /**
      * Removes a download. With its files, it's only removed when they can be deleted. The server does that itself for
      * clients that don't delete finished files.
+     *
+     * @param isUnfinished whether it must not have finished meanwhile. Then it's refused.
      */
     suspend fun remove(
         id: String,
         withFiles: Boolean,
+        isUnfinished: Boolean = false,
     ) {
         if (withFiles && !abilities.deletesFinishedFiles) {
             // Else the files get to another place meanwhile.
             ask { stopProcessing(id) }
             val download = ask { find(ids = setOf(id)) }.find { it.id == id }
             when {
-                download?.state?.isComplete == true -> deleteFiles(download)
+                download?.state?.isComplete == true && isUnfinished -> {
+                    throw DownloadClientException(DownloadClientProblem.REFUSED, "The download has finished meanwhile")
+                }
+
+                download?.state?.isComplete == true -> {
+                    deleteFiles(download)
+                }
 
                 // The client has the files of those that failed before they were unpacked.
-                download?.state == ClientDownloadState.FAILED && download.isFolderExclusive -> deleteFiles(download, isOptional = true)
+                download?.state == ClientDownloadState.FAILED && download.isFolderExclusive -> {
+                    deleteFiles(download, isOptional = true)
+                }
             }
         }
         ask { remove(id, withFiles) }

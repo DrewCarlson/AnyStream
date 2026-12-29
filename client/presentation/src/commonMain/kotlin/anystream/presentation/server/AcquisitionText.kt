@@ -30,6 +30,7 @@ import anystream.models.AcquisitionState
 import anystream.models.AcquisitionWaitingReason
 import anystream.models.ChosenBy
 import anystream.models.CopyStep
+import anystream.models.DownloadProtocol
 import anystream.models.ImportStep
 import anystream.models.MetadataId
 import anystream.models.OtherReleaseState
@@ -199,7 +200,8 @@ val AcquisitionInfo.outcomeText: String get() = otherRelease?.label ?: failureTe
 val AcquisitionInfo.failureText: String
     get() {
         val reason = reason ?: AcquisitionReason.STALLED.takeIf { isSuperseded }
-        val text = reason?.text(clientName, libraryName, isMovie = metadataId?.let { episodes.isEmpty() }) ?: "Something went wrong"
+        val isMovie = metadataId?.let { episodes.isEmpty() }
+        val text = reason?.text(clientName, libraryName, isMovie, protocol) ?: "Something went wrong"
         return listOfNotNull(text, reasonDetail).joinToString(" · ")
     }
 
@@ -231,6 +233,8 @@ fun AcquisitionInfo.keptFilesText(formatBytes: (Long) -> String): String? {
         AcquisitionKeptReason.FILES_WERE_THERE -> "because some may have been there before"
 
         AcquisitionKeptReason.ADDED_BY_PERSON -> "because you downloaded them before you chose the title"
+
+        AcquisitionKeptReason.FINISHED_AFTER_ALL -> "because the download finished after all"
 
         AcquisitionKeptReason.PRIVATE_TRACKER, null -> when {
             isBorrowed -> "because they were there before"
@@ -296,6 +300,10 @@ val AcquisitionInfo.keptText: String?
 
         AcquisitionKeptReason.ADDED_BY_PERSON -> {
             "You downloaded it before you chose its title, so it stays until you remove it"
+        }
+
+        AcquisitionKeptReason.FINISHED_AFTER_ALL -> {
+            "It finished after all, so it stays until you remove it"
         }
 
         null -> {
@@ -372,7 +380,7 @@ private val AcquisitionInfo.deletedEpisodeCount: Int
 /** Why it needs attention or failed. */
 val AcquisitionInfo.problemText: String?
     get() = "Files in your library were deleted during the download".takeIf { deletedEpisodeCount > 1 }
-        ?: reason?.text(clientName, libraryName, isMovie = metadataId?.let { episodes.isEmpty() })
+        ?: reason?.text(clientName, libraryName, isMovie = metadataId?.let { episodes.isEmpty() }, protocol = protocol)
         ?: "Something went wrong".takeIf { group == AcquisitionGroup.PROBLEM }
 
 /** What to do about it, null when the button for [AcquisitionInfo.action] says it all. */
@@ -484,6 +492,7 @@ fun AcquisitionReason.text(
     clientName: String? = null,
     libraryName: String? = null,
     isMovie: Boolean? = null,
+    protocol: DownloadProtocol? = null,
 ): String {
     val client = clientName ?: "The download client"
     return when (this) {
@@ -548,7 +557,7 @@ fun AcquisitionReason.text(
         }
 
         AcquisitionReason.STALLED -> {
-            "No sources were found"
+            if (protocol == DownloadProtocol.USENET) "The download made no progress" else "No sources were found"
         }
 
         AcquisitionReason.INCOMPLETE -> {

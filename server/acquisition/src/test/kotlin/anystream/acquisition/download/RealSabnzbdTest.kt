@@ -39,6 +39,7 @@ import io.kotest.matchers.longs.shouldBeLessThan
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.ktor.client.engine.cio.CIO
 import kotlinx.coroutines.delay
@@ -202,6 +203,7 @@ class RealSabnzbdTest :
 
         beforeTest {
             news.delayMillis = 0
+            news.isAway = false
             news.linkDelayMillis = 0
             api.get("resume_pp")
         }
@@ -501,6 +503,32 @@ class RealSabnzbdTest :
             waitFor(nextId, ClientDownloadState.FINISHED)
         }
 
+        test("which job should be loading") {
+            news.delayMillis = 500
+            val ids = List(2) { client.add(request(listOf(PostedFile("movie$it.mkv", random(30))))) }
+            waitFor(ids[0], ClientDownloadState.DOWNLOADING)
+            client.findCurrent(ids.toSet()) shouldBe ids[0]
+            client.findCurrent(setOf(ids[1])).shouldBeNull()
+            api.get("pause")
+            client.findCurrent(ids.toSet()).shouldBeNull()
+            api.get("resume")
+            client.pause(ids[0])
+            client.findCurrent(ids.toSet()) shouldBe ids[1]
+            client.resume(ids[0])
+            client.findCurrent(ids.toSet()) shouldBe ids[0]
+
+            news.isAway = true
+            eventually(60.seconds) { client.findCurrent(ids.toSet()).shouldBeNull() }
+            repeat(20) {
+                client.findCurrent(ids.toSet()).shouldBeNull()
+                delay(500.milliseconds)
+            }
+            find(ids[0]).state shouldBe ClientDownloadState.DOWNLOADING
+            news.isAway = false
+            news.delayMillis = 0
+            ids.forEach { waitFor(it, ClientDownloadState.FINISHED) }
+        }
+
         test("removing while it's processed") {
             val content = random(60)
             val damaged = PostedFile("movie.mkv", content, missingParts = setOf(5))
@@ -515,6 +543,7 @@ class RealSabnzbdTest :
             // The first one waits behind nothing, the others behind it.
             val requests = List(3) { addProcessed() }
             val ids = requests.map { client.find(tag = it.tag).single().id }
+            ids.map { find(it).isQueued } shouldBe List(3) { true }
             connected.remove(ids[2], withFiles = true)
             findFolders(requests[2].tag).shouldBeEmpty()
 
@@ -527,6 +556,8 @@ class RealSabnzbdTest :
                     .orEmpty()
                 slots.single().status shouldBe "Repairing"
             }
+            ids.take(2).map { find(it).isQueued } shouldBe listOf(false, true)
+            eventually(10.seconds) { find(ids[0]).message.orEmpty() shouldContain "%" }
             connected.remove(ids[0], withFiles = true)
             findFolders(requests[0].tag).shouldBeEmpty()
             waitFor(ids[1], ClientDownloadState.FINISHED)

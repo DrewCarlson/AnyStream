@@ -116,12 +116,14 @@ class ServerDownloadsApiClient(
             .checked()
     }
 
-    suspend fun getClients(): List<DownloadClientInfo> =
+    suspend fun getClients(): List<DownloadClientInfo> = getClientsWithLimits().clients
+
+    /** Also with what can be set for the limits of each type. */
+    suspend fun getClientsWithLimits(): DownloadClientsResponse =
         core.http
             .get(CLIENTS)
             .checked()
-            .body<DownloadClientsResponse>()
-            .clients
+            .body()
 
     suspend fun createClient(body: DownloadClientBody): DownloadClientInfo =
         core.http

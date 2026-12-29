@@ -17,12 +17,16 @@
  */
 package anystream.acquisition.tracking
 
+import anystream.acquisition.download.newsServer
+import anystream.acquisition.download.slot
 import anystream.db.bindTestDatabase
 import anystream.models.AcquisitionId
+import anystream.models.AcquisitionKeptReason
 import anystream.models.AcquisitionReason
 import anystream.models.AcquisitionState
 import anystream.models.AcquisitionWaitingReason
 import anystream.models.DownloadClientType
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
@@ -227,6 +231,237 @@ class AcquisitionTrackerUsenetTest :
                 row(id).clientRemoval.shouldBeNull()
                 hasFile(folderOf(id)) shouldBe false
                 hasFile("complete/anystream/$MOVIE [anystream-other]/movie.mkv") shouldBe true
+            }
+        }
+
+        /** With limits of half a minute, and a job that has loaded a half. */
+        suspend fun setUpImpatient(): Pair<TrackerFixture, AcquisitionId> {
+            val fixture = TrackerFixture(db)
+            fixture.addClient(DownloadClientType.SABNZBD) { it.copy(startLimitMinutes = 0.5, stalledLimitMinutes = 0.5) }
+            val id = fixture.start()
+            fixture.usenet.change(fixture.jobOf(id)) { put("mbleft", "50.00") }
+            fixture.poll()
+            return fixture to id
+        }
+
+        suspend fun TrackerFixture.pollTimes(count: Int) = repeat(count) { poll() }
+
+        suspend fun TrackerFixture.shouldHaveFailed(id: AcquisitionId) =
+            row(id).run { state to reason } shouldBe (AcquisitionState.FAILED to AcquisitionReason.STALLED)
+
+        test("a job that loads nothing anymore is given up, and only its own data is removed") {
+            val (fixture, id) = setUpImpatient()
+            fixture.run {
+                writeFile("complete/anystream/Other [anystream-other]/movie.mkv")
+                val job = jobOf(id)
+                pollTimes(5)
+                row(id).state shouldBe AcquisitionState.DOWNLOADING
+                usenet.change(job) { put("mbleft", "49.00") }
+                pollTimes(6)
+                row(id).state shouldBe AcquisitionState.DOWNLOADING
+                poll()
+                shouldHaveFailed(id)
+                findBlocked(id, "movie").shouldNotBeNull().expiresAt.shouldNotBeNull()
+                poll()
+                usenet.queue.shouldBeEmpty()
+                usenet.changes.last().run {
+                    listOf(get("mode"), get("name"), get("value"), get("del_files")) shouldBe listOf("queue", "delete", job, "1")
+                }
+                row(id).run { clientRemoval to keptReason } shouldBe (null to null)
+                hasFile("complete/anystream/Other [anystream-other]/movie.mkv") shouldBe true
+            }
+        }
+
+        test("a job that never starts to load when it's its turn is given up") {
+            val fixture = TrackerFixture(db)
+            fixture.addClient(DownloadClientType.SABNZBD) { it.copy(stalledLimitMinutes = 0.5) }
+            fixture.run {
+                val id = start()
+                pollTimes(8)
+                shouldHaveFailed(id)
+            }
+        }
+
+        test("time in which a job can't be loaded doesn't count") {
+            val (fixture, id) = setUpImpatient()
+            fixture.run {
+                val job = jobOf(id)
+
+                suspend fun shouldGoOn(reason: String) =
+                    withClue(reason) {
+                        pollTimes(20)
+                        row(id).state shouldBe AcquisitionState.DOWNLOADING
+                        // Counts from the start again.
+                        usenet.change(job) {
+                            val left = usenet.queue
+                                .single { it["nzo_id"]?.jsonPrimitive?.content == job }
+                                .getValue("mbleft")
+                                .jsonPrimitive.content
+                                .toDouble()
+                            put("mbleft", "${left - 1}")
+                        }
+                        poll()
+                    }
+                usenet.isPaused = true
+                shouldGoOn("SABnzbd is paused")
+                usenet.isPaused = false
+
+                usenet.change(job) { put("status", "Paused") }
+                shouldGoOn("The job is paused")
+                usenet.change(job) { put("status", "Propagating") }
+                shouldGoOn("It's too new")
+                usenet.change(job) { put("status", "Downloading") }
+
+                val other = slot("SABnzbd_nzo_other") {
+                    put("filename", "Of a person")
+                    put("cat", "movies")
+                    put("status", "Downloading")
+                }
+                usenet.queue.add(0, other)
+                shouldGoOn("Another one is in front of it")
+                usenet.queue.remove(other)
+
+                val outages = listOf(
+                    emptyList(),
+                    listOf(newsServer(isActive = false, connections = 0)),
+                    listOf(newsServer(connections = 0), newsServer(isActive = false, connections = 0)),
+                )
+                for (servers in outages) {
+                    usenet.servers = servers
+                    shouldGoOn("$servers")
+                }
+                usenet.servers = listOf(newsServer(connections = 0), newsServer())
+
+                usenet.isUnreachable = true
+                pollTimes(20)
+                usenet.isUnreachable = false
+                pollTimes(6)
+                row(id).state shouldBe AcquisitionState.DOWNLOADING
+                poll()
+                shouldHaveFailed(id)
+            }
+        }
+
+        test("a job behind one that is stuck isn't to blame") {
+            val (fixture, id) = setUpImpatient()
+            fixture.run {
+                addMovie("other")
+                val second = add(targetOf("other"), NZB, "Other.$MOVIE")
+                pollTimes(3)
+                row(second).state shouldBe AcquisitionState.DOWNLOADING
+                pollTimes(3)
+                shouldHaveFailed(id)
+                row(second).run { state to idleSeconds } shouldBe (AcquisitionState.DOWNLOADING to 0L)
+            }
+        }
+
+        test("a job that is paused isn't given up when the limit gets shorter than what it has waited") {
+            val fixture = TrackerFixture(db)
+            fixture.addClient(DownloadClientType.SABNZBD)
+            fixture.run {
+                val id = start()
+                pollTimes(12)
+                usenet.change(jobOf(id)) { put("status", "Paused") }
+                poll()
+                addClient(DownloadClientType.SABNZBD) { it.copy(stalledLimitMinutes = 0.5) }
+                pollTimes(5)
+                row(id).state shouldBe AcquisitionState.DOWNLOADING
+            }
+        }
+
+        test("extracting has its own limit, which only counts without progress") {
+            val fixture = TrackerFixture(db)
+            fixture.addClient(DownloadClientType.SABNZBD) { it.copy(startLimitMinutes = 0.5) }
+            fixture.run {
+                val id = start()
+                val job = jobOf(id)
+                usenet.finish(job, status = "Queued")
+                pollTimes(20)
+                repeat(20) {
+                    usenet.finish(job, status = "Repairing", activity = "Repairing: $it%")
+                    pollTimes(3)
+                }
+                repeat(20) {
+                    usenet.finish(job, status = "Extracting", activity = "Unpacking: $it/20")
+                    pollTimes(3)
+                }
+                row(id).state shouldBe AcquisitionState.DOWNLOADING
+                pollTimes(4)
+                shouldHaveFailed(id)
+                poll()
+                usenet.requests.last { it["mode"] == "cancel_pp" }["value"] shouldBe job
+                usenet.history.shouldBeEmpty()
+                row(id).clientRemoval.shouldBeNull()
+            }
+        }
+
+        test("moving files and scripts can take any time") {
+            val (fixture, id) = setUpImpatient()
+            fixture.run {
+                for (status in listOf("Moving", "Running")) {
+                    usenet.finish(jobOf(id), status = status, activity = status)
+                    pollTimes(20)
+                    row(id).state shouldBe AcquisitionState.DOWNLOADING
+                }
+            }
+        }
+
+        test("what the client did while the server was off isn't known, so extracting has its whole time again") {
+            val (fixture, id) = setUpImpatient()
+            fixture.run {
+                usenet.finish(jobOf(id), status = "Extracting", activity = "Unpacking: 1/2")
+                pollTimes(6)
+                restart()
+                pollTimes(6)
+                row(id).state shouldBe AcquisitionState.DOWNLOADING
+                pollTimes(1)
+                shouldHaveFailed(id)
+            }
+        }
+
+        test("a job that finishes after it was given up stays with its files") {
+            val (fixture, id) = setUpImpatient()
+            fixture.run {
+                pollTimes(6)
+                shouldHaveFailed(id)
+                finishWith(id, "movie.mkv")
+                pollTimes(3)
+                hasFile("${folderOf(id)}/movie.mkv") shouldBe true
+                usenet.history.size shouldBe 1
+                row(id).run {
+                    clientRemoval.shouldBeNull()
+                    keptReason shouldBe AcquisitionKeptReason.FINISHED_AFTER_ALL
+                }
+
+                // A person can still remove it.
+                usenet.categories["anystream"] = "/downloads/complete/anystream"
+                queue.remove(id, withFiles = true, isBlocked = false, everybody)
+                pollTimes(3)
+                hasFile("${folderOf(id)}/movie.mkv") shouldBe false
+            }
+        }
+
+        test("the folder of a job that was given up stays when SABnzbd has lost it meanwhile") {
+            val (fixture, id) = setUpImpatient()
+            fixture.run {
+                usenet.categories["anystream"] = "/downloads/complete/anystream"
+                pollTimes(6)
+                shouldHaveFailed(id)
+                finishWith(id, "movie.mkv")
+                usenet.history.clear()
+                repeat(10) { poll(1.minutes) }
+                row(id).clientRemoval.shouldBeNull()
+                hasFile("${folderOf(id)}/movie.mkv") shouldBe true
+            }
+        }
+
+        test("a job without a title isn't given up") {
+            val fixture = TrackerFixture(db)
+            fixture.addClient(DownloadClientType.SABNZBD) { it.copy(startLimitMinutes = 0.5, stalledLimitMinutes = 0.5) }
+            fixture.run {
+                val id = add(target = null, source = NZB, name = MOVIE)
+                pollTimes(20)
+                row(id).state shouldBe AcquisitionState.DOWNLOADING
             }
         }
 

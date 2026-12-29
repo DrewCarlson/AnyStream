@@ -551,6 +551,23 @@ class NextReleaseTest :
                 findNext(first)?.releaseKey shouldBe "2"
             }
         }
+
+        test("the next release of a news server after one that made no progress") {
+            SearchFixture(db).run {
+                tracking.addClient(DownloadClientType.SABNZBD) { it.copy(stalledLimitMinutes = 0.5) }
+                addMovie()
+                val site = sites.add(FakeSite("site", ReleaseProtocol.USENET))
+                site.has(match("${MOVIE}1", id = "1") { grabs = 9 }, match("${MOVIE}2", id = "2"))
+                val first = download(MOVIE_SEARCH, "${MOVIE}1")
+                repeat(3) { tracking.poll() }
+                next.run()
+                findNext(first).shouldBeNull()
+                repeat(8) { tracking.poll() }
+                tracking.row(first).reason shouldBe AcquisitionReason.STALLED
+                next.run()
+                findNext(first)?.releaseKey shouldBe "2"
+            }
+        }
     })
 
 /** The rounds and the test write at the same time. */

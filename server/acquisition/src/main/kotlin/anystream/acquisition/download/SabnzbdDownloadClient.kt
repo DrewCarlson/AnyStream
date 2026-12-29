@@ -60,6 +60,9 @@ private const val RESUME = "resume"
 /** The states in which a job goes on by itself, unless all of them are paused. */
 private val ACTIVE_STATES = setOf(ClientDownloadState.LOADING_METADATA, ClientDownloadState.QUEUED, ClientDownloadState.DOWNLOADING)
 
+/** What it doesn't load, so that it goes on with the next job. */
+private val SKIPPED_STATUSES = setOf("Paused", "Grabbing", "Propagating", "Deleted")
+
 /** It would remove more than what finishes while the server isn't looking. */
 private const val MIN_KEPT_JOBS = 20
 private const val NZB_START_BYTES = 65_536
@@ -308,6 +311,22 @@ class SabnzbdDownloadClient internal constructor(
     }
 
     override suspend fun findFreeBytes(): Long? = ask { api.get("queue", "limit" to "1").child("queue")?.readFreeBytes() }
+
+    override suspend fun findCurrent(ids: Set<String>): String? =
+        ask {
+            val queue = api.get("queue", "start" to "0", "limit" to "$PAGE_SIZE").child("queue") ?: throw unexpectedAnswer()
+            val first = queue.children("slots").find { it.text("status") !in SKIPPED_STATUSES }?.text("nzo_id")
+            listOfNotNull(first?.takeIf { it in ids && !queue.isPausedCompletely() && reachesServers() })
+        }.firstOrNull()
+
+    /** Only a connection proves it, as some outages leave no error there. */
+    private suspend fun reachesServers(): Boolean =
+        api
+            .get("fullstatus", "skip_dashboard" to "1")
+            .child("status")
+            ?.children("servers")
+            .orEmpty()
+            .any { it.flag("serveractive") == true && (it.number("serveractiveconn") ?: 0.0) > 0 }
 
     override suspend fun findCategoryFolder(): String? =
         ask {
@@ -615,6 +634,7 @@ class SabnzbdDownloadClient internal constructor(
             isOwn = category.equals(config.category, ignoreCase = true)
             sizeBytes = slot.number("bytes")?.roundToLong() ?: 0
             addedAt = slot.readTime("time_added")
+            isQueued = status == "Queued" && slot.flag("loaded") != true
             if (state == ClientDownloadState.FAILED) failure = texts.findFailure(text, slot.findStageLog())
             message = clean(text) ?: clean(slot.text("action_line").orEmpty())
             if (state.isComplete || state == ClientDownloadState.FAILED) {

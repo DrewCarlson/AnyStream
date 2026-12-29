@@ -27,6 +27,8 @@ import dev.drewhamilton.poko.Poko
 import kotlinx.serialization.Serializable
 import kotlin.math.ceil
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -73,9 +75,12 @@ class DownloadClientSettings(
     val seedsPrivate: Boolean = true,
     /** How long a magnet link may take to get its list of files. See [metadataLimitSeconds], also for the other limits. */
     val metadataLimitMinutes: Int = 30,
-    /** How long a download may stay without any progress. */
+    /**
+     * How long a torrent may stay without any progress. For Usenet, whose downloads start at once when it's their turn, how long
+     * verifying and extracting may.
+     */
     val startLimitMinutes: Int = 6 * 60,
-    /** The same for one that had some. */
+    /** The same for a torrent that had some, and for all downloads from Usenet. */
     val stalledLimitMinutes: Int = 24 * 60,
     /** Whether finished downloads are removed from the client. */
     val removesFinished: Boolean = true,
@@ -97,6 +102,60 @@ private fun limitOf(
 /** The shortest time that a client can be set to wait for something. */
 val DOWNLOAD_CLIENT_LIMIT_MIN = 30.seconds
 
+const val DOWNLOAD_CLIENT_METADATA_LIMIT = "limit.metadata"
+const val DOWNLOAD_CLIENT_START_LIMIT = "limit.start"
+const val DOWNLOAD_CLIENT_STALLED_LIMIT = "limit.stalled"
+
+/** The limits that a client of the [type] has. */
+@Poko
+@Serializable
+class DownloadClientLimits(
+    /** Null for types that only newer servers know. */
+    @Serializable(DownloadClientTypeSerializer::class)
+    val type: DownloadClientType?,
+    val fields: List<SettingField>,
+)
+
+private val LIMIT_MAX = 30.days
+private val LIMIT_PRESETS =
+    listOf(30.seconds, 1.minutes, 5.minutes, 15.minutes, 30.minutes, 1.hours, 6.hours, 12.hours, 1.days, 3.days, 7.days)
+
+fun limitsOf(type: DownloadClientType): DownloadClientLimits =
+    DownloadClientLimits(
+        type,
+        when (type) {
+            DownloadClientType.QBITTORRENT -> listOf(
+                limitField(DOWNLOAD_CLIENT_METADATA_LIMIT, "Wait for file details"),
+                limitField(DOWNLOAD_CLIENT_START_LIMIT, "Wait for the start"),
+                limitField(DOWNLOAD_CLIENT_STALLED_LIMIT, "Wait without progress", "Another release is tried after this time."),
+            )
+
+            DownloadClientType.SABNZBD -> listOf(
+                limitField(DOWNLOAD_CLIENT_STALLED_LIMIT, "Wait without progress while downloading"),
+                limitField(
+                    DOWNLOAD_CLIENT_START_LIMIT,
+                    "Wait without progress while extracting",
+                    "Also applies to verifying and repairing. Another release is tried after this time.",
+                ),
+            )
+        },
+    )
+
+private fun limitField(
+    id: String,
+    title: String,
+    help: String? = null,
+) = SettingField(
+    id = id,
+    type = SettingFieldType.DURATION,
+    title = title,
+    help = help,
+    min = "${DOWNLOAD_CLIENT_LIMIT_MIN.inWholeSeconds}",
+    max = "${LIMIT_MAX.inWholeSeconds}",
+    presets = LIMIT_PRESETS.map { "${it.inWholeSeconds}" },
+    units = listOf(SettingUnit.SECONDS.name, SettingUnit.MINUTES.name, SettingUnit.HOURS.name, SettingUnit.DAYS.name),
+)
+
 /** For those who don't know seconds, see [DownloadClientSettings.metadataLimitSeconds]. */
 fun Duration.roundUpToMinutes(): Int = ceil(this / 1.minutes).toInt()
 
@@ -115,6 +174,8 @@ class DownloadClientInfo(
 @Serializable
 class DownloadClientsResponse(
     val clients: List<DownloadClientInfo> = emptyList(),
+    /** Of each type. Empty from older servers, whose clients for Usenet have none. */
+    val limits: List<DownloadClientLimits> = emptyList(),
 )
 
 /** Creates, replaces or checks a client. */

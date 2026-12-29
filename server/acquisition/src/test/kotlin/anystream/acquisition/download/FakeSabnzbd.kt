@@ -62,6 +62,9 @@ internal class FakeSabnzbd(
     var isPaused = false
     var freeGigabytes = "161.5"
 
+    /** Its news servers. */
+    var servers = listOf(newsServer())
+
     /** Of the texts in its language. */
     var translations = emptyMap<String, String>()
 
@@ -92,6 +95,7 @@ internal class FakeSabnzbd(
         status: String = "Completed",
         storage: String = "",
         message: String = "",
+        activity: String = "",
     ) {
         val job = queue.find { it.id == id } ?: history.first { it.id == id }
         val name = job["filename"] ?: job.getValue("name")
@@ -105,6 +109,8 @@ internal class FakeSabnzbd(
             // Without a folder, it would still be working on the job.
             put("storage", storage.ifEmpty { if (status == "Failed") "/downloads/incomplete/${name.jsonPrimitive.content}" else "" })
             put("fail_message", message)
+            put("action_line", activity)
+            put("loaded", status != "Queued" && storage.isEmpty())
             put("bytes", 104_857_600)
         }
     }
@@ -166,7 +172,7 @@ internal class FakeSabnzbd(
             }
 
             "fullstatus" -> {
-                """{"status":{"completedir":"${completeFolder.replace("\\", "\\\\")}"}}"""
+                """{"status":{"completedir":"${completeFolder.replace("\\", "\\\\")}","servers":${JsonArray(servers)}}}"""
             }
 
             "warnings" -> {
@@ -361,6 +367,16 @@ internal class FakeSabnzbd(
         return """{"config":{"$section":$content}}"""
     }
 }
+
+internal fun newsServer(
+    isActive: Boolean = true,
+    connections: Int = 8,
+): JsonObject =
+    buildJsonObject {
+        put("servername", "news.test")
+        put("serveractive", isActive)
+        put("serveractiveconn", connections)
+    }
 
 private val FAILING = mapOf("status" to "Failed", "fail_message" to "Repairing failed, CANCELLED").toJson()
 private val FAILED = mapOf(

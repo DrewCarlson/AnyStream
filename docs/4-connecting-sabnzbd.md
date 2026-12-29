@@ -83,6 +83,17 @@ SABnzbd doesn't delete the files of finished downloads, so AnyStream does it. Th
 
 A download also stays in SABnzbd with its remaining files if a video in it couldn't be added to your library.
 
+If a download for a movie or show makes no progress for too long, AnyStream removes it and tries another release. Under **Time
+limits**, you can choose how long it waits, from 30 seconds to 30 days:
+
+| Setting                                     | Default |
+|---------------------------------------------|---------|
+| **Wait without progress while downloading** | 1 day   |
+| **Wait without progress while extracting**  | 6 hours |
+
+The second one also applies to verifying and repairing. Time in which a download is paused or waits for others doesn't count, and
+neither does time in which SABnzbd isn't connected to a news server. If the download finishes before it's removed, its files stay.
+
 Users who can only see some libraries or have an age limit don't have access to **All downloads**, even with the permission, because
 AnyStream can't tell what a download contains. They can still add downloads for titles they have access to.
 

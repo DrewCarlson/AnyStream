@@ -46,6 +46,7 @@ internal class TrackerMemory(
         val next: Instant,
     )
 
+    private val activities = ConcurrentHashMap<AcquisitionId, String>()
     private val seen = ConcurrentHashMap<AcquisitionId, Instant>()
     private val absences = ConcurrentHashMap<AcquisitionId, Absence>()
     private val attempts = ConcurrentHashMap<AcquisitionId, Attempts>()
@@ -57,6 +58,12 @@ internal class TrackerMemory(
         val last = seen.put(id, now) ?: return Duration.ZERO
         return (now - last).coerceIn(Duration.ZERO, MAX_STEP)
     }
+
+    /** Whether the client says something else about its work than before. The first time counts as well, as nobody knows it then. */
+    fun hasNewActivity(
+        id: AcquisitionId,
+        activity: String,
+    ): Boolean = activities.put(id, activity) != activity
 
     /** The client answered without it. Returns whether that was so often enough to be sure that it's gone. */
     fun countAbsent(id: AcquisitionId): Boolean {
@@ -98,6 +105,6 @@ internal class TrackerMemory(
     }
 
     fun keepOnly(ids: Set<AcquisitionId>) {
-        listOf(seen, absences, attempts).forEach { it.keys.retainAll(ids) }
+        listOf(activities, seen, absences, attempts).forEach { it.keys.retainAll(ids) }
     }
 }

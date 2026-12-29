@@ -24,11 +24,13 @@ import anystream.config.AnyStreamConfig
 import anystream.db.CONFIGURATION_TAKEN_OVER_SETTING
 import anystream.db.DownloadClientDao
 import anystream.db.SettingsDao
+import anystream.db.USENET_LIMITS_SETTING
 import anystream.di.ServerScope
 import anystream.json
 import anystream.models.DownloadClientId
 import anystream.models.DownloadClientRow
 import anystream.models.DownloadClientType
+import anystream.models.DownloadProtocol
 import anystream.models.api.DownloadClientBody
 import anystream.models.api.DownloadClientCheck
 import anystream.models.api.DownloadClientInfo
@@ -64,6 +66,7 @@ class DownloadSettings(
     /** Has to run before anything is logged about the clients. */
     suspend fun start() {
         takeOverConfiguration()
+        raiseUnusedLimits()
         dao.findAll().forEach { clients.readSecret(it) }
     }
 
@@ -169,6 +172,22 @@ class DownloadSettings(
             needsSecret = secret != null && clients.readSecret(this) == null,
         )
 
+    /**
+     * Limits of Usenet did nothing before, so a short one may just have been tried out, and would suddenly end downloads that work.
+     * Only once, as everything that is saved from now on is meant.
+     */
+    private suspend fun raiseUnusedLimits() {
+        if (serverSettings.getText(USENET_LIMITS_SETTING) == "true") return
+        dao.findAll().filter { it.protocol == DownloadProtocol.USENET }.forEach { client ->
+            val raised = client.copy(
+                startLimitMinutes = maxOf(client.startLimitMinutes, LIMIT_DEFAULTS.startLimit / 1.minutes),
+                stalledLimitMinutes = maxOf(client.stalledLimitMinutes, LIMIT_DEFAULTS.stalledLimit / 1.minutes),
+            )
+            if (raised != client) dao.save(raised)
+        }
+        serverSettings.saveUsenetLimitsUsed()
+    }
+
     /** Only once, so that a client which was changed or deleted in the settings doesn't come back with the next start. */
     private suspend fun takeOverConfiguration() {
         val configured = config.qbittorrent ?: return
@@ -186,6 +205,8 @@ class DownloadSettings(
         serverSettings.saveConfigurationTakenOver()
     }
 }
+
+private val LIMIT_DEFAULTS = DownloadClientSettings(type = null, name = "", url = "")
 
 /** In minutes. An older client sends the rounded limit back, which is no change then. */
 private fun limitOf(

@@ -133,6 +133,6 @@ class BlockedReleasesPresenter(
 private val BlockedRelease.details: List<String>
     get() = listOfNotNull(
         title ?: "For all titles".takeIf { metadataId == null },
-        reason?.text(),
+        reason?.text(protocol = protocol),
         expiresAt?.let { "Until ${it.toDateText()}" },
     )

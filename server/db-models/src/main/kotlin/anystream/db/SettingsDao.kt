@@ -41,12 +41,16 @@ const val CONFIGURATION_TAKEN_OVER_SETTING = "downloads.configuration_taken_over
 /** Which titles were already asked for their logo, see [SettingsDao.saveLogoProgress]. */
 const val LOGO_PROGRESS_SETTING = "artwork.logo_progress"
 
+/** Whether the limits of clients for Usenet are meant as they are stored, see [SettingsDao.saveUsenetLimitsUsed]. */
+const val USENET_LIMITS_SETTING = "downloads.usenet_limits_used"
+
 /** They aren't shown with the others. */
 val INTERNAL_SETTINGS = setOf(
     MATCHING_VERSION_SETTING,
     PAUSED_UNTIL_SETTING,
     CONFIGURATION_TAKEN_OVER_SETTING,
     LOGO_PROGRESS_SETTING,
+    USENET_LIMITS_SETTING,
 )
 
 /** Reads the values that administrators can change, the default is used for missing and invalid ones. */
@@ -174,6 +178,18 @@ class SettingsDao(
             title = "Logo progress",
             description = "Which titles were already asked for their logo.",
             default = "",
+        )
+
+    /** Before, clients for Usenet had limits that did nothing. */
+    suspend fun saveUsenetLimitsUsed() =
+        saveInternal(
+            key = USENET_LIMITS_SETTING,
+            value = "true",
+            type = "bool",
+            category = "downloads",
+            title = "Limits of Usenet used",
+            description = "Whether the time limits of clients for Usenet were chosen since they have an effect.",
+            default = "false",
         )
 
     private suspend fun saveInternal(

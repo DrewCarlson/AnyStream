@@ -20,10 +20,12 @@ package anystream.routes
 import anystream.acquisition.tracking.AcquisitionTracker
 import anystream.di.ServerScope
 import anystream.models.DownloadClientId
+import anystream.models.DownloadClientType
 import anystream.models.Permission
 import anystream.models.api.DownloadClientBody
 import anystream.models.api.DownloadClientInfo
 import anystream.models.api.DownloadClientsResponse
+import anystream.models.api.limitsOf
 import anystream.service.acquisition.DownloadSettings
 import anystream.service.acquisition.LibraryImportChecks
 import anystream.service.acquisition.findProblem
@@ -64,7 +66,7 @@ class DownloadClientRoutes(
         parent.authenticate(DEVICE_ONLY) {
             withPermission(Permission.ConfigureSystem) {
                 route("/download-clients") {
-                    get { call.respond(DownloadClientsResponse(settings.findAll())) }
+                    get { call.respond(DownloadClientsResponse(settings.findAll(), DownloadClientType.entries.map(::limitsOf))) }
                     post { receiveClient()?.let { answerChanged(settings.create(it)) } }
                     post("/check") { receiveClient()?.let { call.respond(settings.check(it)) } }
                     route("/{id}") {

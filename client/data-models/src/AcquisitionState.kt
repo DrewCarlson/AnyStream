@@ -246,6 +246,9 @@ enum class AcquisitionKeptReason {
 
     /** A person downloaded it without a title and only chose one later. */
     ADDED_BY_PERSON,
+
+    /** The server gave up waiting for it, and it finished before it was removed. */
+    FINISHED_AFTER_ALL,
 }
 
 /** What comes after a release that was bad or has no sources. */

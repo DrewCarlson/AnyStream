@@ -29,6 +29,7 @@ import anystream.models.api.DownloadClientWarningKind
 import anystream.models.api.DownloadClientsResponse
 import anystream.models.api.PathMapping
 import anystream.models.api.SettingUnit
+import anystream.models.api.limitsOf
 import anystream.presentation.FakeServer
 import anystream.presentation.settings.pages.SettingAmount
 import anystream.presentation.settings.pages.SettingControl
@@ -82,7 +83,7 @@ class DownloadClientsPresenterTest :
 
         fun server(vararg clients: DownloadClientInfo) =
             FakeServer().apply {
-                answer(CLIENTS, DownloadClientsResponse(clients.toList()))
+                answer(CLIENTS, DownloadClientsResponse(clients.toList(), DownloadClientType.entries.map(::limitsOf)))
                 clients.forEach { answer("$CLIENTS/${it.id}", it) }
                 answer(CHECK, DownloadClientCheck(isWorking = true, version = "5.1"))
             }
@@ -239,8 +240,34 @@ class DownloadClientsPresenterTest :
                 val topics = awaitPage().topics
                 topics shouldNotContain "seeding"
                 topics shouldNotContain "folder"
-                topics shouldNotContain "limits"
                 topics shouldContain "category"
+            }
+        }
+
+        test("one for Usenet has the limits that its server describes") {
+            val sab = info(id = "sab", name = "SABnzbd", type = DownloadClientType.SABNZBD)
+            val server = server(sab)
+            showThings(server.presenter(), openId = "sab") {
+                awaitPage().topic("limits").onOpen()
+                val form = awaitForm()
+                form.rows.map { it.id to it.text } shouldContainExactly listOf("limit.stalled" to "1 day", "limit.start" to "6 hours")
+                enter("limit.stalled", "30")
+                awaitForm().onSave()
+                awaitPage { it.form == null }
+            }
+            server.sent<DownloadClientBody>(HttpMethod.Put, "$CLIENTS/sab").single().settings.run {
+                listOf(metadataLimitSeconds, startLimitSeconds, stalledLimitSeconds) shouldBe listOf(1800, 21_600, 30)
+            }
+        }
+
+        test("limits of Usenet do nothing on older servers, so only those of torrents are shown") {
+            val sab = info(id = "sab", name = "SABnzbd", type = DownloadClientType.SABNZBD)
+            val server = server(sab, info())
+            server.answer(CLIENTS, DownloadClientsResponse(listOf(sab, info())))
+            showThings(server.presenter(), openId = "sab") { awaitPage().topics shouldNotContain "limits" }
+            showThings(server.presenter(), openId = "qb") {
+                awaitPage().topic("limits").onOpen()
+                awaitForm().rows.map { it.id } shouldContainExactly LIMITS
             }
         }
 
