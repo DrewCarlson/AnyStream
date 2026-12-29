@@ -87,6 +87,8 @@ class SettingPageModel(
     val groups: List<SettingGroupModel>,
     /** Folded at the end, see [SettingsModel.isAdvancedShown]. */
     val advanced: List<SettingGroupModel>,
+    /** How many requests wait there for the user. */
+    val requests: Int = 0,
 ) {
     internal val allGroups: List<SettingGroupModel> get() = groups + advanced
 

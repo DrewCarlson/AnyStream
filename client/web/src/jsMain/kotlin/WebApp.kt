@@ -51,6 +51,7 @@ import anystream.models.api.OperationStateView
 import anystream.music.LocalMusicPlayer
 import anystream.music.MusicBar
 import anystream.music.MusicPlayer
+import anystream.presentation.app.AppMessage
 import anystream.presentation.app.AppProps
 import anystream.presentation.audiobook.AudiobookScreenModel
 import anystream.presentation.auth.login.LoginScreenModel
@@ -73,7 +74,6 @@ import anystream.presentation.podcast.PodcastScreenModel
 import anystream.presentation.podcast.PodcastsScreenModel
 import anystream.presentation.requests.NewTitleScreenModel
 import anystream.presentation.requests.RequestCounts
-import anystream.presentation.requests.RequestMessage
 import anystream.presentation.requests.RequestsScreenModel
 import anystream.presentation.settings.AllSettingsProps
 import anystream.presentation.settings.pages.SettingsModel
@@ -257,21 +257,18 @@ private fun RunResultToasts(client: AnyStreamClient) {
     }
 }
 
-/** Tells the user what became of a request, but not while something is watched. */
+/** Tells the user what is new, but not while something is watched. */
 @Composable
-private fun RequestToast(
-    message: RequestMessage?,
+private fun MessageToast(
+    message: AppMessage?,
     isPageVisible: Boolean,
 ) {
-    val client = LocalAnyStreamClient.current
     val toaster = LocalToaster.current
     val playing by playerMediaLinkId.collectAsState()
     if (message == null || !isPageVisible || playing != null) return
     LaunchedEffect(message.notice) {
         val notice = message.notice
-        val told = client.user.authedUser()?.let { client.shownRequestNews.read(it.id) }
-        // Otherwise it was told in another tab.
-        if (told == null || told < notice.until) {
+        if (!message.wasTold()) {
             toaster.show(notice.title, detail = notice.text, action = ToastAction("Open", onClick = message.onOpen))
         }
         message.onShown()
@@ -502,17 +499,20 @@ private fun RouteBuilder.AppContent(appGraph: JsAppGraph) {
         val webRouter = WebRouter(Router.current)
         val isAuthenticated by client.user.authenticated.collectAsState(client.user.isAuthenticated())
         val isPageVisible = rememberPageVisible()
+        val address by Router.current.getPath("/")
+        val settingsPage = if (isSettingsPath(address)) pathParts(address).getOrNull(1) else null
         val appModel = appGraph.appPresenter.model(
             AppProps(
                 inviteCode = launchInviteCode,
                 externalRouter = webRouter,
                 externalRoute = if (isAuthenticated || Routes.isOnboardingRoute(currentRoute)) currentRoute else Routes.Login,
                 isVisible = isPageVisible && !isWebExclusiveRoute,
+                coveringRoute = settingsPage?.let { Routes.SettingsPage(it) }.takeIf { isPageVisible },
             ),
         )
         val newCounts = appModel.appUiModel.requestCounts
         SideEffect { requestCounts = newCounts }
-        RequestToast(appModel.appUiModel.requestMessage, isPageVisible)
+        MessageToast(appModel.appUiModel.message, isPageVisible)
 
         if (!isWebExclusiveRoute) {
             ThemeMusicEffect(appModel.appUiModel.screen)

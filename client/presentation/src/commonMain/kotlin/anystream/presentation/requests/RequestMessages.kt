@@ -27,6 +27,8 @@ import anystream.client.AnyStreamClient
 import anystream.models.Permission
 import anystream.models.UserId
 import anystream.models.api.MediaRequest
+import anystream.presentation.app.AppMessage
+import anystream.presentation.app.AppNotice
 import anystream.routing.Routes
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
@@ -42,6 +44,7 @@ internal fun requestCounts(
     userId: UserId?,
 ): RequestCounts {
     val own by client.requests.own.collectAsState()
+    val joining by client.household.requests.collectAsState()
     val permissions by remember { client.user.permissions }.collectAsState(client.user.userPermissions())
     val isManager = userId != null && Permission.check(Permission.ManageTorrents, permissions.orEmpty())
     val waiting by produceState(0, userId, isManager) {
@@ -60,6 +63,11 @@ internal fun requestCounts(
             .orEmpty()
             .size,
         waiting = waiting,
+        household = joining
+            ?.takeIf { userId != null && it.userId == userId }
+            ?.received
+            .orEmpty()
+            .size,
     )
 }
 
@@ -75,7 +83,7 @@ internal fun requestMessage(
     userId: UserId?,
     openRoute: Routes?,
     onOpen: (Routes) -> Unit,
-): RequestMessage? {
+): AppMessage? {
     if (userId == null) return null
     val latest by client.requests.own.collectAsState()
     val own = latest?.takeIf { it.userId == userId }
@@ -90,8 +98,9 @@ internal fun requestMessage(
     val news = own?.news.orEmpty()
     val notice = remember(news, shown) { shown?.let(news::toNotice) } ?: return null
     if (Routes.isPlayer(openRoute) || openRoute == Routes.Requests || openRoute == notice.opens) return null
-    return RequestMessage(
+    return AppMessage(
         notice = notice,
+        wasTold = { client.shownRequestNews.read(userId)?.let { it >= notice.until } == true },
         onShown = { told(notice.until) },
         onOpen = {
             told(notice.until)
@@ -104,7 +113,7 @@ private val List<MediaRequest>.latestNews: Instant
     get() = mapNotNull { it.newsAt }.maxOrNull() ?: Instant.fromEpochSeconds(0)
 
 /**
- * What the system can tell about requests while the app is closed. Whoever shows it has to write [RequestNotice.until] to
+ * What the system can tell about requests while the app is closed. Whoever shows it has to write [AppNotice.until] to
  * [AnyStreamClient.shownRequestNews], so that the app doesn't tell it again.
  *
  * @param onAllSeen when there is nothing new anymore, also because the user has seen it on another device.
@@ -113,7 +122,7 @@ suspend fun findRequestNotice(
     client: AnyStreamClient,
     userId: UserId,
     onAllSeen: () -> Unit = {},
-): RequestNotice? {
+): AppNotice? {
     val news = client.requests
         .getOwn(isUnseen = true)
         .requests

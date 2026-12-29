@@ -86,6 +86,7 @@ class SettingsDao(
         db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()
             settings.forEach { setting ->
+                setting.formerDefault?.let { tx.replaceFormerDefault(setting, it) }
                 tx
                     .insertInto(SETTING)
                     .set(SETTING.KEY, setting.key)
@@ -107,6 +108,18 @@ class SettingsDao(
                     .awaitFirstOrNull()
             }
         }
+    }
+
+    /** The row still has the default of the version that wrote it. */
+    private suspend fun DSLContext.replaceFormerDefault(
+        setting: Setting<*>,
+        former: String,
+    ) {
+        update(SETTING)
+            .set(SETTING.VALUE, setting.storedDefault)
+            .set(SETTING.UPDATED_AT, greatest(SETTING.UPDATED_AT.plus(1), `val`(System.currentTimeMillis())))
+            .where(SETTING.KEY.eq(setting.key), SETTING.VALUE.eq(former), SETTING.DEFAULT_VALUE.eq(former))
+            .awaitFirstOrNull()
     }
 
     suspend fun saveMatchingVersion(version: Int) =

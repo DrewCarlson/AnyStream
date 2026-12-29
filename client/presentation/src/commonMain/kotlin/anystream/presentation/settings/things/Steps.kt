@@ -30,6 +30,8 @@ class FormStep(
     val help: String? = null,
     val fields: List<FormField>,
     val next: String = "Next",
+    /** Of the main button when it is the last step, like "Search". Null for the one of all steps. */
+    val finish: String? = null,
     /**
      * Before the next step, for example a test of the connection. Gets everything that was entered up to here. Null when all
      * is well.
@@ -53,6 +55,9 @@ sealed interface StepsResult {
     class Done(
         val end: StepsEnd? = null,
     ) : StepsResult
+
+    /** Nothing is made yet, as there is more to answer now. */
+    data object Continue : StepsResult
 
     /** Leads back to the step with the first of these fields. */
     class Refused(

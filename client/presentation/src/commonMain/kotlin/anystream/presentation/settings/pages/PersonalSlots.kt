@@ -55,6 +55,7 @@ import anystream.models.api.SettingField
 import anystream.models.api.SettingFieldType
 import anystream.models.api.SettingOption
 import anystream.models.api.SettingValue
+import anystream.models.api.UserPrivacy
 import anystream.presentation.downloads.downloadQualityOptions
 import anystream.presentation.downloads.keepEpisodesOptions
 import anystream.presentation.music.CROSSFADE_OPTIONS
@@ -107,6 +108,7 @@ fun personalSlots(
     val tracks = rememberStored { client.user.getTrackPreferences() }
     val cinema = rememberStored { client.cinema.getMode() }
     val follows = rememberStored { client.newEpisodes.get().followsWatched }
+    val privacy = rememberStored { client.household.getPrivacy() }
     val music = rememberStored { client.music.getPreferences() }
     val hasMobileData = platform.hasMobileData
     return mapOf(
@@ -115,6 +117,7 @@ fun personalSlots(
         "account.playback" to remember(tracks.state, cinema.state, follows.state) {
             rowsOf(audioRow(client, tracks), cinemaRow(client, cinema), followRow(client, follows))
         },
+        "account.privacy" to remember(privacy.state) { rowsOf(privacyRow(client, privacy)) },
         "account.music" to remember(music.state) { musicRows(client, music) },
         "account.subtitles" to remember(tracks.state) { subtitleRows(client, tracks) },
         "device.subtitles" to remember(changes, platform) { styleRows(preferences.subtitles, platform, change) },
@@ -349,6 +352,28 @@ private fun cinemaRow(
             isOn = saved?.isOn,
             words = listOf("trailers"),
             onSave = { isOn -> cinema.replace { client.cinema.updateMode(CinemaMode(isOn)) } },
+        )
+    }
+
+private fun privacyRow(
+    client: AnyStreamClient,
+    privacy: Stored<UserPrivacy>,
+): Row? =
+    privacy.row { saved ->
+        switch(
+            id = "account.can-be-found",
+            title = "Others can find me",
+            help = "To ask you to join their household",
+            isOn = saved?.canBeFound,
+            default = true,
+            words = listOf("household", "search", "username"),
+            onSave = { isOn ->
+                privacy.replace {
+                    val changed = UserPrivacy(isOn)
+                    client.household.updatePrivacy(changed)
+                    changed
+                }
+            },
         )
     }
 

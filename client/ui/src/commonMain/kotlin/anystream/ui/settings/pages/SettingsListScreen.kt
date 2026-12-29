@@ -187,7 +187,13 @@ private fun Pages(
                     onClick = { onOpen(Routes.SettingsPage(page.id)) },
                     icon = pageIcon(page.icon),
                     detail = page.help,
-                )
+                    modifier = Modifier.semantics {
+                        if (page.requests > 0) stateDescription = "Requests: ${page.requests}"
+                    },
+                ) {
+                    CountBadge(page.requests)
+                    Chevron()
+                }
             }
             if (section.id == SERVER_SECTION && settings.isLoadingPages) LoadingRows(LOADING_PAGES)
         }

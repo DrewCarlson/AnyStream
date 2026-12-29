@@ -17,6 +17,7 @@
  */
 package anystream.presentation.settings.pages
 
+import anystream.models.UserPublic
 import anystream.models.api.NumberStyle
 import anystream.models.api.SettingChange
 import anystream.models.api.SettingField
@@ -81,6 +82,8 @@ sealed interface SettingControl {
         val selected: String,
         /** By option, a second line below its name. */
         val examples: Map<String, String> = emptyMap(),
+        /** By option, whose picture is next to it. */
+        val people: Map<String, UserPublic> = emptyMap(),
     ) : SettingControl
 
     /** Only in forms of the client, see [ColorField]. */
@@ -376,7 +379,7 @@ internal fun KnownSetting.control(
         }
 
         form != null && control is SettingControl.Choice -> {
-            control.copy(examples = form.examples)
+            control.copy(examples = form.examples, people = form.people)
         }
 
         else -> {

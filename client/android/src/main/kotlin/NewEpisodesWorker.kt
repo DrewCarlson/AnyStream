@@ -40,6 +40,7 @@ import androidx.work.WorkerParameters
 import anystream.models.MetadataId
 import anystream.models.UserId
 import anystream.models.api.toServerAddress
+import anystream.presentation.household.findHouseholdNotice
 import anystream.presentation.newepisodes.NewEpisodesNotice
 import anystream.presentation.newepisodes.toNotices
 import anystream.presentation.requests.findRequestNotice
@@ -53,10 +54,11 @@ import kotlin.time.Instant
 /** Also of the channel for new episodes. */
 private const val NAME = "new-episodes"
 private const val REQUESTS = "requests"
+private const val HOUSEHOLD = "household"
 private const val INTERVAL_HOURS = 4L
 private const val NOTIFICATION_ID = 1
 
-/** Asks the server for new episodes of followed shows and for news about requests, as it can't reach a closed app. */
+/** Asks the server for new episodes of followed shows and for news about requests and the household, as it can't reach a closed app. */
 class NewEpisodesWorker(
     context: Context,
     parameters: WorkerParameters,
@@ -69,6 +71,7 @@ class NewEpisodesWorker(
         if (userId != null && client.core.serverUrl != null) {
             attempt("new-episodes") { findNewEpisodes(userId) }
             attempt("requests") { findRequestNews(userId) }
+            attempt("household") { findHouseholdNews(userId) }
         }
         return Result.success()
     }
@@ -108,6 +111,14 @@ class NewEpisodesWorker(
         val intent = if (route is Routes.Details) createLink(route.metadataId) else createIntent(ACTION_REQUESTS)
         notify(REQUESTS, REQUESTS, notice.title, notice.text, intent)
         client.shownRequestNews.write(userId, notice.until)
+    }
+
+    private suspend fun findHouseholdNews(userId: UserId) {
+        if (app.isVisible || !canNotify(HOUSEHOLD, "Household")) return
+        val notice = findHouseholdNotice(client, userId, onAllAnswered = { cancelHouseholdNews(applicationContext) }) ?: return
+        if (app.isVisible) return
+        notify(HOUSEHOLD, HOUSEHOLD, notice.title, notice.text, createIntent(ACTION_HOUSEHOLD))
+        client.shownHouseholdNews.write(userId, notice.until)
     }
 
     private fun show(notices: List<NewEpisodesNotice>) {
@@ -177,6 +188,9 @@ class NewEpisodesWorker(
     companion object {
         /** For news about requests that the user has seen in the app. */
         fun cancelRequestNews(context: Context) = NotificationManagerCompat.from(context).cancel(REQUESTS, NOTIFICATION_ID)
+
+        /** For requests to join a household that the user has answered. */
+        fun cancelHouseholdNews(context: Context) = NotificationManagerCompat.from(context).cancel(HOUSEHOLD, NOTIFICATION_ID)
 
         /** Not on a TV, which has no place for notifications. */
         fun schedule(context: Context) {

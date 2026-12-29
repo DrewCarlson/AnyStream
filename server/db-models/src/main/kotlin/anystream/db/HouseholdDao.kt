@@ -62,6 +62,62 @@ enum class AddAccountResult {
     HAS_PROFILES,
 }
 
+internal suspend fun DSLContext.fetchUser(userId: UserId): User? = selectFrom(USER).where(USER.ID.eq(userId)).awaitFirstOrNullInto()
+
+internal suspend fun DSLContext.setMissingPin(
+    userId: UserId,
+    pinHash: String,
+) {
+    update(USER)
+        .set(USER.PIN_HASH, pinHash)
+        .set(USER.UPDATED_AT, Clock.System.now())
+        .where(USER.ID.eq(userId), USER.PIN_HASH.isNull)
+        .awaitFirstOrNull()
+}
+
+/** The person who uses the account has to agree before. Also ends all open requests from and to it. */
+internal suspend fun DSLContext.addToHousehold(
+    ownerId: UserId,
+    accountId: UserId,
+    ownerPinHash: String?,
+    accountPinHash: String,
+): AddAccountResult {
+    val owner = fetchUser(ownerId)
+    val account = fetchUser(accountId)
+    return when {
+        owner == null || owner.householdId != null || owner.joinedHouseholdId != null -> {
+            AddAccountResult.NOT_FOUND
+        }
+
+        account == null || account.disabled == true -> {
+            AddAccountResult.NOT_FOUND
+        }
+
+        account.id == ownerId || account.householdId != null || account.joinedHouseholdId != null -> {
+            AddAccountResult.IN_HOUSEHOLD
+        }
+
+        fetchCountAsync(USER, isMember(account.id)) > 1 -> {
+            AddAccountResult.HAS_PROFILES
+        }
+
+        fetchCountAsync(USER, isMember(ownerId)) > MANAGED_PROFILES_MAX -> {
+            AddAccountResult.TOO_MANY_PROFILES
+        }
+
+        else -> {
+            if (ownerPinHash != null) setMissingPin(ownerId, ownerPinHash)
+            setMissingPin(account.id, accountPinHash)
+            update(USER)
+                .set(USER.JOINED_HOUSEHOLD_ID, ownerId)
+                .where(USER.ID.eq(account.id))
+                .awaitFirstOrNull()
+            endHouseholdRequests(account.id)
+            AddAccountResult.ADDED
+        }
+    }
+}
+
 /** Users, the profiles they manage, which are users without a login, and the accounts they share their devices with. */
 @SingleIn(ServerScope::class)
 @Inject
@@ -107,54 +163,9 @@ class HouseholdDao(
     ): AddAccountResult =
         db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()
-            val owner = tx.fetchUser(ownerId)
-            val current = tx.fetchUser(account.id)
-            when {
-                owner == null || owner.householdId != null || owner.joinedHouseholdId != null -> {
-                    AddAccountResult.NOT_FOUND
-                }
-
-                current == null || current.disabled == true || current.loginVersion != account.loginVersion -> {
-                    AddAccountResult.NOT_FOUND
-                }
-
-                current.id == ownerId || current.householdId != null || current.joinedHouseholdId != null -> {
-                    AddAccountResult.IN_HOUSEHOLD
-                }
-
-                tx.fetchCountAsync(USER, isMember(current.id)) > 1 -> {
-                    AddAccountResult.HAS_PROFILES
-                }
-
-                tx.fetchCountAsync(USER, isMember(ownerId)) > MANAGED_PROFILES_MAX -> {
-                    AddAccountResult.TOO_MANY_PROFILES
-                }
-
-                else -> {
-                    if (ownerPinHash != null) tx.setMissingPin(ownerId, ownerPinHash)
-                    tx.setMissingPin(current.id, accountPinHash)
-                    tx
-                        .update(USER)
-                        .set(USER.JOINED_HOUSEHOLD_ID, ownerId)
-                        .where(USER.ID.eq(current.id))
-                        .awaitFirstOrNull()
-                    AddAccountResult.ADDED
-                }
-            }
+            val isCurrent = tx.fetchUser(account.id)?.loginVersion == account.loginVersion
+            if (isCurrent) tx.addToHousehold(ownerId, account.id, ownerPinHash, accountPinHash) else AddAccountResult.NOT_FOUND
         }
-
-    private suspend fun DSLContext.fetchUser(userId: UserId): User? = selectFrom(USER).where(USER.ID.eq(userId)).awaitFirstOrNullInto()
-
-    private suspend fun DSLContext.setMissingPin(
-        userId: UserId,
-        pinHash: String,
-    ) {
-        update(USER)
-            .set(USER.PIN_HASH, pinHash)
-            .set(USER.UPDATED_AT, Clock.System.now())
-            .where(USER.ID.eq(userId), USER.PIN_HASH.isNull)
-            .awaitFirstOrNull()
-    }
 
     /**
      * Also ends the sessions of the account on devices where the owner signed in, and refuses those that are being created.

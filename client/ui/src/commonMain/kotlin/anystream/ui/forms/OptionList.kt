@@ -58,9 +58,11 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import anystream.models.UserPublic
 import anystream.models.api.SettingOption
 import anystream.presentation.settings.pages.FieldKind
 import anystream.presentation.settings.pages.SettingControl
+import anystream.ui.components.Avatar
 import anystream.ui.theme.Space
 import anystream.ui.util.LocalKeyFocus
 
@@ -81,6 +83,7 @@ internal fun OptionRow(
     modifier: Modifier = Modifier,
     detail: String? = null,
     isEnabled: Boolean = true,
+    person: UserPublic? = null,
 ) = PressSurface(
     pressModifier = Modifier
         .selectable(selected = isChosen, role = Role.RadioButton) { if (isEnabled) onChoose() }
@@ -89,7 +92,12 @@ internal fun OptionRow(
     shape = OptionCorners,
     color = OptionColor,
 ) {
-    RowContent(title, Modifier.alpha(if (isEnabled) 1f else 0.5f), detail = detail) { RadioMark(isChosen) }
+    RowContent(
+        title = title,
+        modifier = Modifier.alpha(if (isEnabled) 1f else 0.5f),
+        detail = detail,
+        start = person?.let { { Avatar(it, 32.dp) } },
+    ) { RadioMark(isChosen) }
 }
 
 /** An answer beside others. */
@@ -144,7 +152,10 @@ internal fun PickRow(
     }
 }
 
-/** @param examples by option, below its name. */
+/**
+ * @param examples by option, below its name.
+ * @param people by option, for those who stand for somebody.
+ */
 @Composable
 internal fun OptionList(
     options: List<SettingOption>,
@@ -152,6 +163,7 @@ internal fun OptionList(
     onChoose: (String) -> Unit,
     modifier: Modifier = Modifier,
     examples: Map<String, String> = emptyMap(),
+    people: Map<String, UserPublic> = emptyMap(),
 ) = Column(modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
     val first = remember { selected }
     var query by rememberSaveable { mutableStateOf("") }
@@ -168,6 +180,7 @@ internal fun OptionList(
                 onChoose = { onChoose(option.value) },
                 modifier = if (!isSearchable && options.size > LONG_LIST && option.value == first) Modifier.startsInView() else Modifier,
                 detail = examples[option.value],
+                person = people[option.value],
             )
         }
     }

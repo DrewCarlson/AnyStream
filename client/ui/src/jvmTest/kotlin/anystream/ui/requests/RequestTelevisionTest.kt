@@ -31,14 +31,15 @@ import anystream.models.RequestIssue
 import anystream.models.RequestProgress
 import anystream.models.RequestScope
 import anystream.models.api.RequestToReview
+import anystream.presentation.app.AppMessage
+import anystream.presentation.app.AppNotice
 import anystream.presentation.requests.RequestAction
-import anystream.presentation.requests.RequestMessage
-import anystream.presentation.requests.RequestNotice
 import anystream.presentation.requests.RequestsScreenModel
 import anystream.presentation.requests.RequestsToReviewModel
 import anystream.presentation.requests.TitleStatusModel
 import anystream.routing.Routes
 import anystream.ui.ScreenFixture
+import anystream.ui.components.AppMessageBar
 import anystream.ui.media.MediaScreen
 import anystream.ui.media.NewTitleScreen
 import anystream.ui.movieModel
@@ -229,14 +230,14 @@ class RequestTelevisionTest :
         test("the focus stays where the user has moved it when a title can be watched") { watchable(hasMoved = true) }
 
         test("a message doesn't take the focus") {
-            var message by mutableStateOf<RequestMessage?>(null)
+            var message by mutableStateOf<AppMessage?>(null)
             ScreenFixture {
                 Box {
                     Text("Movie", Modifier.keepsFocus(isFirst = true).clickable {})
-                    RequestMessageBar(message, isTelevision = true)
+                    AppMessageBar(message, isTelevision = true)
                 }
             }.use { screen ->
-                message = RequestMessage(RequestNotice("\"Dune\" was approved", until = Instant.fromEpochSeconds(1)))
+                message = AppMessage(AppNotice("\"Dune\" was approved", opens = Routes.Requests, until = Instant.fromEpochSeconds(1)))
                 screen.advance(1.seconds)
                 screen.names shouldContain "\"Dune\" was approved"
                 screen.focused shouldBe "Movie"

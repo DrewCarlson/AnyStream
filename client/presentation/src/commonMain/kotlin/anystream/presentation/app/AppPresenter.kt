@@ -58,6 +58,7 @@ class AppPresenter(
                 savedScreens = props.savedScreens,
                 onRequestSent = props.onRequestSent,
                 isVisible = props.isVisible,
+                coveringRoute = props.coveringRoute,
             ),
         )
         return AppModel(

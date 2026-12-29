@@ -214,7 +214,8 @@ After switching, the app opens the home screen of the new profile. In the web cl
 Choose **Add profile** in **Settings > Profiles**, and then who it's for:
 
 - **Someone without an account** creates a profile without a password, which you manage.
-- **Someone with an account** adds a person who has their own account, see below.
+- **Someone with an account** asks a person who has their own account to join, see below.
+- **Someone who signs in here** adds such a person right away, with their password on your device.
 
 If you don't have a PIN yet, you choose one for yourself first. You need it to switch back to your profile, so you can
 change it but not remove it while there are other profiles. There can be up to ten besides your own.
@@ -230,9 +231,19 @@ You can change the profiles you manage at any time:
 
 **Adding existing accounts**
 
-People with their own account can be part of your household too. Choose **Add profile > Someone with an account**, and let
-the other person enter their username and password, and their code if they use two-step login. Nobody can be added without
-them, not even by an administrator.
+People with their own account can be part of your household too. Nobody can be added without them, not even by an
+administrator. There are two ways:
+
+- Choose **Add profile > Someone with an account**, enter their username, and choose **Ask to join**. They get a message in
+  the app and can join, decline, or block you under **Settings > Profiles**. In the Android app, they also get a
+  notification.
+- Choose **Add profile > Someone who signs in here**, and let the other person enter their username and password, and their
+  code if they use two-step login.
+
+A request waits for 14 days, and you can withdraw it until then from its menu in **Settings > Profiles**. After somebody declines, you
+can ask them again after a week. You can have five open requests, and send ten a day.
+
+What applies to added accounts:
 
 - The account then appears under "Who's watching?" on devices where you signed in. It keeps its own password, history,
   and limits. You can't change them.
@@ -241,11 +252,22 @@ them, not even by an administrator.
 - After switching to the account with its PIN, it can only watch, even if it belongs to an administrator. To manage the
   server, create API keys or a calendar link, or connect Trakt, Last.fm, or ListenBrainz, sign in with its password.
 - On devices where the other person signs in, they only see their own profile.
-- An account can only be in one household, and can't have profiles of its own.
+- An account can only be in one household, and can't have profiles of its own. Leave the household or delete the profiles
+  first to join another one.
+- Joining and leaving never changes what the account has watched, rated, or saved.
 - To end it, open the account in **Settings > Profiles** and choose **Remove from this household**. The other person can
   choose **Leave this household** in the same place. The account isn't deleted. Only devices of the household that are
   using it are signed out.
-- Accounts that only sign in with an identity provider can't be added, because they have no password here.
+- Accounts that only sign in with an identity provider have no password here, so they can only be asked to join.
+
+**Who can find you**
+
+Others see your name, username, and color when they search for you, and nothing else. If you don't want to be found, turn off
+**Settings > Account > Privacy > Others can find me**. Users you have blocked are listed on the same page, where you can
+unblock them. They aren't told.
+
+Under **Settings > Users > Finding users**, administrators choose whether users are found by part of their name, which is
+the default, by their full username, or not at all.
 
 **Viewing time**
 

@@ -19,14 +19,24 @@ package anystream.client.api
 
 import anystream.client.json
 import anystream.models.UserId
+import anystream.models.UserPublic
 import anystream.models.api.AddAccountBody
+import anystream.models.api.AskToJoinBody
+import anystream.models.api.DeclineToJoinBody
 import anystream.models.api.ExtraViewingTimeBody
+import anystream.models.api.FindUsersBody
 import anystream.models.api.HouseholdError
+import anystream.models.api.JoinHouseholdBody
+import anystream.models.api.JoinRequest
+import anystream.models.api.JoinRequestError
+import anystream.models.api.JoinRequestsResponse
+import anystream.models.api.Notification
 import anystream.models.api.PinBody
 import anystream.models.api.Profile
 import anystream.models.api.ProfileBody
 import anystream.models.api.SwitchProfileBody
 import anystream.models.api.SwitchProfileResponse
+import anystream.models.api.UserPrivacy
 import anystream.models.api.ViewingLimits
 import anystream.models.api.ViewingTime
 import io.ktor.client.request.delete
@@ -46,6 +56,11 @@ import io.ktor.http.HttpStatusCode.Companion.TooManyRequests
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.withContext
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -78,16 +93,118 @@ sealed class AddProfileResult {
     ) : AddProfileResult()
 }
 
+sealed class FindUsersResult {
+    data class Found(
+        val users: List<UserPublic>,
+    ) : FindUsersResult()
+
+    data class TooManyAttempts(
+        val wait: Duration,
+    ) : FindUsersResult()
+}
+
+/** The requests to join a household from and to one user. */
+data class OwnJoinRequests(
+    val userId: UserId?,
+    /** Null for older servers, and for those who can't use them. */
+    val response: JoinRequestsResponse?,
+) {
+    val received: List<JoinRequest> get() = response?.received.orEmpty()
+}
+
 /** The people who share this device. */
 class HouseholdApiClient(
     private val core: AnyStreamApiCore,
+    notifications: Flow<Notification> = emptyFlow(),
 ) {
+    private val _requests = MutableStateFlow<OwnJoinRequests?>(null)
+
+    /** Null until the server has answered. Up to date during [keepRequests]. */
+    val requests: StateFlow<OwnJoinRequests?> = _requests.asStateFlow()
+
+    /** Emits once at the start, after each change of the requests and after a new connection. */
+    val changes: Flow<Unit> = notifications.changesOf { it is Notification.HouseholdRequestsChanged }
+
+    /** Keeps [requests] up to date for whoever is signed in, until it is cancelled. */
+    suspend fun keepRequests() =
+        core.keepUpToDate(
+            changes,
+            onUser = { if (_requests.value?.userId != it) _requests.value = null },
+            refresh = ::refreshRequests,
+        )
+
+    private suspend fun refreshRequests(): Boolean =
+        core.refreshOwn(load = { OwnJoinRequests(it, getRequests()) }, replace = { _requests.value = it })
+
+    /** Null when the server is too old, or for profiles and accounts that are used in the household of somebody else. */
+    suspend fun getRequests(): JoinRequestsResponse? {
+        val response = core.http.get(REQUESTS)
+        return if (response.isUnknown || response.status == Forbidden) null else response.bodyOrThrow()
+    }
+
+    /** By what [JoinRequestsResponse.finding] allows. */
+    suspend fun findUsers(name: String): FindUsersResult {
+        val response = core.http.post("$REQUESTS/search") { jsonBody(FindUsersBody(name)) }
+        if (response.status == TooManyRequests) return FindUsersResult.TooManyAttempts(response.retryAfter)
+        return FindUsersResult.Found(response.bodyOrThrow())
+    }
+
+    /** @return why nobody was asked, null when it is done. */
+    suspend fun askToJoin(body: AskToJoinBody): JoinRequestError? = core.http.post(REQUESTS) { jsonBody(body) }.toJoinError()
+
+    /** @return why the user can't join, null when they have. */
+    suspend fun join(
+        id: Int,
+        pin: String? = null,
+    ): JoinRequestError? = core.http.post("$REQUESTS/$id/accept") { jsonBody(JoinHouseholdBody(pin)) }.toJoinError()
+
+    /** @param block whether the same user can't ask again. */
+    suspend fun decline(
+        id: Int,
+        block: Boolean = false,
+    ) {
+        core.http.post("$REQUESTS/$id/decline") { jsonBody(DeclineToJoinBody(block)) }.orThrow()
+        refreshRequests()
+    }
+
+    suspend fun withdraw(id: Int) {
+        val response = core.http.delete("$REQUESTS/$id")
+        if (response.status != NotFound) response.orThrow()
+        refreshRequests()
+    }
+
+    private suspend fun HttpResponse.toJoinError(): JoinRequestError? {
+        val error = if (status.isSuccess()) null else bodyAsText().readOrNull<JoinRequestError>()
+        if (error == null) orThrow()
+        refreshRequests()
+        return error
+    }
+
+    /** Whose requests the user doesn't get. */
+    suspend fun getBlocked(): List<UserPublic> {
+        val response = core.http.get("/api/household/blocked")
+        return if (response.isUnknown) emptyList() else response.bodyOrThrow()
+    }
+
+    suspend fun unblock(userId: UserId) {
+        val response = core.http.delete("/api/household/blocked/${userId.value}")
+        if (response.status != NotFound) response.orThrow()
+    }
+
+    suspend fun getPrivacy(): UserPrivacy = core.http.get(PRIVACY).bodyOrThrow()
+
+    suspend fun updatePrivacy(privacy: UserPrivacy) = core.http.put(PRIVACY) { jsonBody(privacy) }.orThrow()
+
+    /** A server that doesn't know the address answers with the web client, if it has one. */
+    private val HttpResponse.isUnknown: Boolean
+        get() = status == NotFound || (status.isSuccess() && contentType()?.match(ContentType.Application.Json) != true)
+
+    private val HttpResponse.retryAfter: Duration get() = (headers[HttpHeaders.RetryAfter]?.toIntOrNull() ?: 60).seconds
+
     /** Everyone who this device can switch to, or null when the server is too old to have some. */
     suspend fun getProfiles(): List<Profile>? {
         val response = core.http.get("/api/household/profiles")
-        // A server that doesn't know the address answers with the web client, if it has one.
-        val isWebPage = response.status.isSuccess() && response.contentType()?.match(ContentType.Application.Json) != true
-        if (response.status == NotFound || isWebPage) return null
+        if (response.isUnknown) return null
         val profiles = response.bodyOrThrow<List<Profile>>()
         profiles.forEach { core.sessionManager.updateUser(it.user) }
         return profiles
@@ -212,7 +329,7 @@ class HouseholdApiClient(
             }
 
             TooManyRequests -> {
-                SwitchProfileResult.TooManyAttempts((response.headers[HttpHeaders.RetryAfter]?.toIntOrNull() ?: 60).seconds)
+                SwitchProfileResult.TooManyAttempts(response.retryAfter)
             }
 
             else -> {
@@ -224,5 +341,10 @@ class HouseholdApiClient(
                 SwitchProfileResult.Switched
             }
         }
+    }
+
+    private companion object {
+        const val REQUESTS = "/api/household/requests"
+        const val PRIVACY = "/api/household/privacy"
     }
 }

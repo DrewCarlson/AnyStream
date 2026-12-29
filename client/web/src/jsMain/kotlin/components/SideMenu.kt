@@ -237,6 +237,7 @@ private fun SettingsItem(isExpanded: Boolean) {
     val navigation = LocalMobileNavigation.current
     val user by client.user.user.collectAsState(client.user.authedUser())
     val name = user?.displayName.orEmpty()
+    val waiting = LocalRequestCounts.current.household
     // The entry above has the pages about the server.
     val isActive = isOnPage(currentPath, SETTINGS_ADDRESS) && !isOnPage(currentPath, overviewAddress())
     key(isExpanded) {
@@ -246,7 +247,10 @@ private fun SettingsItem(isExpanded: Boolean) {
                 classes("active")
                 attr("aria-current", "page")
             }
-            if (isExpanded) attr("aria-label", "Settings, $name") else tooltip("Settings", "right")
+            if (!isExpanded) tooltip("Settings", "right")
+            if (isExpanded || waiting > 0) {
+                attr("aria-label", listOfNotNull("Settings", name, "requests: $waiting".takeIf { waiting > 0 }).joinToString())
+            }
         }, afterClick = { navigation?.open = false }) {
             Avatar(name, size = 24, color = user?.avatarColor)
             if (isExpanded) {
@@ -255,6 +259,7 @@ private fun SettingsItem(isExpanded: Boolean) {
                     Div({ classes("as-sidenav-detail") }) { Text(name) }
                 }
             }
+            waiting.toBadge()?.let { Span({ classes("badge", "text-bg-primary", "as-sidenav-badge") }) { Text(it) } }
         }
     }
 }

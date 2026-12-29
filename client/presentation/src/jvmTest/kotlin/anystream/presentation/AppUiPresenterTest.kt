@@ -40,7 +40,10 @@ import anystream.models.UserMediaState
 import anystream.models.UserPublic
 import anystream.models.api.CurrentlyWatching
 import anystream.models.api.EpisodeResponse
+import anystream.models.api.FindingUsers
 import anystream.models.api.HomeResponse
+import anystream.models.api.JoinRequest
+import anystream.models.api.JoinRequestsResponse
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MoviesResponse
 import anystream.models.api.Popular
@@ -540,6 +543,23 @@ class AppUiPresenterTest :
                 models.awaitModel<AppUiModel> { it.screen is HomeScreenModel }.homeShows() shouldBe listOf("old")
                 reloaded.complete(home("new"))
                 models.awaitModel<AppUiModel> { it.homeShows() == listOf("new") }
+            }
+        }
+
+        test("a request to join isn't told above the page of the web client that shows it") {
+            val server = FakeServer()
+            val request = JoinRequest(1, UserPublic(UserId("drew"), "drew", "Drew"), createdAt = Instant.fromEpochSeconds(1))
+            server.bodies["/api/household/requests"] = {
+                json.encodeToString(JoinRequestsResponse(listOf(request), emptyList(), emptyList(), FindingUsers.FULL_USERNAME))
+            }
+            val presenter = appUiPresenter(server, server.client().also { server.session.writeUser(authed.user) })
+            var covering by mutableStateOf<Routes?>(Routes.SettingsPage("account"))
+            present({
+                presenter.model(AppUiProps(authState = authed, externalRoute = Routes.Home, isVisible = false, coveringRoute = covering))
+            }) { models ->
+                models.awaitModel<AppUiModel> { it.message != null }
+                covering = Routes.SettingsPage("profiles")
+                models.awaitModel<AppUiModel> { it.message == null }.requestCounts.household shouldBe 1
             }
         }
 

@@ -24,6 +24,7 @@ import anystream.models.MetadataId
 import anystream.models.api.PairingLink
 import anystream.models.api.WatchGroupId
 import anystream.models.api.toServerAddress
+import anystream.presentation.settings.things.ThingKind
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -80,6 +81,7 @@ enum class AppShortcut(
     SEARCH(listOf(Routes.Search)),
     DOWNLOADS(listOf(Routes.Libraries, Routes.Saved)),
     REQUESTS(listOf(Routes.Libraries, Routes.Requests)),
+    HOUSEHOLD(listOf(Routes.Settings, Routes.SettingsPage(ThingKind.PROFILE.page))),
 }
 
 /** The code of another device, see [PairingLink] and [NearbyPairingCode]. */

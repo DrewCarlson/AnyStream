@@ -214,7 +214,7 @@ internal fun BottomNavigation(
                     isSelected = tab.route == selectedTab,
                     badge = when (tab) {
                         LIBRARY -> libraryBadge(newEpisodesCount, requests.news)
-                        SETTINGS -> serverBadge(attentionCount, requests.waiting)
+                        SETTINGS -> serverBadge(attentionCount, requests.waiting, requests.household)
                         else -> null
                     },
                     user = user,
@@ -342,7 +342,11 @@ internal fun SideNavigation(
         val badge = if (tab == LIBRARY) {
             libraryBadge(newEpisodesCount, requests.news)
         } else {
-            serverBadge(if (tab == attentionTab) menu.attentionCount else 0, if (tab == requestsTab) requests.waiting else 0)
+            serverBadge(
+                attention = if (tab == attentionTab) menu.attentionCount else 0,
+                requests = if (tab == requestsTab) requests.waiting else 0,
+                household = if (tab == SETTINGS) requests.household else 0,
+            )
         }
         // The list of the settings gets the focus from here.
         val opensList = isListBeside && (tab == SETTINGS || tab == SERVER)

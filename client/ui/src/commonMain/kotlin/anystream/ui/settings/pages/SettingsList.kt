@@ -65,6 +65,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -145,6 +146,7 @@ internal fun SettingsList(
                         title = page.title,
                         icon = pageIcon(page.icon),
                         isActive = page.id == activePage,
+                        requests = page.requests,
                         onClick = {
                             onPage(page.id)
                             if (isTelevision) onEnter()
@@ -225,10 +227,13 @@ private fun ListEntry(
     isActive: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    requests: Int = 0,
     onFocus: () -> Unit = {},
 ) {
     PressSurface(
-        pressModifier = Modifier.selectable(selected = isActive, role = Role.Tab, onClick = onClick),
+        pressModifier = Modifier
+            .selectable(selected = isActive, role = Role.Tab, onClick = onClick)
+            .semantics { if (requests > 0) stateDescription = "Requests: $requests" },
         modifier = modifier
             .onFocusChanged { if (it.isFocused) onFocus() }
             .keepsFocus(isFirst = isActive),
@@ -244,7 +249,14 @@ private fun ListEntry(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(icon, contentDescription = null, tint = detailColor, modifier = Modifier.size(22.dp))
-            Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            CountBadge(requests)
         }
     }
 }

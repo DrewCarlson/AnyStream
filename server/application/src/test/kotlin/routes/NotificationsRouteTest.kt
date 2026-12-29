@@ -254,6 +254,50 @@ class NotificationsRouteTest :
                 }
             }
         }
+        test("changed requests of a household are only told to their user, on connections that know them") {
+            testApplication {
+                val bus = NotificationBus()
+                application {
+                    install(ServerWebSockets)
+                    install(WebsocketAuthorization) {
+                        extractUserSession { token -> UserSession(UserId(token), setOf(Permission.Global)) }
+                    }
+                    routing {
+                        webSocket("/notifications") {
+                            val hasHousehold = call.parameters["household"] == "1"
+                            serveNotifications(bus, { ContentAccess.All }, hasHousehold = hasHousehold) { emptyList() }
+                        }
+                    }
+                }
+                val http = createClient { install(ClientWebSockets) }
+                val change = Notification.HouseholdRequestsChanged(UserId("lea"))
+
+                suspend fun receive(
+                    path: String,
+                    user: String,
+                ): List<Notification> {
+                    val received = mutableListOf<Notification>()
+                    http.webSocket(path) {
+                        send(user)
+
+                        suspend fun batch() =
+                            Json.decodeFromString(NotificationBatch.serializer(), (incoming.receive() as Frame.Text).readText())
+                        batch()
+                        bus.emit(change)
+                        bus.emit(Notification.ResyncRequired)
+                        while (Notification.ResyncRequired !in received) received += batch().notifications
+                        close()
+                    }
+                    return received
+                }
+                withTimeout(10_000) {
+                    receive("/notifications?household=1", "lea") shouldBe listOf(change, Notification.ResyncRequired)
+                    receive("/notifications?household=1", "tom") shouldBe listOf(Notification.ResyncRequired)
+                    receive("/notifications", "lea") shouldBe listOf(Notification.ResyncRequired)
+                }
+            }
+        }
+
         test("changed settings are only sent to those who ask for it and may configure the server") {
             testApplication {
                 val bus = NotificationBus()

@@ -56,7 +56,7 @@ import io.ktor.http.contentType
 import kotlinx.serialization.json.Json
 
 /** Settings that the recorded answers don't have yet. */
-private val ADDED_LATER = setOf("downloads.automatic_at_once", "downloads.keep_free", "requests.mode")
+private val ADDED_LATER = setOf("downloads.automatic_at_once", "downloads.keep_free", "requests.mode", "users.finding")
 
 private const val PAGES = "/api/settings/pages"
 private const val VALUES = "/api/settings/values"
@@ -123,7 +123,12 @@ class SettingPagesIntegrationTest :
                 (all.groups() - configured.groups().toSet()) shouldContainExactly
                     listOf("statistics/statistics", "users/users", "integrations/plugins") +
                     listOf("backups/backups", "backups/import", "backups/program-imports")
-                configured.sections.flatMap { it.pages }.map { it.id } shouldNotContain "users"
+                // The users themselves stay with administrators.
+                configured.sections
+                    .flatMap { it.pages }
+                    .single { it.id == "users" }
+                    .groups
+                    .map { it.id } shouldBe listOf("users.households")
                 val fields = configured.sections
                     .flatMap { it.pages }
                     .flatMap { it.groups }

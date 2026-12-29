@@ -42,6 +42,7 @@ import anystream.models.api.RequestedSeason
 import anystream.models.api.RequestsCount
 import anystream.models.api.RequestsResponse
 import anystream.models.api.TvShowResponse
+import anystream.presentation.app.AppMessage
 import anystream.presentation.awaitModel
 import anystream.presentation.library.LibrariesScreenModel
 import anystream.presentation.library.LibrariesScreenPresenter
@@ -76,7 +77,7 @@ class RequestMessagesTest :
     FunSpec({
         data class Shown(
             val counts: RequestCounts,
-            val message: RequestMessage?,
+            val message: AppMessage?,
         )
 
         @Composable

@@ -25,8 +25,10 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import anystream.components.Avatar
 import anystream.components.IconButton
 import anystream.components.activity.BiIcon
+import anystream.models.UserPublic
 import anystream.models.api.SettingOption
 import anystream.models.api.SettingUnit
 import anystream.models.api.formatSettingHours
@@ -180,10 +182,10 @@ internal fun SettingInputField(
 
         is SettingControl.Switch -> SwitchInput(control.isOn, { describe(row, ids) }) { chooseValue("$it") }
 
-        is SettingControl.Choice -> if (control.examples.isEmpty()) {
+        is SettingControl.Choice -> if (control.examples.isEmpty() && control.people.isEmpty()) {
             SelectInput(control.options, control.selected, { describe(row, ids) }, ::chooseValue)
         } else {
-            OptionList(row, ids, control.options, control.selected, control.examples, onSelect = ::chooseValue)
+            OptionList(row, ids, control.options, control.selected, control.examples, people = control.people, onSelect = ::chooseValue)
         }
 
         is SettingControl.Color -> ColorInput(row, ids, control, ::chooseValue)
@@ -295,9 +297,10 @@ internal fun OptionList(
     selected: String?,
     examples: Map<String, String>,
     isMono: Boolean = false,
+    people: Map<String, UserPublic> = emptyMap(),
     onSelect: (String) -> Unit,
 ) {
-    val hasCards = options.size == 2 && examples.values.all { it.length <= CARD_TEXT_LENGTH_MAX }
+    val hasCards = options.size == 2 && people.isEmpty() && examples.values.all { it.length <= CARD_TEXT_LENGTH_MAX }
     Div({
         classes(if (hasCards) "as-option-cards" else "as-options")
         attr("role", "radiogroup")
@@ -315,6 +318,7 @@ internal fun OptionList(
                         if (!row.isEnabled) disabled()
                         onChange { onSelect(option.value) }
                     }
+                    people[option.value]?.let { Avatar(it.displayName, size = 32, color = it.avatarColor) }
                     Span({ classes("as-setting-text") }) {
                         Span({ classes("as-setting-label") }) { Text(option.title) }
                         examples[option.value]?.let { example ->

@@ -34,6 +34,8 @@ val YOUR_SETTINGS = SettingSection(
             screen("account.devices", "Devices"),
             screen("account.connections", "Connected accounts"),
             screen("account.api-keys", "API keys"),
+            screen("account.privacy", "Privacy"),
+            screen("account.blocked", "Blocked users"),
         ),
         page(
             "profiles",

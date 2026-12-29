@@ -17,7 +17,6 @@
  */
 package anystream.client.api
 
-import anystream.client.AnyStreamClientException
 import anystream.models.LibraryId
 import anystream.models.QualityProfileId
 import anystream.models.RequestFilter
@@ -41,7 +40,6 @@ import anystream.models.api.RequestsResult
 import anystream.models.api.RequestsToReviewResponse
 import anystream.models.api.SeenRequestsBody
 import anystream.models.api.StopRequestsBody
-import io.ktor.client.call.NoTransformationFoundException
 import io.ktor.client.call.body
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
@@ -50,22 +48,13 @@ import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
-import io.ktor.http.HttpStatusCode
 import io.ktor.http.encodeURLPathPart
 import io.ktor.http.isSuccess
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onStart
-import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 /** The server could be asked, but it wasn't possible. */
@@ -89,13 +78,10 @@ data class OwnRequests(
 
 private fun List<MediaRequest>.toNews(): List<MediaRequest> = filter { it.isUnseen }.distinctBy { it.id }.sortedByDescending { it.newsAt }
 
-private val RETRY_START = 3.seconds
-private val RETRY_MAX = 30.seconds
-
 /** What users would like to have. Older servers have none of it. */
 class RequestsApiClient(
     private val core: AnyStreamApiCore,
-    private val notifications: Flow<Notification>,
+    notifications: Flow<Notification>,
 ) {
     private val _own = MutableStateFlow<OwnRequests?>(null)
 
@@ -107,16 +93,10 @@ class RequestsApiClient(
     val news: StateFlow<List<MediaRequest>> = _news.asStateFlow()
 
     /** Emits once at the start, after each change of the own requests and after a new connection. */
-    val changes: Flow<Unit> = changesOf { it is Notification.RequestsChanged }
+    val changes: Flow<Unit> = notifications.changesOf { it is Notification.RequestsChanged }
 
     /** The same for the requests of all users, only for those who manage downloads. */
-    val reviewChanges: Flow<Unit> = changesOf { it is Notification.RequestsToReviewChanged }
-
-    private fun changesOf(isChange: (Notification) -> Boolean): Flow<Unit> =
-        notifications
-            .filter { isChange(it) || it is Notification.SessionReady || it is Notification.ResyncRequired }
-            .map { }
-            .onStart { emit(Unit) }
+    val reviewChanges: Flow<Unit> = notifications.changesOf { it is Notification.RequestsToReviewChanged }
 
     /** Movies and shows that the user can request, and those that the library has. */
     suspend fun search(query: String): List<RequestTitle> =
@@ -248,39 +228,14 @@ class RequestsApiClient(
             .body()
 
     /** Keeps [news] up to date for whoever is signed in, until it is cancelled. */
-    suspend fun keepNews() {
-        core.sessionManager.userFlow
-            .map { it?.id }
-            .distinctUntilChanged()
-            .collectLatest { userId ->
-                if (_own.value?.userId != userId) replace(null)
-                if (userId != null) changes.conflate().collect { keepRefreshing() }
-            }
-    }
+    suspend fun keepNews() =
+        core.keepUpToDate(
+            changes,
+            onUser = { if (_own.value?.userId != it) replace(null) },
+            refresh = ::refreshNews,
+        )
 
-    /** Tries again until the server answers. What was known stays meanwhile. */
-    private suspend fun keepRefreshing() {
-        var pause = RETRY_START
-        while (!refreshNews()) {
-            delay(pause)
-            pause = minOf(pause * 2, RETRY_MAX)
-        }
-    }
-
-    /** @return false when it's worth another try. */
-    private suspend fun refreshNews(): Boolean {
-        val userId = core.sessionManager.fetchUser()?.id
-        val own = try {
-            loadOwn(userId)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Throwable) {
-            // Older servers don't know them, and answer with the web client.
-            return e is NoTransformationFoundException || (e as? AnyStreamClientException)?.response?.status in FINAL_ANSWERS
-        }
-        if (core.sessionManager.fetchUser()?.id == userId) replace(own)
-        return true
-    }
+    private suspend fun refreshNews(): Boolean = core.refreshOwn(::loadOwn, ::replace)
 
     private suspend fun loadOwn(userId: UserId?): OwnRequests {
         val page = getOwn()
@@ -297,7 +252,6 @@ class RequestsApiClient(
 
     private companion object {
         const val REQUESTS = "/api/requests"
-        val FINAL_ANSWERS = setOf(HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden, HttpStatusCode.NotFound)
     }
 }
 

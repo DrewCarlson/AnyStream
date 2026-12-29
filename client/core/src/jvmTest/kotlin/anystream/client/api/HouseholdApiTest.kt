@@ -26,6 +26,11 @@ import anystream.models.MediaKind
 import anystream.models.Permission
 import anystream.models.UserId
 import anystream.models.UserPublic
+import anystream.models.api.FindingUsers
+import anystream.models.api.JoinRequest
+import anystream.models.api.JoinRequestError
+import anystream.models.api.JoinRequestsResponse
+import anystream.models.api.Notification
 import anystream.models.api.Profile
 import anystream.models.api.SwitchProfileResponse
 import io.kotest.assertions.nondeterministic.eventually
@@ -45,8 +50,12 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 class HouseholdApiTest :
     FunSpec({
@@ -54,6 +63,11 @@ class HouseholdApiTest :
         val child = UserPublic(UserId("child"), "child", "Child", AvatarColor.TEAL, isManaged = true)
         val viewer = setOf(Permission.ViewCollection)
         val switched = json.encodeToString(SwitchProfileResponse("child-token", child, viewer))
+
+        fun request(id: Int) = JoinRequest(id, child, Instant.fromEpochSeconds(id.toLong()))
+
+        fun requestsJson(received: List<JoinRequest>) =
+            json.encodeToString(JoinRequestsResponse(received, emptyList(), emptyList(), FindingUsers.FULL_USERNAME))
 
         suspend fun withCore(
             handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData,
@@ -242,6 +256,63 @@ class HouseholdApiTest :
             }
             withCore({ respond("", HttpStatusCode.BadGateway) }) { core ->
                 shouldThrow<AnyStreamClientException> { HouseholdApiClient(core).getProfiles() }
+            }
+        }
+
+        test("requests to join are kept for whoever is signed in, and loaded again after a change") {
+            val events = MutableSharedFlow<Notification>()
+            val ids = MutableStateFlow(listOf(1))
+            withCore({ respondJson(requestsJson(ids.value.map { request(it) })) }) { core ->
+                val client = HouseholdApiClient(core, events)
+                coroutineScope {
+                    val keeping = launch { client.keepRequests() }
+                    eventually(5.seconds) {
+                        client.requests.value
+                            ?.received
+                            ?.map { it.id } shouldBe listOf(1)
+                    }
+                    ids.value = listOf(2, 1)
+                    events.subscriptionCount.first { it > 0 }
+                    events.emit(Notification.HouseholdRequestsChanged(owner.id))
+                    eventually(5.seconds) {
+                        client.requests.value
+                            ?.received
+                            ?.map { it.id } shouldBe listOf(2, 1)
+                    }
+                    core.sessionManager.replace("child-token", child, viewer)
+                    eventually(5.seconds) { client.requests.value?.userId shouldBe child.id }
+                    keeping.cancelAndJoin()
+                }
+            }
+        }
+
+        test("older servers have no requests to join, and others don't tell those who can't use them") {
+            withCore({ respond("", HttpStatusCode.NotFound) }) { core ->
+                HouseholdApiClient(core).run {
+                    getRequests() shouldBe null
+                    getBlocked().shouldBeEmpty()
+                }
+            }
+            withCore({ respond("<html></html>", headers = headersOf("Content-Type", "text/html; charset=UTF-8")) }) { core ->
+                HouseholdApiClient(core).getRequests() shouldBe null
+            }
+            withCore({ respond("", HttpStatusCode.Forbidden) }) { core -> HouseholdApiClient(core).getRequests() shouldBe null }
+            withCore({ respond("", HttpStatusCode.BadGateway) }) { core ->
+                shouldThrow<AnyStreamClientException> { HouseholdApiClient(core).getRequests() }
+            }
+        }
+
+        test("a problem that only newer servers know is still a refusal") {
+            withCore({ respondJson("""{"problem":"FULL_MOON","until":null}""", HttpStatusCode.Conflict) }) { core ->
+                HouseholdApiClient(core).join(1) shouldBe JoinRequestError(null)
+            }
+            json.decodeFromString<JoinRequestsResponse>("""{"received":[],"sent":[],"joined":[],"finding":"BY_MAIL"}""").finding shouldBe
+                null
+        }
+
+        test("a search after too many tells how long to wait") {
+            withCore({ respond("", HttpStatusCode.TooManyRequests, headersOf("Retry-After", "4")) }) { core ->
+                HouseholdApiClient(core).findUsers("anna") shouldBe FindUsersResult.TooManyAttempts(4.seconds)
             }
         }
 

@@ -24,10 +24,10 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import kotlin.time.Instant
 
-class ShownRequestNewsTest :
+class ShownNewsTest :
     FunSpec({
         test("what was told is kept for each user") {
-            val shown = ShownRequestNews(InMemoryDataStore())
+            val shown = ShownNews(InMemoryDataStore(), "A")
             val time = Instant.parse("2026-12-28T10:00:00.123Z")
             shown.read(UserId("a")).shouldBeNull()
             shown.write(UserId("a"), time)

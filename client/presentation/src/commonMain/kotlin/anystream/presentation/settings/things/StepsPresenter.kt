@@ -133,6 +133,7 @@ private class OpenSteps(
                 id = first().id,
                 title = props.title,
                 fields = flatMap { it.fields },
+                finish = last().finish,
                 onNext = { changes -> steps.firstNotNullOfOrNull { it.onNext?.invoke(changes) } },
             )
             listOf(merged)
@@ -145,7 +146,7 @@ private class OpenSteps(
         val step = steps[index]
         val settings = present.shownIn(step)
         val problem = failure?.takeIf { it.first == form.revision }?.second
-        val mainText = if (index == steps.lastIndex) props.finish else step.next
+        val mainText = if (index == steps.lastIndex) step.finish ?: props.finish else step.next
         return StepsModel(
             title = props.title,
             index = index,
@@ -273,6 +274,10 @@ private class OpenSteps(
                         form.close()
                     }
                 }
+            }
+
+            StepsResult.Continue -> {
+                Unit
             }
 
             is StepsResult.Refused -> {

@@ -77,8 +77,8 @@ import kotlinx.serialization.json.Json
  * the preview thumbnails, [Notification.PreviewsChanged] is only sent to the others.
  *
  * [Notification.AcquisitionsChanged] is only sent to connections with `?acquisitions=1`, and [Notification.SettingsChanged] to
- * those with `?settings=1`. [Notification.RequestsChanged] and [Notification.RequestsToReviewChanged] need `?requests=1`. Older
- * clients lose all notifications of a batch with one that they don't know.
+ * those with `?settings=1`. [Notification.RequestsChanged] and [Notification.RequestsToReviewChanged] need `?requests=1`, and
+ * [Notification.HouseholdRequestsChanged] needs `?household=1`. Older clients lose all notifications of a batch with one that they don't know.
  *
  * Frames on the wire are [NotificationBatch] envelopes flushed every
  * ~100ms so a burst of events ships as one parse on the client.
@@ -113,6 +113,7 @@ class NotificationsRoute(
                 hasAcquisitions = call.parameters["acquisitions"] == "1",
                 hasSettings = call.parameters["settings"] == "1",
                 hasRequests = call.parameters["requests"] == "1",
+                hasHousehold = call.parameters["household"] == "1",
             ) {
                 jobDao
                     .runningJobs()
@@ -131,6 +132,7 @@ internal suspend fun DefaultWebSocketServerSession.serveNotifications(
     hasAcquisitions: Boolean = false,
     hasSettings: Boolean = false,
     hasRequests: Boolean = false,
+    hasHousehold: Boolean = false,
     processingItems: suspend () -> List<MetadataId>,
 ) = withUserSession { session ->
     val json = Json { ignoreUnknownKeys = true }
@@ -144,6 +146,7 @@ internal suspend fun DefaultWebSocketServerSession.serveNotifications(
                 if (!hasAcquisitions && notification is Notification.AcquisitionsChanged) return@collect
                 if (!hasSettings && notification == Notification.SettingsChanged) return@collect
                 if (!hasRequests && notification.isAboutRequests) return@collect
+                if (!hasHousehold && notification is Notification.HouseholdRequestsChanged) return@collect
                 if (notification != Notification.ResyncRequired && !session.canReceive(notification.scope, findAccess)) return@collect
                 mutex.withLock {
                     pending.add(notification)

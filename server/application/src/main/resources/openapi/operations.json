@@ -1260,6 +1260,45 @@
       "DELETE /api/household/accounts/{userId}": {
         "summary": "Remove an account from the household without deleting it"
       },
+      "GET /api/household/requests": {
+        "summary": "Requests to join a household, from and to the user",
+        "response": "JoinRequestsResponse"
+      },
+      "POST /api/household/requests": {
+        "summary": "Ask a user to join the household",
+        "body": "AskToJoinBody"
+      },
+      "POST /api/household/requests/search": {
+        "summary": "Find users to ask, by what the server allows",
+        "body": "FindUsersBody",
+        "response": "List<UserPublic>"
+      },
+      "DELETE /api/household/requests/{id}": {
+        "summary": "Withdraw a request"
+      },
+      "POST /api/household/requests/{id}/accept": {
+        "summary": "Join the household of the user who asked",
+        "body": "JoinHouseholdBody"
+      },
+      "POST /api/household/requests/{id}/decline": {
+        "summary": "Decline a request, and optionally all later ones of the same user",
+        "body": "DeclineToJoinBody"
+      },
+      "GET /api/household/blocked": {
+        "summary": "Users whose requests are blocked",
+        "response": "List<UserPublic>"
+      },
+      "DELETE /api/household/blocked/{userId}": {
+        "summary": "Let a user ask again"
+      },
+      "GET /api/household/privacy": {
+        "summary": "Whether others can find the user",
+        "response": "UserPrivacy"
+      },
+      "PUT /api/household/privacy": {
+        "summary": "Change whether others can find the user",
+        "body": "UserPrivacy"
+      },
       "POST /api/household/switch": {
         "summary": "Switch to another profile",
         "body": "SwitchProfileBody",

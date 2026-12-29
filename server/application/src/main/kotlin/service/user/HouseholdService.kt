@@ -22,9 +22,11 @@ import anystream.data.UserSession
 import anystream.db.AddAccountResult
 import anystream.db.DeleteUserResult
 import anystream.db.HouseholdDao
+import anystream.db.HouseholdRequestDao
 import anystream.db.UserAccessDao
 import anystream.db.UserDao
 import anystream.di.ServerScope
+import anystream.library.observability.NotificationBus
 import anystream.models.AuthSource
 import anystream.models.ContentAccess
 import anystream.models.Permission
@@ -34,6 +36,7 @@ import anystream.models.UserId
 import anystream.models.api.AddAccountBody
 import anystream.models.api.CreateSessionBody
 import anystream.models.api.HouseholdError
+import anystream.models.api.Notification
 import anystream.models.api.Profile
 import anystream.models.api.ProfileBody
 import anystream.models.api.SwitchProfileResponse
@@ -90,11 +93,13 @@ sealed class AddProfileResult {
 @Inject
 class HouseholdService(
     private val householdDao: HouseholdDao,
+    private val requestDao: HouseholdRequestDao,
     private val userDao: UserDao,
     private val userAccessDao: UserAccessDao,
     private val sessionStorage: SqlSessionStorage,
     private val loginThrottle: LoginThrottle,
     private val userService: UserService,
+    private val bus: NotificationBus,
 ) {
     /** Everyone who [session] can switch to, and who uses it now. */
     suspend fun fetchProfiles(session: UserSession): List<Profile> {
@@ -202,18 +207,29 @@ class HouseholdService(
         }
         val account = (login as? LoginResult.Success)?.login?.user ?: return refuse(HouseholdError.Reason.PIN_REQUIRED)
         val accountPinHash = account.pinHash ?: hashPin(checkNotNull(body.pin))
+        // Their requests end with it.
+        val involved = requestDao.fetchInvolved(account.id)
         return when (householdDao.addAccount(owner.id, account, ownerPinHash, accountPinHash)) {
-            AddAccountResult.ADDED -> AddProfileResult.Added(
-                Profile(account.toPublic(), hasPin = true, addedTo = owner.displayName),
-            )
+            AddAccountResult.ADDED -> {
+                involved.forEach { bus.tryEmit(Notification.HouseholdRequestsChanged(it)) }
+                AddProfileResult.Added(Profile(account.toPublic(), hasPin = true, addedTo = owner.displayName))
+            }
 
-            AddAccountResult.NOT_FOUND -> refuse(HouseholdError.Reason.NOT_ALLOWED)
+            AddAccountResult.NOT_FOUND -> {
+                refuse(HouseholdError.Reason.NOT_ALLOWED)
+            }
 
-            AddAccountResult.TOO_MANY_PROFILES -> refuse(HouseholdError.Reason.TOO_MANY_PROFILES)
+            AddAccountResult.TOO_MANY_PROFILES -> {
+                refuse(HouseholdError.Reason.TOO_MANY_PROFILES)
+            }
 
-            AddAccountResult.IN_HOUSEHOLD -> refuse(HouseholdError.Reason.IN_HOUSEHOLD)
+            AddAccountResult.IN_HOUSEHOLD -> {
+                refuse(HouseholdError.Reason.IN_HOUSEHOLD)
+            }
 
-            AddAccountResult.HAS_PROFILES -> refuse(HouseholdError.Reason.HAS_PROFILES)
+            AddAccountResult.HAS_PROFILES -> {
+                refuse(HouseholdError.Reason.HAS_PROFILES)
+            }
         }
     }
 

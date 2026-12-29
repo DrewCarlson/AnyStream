@@ -66,6 +66,7 @@ import anystream.presentation.history.HistoryScreenPresenter
 import anystream.presentation.history.HistoryScreenProps
 import anystream.presentation.home.HomeScreenPresenter
 import anystream.presentation.home.HomeScreenProps
+import anystream.presentation.household.householdMessage
 import anystream.presentation.library.LibrariesScreenPresenter
 import anystream.presentation.library.LibrariesScreenProps
 import anystream.presentation.library.LibraryScreenPresenter
@@ -158,6 +159,7 @@ data class AppUiProps(
     val savedScreens: String? = null,
     val onRequestSent: () -> Unit = {},
     val isVisible: Boolean = true,
+    val coveringRoute: Routes? = null,
 )
 
 /** Of the web client, whose pages are in the history of the browser. */
@@ -306,6 +308,7 @@ class AppUiPresenter(
         LaunchedEffect(Unit) { client.newEpisodes.keepUnseenCount() }
         val newEpisodesCount by client.newEpisodes.unseenCount.collectAsState()
         LaunchedEffect(Unit) { client.requests.keepNews() }
+        LaunchedEffect(Unit) { client.household.keepRequests() }
 
         // These live outside their screens so that they are still there when returning from details.
         val userId = (props.authState as? AuthState.Authed)?.user?.id
@@ -340,6 +343,10 @@ class AppUiPresenter(
         // The same title can be open in two tabs. The pages of the login share what was entered.
         val pageKey = screenKey.takeUnless { props.externalRoute != null || Routes.isOnboardingRoute(currentRoute) }
         val requestCounts = requestCounts(client, screenUserId)
+        val shownRoute = props.coveringRoute ?: currentRoute.takeIf { props.isVisible }
+        // One after the other, first the one that somebody waits for.
+        val householdMessage = householdMessage(client, screenUserId, shownRoute, onOpen = router::pushRoute)
+        val requestMessage = requestMessage(client, screenUserId, shownRoute, onOpen = router::pushRoute)
         val screen = key(screenUserId, pageKey) {
             produceScreenModel(
                 props = if (linkedServer == null) props else props.copy(serverUrl = linkedServer),
@@ -459,7 +466,7 @@ class AppUiPresenter(
             onSignInHintRead = openCodes(props, currentRoute, router),
             newEpisodesCount = newEpisodesCount,
             requestCounts = requestCounts,
-            requestMessage = requestMessage(client, screenUserId, currentRoute.takeIf { props.isVisible }, onOpen = router::pushRoute),
+            message = householdMessage ?: requestMessage,
             settings = settings,
             menu = menu,
             settingsPlace = settingsPlaces.find((currentRoute as? Routes.SettingsPage)?.place),

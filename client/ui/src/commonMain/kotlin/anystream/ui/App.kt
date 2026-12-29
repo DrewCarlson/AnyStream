@@ -91,6 +91,7 @@ import anystream.presentation.requests.NewTitleScreenModel
 import anystream.presentation.requests.PlayWhenReadyModel
 import anystream.presentation.settings.pages.SettingsModel
 import anystream.routing.Routes
+import anystream.ui.components.AppMessageBar
 import anystream.ui.components.BottomNavigation
 import anystream.ui.components.LinkPromptDialog
 import anystream.ui.components.MenuPanes
@@ -110,7 +111,6 @@ import anystream.ui.music.MusicSheet
 import anystream.ui.music.MusicSheetState
 import anystream.ui.music.hasMusicSheet
 import anystream.ui.music.rememberMusicSheetState
-import anystream.ui.requests.RequestMessageBar
 import anystream.ui.theme.AppTheme
 import anystream.ui.theme.Motion
 import anystream.ui.together.InvitationDialog
@@ -435,7 +435,7 @@ fun App(
                 }
             }
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                RequestMessageBar(appUiModel.requestMessage, isTelevision)
+                AppMessageBar(appUiModel.message, isTelevision)
                 TogetherMessages(client.together)
             }
         }

@@ -118,6 +118,13 @@ open class MainActivity : AppCompatActivity() {
             LaunchedEffect(ownRequests) {
                 if (ownRequests?.news?.isEmpty() == true) NewEpisodesWorker.cancelRequestNews(applicationContext)
             }
+            val household by appGraph.client.household.requests
+                .collectAsState()
+            LaunchedEffect(household) {
+                val requests = household?.response ?: return@LaunchedEffect
+                if (requests.received.isEmpty()) NewEpisodesWorker.cancelHouseholdNews(applicationContext)
+                if (requests.sent.isNotEmpty()) askForNotifications()
+            }
             SplashScreen(isPlayed = playsSplash, isStarted = isLaunchScreenGone) {
                 App(
                     appGraph = appGraph,
@@ -181,6 +188,7 @@ open class MainActivity : AppCompatActivity() {
         when (val action = intent.action) {
             ACTION_SEARCH, ACTION_DOWNLOADS, ACTION_CONTINUE -> return openShortcut(action)
             ACTION_REQUESTS -> return appGraph.deepLinks.open(AppShortcut.REQUESTS)
+            ACTION_HOUSEHOLD -> return appGraph.deepLinks.open(AppShortcut.HOUSEHOLD)
         }
         val url = intent.dataString ?: return
         if (url.startsWith(OidcLauncher.MOBILE_CALLBACK_URI)) {

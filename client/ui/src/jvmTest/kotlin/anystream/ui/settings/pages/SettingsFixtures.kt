@@ -70,7 +70,8 @@ internal fun page(
     title: String,
     vararg groups: SettingGroupModel,
     advanced: List<SettingGroupModel> = emptyList(),
-) = SettingPageModel(id, title, null, id, groups.toList(), advanced)
+    requests: Int = 0,
+) = SettingPageModel(id, title, null, id, groups.toList(), advanced, requests)
 
 internal fun settings(
     you: List<SettingPageModel> = emptyList(),

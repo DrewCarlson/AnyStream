@@ -89,7 +89,7 @@ private fun MenuButton(navigation: MobileNavigationState) {
     val needsAttention = attention.count > 0
     val label = when {
         needsAttention -> "Menu, needs attention"
-        requests.waiting > 0 || requests.news > 0 -> "Menu, news about requests"
+        requests.waiting > 0 || requests.news > 0 || requests.household > 0 -> "Menu, news about requests"
         else -> "Menu"
     }
     Button({

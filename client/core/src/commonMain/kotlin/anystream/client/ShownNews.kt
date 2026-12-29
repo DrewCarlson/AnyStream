@@ -24,16 +24,18 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlin.time.Instant
 
-/** Which news of requests this device has told each user, so that none is told twice. */
-class ShownRequestNews(
+/** Which news of one kind this device has told each user, so that none is told twice. */
+class ShownNews(
     private val dataStore: SessionDataStore,
+    /** Tells the kinds apart. */
+    private val key: String,
 ) {
     private val _writes = MutableStateFlow(0)
 
     /** Another number after each [write], as the system can tell news while the app is open but hidden. */
     val writes: StateFlow<Int> = _writes.asStateFlow()
 
-    private fun keyOf(userId: UserId) = "SHOWN_REQUEST_NEWS_${userId.value}"
+    private fun keyOf(userId: UserId) = "${key}_${userId.value}"
 
     /** When the last one that was told happened. Null when this device has never looked at them. */
     fun read(userId: UserId): Instant? = dataStore.readJson<Instant>(keyOf(userId))

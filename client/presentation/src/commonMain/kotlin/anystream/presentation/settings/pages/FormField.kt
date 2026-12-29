@@ -17,6 +17,7 @@
  */
 package anystream.presentation.settings.pages
 
+import anystream.models.UserPublic
 import anystream.models.api.SettingField
 import anystream.models.api.SettingOption
 import anystream.presentation.server.FileNamePlaceholders
@@ -45,6 +46,8 @@ open class FormField(
     val maxLength: Int? = null,
     /** By option, shown below its name. */
     val examples: Map<String, String> = emptyMap(),
+    /** By option, who it stands for. */
+    val people: Map<String, UserPublic> = emptyMap(),
     /**
      * What is wrong, after the checks of the field's type. Runs each time that the form is saved, also when this field wasn't
      * changed. Gets what is in all fields, without secrets that are saved. Fields with several values have them only there.

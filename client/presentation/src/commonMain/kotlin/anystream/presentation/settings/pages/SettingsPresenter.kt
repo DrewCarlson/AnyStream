@@ -43,6 +43,7 @@ import anystream.models.api.SettingSection
 import anystream.models.api.YOUR_SETTINGS
 import anystream.models.api.rangeText
 import anystream.presentation.core.Presenter
+import anystream.presentation.settings.things.ThingKind
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -124,7 +125,8 @@ class SettingsPresenter(
             .find { it.id == form?.id && it.saveTogether }
         LaunchedEffect(form, formGroup == null) { if (formGroup == null) form?.close() }
 
-        val builder = ModelBuilder(props, state.connection, known, editor, client.settings)
+        val household by client.household.requests.collectAsState()
+        val builder = ModelBuilder(props, state.connection, known, editor, client.settings, household?.received.orEmpty().size)
         return SettingsModel(
             sections = builder.sections(filled),
             connection = state.connection,
@@ -185,6 +187,7 @@ private class ModelBuilder(
     private val known: KnownSettings,
     private val editor: SettingsEditor,
     private val client: SettingsApiClient,
+    private val householdRequests: Int,
 ) {
     fun sections(pages: SettingPages): List<SettingSectionModel> {
         val isPersonal = pages.sections.all { section ->
@@ -197,7 +200,15 @@ private class ModelBuilder(
 
     private fun page(page: SettingPage): SettingPageModel {
         val (advanced, basic) = page.groups.partition { it.isAdvanced }
-        return SettingPageModel(page.id, page.title, page.help, page.icon, basic.map { group(page, it) }, advanced.map { group(page, it) })
+        return SettingPageModel(
+            id = page.id,
+            title = page.title,
+            help = page.help,
+            icon = page.icon,
+            groups = basic.map { group(page, it) },
+            advanced = advanced.map { group(page, it) },
+            requests = if (page.id == ThingKind.PROFILE.page) householdRequests else 0,
+        )
     }
 
     private fun group(

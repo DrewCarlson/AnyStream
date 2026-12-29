@@ -396,6 +396,7 @@ private fun Field(
                     onChoose()
                 },
                 examples = control.examples,
+                people = control.people,
             )
         }
 

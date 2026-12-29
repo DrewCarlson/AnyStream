@@ -35,12 +35,16 @@ import anystream.models.UserPublic
 import anystream.models.api.AddAccountBody
 import anystream.models.api.CreateSessionResponse
 import anystream.models.api.EXTRA_VIEWING_MINUTES
+import anystream.models.api.FindingUsers
 import anystream.models.api.HouseholdError
+import anystream.models.api.JoinRequest
+import anystream.models.api.JoinRequestsResponse
 import anystream.models.api.MANAGED_PROFILES_MAX
 import anystream.models.api.PIN_LENGTH_MAX
 import anystream.models.api.PIN_LENGTH_MIN
 import anystream.models.api.PROFILE_NAME_LENGTH_MAX
 import anystream.models.api.Profile
+import anystream.models.api.SettingChange
 import anystream.models.api.SettingField
 import anystream.models.api.SettingFieldType
 import anystream.models.api.SettingOption
@@ -50,6 +54,7 @@ import anystream.models.api.ViewingDay
 import anystream.models.api.ViewingLimits
 import anystream.models.api.ViewingTime
 import anystream.models.api.isValidPin
+import anystream.presentation.household.thingId
 import anystream.presentation.profile.ProfileDraft
 import anystream.presentation.profile.REMOVE_ACCOUNT_TEXT
 import anystream.presentation.profile.WEEKDAYS
@@ -60,6 +65,7 @@ import anystream.presentation.profile.message
 import anystream.presentation.profile.pinReason
 import anystream.presentation.profile.saveProfile
 import anystream.presentation.profile.untilOptions
+import anystream.presentation.requests.attempt
 import anystream.presentation.settings.pages.ColorField
 import anystream.presentation.settings.pages.FieldKind
 import anystream.presentation.settings.pages.FormField
@@ -74,6 +80,7 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.drop
 
 private const val GONE = "This profile no longer exists."
 
@@ -84,6 +91,7 @@ private const val OWN_PIN = "own-pin"
 private const val WHO = "who"
 private const val WITHOUT_ACCOUNT = "profile"
 private const val WITH_ACCOUNT = "account"
+private const val ASK = "ask"
 private const val USERNAME = "username"
 private const val PASSWORD = "password"
 private const val CODE = "code"
@@ -198,13 +206,24 @@ private class DayFields(
     ) = if (day == null) title else "$day, ${title.replaceFirstChar(Char::lowercase)}"
 }
 
+/** Null for servers without them. */
+private class FoundRequests(
+    val response: JoinRequestsResponse?,
+)
+
 private class LoadedProfiles(
     val profiles: List<Profile>,
     val libraries: List<Library>,
     /** False with older servers. */
     val isSupported: Boolean,
+    /** Null with older servers, and for those who can't use them. */
+    val requests: JoinRequestsResponse?,
 ) {
-    fun with(profile: Profile) = LoadedProfiles(profiles.map { if (it.user.id == profile.user.id) profile else it }, libraries, isSupported)
+    /** Null when the user can't ask others to join. */
+    val finding: FindingUsers? get() = requests?.finding?.takeIf { it != FindingUsers.OFF }
+
+    fun with(profile: Profile) =
+        LoadedProfiles(profiles.map { if (it.user.id == profile.user.id) profile else it }, libraries, isSupported, requests)
 
     /** Null for users who can't manage the household. */
     fun findOwner(id: UserId?): Profile? = profiles.find { it.user.id == id && !it.user.isManaged && it.addedTo == null }
@@ -260,7 +279,14 @@ class ProfilesPresenter(
     override fun model(props: ThingsProps): ThingsModel {
         val state = rememberThings(props, GONE) {
             val profiles = client.household.getProfiles()
-            LoadedProfiles(profiles.orEmpty(), client.library.getLibraries(), isSupported = profiles != null)
+            // The profiles don't need them.
+            val requests = attempt { FoundRequests(client.household.getRequests()) }?.response
+            LoadedProfiles(profiles.orEmpty(), client.library.getLibraries(), isSupported = profiles != null, requests)
+        }
+        LaunchedEffect(state) {
+            client.household.changes
+                .drop(1)
+                .collect { state.reload() }
         }
         val viewingTimes = remember { mutableStateMapOf<UserId, ViewingTime>() }
         var showsEachDay by remember(props.openId) { mutableStateOf(false) }
@@ -268,13 +294,20 @@ class ProfilesPresenter(
         val ownId = client.user.authedUser()?.id
         val owner = loaded?.findOwner(ownId)
         val profile = loaded?.profiles?.find { it.user.id.value == props.openId && canOpen(it, owner, ownId) }
-        state.CloseWhenMissing(props, isKnown = profile != null, GONE)
+        val request = loaded?.requests?.received?.find { it.thingId == props.openId }
+        var isChoosingPin by remember(props.openId) { mutableStateOf(false) }
+        val isRequest = props.openId?.startsWith(REQUEST_PREFIX) == true
+        state.CloseWhenMissing(props, isKnown = profile != null || request != null, if (isRequest) REQUEST_GONE else GONE)
         LaunchedEffect(profile?.user?.id, state.content) {
             if (profile?.user?.isManaged == true) loadViewingTime(profile.user.id, viewingTimes)
         }
         return state.toModel(
             props = props,
-            items = loaded?.profiles?.map { state.item(loaded, it, owner, ownId) },
+            items = loaded?.run {
+                requests?.received.orEmpty().map { it.receivedItem() } +
+                    profiles.map { state.item(loaded, it, owner, ownId) } +
+                    requests?.sent.orEmpty().map { state.sentItem(client, it) }
+            },
             emptyTitle = "No profiles",
             emptyText = if (loaded?.isSupported == false) {
                 "Update the server to use profiles."
@@ -288,7 +321,13 @@ class ProfilesPresenter(
                 val help = "You can have up to $MANAGED_PROFILES_MAX profiles.".takeIf { isFull }
                 addAction(props, "Add profile", isEnabled = !isFull, help = help)
             },
-            open = if (loaded == null || profile == null) {
+            open = if (request != null) {
+                state
+                    .receivedPage(client, props, request) {
+                        val hasPin = loaded.profiles.find { it.user.id == ownId }?.hasPin
+                        if (hasPin == false) isChoosingPin = true else state.join(request)
+                    }.takeIf { !isChoosingPin }
+            } else if (loaded == null || profile == null) {
                 null
             } else {
                 val open = OpenProfile(
@@ -304,7 +343,54 @@ class ProfilesPresenter(
                 val form = produceForm(props, state, open)
                 state.page(props, open, form)
             },
-            steps = if (props.openId == NEW_THING && loaded != null) produceSteps(props, state, loaded, owner) else null,
+            steps = when {
+                loaded == null -> null
+                props.openId == NEW_THING -> produceSteps(props, state, loaded, owner)
+                request != null && isChoosingPin -> producePinStep(props, state, request) { isChoosingPin = false }
+                else -> null
+            },
+        )
+    }
+
+    private fun ThingsState<LoadedProfiles>.join(request: JoinRequest) =
+        run("join") {
+            val error = client.household.join(request.id)
+            if (error == null) close(request.joinedText) else tellProblem(request.explain(error))
+        }
+
+    /** Others in the household need the PIN, so nobody can join without one. */
+    @Composable
+    private fun producePinStep(
+        props: ThingsProps,
+        state: ThingsState<LoadedProfiles>,
+        request: JoinRequest,
+        onClose: () -> Unit,
+    ): StepsModel {
+        val help = "Others in the household need it to switch to your profile."
+        return steps.model(
+            StepsProps(
+                id = "join-${request.id}",
+                title = "Join ${request.user.displayName}'s household",
+                steps = {
+                    val field = pinField(PIN, "New PIN", null, WRONG_PIN)
+                    listOf(FormStep(PIN, "Choose a PIN", help, fields = listOf(field)))
+                },
+                finish = "Join",
+                onFinish = { changes ->
+                    val pin = changes.find { it.id == PIN }?.value
+                    val error = client.household.join(request.id, pin)
+                    if (error == null) {
+                        state.close(request.joinedText)
+                        StepsResult.Done()
+                    } else {
+                        StepsResult.Failed(StepProblem(request.explain(error)))
+                    }
+                },
+                onClose = onClose,
+                isOneForm = props.isOneForm,
+                onLateProblem = state::tellProblem,
+                numbers = props.numbers,
+            ),
         )
     }
 
@@ -681,17 +767,25 @@ class ProfilesPresenter(
         owner: Profile?,
     ): StepsModel {
         var needed by remember { mutableStateOf<NeededForAccount?>(null) }
+        var found by remember { mutableStateOf<FoundUsers?>(null) }
+        val finding = loaded.finding
         val access = accessFields(loaded.libraries, ContentAccess.All)
         val who = choiceField(
             id = WHO,
             title = "Who is it for?",
-            options = listOf(
+            options = listOfNotNull(
                 SettingOption(WITHOUT_ACCOUNT, "Someone without an account"),
-                SettingOption(WITH_ACCOUNT, "Someone with an account"),
+                SettingOption(ASK, "Someone with an account").takeIf { finding != null },
+                SettingOption(WITH_ACCOUNT, if (finding == null) "Someone with an account" else "Someone who signs in here"),
             ),
             examples = mapOf(
                 WITHOUT_ACCOUNT to "It has no password. You choose what it can see.",
-                WITH_ACCOUNT to "It keeps its own password and history. It can only watch on your devices.",
+                ASK to "You ask them to join, and they answer in the app.",
+                WITH_ACCOUNT to if (finding == null) {
+                    "It keeps its own password and history. It can only watch on your devices."
+                } else {
+                    "They enter their password on this device instead."
+                },
             ),
         )
         val ownPin = FormStep(
@@ -707,6 +801,15 @@ class ProfilesPresenter(
             COLOR to valueOf(""),
             USERNAME to valueOf(""),
             CODE to valueOf(""),
+            FIND to valueOf(""),
+            PERSON to valueOf(
+                found
+                    ?.users
+                    ?.singleOrNull()
+                    ?.id
+                    ?.value
+                    .orEmpty(),
+            ),
         )
         return steps.model(
             StepsProps(
@@ -714,7 +817,16 @@ class ProfilesPresenter(
                 title = "Add profile",
                 steps = { present ->
                     val first = FormStep(WHO, "Who is it for?", fields = listOf(who))
-                    if (present.text(WHO) == WITH_ACCOUNT) {
+                    if (present.text(WHO) == ASK && finding != null) {
+                        // Those who were found are for the name that was entered then.
+                        val known = found?.takeIf { it.query == present.text(FIND).trim() }
+                        val search: suspend (List<SettingChange>) -> StepProblem? = { changes ->
+                            val query = changes.query
+                            if (found?.query == query) null else client.findUsers(query) { found = it }
+                        }
+                        val find = findStep(finding, onNext = search.takeUnless { props.isOneForm })
+                        listOfNotNull(first, ownPin, find, personStep(known).takeIf { !props.isOneForm || known != null })
+                    } else if (present.text(WHO) == WITH_ACCOUNT) {
                         // The answers were for the account that was entered before.
                         val isSame = present.text(USERNAME).trim() == needed?.username
                         val fields = account.filter { isSame || it.field.id !in listOf(CODE, PIN) }
@@ -738,11 +850,12 @@ class ProfilesPresenter(
                 values = values,
                 finish = "Add profile",
                 onFinish = { changes ->
-                    val entered = FormValues(listOf(who, nameField, colorField) + access + account, values, changes)
-                    val result = if (entered.text(WHO) == WITH_ACCOUNT) {
-                        addAccount(entered, needed) { needed = it }
-                    } else {
-                        addProfile(entered, loaded.libraries)
+                    val fields = listOf(who, nameField, colorField) + access + account + personField(found?.users.orEmpty())
+                    val entered = FormValues(fields, values, changes)
+                    val result = when (entered.text(WHO)) {
+                        WITH_ACCOUNT -> addAccount(entered, needed) { needed = it }
+                        ASK -> ask(changes, entered, found) { found = it }
+                        else -> addProfile(entered, loaded.libraries)
                     }
                     if (result is StepsResult.Done) state.reload()
                     result
@@ -753,6 +866,23 @@ class ProfilesPresenter(
                 numbers = props.numbers,
             ),
         )
+    }
+
+    /** Finds the person first when there is a single form for everything. */
+    private suspend fun ask(
+        changes: List<SettingChange>,
+        entered: FormValues,
+        found: FoundUsers?,
+        onFound: (FoundUsers) -> Unit,
+    ): StepsResult {
+        val query = changes.query
+        if (found?.query != query) {
+            val problem = client.findUsers(query, onFound)
+            return if (problem == null) StepsResult.Continue else StepsResult.Failed(problem)
+        }
+        val user = found.users.find { it.id.value == entered.text(PERSON) }
+            ?: return StepsResult.Refused(refused(PERSON, "Choose a person."))
+        return client.askToJoin(user, entered.text(OWN_PIN).ifEmpty { null })
     }
 
     private fun accountFields(needed: NeededForAccount?): List<FormField> =
@@ -828,6 +958,12 @@ class ProfilesPresenter(
         }
     }
 }
+
+private val List<SettingChange>.query: String get() = find { it.id == FIND }?.value.orEmpty().trim()
+
+private const val REQUEST_PREFIX = "request-"
+
+private val JoinRequest.joinedText: String get() = "You joined ${user.displayName}'s household"
 
 /** On the web, where the libraries are the longest. */
 private val ORDER = listOf(ACCESS_AGE, ACCESS_UNRATED, ACCESS_LIBRARIES)

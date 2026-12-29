@@ -15,7 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
-package anystream.ui.requests
+package anystream.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -42,7 +42,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import anystream.presentation.requests.RequestMessage
+import anystream.presentation.app.AppMessage
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.theme.colors
@@ -51,17 +51,17 @@ import kotlinx.coroutines.delay
 private const val MESSAGE_MILLIS = 6_000L
 private val HEADER_HEIGHT = 56.dp
 
-/** What is new about the requests of the user, for some seconds above all screens. A TV only shows it, its button would take the focus. */
+/** What is new for the user, for some seconds above all screens. A TV only shows it, its button would take the focus. */
 @Composable
-internal fun RequestMessageBar(
-    message: RequestMessage?,
+internal fun AppMessageBar(
+    message: AppMessage?,
     isTelevision: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val notice = message?.notice ?: return
     val currentOnShown by rememberUpdatedState(message.onShown)
     val accessibility = LocalAccessibilityManager.current
-    LaunchedEffect(notice.until) {
+    LaunchedEffect(notice) {
         // Those who need more time to read or to press something can get it from the system.
         val recommended = accessibility?.calculateRecommendedTimeoutMillis(MESSAGE_MILLIS, containsText = true, containsControls = true)
         delay(recommended ?: MESSAGE_MILLIS)

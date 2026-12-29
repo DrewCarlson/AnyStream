@@ -22,6 +22,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import anystream.presentation.settings.things.FakeThings
+import anystream.presentation.settings.things.ThingAction
 import anystream.presentation.settings.things.ThingFold
 import anystream.presentation.settings.things.ThingGroup
 import anystream.presentation.settings.things.ThingItem
@@ -72,6 +73,43 @@ class ThingScreenTest :
                 screen.focused shouldBe "On"
                 screen.moveTo("Delete webhook", Key.DirectionDown)
             }
+        }
+
+        test("a remote control reads a request to join, and answers it") {
+            val actions = listOf("Join", "Decline").map { title -> ThingRow.Run(ThingAction(title, title) { events += title }) }
+            val groups = listOf(
+                ThingGroup(null, null, listOf(ThingRow.Info(null, "People in Drew's household can switch to your profile."))),
+                ThingGroup(null, null, actions),
+                ThingGroup(null, null, listOf(ThingRow.Run(FakeThings.action("block", "Block Drew", isDangerous = true)))),
+            )
+            val page = ThingPage("request-1", "Drew asks you to join their household", null, "person", FakeThings.kim, groups = groups)
+            Device.TELEVISION.page(page).use { screen ->
+                screen.moveTo("Block Drew", Key.DirectionDown)
+                screen.moveTo("Join", Key.DirectionUp)
+                screen.press(Key.Enter)
+            }
+            events shouldBe listOf("Join")
+        }
+
+        test("a remote control withdraws a request from the menu of the list") {
+            val withdraw = ThingAction("withdraw", "Withdraw") { events += "withdraw" }
+            val item = ThingItem(
+                id = "request-1",
+                title = "Kim",
+                text = "Waiting for an answer",
+                icon = "person",
+                person = FakeThings.kim,
+                actions = listOf(withdraw),
+                canOpen = false,
+            )
+            Device.TELEVISION.list(FakeThings.list.copy(items = listOf(item), banner = null)).use { screen ->
+                screen.moveTo("More for Kim", Key.DirectionRight)
+                screen.press(Key.Enter)
+                screen.advance(1.seconds)
+                screen.moveTo("Withdraw", Key.DirectionDown)
+                screen.press(Key.Enter)
+            }
+            events shouldBe listOf("withdraw")
         }
 
         test("a remote control doesn't start at what removes a folder") {

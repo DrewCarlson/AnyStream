@@ -37,7 +37,7 @@ import org.jetbrains.compose.web.dom.Text
 /** Too large to stand beside the name. */
 private fun SettingRow.isStacked(isInForm: Boolean): Boolean =
     when (val control = control) {
-        is SettingControl.Choice -> control.examples.isNotEmpty()
+        is SettingControl.Choice -> control.examples.isNotEmpty() || control.people.isNotEmpty()
         is SettingControl.Choices -> isInForm && !control.isSearchable
         is SettingControl.Entries -> isInForm
         is SettingControl.FileName -> true

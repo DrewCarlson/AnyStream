@@ -219,6 +219,28 @@ class ServerSettingsTest :
             dao.get(ServerSettings.ScanInterval) shouldBe 24.hours
         }
 
+        test("a new default also counts for servers that never changed the setting, but not for a choice") {
+            val dao = SettingsDao(db)
+            val setting = ServerSettings.FindUsers
+
+            fun store(
+                value: String,
+                default: String,
+            ) = db.execute("UPDATE setting SET value = ?, default_value = ? WHERE key = ?", value, default, setting.key)
+            dao.createSettings(ServerSettings.all)
+            dao.get(setting) shouldBe ServerSettings.FIND_USERS_BY_PART
+            store(ServerSettings.FIND_USERS_BY_USERNAME, ServerSettings.FIND_USERS_BY_USERNAME)
+            dao.createSettings(ServerSettings.all)
+            dao.get(setting) shouldBe ServerSettings.FIND_USERS_BY_PART
+            store(ServerSettings.FIND_USERS_OFF, ServerSettings.FIND_USERS_BY_USERNAME)
+            dao.createSettings(ServerSettings.all)
+            dao.get(setting) shouldBe ServerSettings.FIND_USERS_OFF
+            // Chosen again since.
+            dao.save(mapOf(setting.key to ServerSettings.FIND_USERS_BY_USERNAME))
+            dao.createSettings(ServerSettings.all)
+            dao.get(setting) shouldBe ServerSettings.FIND_USERS_BY_USERNAME
+        }
+
         test("a change always has another time, and unknown keys change nothing") {
             val dao = SettingsDao(db)
 

@@ -36,6 +36,8 @@ class Setting<T : Any> internal constructor(
     val default: T,
     /** The same as it was stored first, which older apps compare with the value. */
     val storedDefault: String = format.write(default),
+    /** The default of earlier versions, which servers that never changed it don't keep. */
+    val formerDefault: String? = null,
 ) {
     /** Never changes, as users have it in their database. */
     val key: String = field.id

@@ -354,7 +354,7 @@ private fun MenuSection(
         }) {
             section.pages.forEach { page ->
                 key(page.id) {
-                    Li { MenuEntry(page, page.id == activePage, attention.takeIf { page.id == OVERVIEW_PAGE }.toBadge(), onChoose) }
+                    Li { MenuEntry(page, page.id == activePage, attention.takeIf { page.id == OVERVIEW_PAGE } ?: 0, onChoose) }
                 }
             }
         }
@@ -365,17 +365,18 @@ private fun MenuSection(
 private fun MenuEntry(
     page: SettingPageModel,
     isActive: Boolean,
-    badge: String?,
+    attention: Int,
     onChoose: (page: String) -> Unit,
 ) {
     val isPage = LocalMobileNavigation.current?.mobile == true
+    val badge = (attention + page.requests).toBadge()
     CardLink(settingsAddress(page.id), {
         classes("as-settings-menu-entry")
         if (isActive) {
             classes("active")
             attr("aria-current", "page")
         }
-        if (badge != null) attr("aria-label", "${page.title}, needs attention: $badge")
+        if (badge != null) attr("aria-label", "${page.title}, ${if (attention > 0) "needs attention" else "requests"}: $badge")
     }, afterClick = { onChoose(page.id) }) {
         BiIcon(settingIcon(page.icon ?: page.id))
         Span({ classes("as-sidenav-label") }) { Text(page.title) }

@@ -103,6 +103,20 @@ class SettingsListTest :
             }
         }
 
+        test("the page with the profiles counts who waits for an answer") {
+            val model = settings(listOf(page("account", "Account"), page("profiles", "Profiles", requests = 2)))
+            val lists = listOf(
+                list(model),
+                television { SettingsList(model, activePage = "account", onPage = {}, onLeave = {}) },
+            )
+            lists.forEach { shown ->
+                shown.use { screen ->
+                    screen.textsOf("Profiles") shouldContain "2"
+                    screen.node("Profiles").config.getOrNull(SemanticsProperties.StateDescription) shouldBe "Requests: 2"
+                }
+            }
+        }
+
         test("signing out asks and tells what is removed") {
             var signedOut = 0
             val signOut = SignOutModel("The 4 titles saved on this device are removed.") { signedOut++ }

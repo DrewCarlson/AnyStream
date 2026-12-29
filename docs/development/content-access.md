@@ -43,6 +43,8 @@ and users only see those that they have subscribed to, see `PodcastDao`.
 - `user_list_share` lets others see a playlist, or change its titles. `UserPlaylists` checks this, and filters the titles by the
   access of whoever asks, never by that of the owner. Change a playlist inside of `PlaylistNotifier.announce`, which tells
   everybody who sees it. Users outside of the household are only found by their exact username, so that nobody can list users.
+- Searching users for a household has its own rules, see [household profiles](household-profiles.md). It also finds parts
+  of names, unless an administrator has chosen something else.
 - `music_listen` is only for its user. No route shows it to administrators, unlike `playback_history`. The same applies to
   `scrobble` and `scrobble_account`.
 - `media_request` can be about titles that the server doesn't have, so their rating comes from the metadata provider, see

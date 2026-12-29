@@ -234,6 +234,7 @@ internal object SettingsLayout {
                 help = "Permissions, limits, invites",
                 words = emptyList(),
                 screen("users", null, permissions = administrator),
+                group("users.households", "Households", ServerSettings.FindUsers),
             ),
             page(
                 "integrations",

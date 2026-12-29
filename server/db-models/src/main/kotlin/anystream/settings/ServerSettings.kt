@@ -318,6 +318,25 @@ object ServerSettings {
         words = listOf("approve", "approval", "wishes"),
     )
 
+    const val FIND_USERS_OFF = "off"
+    const val FIND_USERS_BY_USERNAME = "username"
+    const val FIND_USERS_BY_PART = "part"
+
+    /** Everyone can still hide themself. */
+    val FindUsers: Setting<String> = choice(
+        key = "users.finding",
+        title = "Finding users",
+        help = "To ask them to join a household",
+        options = listOf(
+            option(FIND_USERS_BY_PART, "By part of the name"),
+            option(FIND_USERS_BY_USERNAME, "By full username"),
+            option(FIND_USERS_OFF, "Off"),
+        ),
+        default = FIND_USERS_BY_PART,
+        formerDefault = FIND_USERS_BY_USERNAME,
+        words = listOf("search", "household", "privacy"),
+    )
+
     val OptimizedStorage = number(
         key = "prepared.max_gb",
         title = "Space for optimized versions",
@@ -515,7 +534,8 @@ object ServerSettings {
         format: SettingFormat<T>,
         default: T,
         storedDefault: String? = null,
-    ): Setting<T> = Setting(field, format, default, storedDefault ?: format.write(default)).also(declared::add)
+        formerDefault: String? = null,
+    ): Setting<T> = Setting(field, format, default, storedDefault ?: format.write(default), formerDefault).also(declared::add)
 
     private fun switch(
         key: String,
@@ -537,10 +557,12 @@ object ServerSettings {
         options: List<SettingOption>,
         default: String,
         words: List<String> = emptyList(),
+        formerDefault: String? = null,
     ) = declare(
         SettingField(key, SettingFieldType.CHOICE, title, help, options = options, words = words),
         TextFormat(oldType = "enum", allowed = options.map { it.value }.toSet()),
         default,
+        formerDefault = formerDefault,
     )
 
     private fun secret(

@@ -46,4 +46,6 @@ data class AppProps(
     val onRequestSent: () -> Unit = {},
     /** Whether the user looks at the screen of the route. Browsers tell it, whose tabs and pages can hide it. */
     val isVisible: Boolean = true,
+    /** What the user looks at instead, null when the presenter doesn't need to know it. */
+    val coveringRoute: Routes? = null,
 )

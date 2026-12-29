@@ -21,6 +21,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
+import anystream.models.api.SettingOption
+import anystream.presentation.settings.pages.SettingControl
 import anystream.presentation.settings.things.FakeThings
 import anystream.presentation.settings.things.StepsEnd
 import anystream.presentation.settings.things.StepsModel
@@ -106,6 +108,27 @@ class StepsScreenTest :
                 screen.click("Next")
             }
             events shouldBe listOf("edit", "next")
+        }
+
+        Device.entries.forEach { device ->
+            test("people are chosen by their name on a ${device.name.lowercase()}") {
+                val kim = FakeThings.kim
+                val control = SettingControl.Choice(
+                    options = listOf(SettingOption("kim", kim.displayName), SettingOption("ann", "Ann")),
+                    selected = "",
+                    examples = mapOf("kim" to "kim_1", "ann" to "ann"),
+                    people = mapOf("kim" to kim, "ann" to kim),
+                )
+                val row = FakeThings.row("person", "Who is it?", control, null) { events += "edit" }
+                val form = FakeThings.form("Who is it?", listOf(row), onSave = { events += "next" })
+                val step = steps.copy(form = form, mainText = "Ask to join", index = 2, isSingleChoice = false, problem = null)
+                device.show { StepsScreen(step) }.use { screen ->
+                    screen.names shouldContainAll listOf("Kim", "Ann")
+                    screen.click(kim.displayName)
+                    screen.click("Ask to join")
+                }
+                events shouldBe listOf("edit", "next")
+            }
         }
 
         test("the focus moves to the next step") {

@@ -28,6 +28,8 @@ import androidx.compose.ui.unit.Density
 import anystream.models.RequestFilter
 import anystream.models.RequestProgress
 import anystream.models.RequestScope
+import anystream.presentation.app.AppMessage
+import anystream.presentation.app.AppNotice
 import anystream.presentation.app.MainMenuModel
 import anystream.presentation.downloads.ServerDownloadsScreenModel
 import anystream.presentation.releases.EmptyReleases
@@ -39,8 +41,6 @@ import anystream.presentation.requests.ApproveAllModel
 import anystream.presentation.requests.NewTitleScreenModel
 import anystream.presentation.requests.RequestAction
 import anystream.presentation.requests.RequestCounts
-import anystream.presentation.requests.RequestMessage
-import anystream.presentation.requests.RequestNotice
 import anystream.presentation.requests.RequestReleasesModel
 import anystream.presentation.requests.RequestsScreenModel
 import anystream.presentation.requests.RequestsToReviewModel
@@ -48,6 +48,7 @@ import anystream.presentation.requests.TitleStatusModel
 import anystream.presentation.server.ServerFeedback
 import anystream.routing.Routes
 import anystream.ui.ScreenFixture
+import anystream.ui.components.AppMessageBar
 import anystream.ui.components.BottomNavigation
 import anystream.ui.components.SideNavigation
 import anystream.ui.forms.QuestionDialog
@@ -419,9 +420,9 @@ class RequestScreensTest :
         test("a message about a request is shown for some seconds, and opens what it's about") {
             var shown = 0
             var opened = 0
-            val notice = RequestNotice("\"Dune\" is ready to watch", "It's here", until = Instant.fromEpochSeconds(1))
-            val message = RequestMessage(notice, onShown = { shown++ }, onOpen = { opened++ })
-            phone { RequestMessageBar(message, isTelevision = false) }.use { screen ->
+            val notice = AppNotice("\"Dune\" is ready to watch", "It's here", opens = Routes.Requests, until = Instant.fromEpochSeconds(1))
+            val message = AppMessage(notice, onShown = { shown++ }, onOpen = { opened++ })
+            phone { AppMessageBar(message, isTelevision = false) }.use { screen ->
                 screen.names shouldContain "\"Dune\" is ready to watch"
                 screen.click("Open")
                 opened shouldBe 1
@@ -429,7 +430,7 @@ class RequestScreensTest :
                 screen.advance(6.seconds)
                 shown shouldBe 1
             }
-            ScreenFixture(hasTabs = false) { RequestMessageBar(message, isTelevision = true) }.use { screen ->
+            ScreenFixture(hasTabs = false) { AppMessageBar(message, isTelevision = true) }.use { screen ->
                 screen.names shouldNotContain "Open"
             }
         }

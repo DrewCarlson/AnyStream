@@ -125,6 +125,7 @@ class NotificationsClient(
                     parameter("acquisitions", 1)
                     parameter("settings", 1)
                     parameter("requests", 1)
+                    parameter("household", 1)
                 }
                 core.http.wss(path = "/api/ws/notifications", request = request) {
                     send(Frame.Text(token))

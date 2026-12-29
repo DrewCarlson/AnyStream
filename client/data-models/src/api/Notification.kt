@@ -124,6 +124,18 @@ sealed interface Notification {
         override val scope: NotificationScope get() = NotificationScope.Downloads
     }
 
+    /**
+     * Something is different about the requests to join a household that the user got or made. Only sent to connections that ask
+     * for it with `household=1`, as older clients can't read it.
+     */
+    @Serializable
+    @SerialName("household.requests_changed")
+    data class HouseholdRequestsChanged(
+        val userId: UserId,
+    ) : Notification {
+        override val scope: NotificationScope get() = NotificationScope.User(userId)
+    }
+
     /** Events were dropped for this connection; reload state over REST. */
     @Serializable
     @SerialName("resync_required")

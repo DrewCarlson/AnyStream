@@ -17,6 +17,22 @@ gives lasting access. It can't change the PIN, sign out other devices or take th
 `POST /api/household/accounts` checks the password and code with `UserService.checkLogin`, so its attempts count like
 those of a login. Every account needs a PIN, which is asked before a code is used up.
 
+**Requests to join**
+
+Users can also ask others to join, see `HouseholdRequestService`. A row in `household_request` is open until the asked user
+answers, it is withdrawn, or it is older than 14 days. Only the asked user can accept it, and `HouseholdRequestDao.accept` checks everything
+again in the transaction that adds the account. The password way and a request share `addToHousehold`, which ends the other open
+requests. Only `user.joined_household_id` and a missing PIN change, so the account keeps everything of its own.
+
+- Only users who have signed in by themselves can use the routes: no profiles, no added accounts on a device of the
+  household, and no API keys.
+- Nobody may learn why somebody isn't found or doesn't answer. Unknown, disabled, hidden, and blocking users all
+  give the same answer, and a request that was blocked still looks as if it's waiting. Keep this in mind for new answers.
+- A search returns only the ID, username, display name, and color. It is limited by `LoginThrottle.startUserSearch`, and
+  `ServerSettings.FindUsers` turns it off or asks for the full username.
+- `Notification.HouseholdRequestsChanged` only tells that something is new, and only goes to clients that connect with
+  `household=1`. The client then loads the requests, and `ShownNews` remembers which it has shown.
+
 **Switching**
 
 `POST /api/household/switch` ends the session of the request and creates another one in the same transaction, so a token

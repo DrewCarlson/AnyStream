@@ -43,6 +43,7 @@ enum class ThingKind(
     PROFILE("profile", page = "profiles", screen = "profiles"),
     API_KEY("api-key", page = "account", screen = "account.api-keys"),
     DEVICE("device", page = "account", screen = "account.devices"),
+    BLOCKED("blocked", page = "account", screen = "account.blocked"),
     WEBHOOK("webhook", page = "integrations", screen = "webhooks"),
     PLUGIN("plugin", page = "integrations", screen = "plugins"),
     DOWNLOAD_CLIENT("client", page = "downloads", screen = "downloads.clients"),
@@ -93,7 +94,7 @@ data class ThingsModel(
     /** Something new. */
     val steps: StepsModel? = null,
     val feedback: SettingFeedback? = null,
-    /** The user can't see these, so nothing of the group is shown. */
+    /** The user can't see these, or doesn't need them, so nothing of the group is shown. */
     val isForbidden: Boolean = false,
     /** Also when the page is back in front, as nobody tells about changes. */
     val onRetry: () -> Unit,

@@ -42,6 +42,9 @@ private val ADDRESS_LIMIT = AttemptLimit(attempts = 50, interval = 10.seconds)
  */
 private val FORWARDED_LIMIT = AttemptLimit(attempts = 50, interval = 20.seconds)
 
+/** So that nobody can try all names. */
+private val SEARCH_LIMIT = AttemptLimit(attempts = 20, interval = 3.seconds)
+
 /** Allows [attempts] at once, and gives one back every [interval]. */
 private class AttemptLimit(
     val attempts: Int,
@@ -138,6 +141,9 @@ class LoginThrottle(
     ) {
         restoredAt.computeIfPresent(signupKey(invite, client)) { _, mark -> mark - ADDRESS_LIMIT.interval }
     }
+
+    /** For looking for other users. Each search counts. */
+    fun startUserSearch(userId: UserId): Duration? = start(mapOf(AttemptKey(user = "${userId.value}/search") to SEARCH_LIMIT))
 
     private fun signupKey(
         invite: String,

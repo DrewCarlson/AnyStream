@@ -75,6 +75,7 @@ private val ThingKind.image: ImageVector
         ThingKind.PROFILE -> Icons.Rounded.SwitchAccount
         ThingKind.API_KEY -> Icons.Rounded.Key
         ThingKind.DEVICE -> Icons.Rounded.Devices
+        ThingKind.BLOCKED -> Icons.Rounded.Person
         ThingKind.WEBHOOK -> Icons.Rounded.Webhook
         ThingKind.PLUGIN -> Icons.Rounded.Extension
         ThingKind.DOWNLOAD_CLIENT -> Icons.Rounded.CloudDownload
