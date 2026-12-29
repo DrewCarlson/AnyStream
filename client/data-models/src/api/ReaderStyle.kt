@@ -19,6 +19,8 @@ package anystream.models.api
 
 private const val SIZE_STEP = 10
 private val SIZES = 60..250
+private const val BASE_SIZE = 16
+private const val LINE_HEIGHT = 1.6
 
 enum class ReaderTheme(
     val label: String,
@@ -49,7 +51,7 @@ data class ReaderStyle(
             """
             html { font-size: $textSize% !important; }
             html, body { background: ${theme.background} !important; color: ${theme.text} !important; }
-            body { box-sizing: border-box; max-width: 46rem; line-height: 1.6; }
+            body { box-sizing: border-box; max-width: 46rem; line-height: $LINE_HEIGHT; }
             body { margin: 0 auto !important; padding: 2rem 1.25rem !important; }
             body * { background-color: transparent !important; color: inherit !important; }
             a[href] { color: ${theme.link} !important; }
@@ -57,9 +59,15 @@ data class ReaderStyle(
             pre { white-space: pre-wrap; }
             """.trimIndent()
 
+    /** Of the text in the pixels of a web page, headings and pictures can be higher. */
+    val lineHeight: Float get() = (BASE_SIZE * textSize / 100.0 * LINE_HEIGHT).toFloat()
+
     fun resized(steps: Int): ReaderStyle = copy(textSize = (textSize + steps * SIZE_STEP).coerceIn(SIZES))
 
     companion object {
+        /** For somebody who reads from the sofa. */
+        val Television = ReaderStyle(textSize = 150)
+
         /** Null without a known [theme]. */
         fun parse(
             theme: String?,

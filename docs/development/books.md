@@ -13,6 +13,12 @@ file that is opened, so a book can have several.
 - **Pictures** are only decoded within the limits of `readPicture`.
 - **PDF** files are read by PDFBox on a thread of its own with a timeout. It is written in Java, there is no native library.
 
+`PdfPages` draws the pages of PDF files for the apps, in two widths. They are kept in `pdf-pages` in the data folder, up to
+1 GB, and `UnusedFiles` deletes them after 30 days without use or when the file is gone. The file itself is only read. A small
+file can describe a picture that fills the memory, so `LimitedRenderer` checks the size of pictures, masks and drawing
+instructions before they are decoded, and fails instead of leaving something out. JBIG2 pictures are supported. JPEG 2000
+isn't, because no decoder in Java has a license that fits, so pages with such pictures can't be drawn.
+
 **MOBI** files are converted by `anystream.books.mobi`, so that readers only have to know EPUB. `BookFormat` is EPUB for them,
 because older apps don't know another value, and `BookFile.isConverted` tells them apart:
 
@@ -91,7 +97,14 @@ So `EpubPages` can't look into a chapter, and does everything from outside:
 - **Links**: the view asks before it goes to another page. Only addresses of the open book are loaded, always with the
   address that the app builds itself. Other links go to the browser, and only when the user has pressed them.
 
-`epubContent` is the web view of a platform. It is null on TVs and desktops, where another app has to open the file.
+`epubContent` is the web view of a platform. It is null on desktops and on TVs without one, where another app has to open
+the file. `hasOtherReaders` is false when there is none either, which is usual on TVs.
+
+On TVs the web view never has the focus, because it would use the arrow keys for its links. `RemoteLayout` gets the keys and
+turns the pages from outside. A turn leaves one line of the page before, so that nothing is lost when a line is cut off.
+
+The apps show PDF files like comics, with `BookFile.hasPages` and the same addresses, plus the width of the screen. The web
+client has the viewer of the browser instead.
 
 ## Reading Apps
 

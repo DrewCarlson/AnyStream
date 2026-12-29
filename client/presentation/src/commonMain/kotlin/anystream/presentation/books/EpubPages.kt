@@ -55,6 +55,9 @@ interface EpubView {
     val visibleHeight: Int
     var scrollOffset: Int
 
+    /** How high a line of the text is. */
+    val lineHeight: Int get() = 0
+
     /** Like a change of [scrollOffset], but it can be seen. */
     fun slideTo(offset: Int)
 
@@ -135,7 +138,8 @@ class EpubPages(
         val edge = (view.visibleHeight * EDGE_SHARE).roundToInt()
         val isAtEdge = if (isForward) view.scrollOffset >= end - edge else view.scrollOffset <= edge
         if (!isAtEdge) {
-            val step = (view.visibleHeight * PAGE_SHARE).roundToInt()
+            // A line that was cut off at the end of this page is complete on the next one.
+            val step = (view.visibleHeight * PAGE_SHARE).roundToInt().coerceAtMost(view.visibleHeight - view.lineHeight).coerceAtLeast(1)
             return view.slideTo((view.scrollOffset + if (isForward) step else -step).coerceIn(0, end))
         }
         // Notes can be pages of their own, which nothing follows.

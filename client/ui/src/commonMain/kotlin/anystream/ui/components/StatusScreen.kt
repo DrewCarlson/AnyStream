@@ -96,6 +96,7 @@ internal fun EmptyState(
 /**
  * @param message what happened.
  * @param onDownloadsClick when there is something on this device to watch instead.
+ * @param other what can be done when trying again doesn't help.
  */
 @Composable
 internal fun ErrorState(
@@ -103,7 +104,8 @@ internal fun ErrorState(
     onRetry: (() -> Unit)?,
     modifier: Modifier = Modifier,
     onDownloadsClick: (() -> Unit)? = null,
-) = MessageState(message, Icons.Rounded.ErrorOutline, RETRY_LABEL, onRetry, modifier, onDownloadsClick)
+    other: MenuAction? = null,
+) = MessageState(message, Icons.Rounded.ErrorOutline, RETRY_LABEL, onRetry, modifier, onDownloadsClick, other)
 
 @Composable
 private fun MessageState(
@@ -113,6 +115,7 @@ private fun MessageState(
     onAction: (() -> Unit)?,
     modifier: Modifier = Modifier,
     onDownloadsClick: (() -> Unit)? = null,
+    other: MenuAction? = null,
 ) {
     StateColumn(modifier) {
         if (icon != null) {
@@ -129,6 +132,9 @@ private fun MessageState(
         }
         if (onDownloadsClick != null) {
             TextButton(onClick = onDownloadsClick, modifier = Modifier.keepsFocus()) { Text("Open Saved") }
+        }
+        if (other != null) {
+            TextButton(onClick = other.onClick, modifier = Modifier.keepsFocus()) { Text(other.label) }
         }
     }
 }

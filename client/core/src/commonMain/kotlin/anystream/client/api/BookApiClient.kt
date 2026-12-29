@@ -72,6 +72,8 @@ private data class UnsavedPosition(
 
 private const val THEME_KEY = "reader-theme"
 private const val TEXT_SIZE_KEY = "reader-text-size"
+private const val FIT_WIDTH_KEY = "reader-fit-width"
+private const val KEYS_SEEN_KEY = "reader-keys-seen"
 
 /** Older servers answer all of this with the web client. */
 class BookApiClient(
@@ -245,8 +247,19 @@ class BookApiClient(
         isRightToLeft: Boolean,
     ) = dataStore.write(DIRECTION_KEY + bookId.value, isRightToLeft.toString())
 
-    /** What the user chose on this device for all books. */
-    fun readerStyle(): ReaderStyle = ReaderStyle.parse(dataStore.read(THEME_KEY), dataStore.read(TEXT_SIZE_KEY)) ?: ReaderStyle()
+    /** What the user chose on this device for all books, or else the [default]. */
+    fun readerStyle(default: ReaderStyle = ReaderStyle()): ReaderStyle =
+        ReaderStyle.parse(dataStore.read(THEME_KEY), dataStore.read(TEXT_SIZE_KEY)) ?: default
+
+    /** Whether pages are as wide as the screen instead of being seen as a whole. */
+    var fitsWidth: Boolean
+        get() = dataStore.read(FIT_WIDTH_KEY) == "true"
+        set(value) = dataStore.write(FIT_WIDTH_KEY, value.toString())
+
+    /** Whether the user knows how to read with a remote control. */
+    var hasSeenReaderKeys: Boolean
+        get() = dataStore.read(KEYS_SEEN_KEY) == "true"
+        set(value) = dataStore.write(KEYS_SEEN_KEY, value.toString())
 
     fun saveReaderStyle(style: ReaderStyle) {
         dataStore.write(THEME_KEY, style.theme.name)

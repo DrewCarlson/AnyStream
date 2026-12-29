@@ -30,6 +30,15 @@
         android:name="android.hardware.wifi"
         android:required="false" />
 
+    <!-- TVs often have nothing that opens a book. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
+    </queries>
+
     <application
         android:name=".App"
         android:allowBackup="false"

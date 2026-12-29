@@ -21,6 +21,7 @@ import android.animation.Animator
 import android.animation.ObjectAnimator
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.view.GestureDetector
@@ -43,17 +44,38 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.net.toUri
 import anystream.presentation.books.EpubPages
 import anystream.presentation.books.EpubView
 import anystream.ui.util.isTelevision
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @Composable
 internal actual fun epubContent(): EpubContent? {
     val packageManager = LocalContext.current.packageManager
-    val hasWebView = remember(packageManager) { packageManager.hasSystemFeature(PackageManager.FEATURE_WEBVIEW) }
-    if (!hasWebView || isTelevision()) return null
-    return { pages, modifier -> ChapterView(pages, modifier) }
+    val hasWebView = remember(packageManager) { packageManager.hasWebView() }
+    return if (hasWebView) { pages, modifier -> ChapterView(pages, modifier) } else null
+}
+
+/** It can be switched off, and boxes for TVs sometimes only claim to have one. */
+private fun PackageManager.hasWebView(): Boolean {
+    if (!hasSystemFeature(PackageManager.FEATURE_WEBVIEW)) return false
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
+    return runCatching { WebView.getCurrentWebViewPackage() }.getOrNull() != null
+}
+
+/** Opens addresses that nothing else can open, only to say that nothing can. */
+private const val STUB_PACKAGE = "com.android.tv.frameworkpackagestubs"
+
+@Composable
+internal actual fun hasOtherReaders(): Boolean {
+    if (!isTelevision()) return true
+    val packageManager = LocalContext.current.packageManager
+    return remember(packageManager) {
+        val browse = Intent(Intent.ACTION_VIEW, "https://example.org/".toUri()).addCategory(Intent.CATEGORY_BROWSABLE)
+        packageManager.queryIntentActivities(browse, 0).any { it.activityInfo.packageName != STUB_PACKAGE }
+    }
 }
 
 @Composable
@@ -65,29 +87,35 @@ private fun ChapterView(
     var lostViews by remember(pages) { mutableIntStateOf(0) }
     // A view without its process can't be used any more.
     key(pages, lostViews) {
-        val view = remember { ChapterWebView(context, pages, onProcessGone = { lostViews++ }) }
+        val view = remember {
+            // It can't be created while the system updates it.
+            runCatching { ChapterWebView(context, pages, onProcessGone = { lostViews++ }) }.getOrNull()
+        }
         LaunchedEffect(view) {
+            if (view == null) return@LaunchedEffect pages.onFailed(isGone = true)
             if (lostViews > 0) pages.onProcessGone()
             pages.showIn(view)
         }
-        AndroidView(
-            factory = { view },
-            modifier = modifier,
-            onRelease = WebView::destroy,
-            update = {
-                it.setBackgroundColor(
-                    pages.style.theme.backgroundColor
-                        .toArgb(),
-                )
-            },
-        )
+        if (view != null) {
+            AndroidView(
+                factory = { view },
+                modifier = modifier,
+                onRelease = WebView::destroy,
+                update = {
+                    it.setBackgroundColor(
+                        pages.style.theme.backgroundColor
+                            .toArgb(),
+                    )
+                },
+            )
+        }
     }
 }
 
 @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
 private class ChapterWebView(
     context: Context,
-    pages: EpubPages,
+    private val pages: EpubPages,
     onProcessGone: () -> Unit,
 ) : WebView(context),
     EpubView {
@@ -99,6 +127,7 @@ private class ChapterWebView(
             slide?.cancel()
             scrollTo(0, value)
         }
+    override val lineHeight: Int get() = (pages.style.lineHeight * resources.displayMetrics.density).roundToInt()
     private var slide: Animator? = null
     private val minSwipe = 48 * resources.displayMetrics.density
     private val swipes = GestureDetector(
@@ -126,6 +155,12 @@ private class ChapterWebView(
         settings.allowContentAccess = false
         settings.setGeolocationEnabled(false)
         webViewClient = ChapterClient(pages, onProcessGone)
+        if (context.packageManager.isTelevision) {
+            // The keys of the remote control turn the pages, the view would go from link to link instead.
+            isFocusable = false
+            isFocusableInTouchMode = false
+            descendantFocusability = FOCUS_BLOCK_DESCENDANTS
+        }
     }
 
     override fun load(url: String) = loadUrl(url)

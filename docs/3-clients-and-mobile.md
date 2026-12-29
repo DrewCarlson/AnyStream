@@ -59,12 +59,24 @@ Open books and comics with **Read**. They continue where you stopped, even if th
 
 `Esc` closes the book, except while you're using the browser's PDF viewer.
 
-The apps have the same comic reader, where you can zoom by pinching or double-tapping. On phones and tablets, they can
-also read EPUB files, with the same table of contents, text sizes, and colors. Swipe to the left or right to move by one
-page. Links to websites open in the browser
-there. PDF files, and EPUB files on a TV or in the desktop app, open in the browser or another app, so AnyStream doesn't
-know where you stopped. **Open in another app** is also in the EPUB reader's menu. The address of an open book works
-without a login for a day, so don't share it.
+The apps show comics and PDF files one page at a time and remember where you stopped. Zoom by pinching or double-tapping. The
+server draws the pages of PDF files, so the first look at a page can take a moment. A few PDF files made from scans contain
+pictures that the server can't read. Open those in another app.
+
+On phones, tablets and TVs, the apps also read EPUB books, with the same table of contents, text sizes, and colors. Swipe
+to the left or right to move by one page. Links to websites open in the browser. The desktop app opens EPUB books in another
+app, so AnyStream doesn't know where you stopped there. **Open in another app** is also in the reader's menu. The address of an
+open book works without a login for a day, so don't share it.
+
+On a TV, read with the remote:
+
+- **Left and Right** turn the pages, and go on to the next chapter. Channel up and down work too.
+- **OK** shows the table of contents, the text size and colors, and the buttons for the chapters. **Back** hides them again.
+- **Back** closes the book.
+- **Fit to width** makes the pages of comics and PDF files as wide as the screen. Left and Right then move down the page first.
+
+Links inside of a book can't be opened with a remote. Some TVs don't have the system component for EPUB books, and then
+say so on the page of the book.
 
 ### Reading Apps
 

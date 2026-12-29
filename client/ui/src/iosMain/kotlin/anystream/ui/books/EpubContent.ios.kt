@@ -65,6 +65,9 @@ import platform.darwin.NSObject
 internal actual fun epubContent(): EpubContent? = { pages, modifier -> ChapterView(pages, modifier) }
 
 @Composable
+internal actual fun hasOtherReaders(): Boolean = true
+
+@Composable
 private fun ChapterView(
     pages: EpubPages,
     modifier: Modifier = Modifier,

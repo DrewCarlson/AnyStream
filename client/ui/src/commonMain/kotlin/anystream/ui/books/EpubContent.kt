@@ -26,8 +26,12 @@ import anystream.presentation.books.EpubPages
 /** The web view that shows the chapters. */
 internal typealias EpubContent = @Composable (pages: EpubPages, modifier: Modifier) -> Unit
 
-/** Null where EPUB files can't be read: on desktops, which have no web view, and on TVs, which have no touchscreen. */
+/** Null where EPUB files can't be read, because there is no web view: on desktops and on some boxes for TVs. */
 @Composable
 internal expect fun epubContent(): EpubContent?
+
+/** Whether something else on this device can show a file, which isn't usual on TVs. */
+@Composable
+internal expect fun hasOtherReaders(): Boolean
 
 internal val ReaderTheme.backgroundColor: Color get() = Color("ff${background.removePrefix("#")}".toLong(16))

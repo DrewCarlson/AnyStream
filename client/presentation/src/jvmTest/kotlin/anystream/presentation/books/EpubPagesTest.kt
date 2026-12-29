@@ -53,6 +53,7 @@ private class FakeView : EpubView {
     override var fullHeight = 0
     override val visibleHeight = 100
     override var scrollOffset = 0
+    override var lineHeight = 0
 
     override fun slideTo(offset: Int) {
         scrollOffset = offset
@@ -116,6 +117,19 @@ class EpubPagesTest :
                 pages.turn(isForward = true)
                 pages.chapter shouldBe 2
                 pages.isShown shouldBe true
+            }
+        }
+
+        test("no line is skipped when large ones are cut off at the end of a page") {
+            runTest {
+                val view = FakeView().apply { lineHeight = 30 }
+                val pages = EpubPages(opened, ReadingPosition(0))
+                show(pages, view)
+                pages.turn(isForward = true)
+                view.scrollOffset shouldBe 70
+                pages.turn(isForward = false)
+                view.scrollOffset shouldBe 0
+                ReaderStyle(textSize = 150).lineHeight shouldBe 38.4f
             }
         }
 

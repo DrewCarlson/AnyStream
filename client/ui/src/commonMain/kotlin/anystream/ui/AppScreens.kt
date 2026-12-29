@@ -131,6 +131,7 @@ import anystream.ui.settings.pages.SettingsPageScreen
 import anystream.ui.settings.pages.rememberBackupDownload
 import anystream.ui.statistics.StatsScreen
 import anystream.ui.util.LocalBottomSpace
+import anystream.ui.util.LocalKeyFocus
 import anystream.ui.video.VideoPlayer
 import io.ktor.http.encodeURLPathPart
 import kotlinx.coroutines.flow.Flow
@@ -740,12 +741,13 @@ internal fun AppScreen(
         }
 
         is BookReaderScreenModel -> {
+            // The background of a page reaches to the edges of a TV.
+            val isTelevision = LocalKeyFocus.current.isTelevision
             BookReaderScreen(
                 model = screenModel,
-                modifier = Modifier
-                    .padding(padding)
-                    .consumeWindowInsets(padding),
+                modifier = if (isTelevision) Modifier else Modifier.padding(padding).consumeWindowInsets(padding),
                 onBackClick = appUiModel.goBack,
+                contentPadding = if (isTelevision) padding else PaddingValues(),
             )
         }
 

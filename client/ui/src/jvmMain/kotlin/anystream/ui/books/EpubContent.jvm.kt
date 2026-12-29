@@ -21,3 +21,6 @@ import androidx.compose.runtime.Composable
 
 @Composable
 internal actual fun epubContent(): EpubContent? = null
+
+@Composable
+internal actual fun hasOtherReaders(): Boolean = true

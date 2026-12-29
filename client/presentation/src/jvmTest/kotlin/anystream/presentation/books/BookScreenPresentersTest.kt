@@ -43,6 +43,7 @@ import anystream.presentation.FakeServer
 import anystream.presentation.awaitModel
 import anystream.presentation.music.MusicState
 import anystream.presentation.present
+import anystream.presentation.settings.pages.SettingsPlatform
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
@@ -209,6 +210,26 @@ class BookScreenPresentersTest :
                 reopened.style shouldBe ReaderStyle(ReaderTheme.LIGHT, 120)
             }
             client.books.readerStyle() shouldBe ReaderStyle(ReaderTheme.LIGHT, 120)
+        }
+
+        test("a TV starts with larger text and remembers what was chosen there") {
+            val server = FakeServer().apply { bodies["/api/books/a/open"] = { json.encodeToString(opened()) } }
+            val client = server.client()
+            val television = BookReaderScreenPresenter(client, SettingsPlatform(isTelevision = true))
+            present({ television.model(BookReaderScreenProps(MetadataId("a"))) }) { models ->
+                val reader = models.awaitModel<BookReaderScreenModel.Loaded>()
+                reader.style shouldBe ReaderStyle(ReaderTheme.DARK, 150)
+                reader.showsKeys shouldBe true
+                reader.fitsWidth shouldBe false
+                reader.onKeysSeen()
+                reader.onFitsWidthChange(true)
+                reader.onStyleChange(reader.style.resized(-5))
+                models.awaitModel<BookReaderScreenModel.Loaded> { !it.showsKeys && it.fitsWidth && it.style.textSize == 100 }
+            }
+            present({ television.model(BookReaderScreenProps(MetadataId("a"))) }) { models ->
+                val reader = models.awaitModel<BookReaderScreenModel.Loaded>()
+                listOf(reader.showsKeys, reader.fitsWidth, reader.style.textSize) shouldBe listOf(false, true, 100)
+            }
         }
 
         test("looking at a book doesn't change where the user was") {

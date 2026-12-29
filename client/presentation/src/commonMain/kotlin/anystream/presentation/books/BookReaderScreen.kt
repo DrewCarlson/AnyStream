@@ -34,6 +34,7 @@ import anystream.models.api.ReaderStyle
 import anystream.models.api.SaveReadingProgress
 import anystream.presentation.core.Presenter
 import anystream.presentation.core.ScreenModel
+import anystream.presentation.settings.pages.SettingsPlatform
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -75,6 +76,12 @@ sealed interface BookReaderScreenModel : ScreenModel {
         /** Of the text of an EPUB. */
         val style: ReaderStyle = ReaderStyle(),
         val onStyleChange: (ReaderStyle) -> Unit = {},
+        /** Whether pages are as wide as the screen of a TV, which then moves over them. */
+        val fitsWidth: Boolean = false,
+        val onFitsWidthChange: (Boolean) -> Unit = {},
+        /** Whether the user has to be told how to read with a remote control. */
+        val showsKeys: Boolean = false,
+        val onKeysSeen: () -> Unit = {},
         /** For new addresses, they only work for some hours. */
         val onReopen: () -> Unit = {},
     ) : BookReaderScreenModel
@@ -89,6 +96,7 @@ sealed interface BookReaderScreenModel : ScreenModel {
 @Inject
 class BookReaderScreenPresenter(
     private val client: AnyStreamClient,
+    private val platform: SettingsPlatform = SettingsPlatform(),
 ) : Presenter<BookReaderScreenProps, BookReaderScreenModel> {
     @Composable
     override fun model(props: BookReaderScreenProps): BookReaderScreenModel {
@@ -120,7 +128,11 @@ class BookReaderScreenPresenter(
         var isRightToLeft by remember(book) {
             mutableStateOf(client.books.isRightToLeft(props.bookId) ?: book.file.isRightToLeft)
         }
-        var style by remember { mutableStateOf(client.books.readerStyle()) }
+        var style by remember {
+            mutableStateOf(client.books.readerStyle(if (platform.isTelevision) ReaderStyle.Television else ReaderStyle()))
+        }
+        var fitsWidth by remember { mutableStateOf(platform.isTelevision && client.books.fitsWidth) }
+        var showsKeys by remember { mutableStateOf(platform.isTelevision && !client.books.hasSeenReaderKeys) }
         return BookReaderScreenModel.Loaded(
             opened = book,
             start = start,
@@ -135,6 +147,18 @@ class BookReaderScreenPresenter(
                 style = it
                 client.books.saveReaderStyle(it)
             },
+            fitsWidth = fitsWidth,
+            onFitsWidthChange = {
+                fitsWidth = it
+                client.books.fitsWidth = it
+            },
+            showsKeys = showsKeys,
+            onKeysSeen = {
+                if (showsKeys) {
+                    showsKeys = false
+                    client.books.hasSeenReaderKeys = true
+                }
+            },
             onReopen = onRetry,
         )
     }
@@ -145,8 +169,8 @@ class BookReaderScreenPresenter(
         start: ReadingPosition,
         position: MutableStateFlow<ReadingPosition>,
     ) {
-        // A comic of one page is read as soon as it is open, there is no other position to save.
-        val isRead = opened.file.length == 1 && opened.file.format == BookFormat.COMIC
+        // A page is read as soon as it is open, there is no other position to save in a file with only one.
+        val isRead = opened.file.length == 1 && opened.file.format != BookFormat.EPUB
         var saved = start.takeUnless { isRead }
         var progress = opened.book.progress
 

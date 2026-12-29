@@ -17,17 +17,16 @@
  */
 package anystream.ui.books
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -36,6 +35,8 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.FitScreen
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -55,8 +57,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -69,6 +73,7 @@ import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -82,47 +87,62 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.center
 import androidx.compose.ui.unit.toOffset
+import anystream.models.api.BookFormat
+import anystream.models.api.OpenBookResponse
 import anystream.presentation.books.BookReaderScreenModel
 import anystream.presentation.books.ReadingPosition
 import anystream.ui.components.EmptyState
 import anystream.ui.components.ErrorState
+import anystream.ui.components.MenuAction
 import anystream.ui.components.RoundIconButton
 import anystream.ui.components.ScreenHeader
 import anystream.ui.components.StatusScreen
 import anystream.ui.components.ThinSlider
 import anystream.ui.theme.Space
-import anystream.ui.theme.colors
+import anystream.ui.util.BackHandler
+import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.isScreenReaderOn
 import anystream.ui.util.listWidth
 import anystream.util.ignoreFailure
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
+import coil3.size.Dimension
+import coil3.size.Size
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private const val MAX_ZOOM = 4f
 private const val DOUBLE_TAP_ZOOM = 2.5f
 
-private val BarColor = colors.background.copy(alpha = 0.8f)
+/** How much of the screen a remote control moves over a page that is as wide as it. The last lines are still there. */
+private const val STEP_SHARE = 0.9f
 
 @Composable
 internal fun BookReaderScreen(
     model: BookReaderScreenModel,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
+    /** What TVs may cut off. */
+    contentPadding: PaddingValues = PaddingValues(),
+    epubContent: EpubContent? = epubContent(),
+    hasOtherReaders: Boolean = hasOtherReaders(),
 ) {
-    if (model is BookReaderScreenModel.Loaded && model.opened.pageUrl != null && model.opened.file.length > 0) {
-        ComicReader(model, model.opened.pageUrl.orEmpty(), onBackClick, modifier)
-        return
-    }
-    val epubContent = epubContent()
-    if (model is BookReaderScreenModel.Loaded && model.opened.chapters.isNotEmpty() && epubContent != null) {
-        key(model.opened) { EpubReader(model, epubContent, onBackClick, modifier) }
-        return
-    }
     val uriHandler = LocalUriHandler.current
-    Column(modifier.fillMaxSize()) {
+    val openOutside = (model as? BookReaderScreenModel.Loaded)?.takeIf { hasOtherReaders }?.let {
+        MenuAction("Open in another app", Icons.AutoMirrored.Rounded.OpenInNew) {
+            ignoreFailure { uriHandler.openUri(it.opened.fileUrl) }
+        }
+    }
+    if (model is BookReaderScreenModel.Loaded && model.opened.pageUrl != null && model.opened.file.length > 0) {
+        PageReader(model, openOutside, onBackClick, contentPadding, modifier)
+        return
+    }
+    if (model is BookReaderScreenModel.Loaded && model.opened.chapters.isNotEmpty() && epubContent != null) {
+        key(model.opened) { EpubReader(model, epubContent, onBackClick, modifier, contentPadding, openOutside) }
+        return
+    }
+    Column(modifier.fillMaxSize().padding(contentPadding)) {
         ScreenHeader(
             title = (model as? BookReaderScreenModel.Loaded)
                 ?.opened
@@ -137,67 +157,102 @@ internal fun BookReaderScreen(
             is BookReaderScreenModel.LoadingFailed -> ErrorState(model.message, model.onRetry)
 
             is BookReaderScreenModel.Loaded -> EmptyState(
-                message = "Open this book in another app to read it.",
+                message = if (openOutside == null) {
+                    unreadableMessage(model.opened.file)
+                } else {
+                    "Open this book in another app to read it."
+                },
                 icon = Icons.AutoMirrored.Rounded.MenuBook,
                 actionLabel = "Open",
-                onAction = { ignoreFailure { uriHandler.openUri(model.opened.fileUrl) } },
+                onAction = openOutside?.onClick,
             )
         }
     }
 }
 
-/** Page by page, by swiping, tapping on the sides, with the slider or with the keys of a keyboard or remote control. */
+/**
+ * Pages that are pictures, of comics and PDF files. One after the other, by swiping, tapping on the sides, with the slider or with the
+ * keys of a keyboard or remote control.
+ */
 @Composable
-private fun ComicReader(
+private fun PageReader(
     model: BookReaderScreenModel.Loaded,
-    pageUrl: String,
+    openOutside: MenuAction?,
     onBackClick: () -> Unit,
+    contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
     val pageCount = model.opened.file.length
     val isRightToLeft = model.isRightToLeft
+    val keyFocus = LocalKeyFocus.current
+    // A finger can enlarge the pages instead.
+    val fitsWidth = model.fitsWidth && keyFocus.isTelevision
     val pager = rememberPagerState(initialPage = model.start.position.coerceIn(0, pageCount - 1)) { pageCount }
     val scope = rememberCoroutineScope()
     val zoom = remember { PageZoom() }
+    val pages = remember { ShownPages() }
     var areBarsVisible by rememberSaveable { mutableStateOf(true) }
+    var wereBarsOpened by rememberSaveable { mutableStateOf(false) }
     val isScreenReaderOn = isScreenReaderOn()
     val showsBars = areBarsVisible || isScreenReaderOn
     val onPositionChange by rememberUpdatedState(model.onPositionChange)
     LaunchedEffect(pager) {
         snapshotFlow { pager.settledPage }.collect { page ->
             zoom.reset()
+            pages.keepNear(page)
             onPositionChange(ReadingPosition(page))
         }
     }
 
-    fun turn(pages: Int) {
-        val target = pager.targetPage + pages
-        if (target !in 0 until pageCount) {
-            areBarsVisible = true
+    fun setBars(areVisible: Boolean) {
+        areBarsVisible = areVisible
+        wereBarsOpened = areVisible
+    }
+
+    fun turn(step: Int) {
+        val current = pages[pager.targetPage]
+        val place = if (fitsWidth) current.nextPlace(isForward = step > 0) else null
+        if (place != null) {
+            setBars(false)
+            scope.launch { current.place.animateTo(place) }
             return
         }
-        areBarsVisible = false
-        scope.launch { pager.animateScrollToPage(target) }
+        val target = pager.targetPage + step
+        if (target !in 0 until pageCount) return setBars(true)
+        setBars(false)
+        scope.launch {
+            pages[target].place.snapTo(if (fitsWidth && step < 0) 1f else 0f)
+            pager.animateScrollToPage(target)
+        }
     }
     val pageFocus = remember { FocusRequester() }
     val headerFocus = remember { FocusRequester() }
     val sliderFocus = remember { FocusRequester() }
+    val errorFocus = remember { FocusRequester() }
     var isPageFocused by remember { mutableStateOf(false) }
-    LaunchedEffect(showsBars) { pageFocus.requestFocus() }
+    var keyCount by remember { mutableIntStateOf(0) }
+    val hasFailed = pages[pager.settledPage].hasFailed
+    LaunchedEffect(showsBars, pager.settledPage, hasFailed) {
+        if (hasFailed && keyFocus.isShown) errorFocus.requestFocus(FocusDirection.Down) else pageFocus.requestFocus()
+    }
+    BackHandler(enabled = keyFocus.isTelevision && showsBars && (wereBarsOpened || !isPageFocused)) {
+        setBars(false)
+        pageFocus.requestFocus()
+    }
 
     fun onKey(event: KeyEvent): Boolean {
-        val pages = when (event.key) {
+        val step = when (event.key) {
             Key.DirectionRight -> if (isRightToLeft) -1 else 1
             Key.DirectionLeft -> if (isRightToLeft) 1 else -1
-            Key.PageDown, Key.Spacebar -> 1
-            Key.PageUp -> -1
+            Key.PageDown, Key.ChannelDown, Key.Spacebar -> 1
+            Key.PageUp, Key.ChannelUp -> -1
             else -> 0
         }
-        if (event.type != KeyEventType.KeyDown) return pages != 0
+        if (event.type != KeyEventType.KeyDown) return step != 0
         when {
-            pages != 0 -> turn(pages)
+            step != 0 -> turn(step)
 
-            !showsBars && event.key in SHOW_BARS_KEYS -> areBarsVisible = true
+            !showsBars && event.key in SHOW_BARS_KEYS -> setBars(true)
 
             // The page is behind the bars, so the focus doesn't find them by itself.
             isPageFocused && event.key == Key.DirectionUp -> headerFocus.requestFocus()
@@ -213,13 +268,17 @@ private fun ComicReader(
             .fillMaxSize()
             .background(Color.Black)
             .clipToBounds()
-            .onKeyEvent(::onKey),
+            .keepsScreenOnToRead(keyCount)
+            .onPreviewKeyEvent {
+                keyCount += 1
+                false
+            }.onKeyEvent(::onKey),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .focusRequester(pageFocus)
-                .onFocusChanged { isPageFocused = it.isFocused }
+                .onFocusChanged { isPageFocused = it.hasFocus }
                 .focusable()
                 .semantics {
                     contentDescription = model.opened.book.title
@@ -229,39 +288,95 @@ private fun ComicReader(
                         onDoubleTap = { zoom.toggle(it - Offset(size.width / 2f, size.height / 2f)) },
                         onTap = { tap ->
                             val side = if (zoom.isZoomed) 0 else (tap.x * 3 / size.width).toInt() - 1
-                            if (side == 0) areBarsVisible = !areBarsVisible else turn(if (isRightToLeft) -side else side)
+                            if (side == 0) setBars(!areBarsVisible) else turn(if (isRightToLeft) -side else side)
                         },
                     )
-                },
+                }.padding(contentPadding),
         ) {
-            ComicPages(pager, pageUrl, isRightToLeft, zoom)
+            PagePager(pager, isRightToLeft, zoom) { page, pageModifier ->
+                BookPage(
+                    address = { size -> model.opened.pageAddress(page, size, fitsWidth) },
+                    page = page,
+                    shown = pages[page],
+                    fitsWidth = fitsWidth,
+                    openOutside = openOutside,
+                    modifier = pageModifier,
+                    errorModifier = if (page == pager.settledPage) Modifier.focusRequester(errorFocus).focusGroup() else Modifier,
+                )
+            }
         }
         ReaderBar(showsBars, Modifier.align(Alignment.TopCenter)) {
-            ScreenHeader(model.opened.book.title, onBackClick, Modifier.background(BarColor)) {
+            ReaderHeader(model.opened.book.title, onBackClick, contentPadding) {
+                if (keyFocus.isTelevision) {
+                    RoundIconButton(
+                        icon = Icons.Rounded.FitScreen,
+                        label = "Fit to width",
+                        onClick = { model.onFitsWidthChange(!fitsWidth) },
+                        modifier = Modifier.focusRequester(headerFocus).padding(end = Space.xs),
+                        isFilled = fitsWidth,
+                        state = if (fitsWidth) "On" else "Off",
+                    )
+                }
                 RoundIconButton(
                     icon = Icons.Rounded.SwapHoriz,
                     label = "Read from right to left",
                     onClick = { model.onRightToLeftChange(!isRightToLeft) },
-                    modifier = Modifier.focusRequester(headerFocus).padding(end = Space.xs),
+                    modifier = Modifier
+                        .then(if (keyFocus.isTelevision) Modifier else Modifier.focusRequester(headerFocus))
+                        .padding(end = Space.xs),
                     isFilled = isRightToLeft,
                     state = if (isRightToLeft) "On" else "Off",
                 )
             }
         }
-        ReaderBar(showsBars, Modifier.align(Alignment.BottomCenter)) { PageBar(pager, pageCount, isRightToLeft, sliderFocus) }
+        ReaderBar(showsBars, Modifier.align(Alignment.BottomCenter)) {
+            ReaderFooter(contentPadding) { PageBar(pager, pageCount, isRightToLeft, sliderFocus) }
+        }
     }
 }
 
-@Composable
-private fun ReaderBar(
-    isVisible: Boolean,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) = AnimatedVisibility(isVisible, modifier, enter = fadeIn(tween(BAR_MILLIS)), exit = fadeOut(tween(BAR_MILLIS))) { content() }
+/** The server draws the pages of a PDF, those of a comic are only sent as they are. */
+private fun OpenBookResponse.pageAddress(
+    page: Int,
+    size: IntSize,
+    fitsWidth: Boolean,
+): String {
+    val address = "${pageUrl.orEmpty()}$page"
+    if (file.format != BookFormat.PDF) return address
+    return "$address?width=${if (fitsWidth) size.width else minOf(size.width, size.height) * 2}"
+}
 
-private const val BAR_MILLIS = 200
+/** What is known of the pages around the current one. */
+private class ShownPages {
+    private val pages = mutableMapOf<Int, ShownPage>()
 
-private val SHOW_BARS_KEYS = setOf(Key.DirectionUp, Key.DirectionDown, Key.DirectionCenter, Key.Enter)
+    operator fun get(page: Int): ShownPage = pages.getOrPut(page) { ShownPage() }
+
+    fun keepNear(page: Int) {
+        pages.keys.removeAll { it !in page - 2..page + 2 }
+    }
+}
+
+@Stable
+private class ShownPage {
+    var hasFailed by mutableStateOf(false)
+
+    /** From the top of a page that is as wide as the screen at 0 to its end at 1. */
+    val place = Animatable(0f)
+    var visibleHeight = 0
+
+    /** Of a page that is as wide as the screen, 0 until it is loaded. */
+    var fullHeight = 0
+
+    /** Null when the page ends here. */
+    fun nextPlace(isForward: Boolean): Float? {
+        val hidden = fullHeight - visibleHeight
+        val current = place.targetValue
+        if (hidden <= 0 || current == if (isForward) 1f else 0f) return null
+        val step = visibleHeight * STEP_SHARE / hidden
+        return (if (isForward) current + step else current - step).coerceIn(0f, 1f)
+    }
+}
 
 private fun pageLabel(
     page: Int,
@@ -313,11 +428,11 @@ private class PageZoom {
 }
 
 @Composable
-private fun ComicPages(
+private fun PagePager(
     pager: PagerState,
-    pageUrl: String,
     isRightToLeft: Boolean,
     zoom: PageZoom,
+    content: @Composable (page: Int, modifier: Modifier) -> Unit,
 ) {
     val transforming = rememberTransformableState { centroid, zoomChange, panChange, _ -> zoom.change(centroid, zoomChange, panChange) }
     HorizontalPager(
@@ -333,10 +448,9 @@ private fun ComicPages(
         userScrollEnabled = !zoom.isZoomed,
         key = { it },
     ) { page ->
-        ComicPage(
-            url = "$pageUrl$page",
-            page = page,
-            modifier = Modifier.graphicsLayer {
+        content(
+            page,
+            Modifier.graphicsLayer {
                 if (page != pager.settledPage) return@graphicsLayer
                 scaleX = zoom.scale
                 scaleY = zoom.scale
@@ -348,38 +462,63 @@ private fun ComicPages(
 }
 
 @Composable
-private fun ComicPage(
-    url: String,
+private fun BookPage(
+    address: (IntSize) -> String,
     page: Int,
+    shown: ShownPage,
+    fitsWidth: Boolean,
+    openOutside: MenuAction?,
     modifier: Modifier = Modifier,
+    errorModifier: Modifier = Modifier,
 ) {
     val context = LocalPlatformContext.current
     var attempt by remember { mutableIntStateOf(0) }
     key(attempt) {
         var isLoading by remember { mutableStateOf(true) }
-        var hasFailed by remember { mutableStateOf(false) }
         var size by remember { mutableStateOf(IntSize.Zero) }
         Box(modifier.fillMaxSize().onSizeChanged { size = it }, contentAlignment = Alignment.Center) {
-            if (hasFailed) {
-                ErrorState("Couldn't load page ${page + 1}.", onRetry = { attempt += 1 })
+            if (shown.hasFailed) {
+                ErrorState(
+                    message = "Couldn't load page ${page + 1}.",
+                    onRetry = {
+                        shown.hasFailed = false
+                        attempt += 1
+                    },
+                    modifier = errorModifier,
+                    other = openOutside,
+                )
             } else if (size != IntSize.Zero) {
+                val isFullHeight = !fitsWidth || shown.fullHeight <= size.height
                 AsyncImage(
-                    model = remember(url, size) {
+                    model = remember(page, size, fitsWidth) {
                         ImageRequest
                             .Builder(context)
-                            .data(url)
-                            // Text has to be readable when it is enlarged.
-                            .size(size.width * 2, size.height * 2)
-                            .build()
+                            .data(address(size))
+                            .size(
+                                if (fitsWidth) {
+                                    Size(size.width, Dimension.Undefined)
+                                } else {
+                                    // Text has to be readable when it is enlarged.
+                                    Size(size.width * 2, size.height * 2)
+                                },
+                            ).build()
                     },
                     contentDescription = "Page ${page + 1}",
-                    contentScale = ContentScale.Fit,
-                    onSuccess = { isLoading = false },
-                    onError = { hasFailed = true },
+                    contentScale = if (fitsWidth) ContentScale.FillWidth else ContentScale.Fit,
+                    alignment = if (isFullHeight) Alignment.Center else BiasAlignment(0f, shown.place.value * 2 - 1),
+                    onSuccess = {
+                        val picture = it.painter.intrinsicSize
+                        shown.visibleHeight = size.height
+                        shown.fullHeight = (size.width * picture.height / picture.width).roundToInt()
+                        isLoading = false
+                    },
+                    onError = { shown.hasFailed = true },
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            if (isLoading && !hasFailed) CircularProgressIndicator(Modifier.semantics { contentDescription = "Loading" })
+            if (isLoading && !shown.hasFailed) {
+                CircularProgressIndicator(Modifier.semantics { contentDescription = "Loading" })
+            }
         }
     }
 }
@@ -396,7 +535,7 @@ private fun PageBar(
     // While the slider is moved, the pages in between are not loaded.
     var chosen by remember { mutableStateOf<Float?>(null) }
     val shown = chosen?.roundToInt() ?: pager.currentPage
-    Box(modifier.fillMaxWidth().background(BarColor)) {
+    Box(modifier.fillMaxWidth()) {
         Column(Modifier.listWidth().padding(horizontal = Space.m), horizontalAlignment = Alignment.CenterHorizontally) {
             if (pageCount > 1) {
                 CompositionLocalProvider(LocalLayoutDirection provides if (isRightToLeft) LayoutDirection.Rtl else LayoutDirection.Ltr) {

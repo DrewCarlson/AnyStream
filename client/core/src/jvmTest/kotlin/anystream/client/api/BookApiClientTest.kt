@@ -176,5 +176,12 @@ class BookApiClientTest :
             BookApiClient(core, store).readerStyle() shouldBe ReaderStyle()
             BookApiClient(core, store).saveReaderStyle(ReaderStyle(ReaderTheme.SEPIA, 130))
             BookApiClient(core, store).readerStyle() shouldBe ReaderStyle(ReaderTheme.SEPIA, 130)
+            BookApiClient(core, store).readerStyle(ReaderStyle.Television) shouldBe ReaderStyle(ReaderTheme.SEPIA, 130)
+            BookApiClient(core, InMemoryDataStore()).readerStyle(ReaderStyle.Television).textSize shouldBe 150
+        }
+
+        test("a file from an older server has no pages that it doesn't tell") {
+            val file = """{"mediaLinkId":"l","format":"PDF","name":"a.pdf","length":3}"""
+            json.decodeFromString<BookFile>(file).hasPages shouldBe false
         }
     })

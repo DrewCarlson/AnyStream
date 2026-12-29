@@ -18,6 +18,7 @@
 package anystream.ui.books
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -94,10 +95,11 @@ internal fun BookScreen(
     modifier: Modifier = Modifier,
     onAuthorClick: (name: String) -> Unit = {},
     onAudiobookClick: (MetadataId) -> Unit = {},
+    showsEpub: Boolean = epubContent() != null,
+    hasOtherReaders: Boolean = hasOtherReaders(),
 ) {
     val uriHandler = LocalUriHandler.current
-    val showsEpub = epubContent() != null
-    val canRead = { file: BookFile -> file.format == BookFormat.COMIC || (file.format == BookFormat.EPUB && showsEpub) }
+    val canRead = { file: BookFile -> file.hasPages || file.format == BookFormat.COMIC || (file.format == BookFormat.EPUB && showsEpub) }
     Box(modifier) {
         CoverPage(
             state = model.state,
@@ -106,12 +108,21 @@ internal fun BookScreen(
             onBackClick = onBackClick,
             coverRatio = POSTER_ASPECT_RATIO,
         ) { content ->
-            val onOutsideClick = { file: BookFile -> model.onOpenFile(file.mediaLinkId, uriHandler::openUri) }
-            val onFileClick = { file: BookFile ->
-                if (canRead(file)) onReadClick(content.book.id, file.mediaLinkId) else onOutsideClick(file)
+            val onOutsideClick = if (hasOtherReaders) {
+                { file: BookFile -> model.onOpenFile(file.mediaLinkId, uriHandler::openUri) }
+            } else {
+                null
+            }
+            // Null when nothing here can show the file.
+            val fileClick = { file: BookFile ->
+                if (canRead(file)) {
+                    { onReadClick(content.book.id, file.mediaLinkId) }
+                } else {
+                    onOutsideClick?.let { open -> { open(file) } }
+                }
             }
             item(key = "book") {
-                BookHeader(content, canRead, onFileClick, onOutsideClick, onSeriesClick, onAuthorClick, model)
+                BookHeader(content, canRead, fileClick, onOutsideClick, onSeriesClick, onAuthorClick, model)
             }
             relatedBooks(
                 otherEdition = content.audiobookId?.let { LibraryLink("Audiobook", MediaKind.AUDIOBOOK.icon) { onAudiobookClick(it) } },
@@ -132,7 +143,7 @@ internal fun BookScreen(
             if (content.files.size > 1) {
                 item(key = "files") { SectionHeader("Files") }
                 items(content.files, key = { it.mediaLinkId.value }, contentType = { "file" }) { file ->
-                    FileRow(file, canRead(file), onClick = { onFileClick(file) }, onOutsideClick = { onOutsideClick(file) })
+                    FileRow(file, canRead(file), fileClick(file), onOutsideClick?.let { open -> { open(file) } })
                 }
             }
             if (content.series.size > 1) {
@@ -169,8 +180,8 @@ internal fun BookScreen(
 private fun BookHeader(
     content: BookResponse,
     canRead: (BookFile) -> Boolean,
-    onFileClick: (BookFile) -> Unit,
-    onOutsideClick: (BookFile) -> Unit,
+    fileClick: (BookFile) -> (() -> Unit)?,
+    onOutsideClick: ((BookFile) -> Unit)?,
     onSeriesClick: (LibraryId, name: String) -> Unit,
     onAuthorClick: (name: String) -> Unit,
     model: BookScreenModel,
@@ -196,14 +207,16 @@ private fun BookHeader(
         ).joinToString(" · ")
         Text(facts, color = SecondaryTextColor, style = MaterialTheme.typography.bodyMedium, textAlign = textAlign)
         BookRatings(book.title, model.options, if (textAlign == TextAlign.Center) Alignment.CenterHorizontally else Alignment.Start)
+        // The one that was read last, or else the best one.
+        val file = content.files.find { it.mediaLinkId == book.progress?.mediaLinkId } ?: content.files.firstOrNull()
+        val onFileClick = file?.let(fileClick)
+        if (file != null && onFileClick == null) Text(unreadableMessage(file), textAlign = textAlign)
         Row(
             modifier = Modifier.padding(top = Space.s),
             horizontalArrangement = Arrangement.spacedBy(Space.s),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // The one that was read last, or else the best one.
-            val file = content.files.find { it.mediaLinkId == book.progress?.mediaLinkId } ?: content.files.firstOrNull()
-            if (file != null) {
+            if (file != null && onFileClick != null) {
                 val canReadFile = canRead(file)
                 val isStarted = book.progress?.isFinished == false
                 HeaderButton(
@@ -215,7 +228,7 @@ private fun BookHeader(
                         "Read"
                     },
                     icon = if (canReadFile) Icons.AutoMirrored.Rounded.MenuBook else Icons.AutoMirrored.Rounded.OpenInNew,
-                    onClick = { onFileClick(file) },
+                    onClick = onFileClick,
                 )
             }
             val isFinished = book.progress?.isFinished == true
@@ -224,7 +237,7 @@ private fun BookHeader(
                 label = if (isFinished) "Mark as unread" else "Mark as read",
                 onClick = { model.onFinishedChange(!isFinished) },
                 isFilled = false,
-                isFirst = file == null,
+                isFirst = onFileClick == null,
             )
             val forget = if (book.progress == null || isFinished) {
                 null
@@ -232,12 +245,12 @@ private fun BookHeader(
                 MenuAction("Mark as unread", Icons.Rounded.RestartAlt) { model.onFinishedChange(false) }
             }
             // Opening another file already gives it to an app.
-            val openFile = onlyFile?.takeIf(canRead)?.let {
+            val openFile = onlyFile?.takeIf { onOutsideClick != null && canRead(it) }?.let {
                 val isComic = it.format == BookFormat.COMIC
                 MenuAction(
                     label = if (isComic) "Download file" else "Open in another app",
                     icon = if (isComic) Icons.Rounded.Download else Icons.AutoMirrored.Rounded.OpenInNew,
-                    onClick = { onOutsideClick(it) },
+                    onClick = { onOutsideClick?.invoke(it) },
                 )
             }
             val managed = ManagedTitle(book.id, MediaType.BOOK, book.title, book.authors.joinToString())
@@ -245,6 +258,9 @@ private fun BookHeader(
         }
     }
 }
+
+/** Only TVs have nothing else that could show it. */
+internal fun unreadableMessage(file: BookFile) = "This TV can't show ${file.label} books."
 
 /** The same work in another form, and what comes after a finished book. */
 internal fun LazyListScope.relatedBooks(
@@ -259,8 +275,8 @@ internal fun LazyListScope.relatedBooks(
 private fun FileRow(
     file: BookFile,
     canRead: Boolean,
-    onClick: () -> Unit,
-    onOutsideClick: () -> Unit,
+    onClick: (() -> Unit)?,
+    onOutsideClick: (() -> Unit)?,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(
@@ -268,8 +284,18 @@ private fun FileRow(
                 .weight(1f)
                 .keepsFocus()
                 .focusShape(Corners.small)
-                .clickable(onClickLabel = if (canRead) "Read" else "Open in another app", role = Role.Button, onClick = onClick)
-                .heightIn(min = 48.dp)
+                .then(
+                    if (onClick == null) {
+                        // It can still be read what it is.
+                        Modifier.focusable()
+                    } else {
+                        Modifier.clickable(
+                            onClickLabel = if (canRead) "Read" else "Open in another app",
+                            role = Role.Button,
+                            onClick = onClick,
+                        )
+                    },
+                ).heightIn(min = 48.dp)
                 .padding(horizontal = screenMargin, vertical = Space.xs),
         ) {
             Text(file.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -278,9 +304,10 @@ private fun FileRow(
                 style = MaterialTheme.typography.bodySmall,
                 color = SecondaryTextColor,
             )
+            if (onClick == null) Text(unreadableMessage(file), style = MaterialTheme.typography.bodySmall, color = SecondaryTextColor)
         }
         // Opening another file already gives it to an app.
-        if (canRead) {
+        if (canRead && onOutsideClick != null) {
             val isComic = file.format == BookFormat.COMIC
             RoundIconButton(
                 icon = if (isComic) Icons.Rounded.Download else Icons.AutoMirrored.Rounded.OpenInNew,
