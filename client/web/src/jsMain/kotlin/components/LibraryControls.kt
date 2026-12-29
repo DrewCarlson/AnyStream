@@ -220,8 +220,34 @@ private fun FilterButton(
     onChange: (LibraryQuery) -> Unit,
     onClear: () -> Unit,
 ) {
+    FilterButton(count = groups.selected.size) { onClose ->
+        FilterPanel(
+            canClear = groups.selected.isNotEmpty(),
+            onClear = onClear,
+            doneLabel = if (resultLabel == null) "Done" else "Show $resultLabel",
+            onClose = onClose,
+        ) {
+            groups.forEach { group ->
+                key(group.title) {
+                    H3 { Text(group.title) }
+                    Chips(group.title) {
+                        group.options.forEach { option ->
+                            key(option.label) { ChoiceChip(option.label, option.isSelected) { onChange(option.toggled) } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Opens the [panel], and shows how many filters are chosen there. */
+@Composable
+internal fun FilterButton(
+    count: Int,
+    panel: @Composable (onClose: () -> Unit) -> Unit,
+) {
     var isOpen by remember { mutableStateOf(false) }
-    val count = groups.selected.size
     Button({
         classes("as-btn-secondary", "as-toolbar-button")
         type(ButtonType.Button)
@@ -234,17 +260,21 @@ private fun FilterButton(
         Span({ classes("as-toolbar-label") }) { Text("Filter") }
         if (count > 0) Span({ classes("as-filter-count") }) { Text(count.toString()) }
     }
-    if (isOpen) FilterPanel(groups, resultLabel, onChange, onClear, onClose = { isOpen = false })
+    if (isOpen) panel { isOpen = false }
 }
 
-/** At the side of the window, or at the bottom of a phone. Every choice is applied at once. */
+/**
+ * At the side of the window, or at the bottom of a phone. Every choice is applied at once.
+ *
+ * @param groups each has an `h3` and its [Chips]
+ */
 @Composable
-private fun FilterPanel(
-    groups: List<FilterGroup>,
-    resultLabel: String?,
-    onChange: (LibraryQuery) -> Unit,
+internal fun FilterPanel(
+    canClear: Boolean,
     onClear: () -> Unit,
+    doneLabel: String = "Done",
     onClose: () -> Unit,
+    groups: @Composable () -> Unit,
 ) {
     DialogFrame("Filter", onClose, attrs = { classes("as-filter-panel") }) {
         Div({ classes("as-filter-header") }) {
@@ -252,28 +282,17 @@ private fun FilterPanel(
             Button({
                 classes("as-chip-action")
                 type(ButtonType.Button)
-                if (groups.selected.isEmpty()) disabled()
+                if (!canClear) disabled()
                 onClick { onClear() }
             }) { Text("Clear all") }
         }
-        Div({ classes("as-filter-groups") }) {
-            groups.forEach { group ->
-                key(group.title) {
-                    H3 { Text(group.title) }
-                    Chips(group.title) {
-                        group.options.forEach { option ->
-                            key(option.label) { ChoiceChip(option.label, option.isSelected) { onChange(option.toggled) } }
-                        }
-                    }
-                }
-            }
-        }
+        Div({ classes("as-filter-groups") }) { groups() }
         Div({ classes("as-filter-footer") }) {
             Button({
                 classes("as-btn-primary")
                 type(ButtonType.Button)
                 onClick { onClose() }
-            }) { Text(if (resultLabel == null) "Done" else "Show $resultLabel") }
+            }) { Text(doneLabel) }
         }
     }
 }

@@ -20,93 +20,71 @@ package anystream.screens
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
-import anystream.components.CardLink
+import anystream.client.api.NewEpisodesApiClient
 import anystream.components.LocalToaster
-import anystream.components.SectionHeader
 import anystream.components.ToastLevel
 import anystream.models.api.CalendarFeedResponse
-import anystream.models.api.UpcomingEpisode
-import anystream.presentation.newepisodes.details
-import anystream.presentation.newepisodes.groupByAirDate
-import anystream.screens.settings.SettingsSubheading
 import anystream.screens.settings.sections.SettingsButton
 import anystream.util.copyLink
 import kotlinx.browser.window
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.web.dom.Div
-import org.jetbrains.compose.web.dom.Li
 import org.jetbrains.compose.web.dom.P
 import org.jetbrains.compose.web.dom.Text
-import org.jetbrains.compose.web.dom.Ul
-import kotlin.time.Clock
 
-/** What airs next, below the episodes that have arrived. */
-@Composable
-internal fun UpcomingEpisodes(episodes: List<UpcomingEpisode>) {
-    if (episodes.isEmpty()) return
-    val days = remember(episodes) { episodes.groupByAirDate(Clock.System.now()) }
-    SectionHeader("Upcoming")
-    days.forEach { (day, dayEpisodes) ->
-        key(day) {
-            SettingsSubheading(day)
-            Ul({ classes("list-unstyled") }) {
-                dayEpisodes.forEach { episode ->
-                    key(episode.metadataId) {
-                        Li({ classes("as-list-row") }) {
-                            Div({ classes("as-list-text") }) {
-                                CardLink("/media/${episode.metadataId.value}", {}) { Text(episode.showTitle) }
-                                P { Text(episode.details) }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+/** The address for calendar apps. */
+internal class CalendarFeed {
+    var response by mutableStateOf<CalendarFeedResponse?>(null)
+
+    /** Not for older servers, and not for users who can't have one. */
+    val isAvailable: Boolean get() = response != null
 }
 
-/** The address for calendar apps. Nothing is shown when the server is too old for it. */
 @Composable
-internal fun CalendarFeed() {
+internal fun rememberCalendarFeed(): CalendarFeed {
     val newEpisodes = LocalAnyStreamClient.current.newEpisodes
-    val toaster = LocalToaster.current
-    val scope = rememberCoroutineScope()
-    var feed by remember { mutableStateOf<CalendarFeedResponse?>(null) }
-    var isChanging by remember { mutableStateOf(false) }
-    LaunchedEffect(newEpisodes) {
+    val feed = remember(newEpisodes) { CalendarFeed() }
+    LaunchedEffect(feed) {
         try {
-            feed = newEpisodes.getCalendar()
+            feed.response = newEpisodes.getCalendar()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
-            // The list is useful without it.
+            // The page is useful without it.
         }
     }
+    return feed
+}
 
-    fun change(block: suspend () -> CalendarFeedResponse) {
+@Composable
+internal fun CalendarFeedControls(feed: CalendarFeed) {
+    val newEpisodes = LocalAnyStreamClient.current.newEpisodes
+    val toaster = LocalToaster.current
+    val scope = rememberCoroutineScope()
+    var isChanging by remember { mutableStateOf(false) }
+
+    fun change(block: suspend NewEpisodesApiClient.() -> CalendarFeedResponse) {
         isChanging = true
         scope.launch {
             try {
-                feed = block()
+                feed.response = newEpisodes.block()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
-                toaster.show("Couldn't change the calendar", ToastLevel.Error, "Check your connection and try again.")
+                toaster.show("Couldn't change the calendar link", ToastLevel.Error, "Check your connection and try again.")
             } finally {
                 isChanging = false
             }
         }
     }
 
-    val path = (feed ?: return).path
-    SectionHeader("Calendar")
+    val path = feed.response?.path
     P({ classes("text-secondary") }) {
         Text(
             if (path == null) {
@@ -118,13 +96,13 @@ internal fun CalendarFeed() {
     }
     Div({ classes("d-flex", "flex-wrap", "gap-2") }) {
         if (path == null) {
-            SettingsButton("Create a link", isEnabled = !isChanging) { change(newEpisodes::renewCalendar) }
+            SettingsButton("Create a link", isEnabled = !isChanging) { change { renewCalendar() } }
         } else {
             SettingsButton("Copy link", isEnabled = !isChanging) { copyLink(window.location.origin + path, toaster) }
-            SettingsButton("Replace link", isEnabled = !isChanging) { change(newEpisodes::renewCalendar) }
+            SettingsButton("Replace link", isEnabled = !isChanging) { change { renewCalendar() } }
             SettingsButton("Remove link", isEnabled = !isChanging, isDangerous = true) {
                 change {
-                    newEpisodes.removeCalendar()
+                    removeCalendar()
                     CalendarFeedResponse()
                 }
             }

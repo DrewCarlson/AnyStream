@@ -173,13 +173,14 @@ internal enum class YourList(
     val selectedIcon: String,
     val address: String,
 ) {
-    NEW_EPISODES("New episodes", "bi-bell", "bi-bell-fill", "/new-episodes"),
+    CALENDAR("Calendar", "bi-calendar-event", "bi-calendar-event-fill", CALENDAR_ADDRESS),
     WATCHLIST("Watchlist", "bi-bookmark", "bi-bookmark-fill", WATCHLIST_ADDRESS),
     PLAYLISTS("Playlists", PLAYLIST_ICON, PLAYLIST_ICON, "/playlists"),
     REQUESTS("Requests", "bi-inbox", "bi-inbox-fill", "/requests"),
     HISTORY("History", "bi-clock-history", "bi-clock-history", HISTORY_ADDRESS),
 }
 
+internal const val CALENDAR_ADDRESS = "/new-episodes"
 internal const val WATCHLIST_ADDRESS = "/watchlist"
 
 /** @param entry gets the number of new things in the list, if there are any */
@@ -200,7 +201,7 @@ internal fun YourLists(
     LaunchedEffect(memory, own, hasRequests) { if (own?.userId == userId && userId != null) memory.isShown = hasRequests }
     YourList.entries.forEach { list ->
         if (!canView && list != YourList.HISTORY) return@forEach
-        val isNew = list == YourList.NEW_EPISODES
+        val isNew = list == YourList.CALENDAR
         // Older servers don't have them.
         if (isNew && unseenCount == null) return@forEach
         val isRequests = list == YourList.REQUESTS

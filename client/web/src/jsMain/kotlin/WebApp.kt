@@ -85,6 +85,7 @@ import anystream.screens.PlaylistScreen
 import anystream.screens.PlaylistsScreen
 import anystream.screens.PodcastScreen
 import anystream.screens.PodcastsScreen
+import anystream.screens.calendar.CalendarScreen
 import anystream.screens.settings.GuardedRouter
 import anystream.screens.settings.LastPlace
 import anystream.screens.settings.LocalSettings
@@ -604,7 +605,7 @@ private fun RouteBuilder.AppContent(appGraph: JsAppGraph) {
                 }
 
                 is CalendarScreenModel -> {
-                    NewEpisodesScreen(screenModel.newEpisodes)
+                    CalendarScreen(screenModel)
                 }
 
                 else -> {}

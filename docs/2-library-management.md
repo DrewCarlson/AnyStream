@@ -706,12 +706,26 @@ when you watch one of its episodes, mark one as watched, or import it as watched
 off with **Follow shows you watch** in **Settings > Playback**, and stop following any show on its page. You also follow
 the shows you watched before updating to this version.
 
-The list contains unwatched episodes from the last 30 days that you can play. Open it with **New episodes** in the web
-client's menu or **Library > New episodes** in the apps. A number shows how many episodes have arrived since you last
+The list contains unwatched episodes from the last 30 days that you can play. Open it with **Calendar > New episodes** in
+the web client or **Library > New episodes** in the apps. A number shows how many episodes have arrived since you last
 checked. The Android app also checks the server about every four hours and shows a notification for each show if you
 allow it. No other service is involved. On TVs and iPhones, new episodes only appear in the app.
 
 If episodes are missing, you can [request them](4-requests.md).
+
+### Calendar
+
+The calendar shows when movies and episodes come out: everything in your libraries, everything that's monitored, and what
+you've requested. Movies have an entry for cinemas, digital, and disc, as far as the dates are known. If only the year is
+known, a movie isn't in the calendar. Specials are left out.
+
+In the web client, choose **Calendar** in the menu. **Agenda** lists the days with releases from today on, **Week** shows
+the posters of seven days, and **Month** has a grid. Select a day in it to see all of its titles. The page opens with the
+view you used last on this device. If new episodes have arrived, they're at the top.
+
+Each title tells you whether you can play it. Users who can manage downloads also see what's monitored, downloading, or
+missing. With **Filter**, you can limit the calendar to movies or shows, or to your own titles: shows you follow, your
+watchlist, and your requests.
 
 ### Upcoming Episodes
 
@@ -720,8 +734,8 @@ file yet, grouped by day. The first and last known episodes of a season are mark
 come from the show's metadata, so they can change, and a new season appears once it's announced. A show's page tells you
 when its next episode airs, even if you don't follow the show.
 
-**In your calendar:** Choose "Create a link" at the bottom of the page in the web client, copy the link, and subscribe
-to it in the calendar app on your phone or computer. The app must be able to reach the server, and decides how often it
+**In your calendar:** Open **Calendar** in the web client, choose **Calendar link** in the **More** menu, create a link,
+and subscribe to it in the calendar app on your phone or computer. The app must be able to reach the server, and decides how often it
 checks for changes. Anyone with the link can see your upcoming episodes, but nothing else. "Replace link" and "Remove
 link" disable the old link.
 

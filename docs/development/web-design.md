@@ -77,6 +77,15 @@ Chips("Decade") {
 
 `as-chip-action` is a quiet button after the chips for something that concerns all of them, like "Clear all".
 
+**Views of a page**
+
+```kotlin
+SegmentedControl(label: String, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit)
+```
+
+For two to four ways to show the same content, like the week and the month of the calendar. It belongs into the actions of
+a `PageHeader`.
+
 **Libraries**
 
 ```kotlin
@@ -87,6 +96,8 @@ LibraryControls(mediaKind, query, filters, onChange)
 
 The toolbar has the order and one button that opens all filters, at the side of the window or at the bottom of a phone. It
 belongs into the actions of a `PageHeader`, the active filters below it. `LibraryControls` is both together.
+Other pages with filters use `FilterButton(count) { onClose -> … }` with a `FilterPanel` in it, where each group has an `h3`
+and its `Chips`.
 
 **Pages with a list**
 

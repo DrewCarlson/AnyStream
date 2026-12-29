@@ -40,12 +40,17 @@ import anystream.models.api.ProblemDetails
 import anystream.models.api.ProblemReport
 import anystream.models.api.ProblemReportBody
 import anystream.models.api.ProblemReportsResponse
+import anystream.presentation.calendar.CalendarScreenModel
+import anystream.presentation.calendar.CalendarView
 import anystream.presentation.newepisodes.NewEpisodesScreenModel
 import anystream.presentation.problem.ProblemTarget
 import anystream.presentation.problem.produceProblemForm
+import anystream.screens.calendar.CalendarScreen
 import anystream.waitUntil
 import kotlinx.browser.document
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import org.jetbrains.compose.web.renderComposable
@@ -223,12 +228,16 @@ class ProblemsScreenTest {
                 NewEpisode(MetadataId("e1"), "Pilot", MetadataId("show"), "Show", 1, 1, now),
             )
             var followsWatched: Boolean? = null
-            show { NewEpisodesScreen(NewEpisodesScreenModel(episodes, onSetFollowsWatched = { followsWatched = it })) }
+            val list = NewEpisodesScreenModel(episodes, onSetFollowsWatched = { followsWatched = it })
+            val today = now.toLocalDateTime(TimeZone.UTC).date
+            show { CalendarScreen(CalendarScreenModel(list, today = today, view = CalendarView.NEW_EPISODES)) }
             waitUntil { root.all("li").size == 2 }
             assertEquals(listOf(true, false), root.all("li").map { "New" in it.textContent.orEmpty() })
             root.all("li a").first().click()
             assertEquals(listOf("/media/e2"), router.opened)
-            root.all("[aria-label='Choose shows to follow']").single().click()
+            root.all("[aria-label=More]").single().click()
+            waitUntil { root.all("[role=menuitem]").isNotEmpty() }
+            root.all("[role=menuitem]").first { it.textContent == "Followed shows" }.click()
             waitUntil { root.all("dialog input[role=switch]").isNotEmpty() }
             root.all("dialog input[role=switch]").single().click()
             assertEquals(false, followsWatched)

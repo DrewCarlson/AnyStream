@@ -89,7 +89,7 @@ account password doesn't work here.
 
 You can install AnyStream from your browser like an app, with its own window and icon. Use **Install** in the address
 bar of Chrome or Edge, or **Add to Home Screen** in Safari's share menu. Chrome and Edge only offer this with HTTPS or
-on `localhost`. Press and hold the icon, or right-click it, to open search, new episodes, or playlists directly.
+on `localhost`. Press and hold the icon, or right-click it, to open search, the calendar, or playlists directly.
 
 With HTTPS or on `localhost`, the browser also stores the app's files, so it starts faster. If the server can't be
 reached, a page tells you so and opens the app again once the server is back. The web app never stores your library,

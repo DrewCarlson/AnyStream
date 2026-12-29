@@ -34,7 +34,7 @@
       "type": "image/png"
     } ]
   }, {
-    "name": "New episodes",
+    "name": "Calendar",
     "url": "/new-episodes",
     "icons": [ {
       "src": "/images/icon-192.png",

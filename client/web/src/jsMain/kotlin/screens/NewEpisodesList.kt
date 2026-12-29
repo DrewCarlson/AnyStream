@@ -18,26 +18,27 @@
 package anystream.screens
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import anystream.components.CardImage
 import anystream.components.CardLink
 import anystream.components.Dialog
 import anystream.components.EmptyState
 import anystream.components.ErrorBar
-import anystream.components.IconButton
+import anystream.components.ErrorState
 import anystream.components.PosterImage
 import anystream.components.SectionHeader
 import anystream.models.ImageType
 import anystream.models.api.NewEpisode
+import anystream.presentation.calendar.toCalendarDays
 import anystream.presentation.newepisodes.NewEpisodesScreenModel
 import anystream.presentation.newepisodes.details
 import anystream.presentation.newepisodes.groupByDay
+import anystream.screens.calendar.CalendarCards
+import anystream.screens.settings.SettingsSubheading
 import anystream.screens.settings.SettingsToggleRow
 import anystream.screens.settings.sections.FormMessage
+import kotlinx.datetime.LocalDate
 import org.jetbrains.compose.web.attributes.ButtonType
 import org.jetbrains.compose.web.attributes.type
 import org.jetbrains.compose.web.dom.Button
@@ -50,51 +51,54 @@ import org.jetbrains.compose.web.dom.Text
 import org.jetbrains.compose.web.dom.Ul
 import kotlin.time.Clock
 
-private const val TITLE = "New episodes"
-
-/** What arrived of the shows that the user follows. */
+/** What arrived of the shows that the user follows, and what airs next. */
 @Composable
-fun NewEpisodesScreen(model: NewEpisodesScreenModel) {
+internal fun NewEpisodesList(
+    model: NewEpisodesScreenModel,
+    today: LocalDate,
+) {
     val episodes = model.episodes
     val failure = model.failure
     when {
-        episodes != null -> EpisodesPage(model, episodes)
-        failure != null -> ListPageError(TITLE, failure, onRetry = model.onRetry)
-        else -> ListPage(TITLE) { Loading { ListRowsSkeleton() } }
+        episodes != null -> Episodes(model, episodes, today)
+        failure != null -> ErrorState(failure.removeSuffix("."), body = null, model.onRetry)
+        else -> Loading { ListRowsSkeleton() }
     }
 }
 
 @Composable
-private fun EpisodesPage(
+private fun Episodes(
     model: NewEpisodesScreenModel,
     episodes: List<NewEpisode>,
+    today: LocalDate,
 ) {
-    var isChoosing by remember { mutableStateOf(false) }
-    ListPage(
-        title = TITLE,
-        actions = { IconButton("bi-gear", "Choose shows to follow", tooltipPlacement = "bottom") { isChoosing = true } },
-    ) {
-        if (episodes.isEmpty()) {
-            EmptyState("bi-bell", "No new episodes", "New episodes of shows you follow appear here.")
-        }
-        val days = remember(episodes) { episodes.groupByDay(Clock.System.now()) }
-        days.forEach { (day, dayEpisodes) ->
-            key(day) {
-                SectionHeader(day)
-                Ul({ classes("list-unstyled") }) {
-                    dayEpisodes.forEach { episode -> key(episode.metadataId) { EpisodeRow(episode) } }
-                }
+    if (episodes.isEmpty()) {
+        EmptyState("bi-bell", "No new episodes", "New episodes of shows you follow appear here.")
+    }
+    val days = remember(episodes, today) { episodes.groupByDay(Clock.System.now()) }
+    days.forEach { (day, dayEpisodes) ->
+        key(day) {
+            SectionHeader(day)
+            Ul({ classes("list-unstyled") }) {
+                dayEpisodes.forEach { episode -> key(episode.metadataId) { EpisodeRow(episode) } }
             }
         }
-        UpcomingEpisodes(model.upcoming)
-        CalendarFeed()
-        model.failure?.let { ErrorBar(it, model.onRetry) }
     }
-    if (isChoosing) FollowedShowsDialog(model, onClose = { isChoosing = false })
+    if (model.upcoming.isNotEmpty()) {
+        SectionHeader("Upcoming")
+        val upcoming = remember(model.upcoming, today) { model.upcoming.toCalendarDays(today) }
+        upcoming.forEach { day ->
+            key(day.date) {
+                SettingsSubheading(day.label)
+                CalendarCards(day.items)
+            }
+        }
+    }
+    model.failure?.let { ErrorBar(it, model.onRetry) }
 }
 
 @Composable
-private fun FollowedShowsDialog(
+internal fun FollowedShowsDialog(
     model: NewEpisodesScreenModel,
     onClose: () -> Unit,
 ) {

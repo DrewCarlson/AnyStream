@@ -330,6 +330,32 @@
   @media (hover: none) { min-height: 44px; }
 }
 
+// ── Segments ────────────────────────────────────────────────────
+.as-segments {
+  display: inline-flex;
+  max-width: 100%;
+  padding: 3px;
+  border-radius: var(--as-radius-small);
+  background: var(--as-surface-hover);
+  button {
+    flex: 1 1 auto;
+    min-height: calc(var(--as-control-size) - 6px);
+    padding: 0 12px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--as-color-text-secondary);
+    font-size: var(--as-text-detail);
+    font-weight: 600;
+    white-space: nowrap;
+    transition: background-color var(--as-motion-fast), color var(--as-motion-fast);
+    &:hover { color: var(--as-color-text); }
+    &[aria-pressed="true"] { background: rgba(255, 255, 255, .16); color: var(--as-color-text); }
+    &:focus-visible { outline: 2px solid var(--as-color-focus); outline-offset: 1px; }
+  }
+  @media (max-width: 420px) { button { padding: 0 8px; } }
+}
+
 // ── Empty and error states ──────────────────────────────────────
 .as-empty-state {
   display: flex;
