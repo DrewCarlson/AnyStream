@@ -29,6 +29,8 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import org.jooq.DSLContext
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
 
 class InviteCodeDaoTest :
     FunSpec({
@@ -136,6 +138,55 @@ class InviteCodeDaoTest :
 
             userDao.fetchPermissions(invited.id) shouldBe setOf(Permission.ViewCollection)
             userDao.fetchUser(late.id).shouldBeNull()
+        }
+
+        test("a deleted user leaves the list of an invite, but its place stays taken") {
+            val creator = userDao.insertUser(createUserObject(0), emptySet())
+            val invite = dao
+                .createInviteCode("secret", setOf(Permission.ViewCollection), ContentAccess.All, creator.id, name = "Family", maxUses = 2)
+                .shouldNotBeNull()
+            val users = List(3) { createUserObject(it + 1) }
+
+            userDao.insertInvitedUser(users[0], invite) shouldBe users[0]
+            // The username is taken.
+            userDao.insertInvitedUser(users[0].copy(id = UserId("other")), invite).shouldBeNull()
+            dao.fetchInviteCode("secret").shouldNotBeNull().useCount shouldBe 1
+            userDao.deleteUser(users[0].id) shouldBe DeleteUserResult.DELETED
+            userDao.insertInvitedUser(users[1], invite) shouldBe users[1]
+            userDao.insertInvitedUser(users[2], invite).shouldBeNull()
+
+            dao.fetchUses().getValue("secret").map { it.first.id } shouldBe listOf(users[1].id)
+            dao.fetchInviteCodes().shouldBeEmpty()
+            dao.fetchInviteCodes(includesPast = true).single().useCount shouldBe 2
+        }
+
+        test("only an invite that somebody used is kept when it ends") {
+            val creator = userDao.insertUser(createUserObject(0), emptySet())
+            val used = dao
+                .createInviteCode("used", emptySet(), ContentAccess.All, creator.id, maxUses = null)
+                .shouldNotBeNull()
+            dao.createInviteCode("unused", emptySet(), ContentAccess.All, creator.id, maxUses = null).shouldNotBeNull()
+            userDao.insertInvitedUser(createUserObject(1), used).shouldNotBeNull()
+
+            dao.endInviteCode("used", UserId("other")).shouldBeFalse()
+            dao.endInviteCode("used", creator.id).shouldBeTrue()
+            dao.endInviteCode("unused", null).shouldBeTrue()
+            dao.endInviteCode("unknown", null).shouldBeFalse()
+
+            val ended = dao.fetchInviteCodes(includesPast = true).single()
+            ended.endedAt.shouldNotBeNull()
+            dao.endInviteCode("used", null).shouldBeTrue()
+            dao.fetchInviteCode("used") shouldBe ended
+            userDao.insertInvitedUser(createUserObject(2), used).shouldBeNull()
+        }
+
+        test("an invite that expired meanwhile creates no user") {
+            val creator = userDao.insertUser(createUserObject(0), emptySet())
+            val invite = dao
+                .createInviteCode("secret", emptySet(), ContentAccess.All, creator.id, Clock.System.now() - 1.seconds, maxUses = null)
+                .shouldNotBeNull()
+
+            userDao.insertInvitedUser(createUserObject(1), invite).shouldBeNull()
         }
 
         test("user delete triggers invite code delete") {

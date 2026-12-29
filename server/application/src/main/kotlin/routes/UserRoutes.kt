@@ -34,6 +34,7 @@ import anystream.service.user.LoginResult
 import anystream.service.user.ManageUserResult
 import anystream.service.user.OidcLoginResult
 import anystream.service.user.OidcProviderService
+import anystream.service.user.SignupResult
 import anystream.service.user.UpdateUserResult
 import anystream.service.user.UserService
 import anystream.service.user.isTrustedRedirect
@@ -101,6 +102,7 @@ class UserRoutes(
                     withAnyPermission(Permission.Global) {
                         route("/invite") {
                             get { getInviteCodes() }
+                            get("/options") { call.respond(userService.inviteOptions) }
                             post { createInviteCode() }
                             delete("/{inviteCode}") { deleteInviteCode() }
                         }
@@ -186,7 +188,16 @@ class UserRoutes(
             .getOrNull() ?: return call.respond(UnprocessableEntity)
         val createSession = call.parameters["createSession"]?.toBoolean() ?: true
 
-        val result = userService.createUser(body)
+        val result = when (val signup = userService.signup(body, trustedProxies.clientAddress(call))) {
+            is SignupResult.Answered -> {
+                signup.response
+            }
+
+            is SignupResult.TooManyAttempts -> {
+                call.response.header(HttpHeaders.RetryAfter, signup.wait.inWholeSeconds + 1)
+                return call.respond(TooManyRequests)
+            }
+        }
         if (createSession && result is CreateUserResponse.Success) {
             userService.getUser(result.user.id)?.let { startSession(UserLogin(it, result.permissions)) }
         }
@@ -204,26 +215,25 @@ class UserRoutes(
         return true
     }
 
+    /** Only administrators get those of others. */
+    private fun UserSession.inviteCreator(): UserId? = userId.takeUnless { permissions.contains(Permission.Global) }
+
+    /** Those that were used up or ended only with `past`, as older clients would offer their links. */
     suspend fun RoutingContext.getInviteCodes() {
         val session = call.sessions.get<UserSession>()!!
-        call.respond(
-            userService.getInvites(
-                session.userId.takeUnless {
-                    session.permissions.contains(Permission.Global)
-                },
-            ),
-        )
+        call.respond(userService.getInvites(session.inviteCreator(), includesPast = call.parameters["past"] == "1"))
     }
 
     suspend fun RoutingContext.createInviteCode() {
         val session = call.sessions.get<UserSession>()!!
         val body = receiveInvite() ?: return call.respond(UnprocessableEntity)
+        userService.findInviteProblem(body)?.let { return call.respond(UnprocessableEntity, it) }
 
-        val inviteCode = userService.createInviteCode(session.userId, body.permissions, body.access)
-        if (inviteCode == null) {
+        val invite = userService.createInvite(session.userId, body)
+        if (invite == null) {
             call.respond(InternalServerError)
         } else {
-            call.respond(inviteCode)
+            call.respond(invite)
         }
     }
 
@@ -243,14 +253,12 @@ class UserRoutes(
         val inviteCode = call.parameters["inviteCode"]
             ?: return call.respond(BadRequest)
 
-        // Only allow user's without global permission to delete
-        // their own InviteCodes.
-        val result = userService.deleteInvite(
-            inviteCode = inviteCode,
-            byUserId = session.userId.takeUnless {
-                session.permissions.contains(Permission.Global)
-            },
-        )
+        val creator = session.inviteCreator()
+        val result = if (call.parameters["forget"] == "1") {
+            userService.deleteInvite(inviteCode, creator)
+        } else {
+            userService.endInvite(inviteCode, creator)
+        }
         call.respond(if (result) OK else NotFound)
     }
 

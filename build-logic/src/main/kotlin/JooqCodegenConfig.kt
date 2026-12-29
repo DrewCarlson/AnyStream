@@ -218,6 +218,7 @@ fun forcedTypes(): List<ForcedType> =
                 "user_identity.user_id",
                 "session.user_id",
                 "invite_code.created_by_user_id",
+                "invite_use.user_id",
                 "playback_state.user_id",
                 "watched_media.user_id",
                 "hidden_next_up.user_id",

@@ -121,6 +121,29 @@ class LoginThrottle(
         restoredAt.remove(codeKey(userId))
     }
 
+    /**
+     * Like [start] for creating an account with an invite, as the answer tells whether a username is taken. Those whose
+     * address says nothing are counted by their [invite].
+     */
+    fun startSignup(
+        invite: String,
+        client: ClientAddress,
+    ): Duration? = start(mapOf(signupKey(invite, client) to ADDRESS_LIMIT))
+
+    /** Gives back the attempt, as many can join with the same invite. */
+    @Synchronized
+    fun succeedSignup(
+        invite: String,
+        client: ClientAddress,
+    ) {
+        restoredAt.computeIfPresent(signupKey(invite, client)) { _, mark -> mark - ADDRESS_LIMIT.interval }
+    }
+
+    private fun signupKey(
+        invite: String,
+        client: ClientAddress,
+    ) = if (client.isShared || client.canBeInvented) AttemptKey(user = "$invite/invite") else addressKey(client).copy(user = "/signup")
+
     private fun codeKey(userId: UserId) = AttemptKey(user = "${userId.value}/code")
 
     private fun pinKey(userId: UserId) = AttemptKey(user = "${userId.value}/pin")

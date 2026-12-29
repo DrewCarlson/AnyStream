@@ -41,11 +41,32 @@ import org.slf4j.LoggerFactory
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 private const val SALT_BYTES = 16
 private const val BCRYPT_COST = 10
 private const val INVITE_CODE_SIZE = 32
 private val INVITE_DURATION = 7.days
+
+private val INVITE_OPTIONS = InviteOptions(
+    viewers = InviteLimits(
+        maxUses = 1000,
+        allowsAnyUses = true,
+        minSeconds = 1.hours.inWholeSeconds,
+        maxSeconds = 3650.days.inWholeSeconds,
+        allowsNever = true,
+    ),
+    others = InviteLimits(
+        maxUses = 1,
+        allowsAnyUses = false,
+        minSeconds = 1.hours.inWholeSeconds,
+        maxSeconds = 30.days.inWholeSeconds,
+        allowsNever = false,
+    ),
+    defaultSeconds = INVITE_DURATION.inWholeSeconds,
+)
 
 /** Checked when there is no password to compare, so the time doesn't tell that a user doesn't exist. */
 private const val NO_PASSWORD_HASH = "$2y$10\$uHBdQFb5YgpLrrJzFmPXteBgDxQn6zEoCzcYO1qfVOjYOvCUr.9Qq"
@@ -77,6 +98,16 @@ sealed class UpdateUserResult {
     data class TooManyAttempts(
         val wait: Duration,
     ) : UpdateUserResult()
+}
+
+sealed class SignupResult {
+    class Answered(
+        val response: CreateUserResponse,
+    ) : SignupResult()
+
+    class TooManyAttempts(
+        val wait: Duration,
+    ) : SignupResult()
 }
 
 sealed class ManageUserResult {
@@ -233,33 +264,143 @@ class UserService(
             ChangeUserResult.LAST_ADMIN -> ManageUserResult.Refused(ChangeUserError.Reason.LAST_ADMIN)
         }
 
+    val inviteOptions: InviteOptions get() = INVITE_OPTIONS
+
+    /** What is wrong with a new invite, null when it can be created. */
+    fun findInviteProblem(body: CreateInviteBody): String? {
+        val limits = inviteOptions.limitsFor(body.permissions)
+        val maxUses = body.maxUses
+        val expiry = body.expiry
+        return when {
+            body.name
+                .orEmpty()
+                .trim()
+                .length > INVITE_NAME_LENGTH_MAX -> {
+                "The name can have up to $INVITE_NAME_LENGTH_MAX characters."
+            }
+
+            if (maxUses == null) !limits.allowsAnyUses else maxUses !in 1..limits.maxUses -> {
+                if (limits.maxUses == 1) {
+                    "Invites that allow more than watching are for one account."
+                } else {
+                    "Choose 1 to ${limits.maxUses} accounts."
+                }
+            }
+
+            expiry is InviteExpiry.Never && !limits.allowsNever -> {
+                "Invites that allow more than watching have to expire."
+            }
+
+            expiry is InviteExpiry.After && expiry.seconds !in limits.minSeconds..limits.maxSeconds -> {
+                "Choose a time from 1 hour to ${limits.maxSeconds.seconds.inWholeDays} days."
+            }
+
+            else -> {
+                null
+            }
+        }
+    }
+
+    /** Check it with [findInviteProblem] first. */
+    suspend fun createInvite(
+        userId: UserId,
+        body: CreateInviteBody,
+    ): Invite? {
+        val now = Clock.System.now()
+        val invite = createInviteCode(
+            userId = userId,
+            permissions = body.permissions,
+            access = body.access,
+            name = body.name?.trim()?.ifEmpty { null },
+            maxUses = body.maxUses,
+            expiresAt = when (val expiry = body.expiry) {
+                null -> now + INVITE_DURATION
+                InviteExpiry.Never -> null
+                is InviteExpiry.After -> now + expiry.seconds.seconds
+            },
+        ) ?: return null
+        logger.info(
+            "User {} created an invite. Accounts: {}, expires: {}",
+            userId,
+            invite.maxUses ?: "no limit",
+            invite.expiresAt ?: "never",
+        )
+        return invite.toInvite()
+    }
+
     suspend fun createInviteCode(
         userId: UserId,
         permissions: Set<Permission>,
         access: ContentAccess,
+        name: String? = null,
+        maxUses: Int? = 1,
+        expiresAt: Instant? = Clock.System.now() + INVITE_DURATION,
     ): InviteCode? {
         return inviteCodeDao.createInviteCode(
             secret = secureRandom.nextBytes(INVITE_CODE_SIZE).toHexString(),
             permissions = permissions,
             access = access,
             userId = userId,
-            expiresAt = Clock.System.now() + INVITE_DURATION,
+            expiresAt = expiresAt,
+            name = name,
+            maxUses = maxUses,
         )
     }
 
-    /** Null when the invite was used, deleted or has expired. */
+    /** Null when the invite was used up, ended, deleted or has expired. */
     private suspend fun findInvite(secret: String): InviteCode? =
-        inviteCodeDao.fetchInviteCode(secret)?.takeIf { invite -> invite.expiresAt.let { it == null || it > Clock.System.now() } }
+        inviteCodeDao.fetchInviteCode(secret)?.takeUnless { it.toInvite().isPast(Clock.System.now()) }
 
-    suspend fun getInvites(byUserId: UserId?): List<InviteCode> {
-        return inviteCodeDao.fetchInviteCodes(byUserId)
+    private fun InviteCode.toInvite(users: List<InvitedUser> = emptyList()) =
+        Invite(
+            secret = secret,
+            permissions = permissions,
+            createdByUserId = createdByUserId,
+            expiresAt = expiresAt,
+            access = access,
+            name = name,
+            maxUses = maxUses,
+            useCount = useCount ?: 0,
+            createdAt = createdAt,
+            endedAt = endedAt,
+            users = users,
+        )
+
+    /** @param includesPast also those that were used up or ended. */
+    suspend fun getInvites(
+        byUserId: UserId?,
+        includesPast: Boolean = false,
+    ): List<Invite> {
+        val uses = inviteCodeDao.fetchUses()
+        return inviteCodeDao.fetchInviteCodes(byUserId, includesPast).map { invite ->
+            invite.toInvite(uses[invite.secret].orEmpty().map { (user, joinedAt) -> InvitedUser(user.toPublic(), joinedAt) })
+        }
     }
 
+    /** The accounts that were created with it stay. */
+    suspend fun endInvite(
+        inviteCode: String,
+        byUserId: UserId?,
+    ): Boolean = inviteCodeDao.endInviteCode(inviteCode, byUserId).also { if (it) logger.info("An invite was ended") }
+
+    /** Like [endInvite], but also forgets who used it. */
     suspend fun deleteInvite(
         inviteCode: String,
         byUserId: UserId?,
     ): Boolean {
         return inviteCodeDao.deleteInviteCode(inviteCode, byUserId)
+    }
+
+    /** Like [createUser], but slows down those who try with an invite which usernames are taken. */
+    suspend fun signup(
+        body: CreateUserBody,
+        client: ClientAddress,
+    ): SignupResult {
+        val invite = body.inviteCode?.let { findInvite(it) }?.secret ?: return SignupResult.Answered(createUser(body))
+        loginThrottle.startSignup(invite, client)?.let { return SignupResult.TooManyAttempts(it) }
+        val response = createUser(body)
+        if (response is CreateUserResponse.Success) loginThrottle.succeedSignup(invite, client)
+        return SignupResult.Answered(response)
     }
 
     suspend fun createUser(body: CreateUserBody): CreateUserResponse {
@@ -308,7 +449,16 @@ class UserService(
             queries.insertFirstUser(user, permissions)
         } else {
             queries.insertInvitedUser(user, inviteCode)
-        } ?: return CreateUserResponse.Error(reason = CreateUserResponse.ErrorReason.SignupDisabled)
+        }
+        if (newUser == null) {
+            val isTaken = inviteCode != null && findInvite(inviteCode.secret) != null && queries.fetchUserByUsername(username) != null
+            return if (isTaken) {
+                CreateUserResponse.Error(usernameError = CreateUserResponse.UsernameError.ALREADY_EXISTS)
+            } else {
+                CreateUserResponse.Error(reason = CreateUserResponse.ErrorReason.SignupDisabled)
+            }
+        }
+        if (inviteCode != null) logger.info("User {} joined with an invite of user {}", newUser.id, inviteCode.createdByUserId)
 
         return CreateUserResponse.Success(newUser.toPublic(), permissions)
     }

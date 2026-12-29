@@ -269,7 +269,7 @@ button.as-setting-row, a.as-setting-row, label.as-setting-row { flex-wrap: nowra
 }
 
 .as-copy { display: flex; gap: var(--as-space-8); margin-top: var(--as-space-8); .form-control { flex: 1; min-width: 0; } .as-btn-secondary { flex: none; } }
-.as-end-qr { width: 200px; margin: var(--as-space-16) auto 0; padding: var(--as-space-12); border-radius: var(--as-radius-medium); background: #fff; svg { display: block; width: 100%; } }
+.as-end-qr { width: 200px; margin: var(--as-space-16) auto; padding: var(--as-space-12); border-radius: var(--as-radius-medium); background: #fff; svg { display: block; width: 100%; } }
 
 @media (max-width: 767px) {
   .as-dialog.as-form-dialog:not(.is-small) {

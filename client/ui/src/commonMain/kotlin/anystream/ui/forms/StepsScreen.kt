@@ -157,18 +157,26 @@ private fun LastPage(
     val isTelevision = LocalKeyFocus.current.isTelevision
     Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = SuccessColor, modifier = Modifier.size(44.dp))
     Text(end.text, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
-    end.link?.let { link ->
-        val hasCode = end.hasQr || isTelevision
-        if (hasCode) {
-            QrCodeImage(link, "QR code of the link", Modifier.size(if (isTelevision) 150.dp else 220.dp).codeFrame())
-        }
-        CopyValue(link, isSecret = false, end.title, onCopy = {})
-    }
+    end.link?.let { LinkContent(it, end.title, end.hasQr) }
     end.secret?.let { secret ->
         // Nothing can be copied on a TV.
         if (isTelevision) QrText(secret, "QR code of the secret", null, "Scan it to copy it on your phone.")
         CopyValue(secret, isSecret = true, end.title, onCopy = onSecretCopy)
     }
+}
+
+/** For the middle of a column. */
+@Composable
+internal fun ColumnScope.LinkContent(
+    link: String,
+    title: String,
+    hasQr: Boolean,
+) {
+    val isTelevision = LocalKeyFocus.current.isTelevision
+    if (hasQr || isTelevision) {
+        QrCodeImage(link, "QR code of the link", Modifier.size(if (isTelevision) 150.dp else 220.dp).codeFrame())
+    }
+    CopyValue(link, isSecret = false, title, onCopy = {})
 }
 
 private val COPIED_FOR = 2.seconds

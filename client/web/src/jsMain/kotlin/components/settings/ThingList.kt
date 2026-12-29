@@ -23,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -108,6 +109,15 @@ internal fun ThingList(
     }
     model.add?.let { ActionRow(it, isAdding = true) }
     model.actions.forEach { action -> key(action.id) { ActionRow(action) } }
+    model.fold?.let { fold ->
+        var isOpen by remember { mutableStateOf(false) }
+        AdvancedButton("${fold.title} (${fold.items.size})", isOpen) { isOpen = !isOpen }
+        if (isOpen) {
+            Ul({ classes("as-things") }) {
+                fold.items.forEach { item -> key(item.id) { ItemView(item, item.actions, onOpen) } }
+            }
+        }
+    }
 }
 
 @Composable

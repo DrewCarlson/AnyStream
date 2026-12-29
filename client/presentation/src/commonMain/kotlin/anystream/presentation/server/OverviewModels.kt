@@ -226,10 +226,3 @@ data class PlayingDetail(
     val original: String?,
     val sent: String?,
 )
-
-data class ServerInvite(
-    /** Creates the account together with a name and a password. */
-    val code: String,
-    val url: String,
-    val details: String,
-)

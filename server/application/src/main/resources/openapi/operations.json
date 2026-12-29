@@ -1343,16 +1343,26 @@
         "summary": "Turn off two-step login for a user"
       },
       "GET /api/users/invite": {
-        "summary": "The open invites",
-        "response": "List<InviteCode>"
+        "summary": "The invites that can still be used, with the accounts that were created with them",
+        "query": {
+          "past": "string: 1 for those that were used up or ended as well"
+        },
+        "response": "List<Invite>"
+      },
+      "GET /api/users/invite/options": {
+        "summary": "What can be chosen for an invite",
+        "response": "InviteOptions"
       },
       "POST /api/users/invite": {
         "summary": "Create an invite",
         "body": "CreateInviteBody",
-        "response": "InviteCode"
+        "response": "Invite"
       },
       "DELETE /api/users/invite/{inviteCode}": {
-        "summary": "Delete an invite"
+        "summary": "End an invite. Accounts that were created with it stay",
+        "query": {
+          "forget": "string: 1 to remove it from the list as well"
+        }
       }
     },
     "Administration": {

@@ -85,6 +85,8 @@ data class ThingsModel(
     val add: ThingAction?,
     /** Further ones for the menu of the list, like "Look for new plugins". */
     val actions: List<ThingAction> = emptyList(),
+    /** At the end of the list, like invites that nobody can use any more. */
+    val fold: ThingFold? = null,
     /** Above the list, like "Restart the server to restore the backup of 27 December." */
     val banner: ThingBanner? = null,
     val open: ThingPage? = null,
@@ -110,6 +112,13 @@ data class ThingItem(
     val canOpen: Boolean = true,
     /** Something else to find it by, like a folder or address. */
     val words: List<String> = emptyList(),
+)
+
+/** Items that are only shown when somebody asks for them. */
+data class ThingFold(
+    /** Like "Past invites". */
+    val title: String,
+    val items: List<ThingItem>,
 )
 
 enum class ThingState { NORMAL, OFF, WARNING, BUSY }
@@ -170,6 +179,13 @@ sealed interface ThingRow {
     data class Info(
         val title: String?,
         val text: String,
+    ) : ThingRow
+
+    /** Can be a secret, so it has no text for logs. */
+    class Link(
+        /** For the menu of the system that shares it. */
+        val title: String,
+        val url: String,
     ) : ThingRow
 
     data class Run(

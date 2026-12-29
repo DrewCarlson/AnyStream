@@ -19,9 +19,11 @@ package anystream.ui.forms
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -68,6 +70,7 @@ import anystream.ui.components.Avatar
 import anystream.ui.components.MenuAction
 import anystream.ui.components.MenuGroup
 import anystream.ui.components.OverflowMenu
+import anystream.ui.settings.ExpandableRow
 import anystream.ui.settings.LoadingRows
 import anystream.ui.settings.RetryMessage
 import anystream.ui.settings.pages.Chevron
@@ -195,6 +198,17 @@ internal fun ThingListItems(
                 RowLine(if (items.isEmpty()) Space.m else lineStart)
                 // Without items there is nothing else to do here.
                 ActionItem(action, iconWidth = iconWidth, isFirst = isFirst && index == 0 && items.isEmpty() && model.banner == null)
+            }
+        }
+        model.fold?.takeIf { items != null }?.let { fold ->
+            var isShown by rememberSaveable { mutableStateOf(false) }
+            RowLine(lineStart)
+            ExpandableRow("${fold.title} (${fold.items.size})", isShown, onClick = { isShown = !isShown })
+            if (isShown) {
+                fold.items.forEach { item ->
+                    RowLine(lineStart)
+                    key(item.id) { ThingItemRow(item, iconWidth, item.actions, isFirst = false, onOpen = { onOpen(item.id) }) }
+                }
             }
         }
     }
@@ -329,6 +343,14 @@ internal fun ThingRowItem(
                 ActionItem(row.action, isFirst = isFirst)
                 row.result?.let { ResultText(it, Modifier.padding(start = Space.m, end = Space.m, bottom = Space.s)) }
             }
+        }
+
+        is ThingRow.Link -> {
+            Column(
+                modifier = modifier.fillMaxWidth().scrollsWithKeys(isFirst).padding(Space.m),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(Space.m),
+            ) { LinkContent(row.url, row.title, hasQr = true) }
         }
 
         is ThingRow.Entry -> {

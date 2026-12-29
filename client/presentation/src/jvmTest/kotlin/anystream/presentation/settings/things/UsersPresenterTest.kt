@@ -19,7 +19,6 @@ package anystream.presentation.settings.things
 
 import anystream.models.AuthSource
 import anystream.models.ContentAccess
-import anystream.models.InviteCode
 import anystream.models.LibraryId
 import anystream.models.Permission
 import anystream.models.UserId
@@ -27,6 +26,11 @@ import anystream.models.UserPublic
 import anystream.models.UserStreamLimits
 import anystream.models.api.ChangeUserError
 import anystream.models.api.CreateInviteBody
+import anystream.models.api.Invite
+import anystream.models.api.InviteExpiry
+import anystream.models.api.InviteLimits
+import anystream.models.api.InviteOptions
+import anystream.models.api.InvitedUser
 import anystream.models.api.ManagedUser
 import anystream.presentation.FakeServer
 import anystream.presentation.settings.pages.SettingAmount
@@ -51,6 +55,7 @@ import kotlin.time.Duration.Companion.hours
 
 private const val USERS = "/api/users/admin"
 private const val INVITES = "/api/users/invite"
+private const val OPTIONS = "/api/users/invite/options"
 private const val KIM = "/api/users/kim"
 private const val SECRET = "invite-secret"
 
@@ -80,16 +85,17 @@ class UsersPresenterTest :
 
         fun server(
             vararg users: ManagedUser,
-            invites: List<InviteCode> = emptyList(),
+            invites: List<Invite> = emptyList(),
         ) = FakeServer().apply {
             answer(USERS, users.toList())
             answer(INVITES, invites)
+            missing += OPTIONS
         }
 
         fun FakeServer.presenter() = UsersPresenter(client(), SettingFormPresenter(), StepsPresenter())
 
         test("the list has everyone and the invites, without their secrets") {
-            val invite = InviteCode(SECRET, setOf(Permission.ViewCollection), UserId("user"), Clock.System.now() + 2.days + 1.hours)
+            val invite = Invite(SECRET, setOf(Permission.ViewCollection), UserId("user"), Clock.System.now() + 2.days + 1.hours)
             showThings(server(own, user("kim", isDisabled = true), invites = listOf(invite)).presenter()) {
                 val model = await { it.items != null }
                 model.item("user").text shouldBe "Administrator"
@@ -99,14 +105,14 @@ class UsersPresenterTest :
                 val item = model.items.shouldNotBeNull().last()
                 item.title shouldBe "Invite"
                 item.text shouldBe "Watch · Expires in 2 days"
-                item.canOpen shouldBe false
-                model.toString() shouldNotContain SECRET
-                item.actions.first().onRun()
-                awaitSteps { it.end != null }
-                    .end
-                    .shouldNotBeNull()
-                    .link
-                    .orEmpty() shouldContain SECRET
+                item.id shouldNotContain SECRET
+                openId = item.id
+                val page = awaitPage()
+                page.rows
+                    .filterIsInstance<ThingRow.Link>()
+                    .single()
+                    .url shouldContain SECRET
+                await().toString() shouldNotContain SECRET
             }
         }
 
@@ -233,7 +239,7 @@ class UsersPresenterTest :
         test("an invite asks what they can see only when there are limits") {
             val server = server(own)
             val list = server.bodies.getValue(INVITES)
-            server.answer(INVITES, InviteCode(SECRET, setOf(Permission.ViewCollection), UserId("user")))
+            server.answer(INVITES, Invite(SECRET, setOf(Permission.ViewCollection), UserId("user")))
             val created = server.bodies.getValue(INVITES)
             server.bodies[INVITES] = { if (server.requests.last().method == HttpMethod.Post) created() else list() }
             showThings(server.presenter(), openId = NEW_THING) {
@@ -256,6 +262,110 @@ class UsersPresenterTest :
             // All of them, also those that are added later.
             body.access shouldBe ContentAccess(libraryIds = null, maxAge = 12)
             body.access.allowsLibrary(LibraryId("new")) shouldBe true
+        }
+
+        val options = InviteOptions(
+            viewers = InviteLimits(1000, allowsAnyUses = true, minSeconds = 3600, maxSeconds = 315_360_000, allowsNever = true),
+            others = InviteLimits(1, allowsAnyUses = false, minSeconds = 3600, maxSeconds = 2_592_000, allowsNever = false),
+            defaultSeconds = 604_800,
+        )
+
+        fun FakeServer.createsInvites() {
+            missing -= OPTIONS
+            answer(OPTIONS, options)
+            val list = bodies.getValue(INVITES)
+            answer(INVITES, Invite(SECRET, setOf(Permission.ViewCollection), UserId("user"), name = "Family", maxUses = null))
+            val created = bodies.getValue(INVITES)
+            bodies[INVITES] = { if (requests.last().method == HttpMethod.Post) created() else list() }
+        }
+
+        test("an invite can be for everybody and forever, which is explained") {
+            val server = server(own)
+            server.createsInvites()
+            showThings(server.presenter(), openId = NEW_THING, isOneForm = true) {
+                await { it.items != null }
+                awaitSteps { steps -> steps.form.rows.any { it.id == "invite-accounts" } }
+                    .form
+                    .row("invite-expiry")
+                    .text shouldBe "7 days"
+                fill("invite-accounts", "0")
+                fill("invite-expiry", "0")
+                fill("invite-name", " Family ")
+                val form = awaitSteps { it.form.row("invite-accounts").help != null }.form
+                form.row("invite-accounts").help shouldBe "Everyone who has this link can create an account."
+                form.row("invite-expiry").help.shouldBeNull()
+                form.onSave()
+                awaitSteps { it.end != null }.end?.link.orEmpty() shouldContain SECRET
+            }
+            val body = server.sent<CreateInviteBody>(HttpMethod.Post, INVITES).single()
+            body shouldBe CreateInviteBody(setOf(Permission.ViewCollection), name = "Family", maxUses = null, expiry = InviteExpiry.Never)
+        }
+
+        test("an invite for an administrator is for one account and expires") {
+            val server = server(own)
+            server.createsInvites()
+            showThings(server.presenter(), openId = NEW_THING, isOneForm = true) {
+                await { it.items != null }
+                fill("invite-accounts", "10")
+                fill("invite-expiry", "0")
+                fill("admin", "true")
+                val steps = awaitSteps { steps -> steps.form.rows.none { it.id == "invite-accounts" } }
+                steps.form.onSave()
+                awaitSteps { it.form.row("invite-expiry").error != null }
+                server.count(HttpMethod.Post, INVITES) shouldBe 0
+                fill("invite-expiry", "86400")
+                awaitSteps().form.onSave()
+                awaitSteps { it.end != null }
+            }
+            val body = server.sent<CreateInviteBody>(HttpMethod.Post, INVITES).single()
+            body shouldBe CreateInviteBody(setOf(Permission.Global), expiry = InviteExpiry.After(86_400))
+        }
+
+        test("invites tell who came through them, and past ones are apart") {
+            val now = Clock.System.now()
+            val kim = user("kim")
+            val watch = setOf<Permission>(Permission.ViewCollection)
+            val family = Invite(
+                secret = SECRET,
+                permissions = watch,
+                createdByUserId = UserId("user"),
+                expiresAt = now + 12.days + 1.hours,
+                name = "Family",
+                maxUses = 10,
+                useCount = 3,
+                users = listOf(InvitedUser(kim.user, now)),
+            )
+            val past = listOf(
+                Invite("used", watch, UserId("user"), useCount = 1, users = listOf(InvitedUser(user("ana").user, now))),
+                Invite("ended", watch, UserId("user"), maxUses = null, useCount = 2, endedAt = now),
+                Invite("expired", watch, UserId("user"), expiresAt = now - 1.days),
+            )
+            val server = server(own, kim, invites = listOf(family) + past)
+            server.bodies["$INVITES/used"] = { "" }
+            showThings(server.presenter()) {
+                val model = await { it.items != null }
+                val item = model.items.shouldNotBeNull().last()
+                item.title shouldBe "Family"
+                item.text shouldBe "Watch · 3 of 10 used · Expires in 12 days"
+                val fold = model.fold.shouldNotBeNull()
+                fold.items.map { it.text } shouldBe
+                    listOf("Watch · Used by Ana", "Watch · 2 used · Ended", "Watch · Expired")
+                openId = item.id
+                val page = awaitPage()
+                page.rows shouldContain ThingRow.Info(null, "2 more accounts no longer exist.")
+                page.topic("user-kim").onOpen()
+                awaitPage { it.id == "kim" }.text.orEmpty() shouldContain "Joined with Family"
+            }
+            showThings(server.presenter()) {
+                val fold = await { it.fold != null }.fold.shouldNotBeNull()
+                fold.items
+                    .first()
+                    .actions
+                    .run("forget-invite")
+                awaitPage { it.question != null }.question?.text shouldBe "Accounts that were created with it stay."
+                confirm()
+                await { server.count(HttpMethod.Delete, "$INVITES/used") == 1 }
+            }
         }
 
         test("a refusal after the form was closed is shown as an error") {

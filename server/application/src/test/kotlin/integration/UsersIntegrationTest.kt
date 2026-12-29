@@ -20,7 +20,6 @@ package anystream.integration
 import anystream.integration.IntegrationTestScope.Companion.SESSION_HEADER
 import anystream.json
 import anystream.models.ContentAccess
-import anystream.models.InviteCode
 import anystream.models.Permission
 import anystream.models.UpdateUserBody
 import anystream.models.UserId
@@ -29,11 +28,15 @@ import anystream.models.api.API_KEY_HEADER
 import anystream.models.api.CLIENT_HEADER
 import anystream.models.api.CreateApiKeyBody
 import anystream.models.api.CreateApiKeyResponse
+import anystream.models.api.CreateInviteBody
 import anystream.models.api.CreateSessionBody
 import anystream.models.api.CreateSessionResponse
 import anystream.models.api.CreateUserBody
 import anystream.models.api.CreateUserResponse
 import anystream.models.api.DEVICE_HEADER
+import anystream.models.api.Invite
+import anystream.models.api.InviteExpiry
+import anystream.models.api.InviteOptions
 import anystream.models.api.ManagedUser
 import anystream.models.api.PairingDevice
 import anystream.models.api.PairingLink
@@ -43,6 +46,7 @@ import anystream.models.api.UserDevice
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.ints.shouldBeInRange
@@ -79,6 +83,11 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonPrimitive
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.seconds
 
 private const val PASSWORD = "supersecret"
@@ -144,6 +153,138 @@ class UsersIntegrationTest :
                     it.reason shouldBe CreateUserResponse.ErrorReason.SignupDisabled
                 }
                 getInvites(admin).shouldBeEmpty()
+            }
+        }
+
+        test("an invite for several accounts ends with the last place, also when many sign up at the same time") {
+            integrationTest {
+                val admin = signupAdmin()
+                val invite = createInvite(admin, CreateInviteBody(setOf(Permission.ViewCollection), name = " Family ", maxUses = 3))
+                invite.name shouldBe "Family"
+
+                val answers = coroutineScope {
+                    List(20) { i -> async { signup("viewer$i", invite.secret).body<CreateUserResponse>() } }.awaitAll()
+                }
+
+                answers.count { it is CreateUserResponse.Success } shouldBe 3
+                getInvites(admin).shouldBeEmpty()
+                val used = getInvites(admin, "?past=1").single()
+                used.useCount shouldBe 3
+                used.users.map { it.user.username }.toSet() shouldBe
+                    answers.filterIsInstance<CreateUserResponse.Success>().map { it.user.username }.toSet()
+            }
+        }
+
+        test("an ended invite creates no account, and those it created stay") {
+            integrationTest {
+                val admin = signupAdmin()
+                val invite = createInvite(
+                    admin,
+                    CreateInviteBody(setOf(Permission.ViewCollection), maxUses = null, expiry = InviteExpiry.Never),
+                )
+                invite.maxUses shouldBe null
+                invite.expiresAt shouldBe null
+                val viewer = checkNotNull(signup("viewer", invite.secret).headers[SESSION_HEADER])
+
+                endInvite(admin, invite) shouldBe HttpStatusCode.OK
+
+                signup("late", invite.secret)
+                    .body<CreateUserResponse>()
+                    .shouldBeInstanceOf<CreateUserResponse.Error>()
+                    .reason shouldBe CreateUserResponse.ErrorReason.SignupDisabled
+                sessionStatus(viewer) shouldBe HttpStatusCode.OK
+                getInvites(admin).shouldBeEmpty()
+                getInvites(admin, "?past=1").single().endedAt shouldNotBe null
+
+                endInvite(admin, invite, "?forget=1") shouldBe HttpStatusCode.OK
+                getInvites(admin, "?past=1").shouldBeEmpty()
+                sessionStatus(viewer) shouldBe HttpStatusCode.OK
+                endInvite(admin, invite) shouldBe HttpStatusCode.NotFound
+            }
+        }
+
+        test("an invite that allows more than watching is for one account and expires") {
+            integrationTest {
+                val admin = signupAdmin()
+
+                suspend fun answer(body: CreateInviteBody) = postInvite(admin, body).status
+                val more = listOf(
+                    Permission.Global,
+                    Permission.ManageCollection,
+                    Permission.ManageTorrents,
+                    Permission.ConfigureSystem,
+                ).map { setOf(Permission.ViewCollection, it) }
+                more.forEach { permissions ->
+                    answer(CreateInviteBody(permissions, maxUses = 2)) shouldBe HttpStatusCode.UnprocessableEntity
+                    answer(CreateInviteBody(permissions, maxUses = null)) shouldBe HttpStatusCode.UnprocessableEntity
+                    answer(CreateInviteBody(permissions, expiry = InviteExpiry.Never)) shouldBe HttpStatusCode.UnprocessableEntity
+                    answer(CreateInviteBody(permissions, expiry = InviteExpiry.After(31.days.inWholeSeconds))) shouldBe
+                        HttpStatusCode.UnprocessableEntity
+                    answer(CreateInviteBody(permissions, expiry = InviteExpiry.After(30.days.inWholeSeconds))) shouldBe HttpStatusCode.OK
+                }
+                val viewer = setOf<Permission>(Permission.ViewCollection)
+                listOf(0, -1, 1001).forEach { answer(CreateInviteBody(viewer, maxUses = it)) shouldBe HttpStatusCode.UnprocessableEntity }
+                listOf(Long.MIN_VALUE, 0, 60, Long.MAX_VALUE).forEach {
+                    answer(CreateInviteBody(viewer, expiry = InviteExpiry.After(it))) shouldBe HttpStatusCode.UnprocessableEntity
+                }
+                answer(CreateInviteBody(viewer, name = "x".repeat(65))) shouldBe HttpStatusCode.UnprocessableEntity
+                getInvites(admin).size shouldBe more.size
+                val options = client.get("/api/users/invite/options") { withSession(admin) }.body<InviteOptions>()
+                options.limitsFor(viewer).allowsAnyUses shouldBe true
+                more.forEach { options.limitsFor(it).run { maxUses to allowsNever } shouldBe (1 to false) }
+            }
+        }
+
+        test("invites are only for administrators") {
+            integrationTest {
+                val admin = signupAdmin()
+                val viewer = signupInvited(admin, "viewer")
+                val invite = createInvite(admin)
+                postInvite(viewer, CreateInviteBody(setOf(Permission.ViewCollection))).status shouldBe HttpStatusCode.Forbidden
+                endInvite(viewer, invite) shouldBe HttpStatusCode.Forbidden
+                listOf("/api/users/invite", "/api/users/invite?past=1", "/api/users/invite/options").forEach { path ->
+                    client.get(path) { withSession(viewer) }.status shouldBe HttpStatusCode.Forbidden
+                    client.get(path).status shouldBe HttpStatusCode.Unauthorized
+                }
+            }
+        }
+
+        test("all invites of a former administrator are gone") {
+            integrationTest {
+                val admin = signupAdmin()
+                val second = signupInvited(admin, "second", Permission.Global)
+                val secondId = currentUserId(second)
+                val invite =
+                    createInvite(second, CreateInviteBody(setOf(Permission.ViewCollection), maxUses = null, expiry = InviteExpiry.Never))
+                signup("viewer", invite.secret).body<CreateUserResponse>().shouldBeInstanceOf<CreateUserResponse.Success>()
+
+                disableUser(admin, secondId).status shouldBe HttpStatusCode.OK
+
+                signup("late", invite.secret).body<CreateUserResponse>().shouldBeInstanceOf<CreateUserResponse.Error>()
+                getInvites(admin, "?past=1").none { it.secret == invite.secret } shouldBe true
+            }
+        }
+
+        test("an older app reads and ends invites as before") {
+            integrationTest {
+                val admin = signupAdmin()
+                val created = client.post("/api/users/invite") {
+                    withSession(admin)
+                    contentType(ContentType.Application.Json)
+                    setBody(
+                        buildJsonObject {
+                            put("permissions", json.encodeToJsonElement(setOf<Permission>(Permission.ViewCollection)))
+                            put("access", json.encodeToJsonElement(ContentAccess.All))
+                        },
+                    )
+                }
+                created.status shouldBe HttpStatusCode.OK
+                val invite = created.body<JsonObject>()
+                invite.keys shouldContainAll listOf("secret", "permissions", "createdByUserId", "expiresAt", "access")
+                getInvites(admin).single().run { maxUses to useCount } shouldBe (1 to 0)
+                val secret = checkNotNull(invite["secret"]).jsonPrimitive.content
+                client.delete("/api/users/invite/$secret") { withSession(admin) }.status shouldBe HttpStatusCode.OK
+                getInvites(admin, "?past=1").shouldBeEmpty()
             }
         }
 
@@ -657,7 +798,7 @@ internal suspend fun IntegrationTestScope.signupInvited(
 private suspend fun IntegrationTestScope.createInvite(
     session: String,
     permission: Permission = Permission.ViewCollection,
-): InviteCode =
+): Invite =
     client
         .post("/api/users/invite") {
             withSession(session)
@@ -665,8 +806,31 @@ private suspend fun IntegrationTestScope.createInvite(
             setBody(setOf(permission))
         }.body()
 
-private suspend fun IntegrationTestScope.getInvites(session: String): List<InviteCode> =
-    client.get("/api/users/invite") { withSession(session) }.body()
+private suspend fun IntegrationTestScope.postInvite(
+    session: String,
+    body: CreateInviteBody,
+): HttpResponse =
+    client.post("/api/users/invite") {
+        withSession(session)
+        contentType(ContentType.Application.Json)
+        setBody(body)
+    }
+
+private suspend fun IntegrationTestScope.createInvite(
+    session: String,
+    body: CreateInviteBody,
+): Invite = postInvite(session, body).body()
+
+private suspend fun IntegrationTestScope.endInvite(
+    session: String,
+    invite: Invite,
+    query: String = "",
+): HttpStatusCode = client.delete("/api/users/invite/${invite.secret}$query") { withSession(session) }.status
+
+private suspend fun IntegrationTestScope.getInvites(
+    session: String,
+    query: String = "",
+): List<Invite> = client.get("/api/users/invite$query") { withSession(session) }.body()
 
 internal suspend fun IntegrationTestScope.login(
     username: String,

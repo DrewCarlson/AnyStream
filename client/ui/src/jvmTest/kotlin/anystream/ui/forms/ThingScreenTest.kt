@@ -22,7 +22,9 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import anystream.presentation.settings.things.FakeThings
+import anystream.presentation.settings.things.ThingFold
 import anystream.presentation.settings.things.ThingGroup
+import anystream.presentation.settings.things.ThingItem
 import anystream.presentation.settings.things.ThingPage
 import anystream.presentation.settings.things.ThingQuestion
 import anystream.presentation.settings.things.ThingRow
@@ -30,6 +32,7 @@ import anystream.presentation.settings.things.ThingState
 import anystream.presentation.settings.things.ThingsModel
 import anystream.ui.settings.SettingsGroup
 import anystream.ui.settings.pages.Changing
+import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
@@ -170,6 +173,45 @@ class ThingScreenTest :
                 screen.names shouldContain "Send a test"
             }
             events shouldBe listOf("lights")
+        }
+
+        test("what is over is only shown when somebody asks for it") {
+            val past = ThingItem("old", "Family", "Watch · 3 of 3 used", ThingState.OFF, "envelope", canOpen = true)
+            val list = FakeThings.list.copy(fold = ThingFold("Past invites", listOf(past)))
+            Device.PHONE.list(list).use { screen ->
+                screen.names shouldNotContain "Family"
+                screen.click("Past invites (1)")
+                screen.click("Family")
+            }
+            Device.TELEVISION.list(list).use { screen ->
+                screen.moveTo("Past invites (1)", Key.DirectionDown)
+                screen.press(Key.DirectionCenter)
+                screen.moveTo("Family", Key.DirectionDown)
+            }
+            events shouldBe listOf("old")
+        }
+
+        Device.entries.forEach { device ->
+            test("a link has a code to scan on a ${device.name.lowercase()}") {
+                val url = "https://media.example.org/signup?inviteCode=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+                val groups = listOf(
+                    ThingGroup(null, "The link can be used to create 10 accounts.", listOf(ThingRow.Link("Join my server", url))),
+                    ThingGroup("Accounts", null, listOf(ThingRow.Topic("kim", "Kim", "29 December") {})),
+                )
+                val page = ThingPage("family", "Family", "Watch · 1 of 10 used · Expires in 12 days", "envelope", groups = groups)
+                device.page(page).use { screen ->
+                    // Drawn on another thread.
+                    eventually(10.seconds) {
+                        screen.advance(1.seconds)
+                        screen.names shouldContain "QR code of the link"
+                    }
+                    screen.names shouldContain url
+                    if (device == Device.TELEVISION) {
+                        screen.names shouldNotContain "Copy"
+                        screen.moveTo("Kim", Key.DirectionDown)
+                    }
+                }
+            }
         }
 
         test("a list without things tells what they are for") {

@@ -17,7 +17,6 @@
  */
 package anystream.presentation.server
 
-import anystream.models.InviteCode
 import anystream.models.api.HardwareDeviceStatus
 import anystream.models.api.HardwareStatus
 import anystream.models.api.ManagedUser
@@ -48,27 +47,6 @@ val HardwareDeviceStatus.summary: String
         }
         return listOfNotNull(conversions, load?.let { "${(it * 100).roundToInt()}% busy" }).joinToString(" · ")
     }
-
-internal fun InviteCode.toServerInvite(
-    serverUrl: String,
-    users: List<ManagedUser>,
-    now: Instant,
-): ServerInvite {
-    val expiry = expiresAt?.let { end ->
-        val left = end - now
-        when {
-            left.isNegative() -> "Expired"
-            left < 1.days -> "Expires within a day"
-            else -> "Expires in ${count(left.inWholeDays, "day")}"
-        }
-    }
-    val creator = users.firstOrNull { it.user.id == createdByUserId }?.user?.displayName
-    return ServerInvite(
-        code = secret,
-        url = "$serverUrl/signup?inviteCode=$secret",
-        details = listOfNotNull(creator?.let { "By $it" }, expiry).joinToString(" · ").ifEmpty { "Doesn't expire" },
-    )
-}
 
 private fun Long.toTimeAgo(now: Instant): String = Instant.fromEpochMilliseconds(this).toTimeAgo(now)
 

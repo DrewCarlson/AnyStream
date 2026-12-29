@@ -126,4 +126,4 @@ For linked accounts, **Settings > Users** shows the permissions used for passwor
 permissions for provider logins. To use the same permissions for both, save them, even without changes.
 
 If you remove a user from a group at the provider, the change takes effect the next time they log in. Former administrators
-also lose their unused invites then. To end a user's sessions right away, disable the account in AnyStream.
+also lose their invites then. To end a user's sessions right away, disable the account in AnyStream.

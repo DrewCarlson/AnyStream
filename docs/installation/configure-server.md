@@ -123,11 +123,20 @@ it's added again the next time the server starts, unless you also remove it from
 
 ## Inviting Users
 
-Create a link that lets one person create an account with the permissions you choose:
+Create a link that lets others create an account with the permissions you choose:
 
 1. Open **Settings > Users** and choose **Invite someone**.
-2. Choose the new user's permissions, libraries, and age limit, then choose **Create invite**.
-3. Copy or share the link. It works once and expires after 7 days.
+2. Choose the permissions, libraries, and age limit.
+3. Choose for how many accounts the link can be used and when it expires, then choose **Create invite**. By default, it
+   works once and expires after 7 days. A name helps you to tell several invites apart.
+4. Copy or share the link.
+
+An invite can be for several accounts or without a limit, and never expire. Everyone who has such a link can create an
+account, so only share it with people you trust. Invites that allow more than **Watch** are always for one account and
+expire after at most 30 days.
+
+Open an invite in the list to see its link and who joined with it, or to end it. Accounts that were created with it stay.
+Used and expired invites are under **Past invites**.
 
 Invites created before expiration was added stay valid until they're used or deleted. The update deletes invites for new
 administrators if their creator is no longer an administrator, or was only one through the groups of an OIDC provider.
@@ -152,7 +161,7 @@ Administrators can see all users and when they last signed in under **Settings >
 - **Delete** them along with everything they've watched.
 
 Each of these changes signs the user out on all devices and stops playback. If you disable an administrator or remove their
-administrator permission, their unused invites are deleted.
+administrator permission, their invites are deleted.
 
 You can also limit what a user [has access to](../2-library-management.md#limiting-users) and
 [streams](../6-streaming.md#limit-users) without signing them out.

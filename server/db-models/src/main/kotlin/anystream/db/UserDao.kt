@@ -148,19 +148,35 @@ class UserDao(
         }
     }
 
-    /** Uses up the [invite], returns null when it no longer exists. */
+    /**
+     * Takes one place of the [invite]. Returns null when it has none left, was ended or has expired, or when the username is
+     * taken, which leaves the place free.
+     */
     suspend fun insertInvitedUser(
         user: User,
         invite: InviteCode,
     ): User? {
         return db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()
+            val now = Clock.System.now()
+            if (tx.fetchCountAsync(USER, USER.USERNAME.eq(user.username)) > 0) return@transactionCoroutine null
             val isInvited = tx
-                .deleteFrom(INVITE_CODE)
+                .update(INVITE_CODE)
+                .set(INVITE_CODE.USE_COUNT, INVITE_CODE.USE_COUNT.plus(1))
                 .where(INVITE_CODE.SECRET.eq(invite.secret))
+                .and(hasPlace())
+                .and(INVITE_CODE.EXPIRES_AT.isNull.or(INVITE_CODE.EXPIRES_AT.gt(now)))
                 .awaitFirstOrNull() == 1
             if (!isInvited) return@transactionCoroutine null
-            tx.insertUser(user, invite.permissions).also { tx.saveAccess(it.id, invite.access ?: ContentAccess.All) }
+            tx.insertUser(user, invite.permissions).also {
+                tx.saveAccess(it.id, invite.access ?: ContentAccess.All)
+                tx
+                    .insertInto(INVITE_USE)
+                    .set(INVITE_USE.SECRET, invite.secret)
+                    .set(INVITE_USE.USER_ID, it.id)
+                    .set(INVITE_USE.USED_AT, now)
+                    .awaitFirstOrNull()
+            }
         }
     }
 

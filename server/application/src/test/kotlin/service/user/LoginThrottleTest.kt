@@ -53,6 +53,23 @@ class LoginThrottleTest :
             throttle.startTimes(20) shouldBe 10
         }
 
+        test("the holder of an invite can't try many usernames, while many can join with it") {
+            val throttle = LoginThrottle(time, 1000)
+            val shared = ClientAddress("172.17.0.1", isShared = true)
+            repeat(200) {
+                throttle.startSignup("family", ClientAddress("203.0.113.5")) shouldBe null
+                throttle.succeedSignup("family", ClientAddress("203.0.113.5"))
+            }
+
+            // Another invite doesn't help.
+            List(200) { throttle.startSignup("invite${it % 2}", ClientAddress("203.0.113.5")) }.count { it == null } shouldBe 50
+            throttle.startSignup("family", ClientAddress("203.0.113.6")) shouldBe null
+            // Behind a proxy that hides who it is, only those with the same invite are kept out.
+            List(200) { throttle.startSignup("family", shared) }.count { it == null } shouldBe 50
+            throttle.startSignup("friends", shared) shouldBe null
+            throttle.start("user", ClientAddress("203.0.113.5")) shouldBe null
+        }
+
         test("others are not affected") {
             val throttle = LoginThrottle(time, 100)
             throttle.startTimes(20)

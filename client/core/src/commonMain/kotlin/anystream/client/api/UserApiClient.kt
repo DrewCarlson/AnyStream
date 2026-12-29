@@ -19,7 +19,6 @@ package anystream.client.api
 
 import anystream.client.AnyStreamClientException
 import anystream.models.ContentAccess
-import anystream.models.InviteCode
 import anystream.models.Permission
 import anystream.models.TrackPreferences
 import anystream.models.UpdateUserBody
@@ -40,6 +39,8 @@ import anystream.models.api.CreateUserBody
 import anystream.models.api.CreateUserResponse
 import anystream.models.api.HistoryEntry
 import anystream.models.api.HistoryResponse
+import anystream.models.api.Invite
+import anystream.models.api.InviteOptions
 import anystream.models.api.ManagedUser
 import anystream.models.api.PairingDevice
 import anystream.models.api.PairingMessage
@@ -61,6 +62,7 @@ import io.ktor.client.statement.HttpResponse
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode.Companion.Conflict
 import io.ktor.http.HttpStatusCode.Companion.Forbidden
+import io.ktor.http.HttpStatusCode.Companion.MethodNotAllowed
 import io.ktor.http.HttpStatusCode.Companion.NotFound
 import io.ktor.http.HttpStatusCode.Companion.UnprocessableEntity
 import io.ktor.http.buildUrl
@@ -447,28 +449,35 @@ class UserApiClient(
         return core.http.get("/api/users/auth-types").bodyOrThrow()
     }
 
-    suspend fun getInvites(): List<InviteCode> {
-        return core.http.get("/api/users/invite").bodyOrThrow()
+    /** Also those that nobody can use any more. Older servers don't have these. */
+    suspend fun getInvites(): List<Invite> = core.http.get("/api/users/invite") { parameter("past", "1") }.bodyOrThrow()
+
+    /** Null for a server that is too old to have some. */
+    suspend fun getInviteOptions(): InviteOptions? {
+        val response = core.http.get("/api/users/invite/options")
+        // A server that doesn't know the address answers with the web client, if it has one.
+        val isWebPage = response.status.isSuccess() && response.contentType()?.match(ContentType.Application.Json) != true
+        if (response.status == NotFound || response.status == MethodNotAllowed || isWebPage) return null
+        return response.bodyOrThrow()
     }
 
-    suspend fun createInvite(
-        permissions: Set<Permission>,
-        access: ContentAccess,
-    ): InviteCode {
-        return core.http
+    suspend fun createInvite(body: CreateInviteBody): Invite =
+        core.http
             .post("/api/users/invite") {
                 contentType(ContentType.Application.Json)
-                setBody(CreateInviteBody(permissions, access))
+                setBody(body)
             }.bodyOrThrow()
+
+    /** Nobody can use its link any more, while the accounts stay. Also fine when it is gone already. */
+    suspend fun endInvite(secret: String) {
+        val response = core.http.delete("/api/users/invite/$secret")
+        if (response.status != NotFound) response.orThrow()
     }
 
-    suspend fun deleteInvite(id: String): Boolean {
-        return try {
-            core.http.delete("/api/users/invite/$id").orThrow()
-            true
-        } catch (e: AnyStreamClientException) {
-            if (e.response?.status == NotFound) false else throw e
-        }
+    /** Also removes it from the list. */
+    suspend fun forgetInvite(secret: String) {
+        val response = core.http.delete("/api/users/invite/$secret") { parameter("forget", "1") }
+        if (response.status != NotFound) response.orThrow()
     }
 
     /** Those of the current user, the newest first. */

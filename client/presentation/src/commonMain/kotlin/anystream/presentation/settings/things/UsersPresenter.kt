@@ -18,15 +18,10 @@
 package anystream.presentation.settings.things
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
 import anystream.client.AnyStreamClientException
 import anystream.models.AuthSource
 import anystream.models.ContentAccess
-import anystream.models.InviteCode
 import anystream.models.Library
 import anystream.models.PASSWORD_LENGTH_MAX
 import anystream.models.PASSWORD_LENGTH_MIN
@@ -34,6 +29,11 @@ import anystream.models.Permission
 import anystream.models.UserId
 import anystream.models.UserStreamLimits
 import anystream.models.api.ChangeUserError
+import anystream.models.api.CreateInviteBody
+import anystream.models.api.INVITE_NAME_LENGTH_MAX
+import anystream.models.api.Invite
+import anystream.models.api.InviteExpiry
+import anystream.models.api.InviteOptions
 import anystream.models.api.ManagedUser
 import anystream.models.api.SettingCondition
 import anystream.models.api.SettingField
@@ -47,7 +47,6 @@ import anystream.models.api.textOf
 import anystream.models.bitrateLabel
 import anystream.models.canSeeEverything
 import anystream.presentation.account.count
-import anystream.presentation.server.toServerInvite
 import anystream.presentation.settings.pages.FormField
 import anystream.presentation.settings.pages.FormSection
 import anystream.presentation.settings.pages.FormValues
@@ -60,10 +59,13 @@ import dev.zacsweers.metro.SingleIn
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.parseUrl
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Instant
 
 private const val GONE = "This user no longer exists."
+private const val INVITE_GONE = "This invite no longer exists."
 
 private const val PERMISSIONS = "permissions"
 private const val USE_PERMISSIONS = "use-permissions"
@@ -74,11 +76,14 @@ private const val TRANSCODING = "transcoding"
 private const val PASSWORD = "password"
 private const val TWO_STEP = "two-step"
 private const val DISABLED = "disabled"
+private const val INVITE_NAME = "invite-name"
+private const val INVITE_ACCOUNTS = "invite-accounts"
+private const val INVITE_EXPIRY = "invite-expiry"
 
 private const val BITS_PER_MEGABIT = 1_000_000
 
 internal const val SEES_EVERYTHING = "Users who manage libraries or the server can see everything, so there are no limits to what they see."
-private const val INVITE_TEXT = "The link can be used once to create an account. They choose their own username and password."
+private const val OPEN_INVITE = "Everyone who has this link can create an account."
 private const val DELETE_USER_TEXT = "This also deletes everything they have watched. It can't be undone."
 private const val DISABLED_HELP = "Signs them out everywhere, and they can't sign in. Their history is kept."
 
@@ -198,13 +203,53 @@ private val NEW_VALUES by lazy { setOf<Permission>(Permission.ViewCollection).to
 
 private class LoadedUsers(
     val users: List<ManagedUser>,
-    val invites: List<InviteCode>,
+    val invites: List<Invite>,
     val libraries: List<Library>,
+    /** Null for older servers, whose invites are always for one account. */
+    val inviteOptions: InviteOptions?,
 ) {
-    fun with(user: ManagedUser) = LoadedUsers(users.map { if (it.user.id == user.user.id) user else it }, invites, libraries)
+    fun with(user: ManagedUser) = LoadedUsers(users.map { if (it.user.id == user.user.id) user else it }, invites, libraries, inviteOptions)
+
+    fun findInvite(id: String?): Invite? = invites.find { it.id == id }
 }
 
-/** Everyone with an account, and the invites that nobody has used yet. */
+/** The code is a secret, which must not get into addresses. */
+private val Invite.id: String get() = "invite-" + secret.hashCode().toUInt().toString(radix = 16)
+
+private val Invite.title: String get() = name ?: "Invite"
+
+/** Like "3 of 10 used", null when it is still for one account. */
+private val Invite.usesText: String?
+    get() {
+        val max = maxUses
+        return when {
+            max == null -> "$useCount used"
+            max > 1 -> "$useCount of $max used"
+            useCount == 0 -> null
+            else -> users.singleOrNull()?.let { "Used by ${it.user.displayName}" } ?: "Used"
+        }
+    }
+
+private fun Invite.expiryText(now: Instant): String {
+    val left = expiresAt?.let { it - now }
+    return when {
+        left == null -> "Doesn't expire"
+        !left.isPositive() -> "Expired"
+        left < 1.days -> "Expires within a day"
+        else -> "Expires in ${count(left.inWholeDays, "day")}"
+    }
+}
+
+private fun Invite.label(now: Instant): String {
+    val state = when {
+        endedAt != null -> "Ended"
+        isUsedUp -> null
+        else -> expiryText(now)
+    }
+    return listOfNotNull(permissions.label, usesText, state).joinToString(" · ")
+}
+
+/** Everyone with an account, and the invites. */
 @ContributesIntoMap(AppScope::class)
 @ThingKindKey(ThingKind.USER)
 @SingleIn(AppScope::class)
@@ -219,32 +264,43 @@ class UsersPresenter(
         val state = rememberThings(props, GONE) {
             // Refused to users who aren't administrators.
             val users = client.user.getManagedUsers()
-            LoadedUsers(users, client.user.getInvites(), client.library.getLibraries())
+            LoadedUsers(users, client.user.getInvites(), client.library.getLibraries(), client.user.getInviteOptions())
         }
-        var shownInvite by remember { mutableStateOf<InviteCode?>(null) }
         val loaded = state.content
         val user = loaded?.users?.find { it.user.id.value == props.openId }
-        state.CloseWhenMissing(props, isKnown = user != null, GONE)
-        val invite = shownInvite?.takeIf { props.openId == null }
+        val invite = loaded?.findInvite(props.openId)
+        val isInvite = props.openId?.startsWith("invite-") == true
+        state.CloseWhenMissing(props, isKnown = user != null || invite != null, if (isInvite) INVITE_GONE else GONE)
+        val now = Clock.System.now()
+        val (past, open) = loaded?.invites.orEmpty().partition { it.isPast(now) }
         return state.toModel(
             props = props,
-            items = loaded?.let { all ->
-                all.users.map { state.item(props, all, it) } +
-                    all.invites.mapIndexed { index, code -> state.item(code, index, onShow = { shownInvite = code }) }
+            items = loaded?.let { all -> all.users.map { state.item(props, all, it) } + open.map { state.item(it, now) } },
+            fold = past.takeIf { it.isNotEmpty() }?.let { invites ->
+                // Those from older versions don't tell when they were created.
+                ThingFold("Past invites", invites.sortedByDescending { it.createdAt }.map { state.item(it, now) })
             },
             emptyTitle = "No users",
             emptyText = "Invite someone to share this server.",
             add = addAction(props, "Invite someone"),
-            open = if (user == null || loaded == null) {
-                null
-            } else {
-                val form = produceForm(props, state, loaded, user)
-                state.page(props, loaded, user, form)
+            open = when {
+                loaded == null -> {
+                    null
+                }
+
+                user != null -> {
+                    val form = produceForm(props, state, loaded, user)
+                    state.page(props, loaded, user, form)
+                }
+
+                else -> {
+                    invite?.let { state.page(props, loaded, it, now) }
+                }
             },
-            steps = when {
-                props.openId == NEW_THING -> produceInvite(props, state, loaded?.libraries.orEmpty())
-                invite != null -> invite.toSteps { shownInvite = null }
-                else -> null
+            steps = if (props.openId == NEW_THING) {
+                produceInvite(props, state, loaded?.libraries.orEmpty(), loaded?.inviteOptions)
+            } else {
+                null
             },
         )
     }
@@ -256,9 +312,14 @@ class UsersPresenter(
         props: ThingsProps,
         state: ThingsState<LoadedUsers>,
         libraries: List<Library>,
+        options: InviteOptions?,
     ): StepsModel {
         val access = accessFields(libraries, ContentAccess.All)
-        val values = NEW_VALUES + ContentAccess.All.toValues(libraries)
+        val values = NEW_VALUES + ContentAccess.All.toValues(libraries) + mapOf(
+            INVITE_NAME to valueOf(""),
+            INVITE_ACCOUNTS to valueOf("1"),
+            INVITE_EXPIRY to valueOf("${options?.defaultSeconds ?: 0}"),
+        )
         return steps.model(
             StepsProps(
                 id = "invite",
@@ -269,17 +330,44 @@ class UsersPresenter(
                     listOfNotNull(
                         FormStep(PERMISSIONS, "What can they do?", fields = permissionFields),
                         FormStep("access", "What can they see?", fields = fields).takeUnless { present.toPermissions().canSeeEverything },
+                        options?.let { FormStep("limits", "How long and for how many?", fields = inviteFields(it, present)) },
                     )
                 },
                 values = values,
                 finish = "Create invite",
                 onFinish = { changes ->
-                    val entered = FormValues(permissionFields + access, values, changes)
+                    val inviteFields = options?.let { inviteFields(it, FormValues(emptyMap(), emptySet())) }.orEmpty()
+                    val entered = FormValues(permissionFields + access + inviteFields, values, changes)
                     val permissions = entered.toPermissions()
                     val limits = if (permissions.canSeeEverything) ContentAccess.All else entered.toAccess(libraries, ContentAccess.All)
-                    val invite = client.user.createInvite(permissions, limits)
-                    state.reload()
-                    StepsResult.Done(invite.toEnd("Invite created"))
+                    val body = if (options == null) {
+                        CreateInviteBody(permissions, limits)
+                    } else {
+                        CreateInviteBody(
+                            permissions = permissions,
+                            access = limits,
+                            name = entered.text(INVITE_NAME).trim().ifEmpty { null },
+                            // Can have been chosen before the permissions were changed.
+                            maxUses = if (options.limitsFor(permissions).maxUses == 1) {
+                                1
+                            } else {
+                                entered.number(INVITE_ACCOUNTS)?.roundToInt()?.takeIf { it > 0 }
+                            },
+                            expiry = entered
+                                .number(INVITE_EXPIRY)
+                                ?.roundToLong()
+                                ?.takeIf { it > 0 }
+                                ?.let { InviteExpiry.After(it) }
+                                ?: InviteExpiry.Never,
+                        )
+                    }
+                    try {
+                        val invite = client.user.createInvite(body)
+                        state.reload()
+                        StepsResult.Done(invite.toEnd())
+                    } catch (e: AnyStreamClientException) {
+                        StepsResult.Failed(StepProblem(e.explanation ?: throw e))
+                    }
                 },
                 onClose = props.onClose,
                 isOneForm = props.isOneForm,
@@ -289,82 +377,151 @@ class UsersPresenter(
         )
     }
 
-    private fun InviteCode.toEnd(
-        title: String,
-        onDone: () -> Unit = {},
-    ): StepsEnd {
-        val link = toServerInvite(client.core.serverUrl.orEmpty(), emptyList(), Clock.System.now()).url
-        val host = parseUrl(link)?.host.orEmpty()
-        val isLocal = host == "localhost" || host.endsWith(".localhost") || host.startsWith("127.") || host.trim('[', ']') == "::1"
-        val warning = "Others can't open this link. Use the address of the server in your network.".takeIf { isLocal }
-        return StepsEnd(
-            title = title,
-            text = listOfNotNull(INVITE_TEXT, warning).joinToString(" "),
-            link = link,
-            hasQr = true,
-            onDone = onDone,
+    /** What the server offers for the permissions that are chosen. */
+    private fun inviteFields(
+        options: InviteOptions,
+        present: FormValues,
+    ): List<FormField> {
+        val limits = options.limitsFor(present.toPermissions())
+        val isForAnyone = limits.maxUses > 1 && present.text(INVITE_ACCOUNTS) == "0"
+        val isForever = present.text(INVITE_EXPIRY) == "0"
+        val accounts = FormField(
+            SettingField(
+                id = INVITE_ACCOUNTS,
+                type = SettingFieldType.NUMBER,
+                title = "Accounts",
+                help = OPEN_INVITE.takeIf { isForAnyone },
+                min = "1",
+                max = "${limits.maxUses}",
+                isWhole = true,
+                named = listOfNotNull(SettingOption("1", "One"), SettingOption("0", "No limit").takeIf { limits.allowsAnyUses }),
+                presets = listOf("2", "5", "10", "25"),
+            ),
         )
+        val expiry = FormField(
+            SettingField(
+                id = INVITE_EXPIRY,
+                type = SettingFieldType.DURATION,
+                title = "Expires after",
+                help = OPEN_INVITE.takeIf { isForever && !isForAnyone },
+                min = "${limits.minSeconds}",
+                max = "${limits.maxSeconds}",
+                units = listOf(SettingUnit.HOURS.name, SettingUnit.DAYS.name),
+                named = listOfNotNull(SettingOption("0", "Never").takeIf { limits.allowsNever }),
+                presets = listOf(1.days, 7.days, 30.days).map { "${it.inWholeSeconds}" },
+            ),
+        )
+        val name = FormField(
+            SettingField(INVITE_NAME, SettingFieldType.TEXT, "Name", "Only shown in your list of invites.", example = "Family"),
+            maxLength = INVITE_NAME_LENGTH_MAX,
+        )
+        return listOfNotNull(accounts.takeIf { limits.maxUses > 1 }, expiry, name)
     }
 
-    /** Shows the link of an invite again. */
-    private fun InviteCode.toSteps(onClose: () -> Unit) =
-        StepsModel(
-            title = "Invite",
-            index = 0,
-            count = 1,
-            form = SettingFormModel(
-                id = "invite-link",
-                title = "Invite",
-                help = null,
-                rows = emptyList(),
-                isBusy = false,
-                hasChanges = false,
-                error = null,
-                testResult = null,
-                onSave = onClose,
-                onTest = null,
-                onDismiss = onClose,
-            ),
-            mainText = "Done",
-            problem = null,
-            onSolve = null,
-            onSkip = null,
-            isSingleChoice = false,
-            onBack = null,
-            onClose = onClose,
-            end = toEnd("Invite", onClose),
-        )
+    private val Invite.url: String get() = "${client.core.serverUrl.orEmpty()}/signup?inviteCode=$secret"
 
-    /** The code is a secret, so it isn't the id. */
-    private fun ThingsState<LoadedUsers>.item(
-        invite: InviteCode,
-        index: Int,
-        onShow: () -> Unit,
-    ): ThingItem {
-        val left = invite.expiresAt?.let { it - Clock.System.now() }
-        val expiry = when {
-            left == null -> "Doesn't expire"
-            left.isNegative() -> "Expired"
-            left < 1.days -> "Expires within a day"
-            else -> "Expires in ${count(left.inWholeDays, "day")}"
+    private val Invite.linkText: String
+        get() {
+            val max = maxUses
+            val use = when {
+                max == null -> "$OPEN_INVITE They choose their own username and password."
+                max == 1 -> "The link can be used once to create an account. They choose their own username and password."
+                else -> "The link can be used to create $max accounts. Everyone chooses their own username and password."
+            }
+            val host = parseUrl(url)?.host.orEmpty()
+            val isLocal = host == "localhost" || host.endsWith(".localhost") || host.startsWith("127.") || host.trim('[', ']') == "::1"
+            val warning = "Others can't open this link. Use the address of the server in your network.".takeIf { isLocal }
+            return listOfNotNull(use, warning).joinToString(" ")
         }
+
+    private fun Invite.toEnd() = StepsEnd(title = "Invite created", text = linkText, link = url, hasQr = true)
+
+    private fun ThingsState<LoadedUsers>.item(
+        invite: Invite,
+        now: Instant,
+    ): ThingItem {
+        val isPast = invite.isPast(now)
         return ThingItem(
-            id = "invite-$index",
-            title = "Invite",
-            text = "${invite.permissions.label} · $expiry",
+            id = invite.id,
+            title = invite.title,
+            text = invite.label(now),
+            state = if (isPast) ThingState.OFF else ThingState.NORMAL,
             icon = "envelope",
-            actions = listOf(
-                ThingAction("link", "Show link", icon = "link-45deg", onRun = onShow),
-                ThingAction("delete-invite-$index", "Delete invite", icon = "trash", isDangerous = true) {
-                    ask("Delete this invite?", "Nobody can use its link any more.", "Delete") {
-                        client.user.deleteInvite(invite.secret)
-                        tell("Invite deleted")
-                    }
-                },
-            ),
-            canOpen = false,
+            actions = listOf(if (isPast) forget(invite) else end(invite)),
         )
     }
+
+    private fun ThingsState<LoadedUsers>.end(invite: Invite) =
+        ThingAction("end-invite", "End invite", icon = "slash-circle", isDangerous = true) {
+            val accounts = "Accounts that were created with it stay.".takeIf { invite.useCount > 0 }
+            ask("End this invite?", listOfNotNull("Nobody can use its link any more.", accounts).joinToString(" "), "End invite") {
+                client.user.endInvite(invite.secret)
+                close("Invite ended")
+            }
+        }
+
+    private fun ThingsState<LoadedUsers>.forget(invite: Invite) =
+        ThingAction("forget-invite", "Remove from list", icon = "trash", isDangerous = true) {
+            val accounts = "Accounts that were created with it stay.".takeIf { invite.useCount > 0 }
+            ask("Remove this invite from the list?", accounts, "Remove") {
+                client.user.forgetInvite(invite.secret)
+                close("Invite removed")
+            }
+        }
+
+    private fun ThingsState<LoadedUsers>.page(
+        props: ThingsProps,
+        loaded: LoadedUsers,
+        invite: Invite,
+        now: Instant,
+    ): ThingPage {
+        val isPast = invite.isPast(now)
+        val action = if (isPast) forget(invite) else end(invite)
+        val access = invite.access?.takeIf { it.isLimited && !invite.permissions.canSeeEverything }
+        val creator = loaded.users.find { it.user.id == invite.createdByUserId }?.takeUnless(::isOwn)
+        val details = listOfNotNull(
+            ThingRow.Info("Permissions", invite.permissions.label),
+            access?.let { ThingRow.Info("Libraries", it.librariesText(loaded.libraries)) },
+            access?.takeIf { it.maxAge != null }?.let { ThingRow.Info("Age limit", it.ageText) },
+            creator?.let { ThingRow.Info("Created by", it.user.displayName) },
+        )
+        val accounts = invite.users.map { joined ->
+            val id = joined.user.id.value
+            ThingRow.Topic("user-$id", joined.user.displayName, joined.joinedAt.toDateText(now)) { props.onOpen(id) }
+        }
+        val deleted = invite.useCount - invite.users.size
+        val note = when {
+            deleted <= 0 -> null
+
+            accounts.isEmpty() -> "${count(
+                deleted.toLong(),
+                "account",
+            )} created with it no longer ${if (deleted == 1) "exists" else "exist"}."
+
+            else -> "${count(deleted.toLong(), "more account")} no longer ${if (deleted == 1) "exists" else "exist"}."
+        }?.let { ThingRow.Info(null, it) }
+        return ThingPage(
+            id = invite.id,
+            title = invite.title,
+            text = invite.label(now),
+            icon = "envelope",
+            groups = listOfNotNull(
+                ThingGroup(null, invite.linkText, listOf(ThingRow.Link("Join my server", invite.url))).takeIf { !isPast },
+                ThingGroup("Accounts", null, accounts + listOfNotNull(note)).takeIf { accounts.isNotEmpty() || note != null },
+                ThingGroup("Access", null, details),
+                dangerGroup(action),
+            ),
+            question = question,
+            actions = listOf(action),
+        )
+    }
+
+    /** Like "Joined with Family, 29 December". */
+    private fun LoadedUsers.joinedText(user: ManagedUser): String? =
+        invites.firstNotNullOfOrNull { invite ->
+            val joined = invite.users.find { it.user.id == user.user.id } ?: return@firstNotNullOfOrNull null
+            "Joined with ${invite.name ?: "an invite"}, ${joined.joinedAt.toDateText()}"
+        }
 
     // Users
 
@@ -416,11 +573,14 @@ class UsersPresenter(
         return ThingPage(
             id = user.user.id.value,
             title = user.user.displayName,
-            text = when {
-                user.isDisabled -> "Disabled"
-                isProfile -> null
-                else -> user.lastLoginAt?.let { "Last sign-in ${it.toDayAndTime()}" } ?: "Never signed in"
-            },
+            text = listOfNotNull(
+                when {
+                    user.isDisabled -> "Disabled"
+                    isProfile -> null
+                    else -> user.lastLoginAt?.let { "Last sign-in ${it.toDayAndTime()}" } ?: "Never signed in"
+                },
+                loaded.joinedText(user),
+            ).joinToString(" · ").ifEmpty { null },
             icon = "person",
             person = user.user,
             groups = if (props.isOneForm && form != null) {

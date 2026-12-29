@@ -189,6 +189,8 @@ private fun RowView(row: ThingRow) {
             }
         }
 
+        is ThingRow.Link -> LinkView(row.url)
+
         is ThingRow.Run -> RunRow(row.action, row)
     }
 }
@@ -271,8 +273,7 @@ private fun EndDialog(end: StepsEnd) {
             Div({ classes("as-form-body") }) {
                 end.secret?.let { CopyField("Secret", it, onCopied = { isCopied = true }) }
                 end.link?.let { link ->
-                    CopyField("Link", link)
-                    if (end.hasQr) QRCodeImage(link, "QR code with the link", "as-end-qr")
+                    if (end.hasQr) LinkView(link) else CopyField("Link", link)
                 }
             }
             Div({ classes("as-form-footer") }) {
@@ -288,6 +289,12 @@ private fun EndDialog(end: StepsEnd) {
     val isLost = end.secret != null && !isCopied
     AskBeforeUnload(isLost)
     HoldUnsavedChanges(isLost, remember { window.location.pathname }, isShownOnce = true, onDiscard = {})
+}
+
+@Composable
+private fun LinkView(url: String) {
+    CopyField("Link", url)
+    QRCodeImage(url, "QR code with the link", "as-end-qr")
 }
 
 /** For a secret that is about to disappear. */
