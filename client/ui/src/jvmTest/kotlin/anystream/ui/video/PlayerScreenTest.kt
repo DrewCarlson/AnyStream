@@ -274,6 +274,46 @@ class PlayerScreenTest :
             }
         }
 
+        test("the controls appear when the system pauses, and stay until it plays again") {
+            PlayerScreenFixture().use { screen ->
+                screen.advance(6.seconds)
+                screen.areControlsVisible shouldBe false
+
+                screen.player.pause()
+                screen.advance(20.seconds)
+                screen.areControlsVisible shouldBe true
+
+                screen.player.play()
+                screen.advance(6.seconds)
+                screen.areControlsVisible shouldBe false
+            }
+        }
+
+        test("the controls are there when the small window was closed") {
+            PlayerScreenFixture().use { screen ->
+                screen.advance(6.seconds)
+                screen.player.isInPictureInPicture.value = true
+                screen.advance(1.seconds)
+                screen.player.pause()
+                screen.advance(1.seconds)
+                screen.areControlsVisible shouldBe false
+
+                screen.player.isInPictureInPicture.value = false
+                screen.advance(1.seconds)
+                screen.areControlsVisible shouldBe true
+            }
+        }
+
+        test("the screen stays on only while the video plays here") {
+            PlayerHandle.State.entries.filter { keepsScreenOn(true, isInterrupted = false, it, isCasting = false) } shouldBe
+                listOf(PlayerHandle.State.BUFFERING, PlayerHandle.State.READY)
+            PlayerHandle.State.entries.forEach { state ->
+                keepsScreenOn(playWhenReady = false, isInterrupted = false, state, isCasting = false) shouldBe false
+                keepsScreenOn(playWhenReady = true, isInterrupted = true, state, isCasting = false) shouldBe false
+                keepsScreenOn(playWhenReady = true, isInterrupted = false, state, isCasting = true) shouldBe false
+            }
+        }
+
         test("everything can be reached with the arrows") {
             PlayerScreenFixture(isTelevision = true, width = 960, height = 540).use { screen ->
                 screen.player.pause()

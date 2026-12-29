@@ -28,11 +28,14 @@ import platform.UIKit.UIColor
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-internal actual fun AirPlayButton(modifier: Modifier) {
+internal actual fun AirPlayButton(
+    modifier: Modifier,
+    isVideo: Boolean,
+) {
     UIKitView(
         factory = {
             AVRoutePickerView().apply {
-                prioritizesVideoDevices = true
+                prioritizesVideoDevices = isVideo
                 tintColor = UIColor.whiteColor
                 backgroundColor = UIColor.clearColor
             }

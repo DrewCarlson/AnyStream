@@ -87,8 +87,10 @@ private val SEGMENT_POLL_INTERVAL = 100.milliseconds
 /** How much of the processor's time shows that ffmpeg still does something, one that hangs needs almost nothing. */
 private val WORKING_CPU_TIME = 20.milliseconds
 
+/** @param isRefused when another file would end the same way, so that players don't try the next one. */
 class StreamStartException(
     message: String,
+    val isRefused: Boolean = false,
 ) : Exception(message)
 
 /** What the names of all segments start with, [size] is null when there is only one. */
@@ -269,7 +271,7 @@ class TranscodeSessionManager(
         )
         synchronized(streams) {
             if (stream.encodesVideo && maxVideoEncodings > 0 && streams.values.count { it.encodesVideo } >= maxVideoEncodings) {
-                throw StreamStartException("The server has reached its transcoding limit. Try again later.")
+                throw StreamStartException("The server has reached its transcoding limit. Try again later.", isRefused = true)
             }
             streams[id] = stream
         }

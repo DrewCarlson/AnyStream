@@ -17,5 +17,38 @@
  */
 package anystream.ui.video
 
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
 internal const val PLAYER_STATE_UPDATE_INTERVAL = 250L
+
+/** For music and books while the app isn't visible. */
+internal val HIDDEN_UPDATE_INTERVAL = 1.seconds
 internal const val PLAYBACK_FAILED = "Couldn't play this video"
+
+internal fun findFailureMessage(
+    isMusic: Boolean,
+    isBook: Boolean,
+): String =
+    when {
+        isBook -> "Couldn't play this audiobook"
+        isMusic -> "Couldn't play this track"
+        else -> PLAYBACK_FAILED
+    }
+
+internal const val WAITING_FOR_CONNECTION = "No connection. Trying again…"
+
+/** Infinite while nothing changes that anybody could see. */
+internal fun findUpdateInterval(
+    canAdvance: Boolean,
+    isSeen: Boolean,
+): Duration =
+    when {
+        // The buffer still fills while it is paused.
+        isSeen -> if (canAdvance) PLAYER_STATE_UPDATE_INTERVAL.milliseconds else 1.seconds
+
+        canAdvance -> HIDDEN_UPDATE_INTERVAL
+
+        else -> Duration.INFINITE
+    }

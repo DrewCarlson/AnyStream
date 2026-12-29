@@ -265,9 +265,10 @@ internal class PlayerViewModel(
         nextOffer.isBonusFile = media.isBonusFile
         val nowPlaying = media.item?.let { item ->
             PlayerHandle.NowPlaying(
-                title = item.contentTitle,
-                subtitle = item.subtitles.joinToString(" · ").ifEmpty { null },
+                title = item.subtitle2 ?: item.contentTitle,
+                subtitle = item.contentTitle.takeIf { item.subtitle2 != null },
                 artworkUrl = findArtworkUrl(item),
+                album = item.subtitle1,
                 onPrevious = media.episodes.previous?.let { { playEpisode(it.mediaLinkId) } },
                 onNext = media.episodes.next?.let { { playEpisode(it.mediaLinkId) } },
             )

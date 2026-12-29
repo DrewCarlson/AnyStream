@@ -20,6 +20,7 @@ package anystream.ui.music
 import anystream.client.AnyStreamClient
 import anystream.client.SessionDataStore
 import anystream.client.SessionManager
+import anystream.client.api.PlaybackFailure
 import anystream.client.downloads.AudioDownload
 import anystream.client.downloads.AudioDownloadItem
 import anystream.client.downloads.DownloadItem
@@ -43,6 +44,7 @@ import anystream.presentation.music.RepeatMode
 import anystream.presentation.player.SleepTime
 import anystream.ui.video.PlayerHandle
 import anystream.ui.video.StubPlayerHandle
+import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.floats.plusOrMinus
@@ -51,7 +53,9 @@ import io.kotest.matchers.shouldNotBe
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.websocket.WebSockets
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.ZERO
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
@@ -127,6 +131,12 @@ private class Fixture(
         createPlayer = { StubPlayerHandle().also(handles::add) },
     )
     val state get() = player.state.value
+
+    fun fail(failure: PlaybackFailure = PlaybackFailure.MEDIA) {
+        handle.failure = failure
+        handle.errorMessageFlow.value = "Broken"
+        handle.stateFlow.value = PlayerHandle.State.ERROR
+    }
 
     fun end() {
         handle.stateFlow.value = PlayerHandle.State.ENDED
@@ -364,9 +374,90 @@ class MusicPlayerTest :
             }
         }
 
+        test("a book pauses at the end of the chapter between two reports of the position") {
+            Fixture().run {
+                player.playBook(book.copy(speed = 2f), 10.minutes)
+                player.sleepTimer.choose(SleepTime.END)
+                handle.seekTo(30.minutes - 600.milliseconds)
+                state?.isPlaying shouldBe true
+                eventually(2.seconds) { state?.isPlaying shouldBe false }
+                player.sleepTimer.state.value shouldBe null
+
+                // Not when the user pauses before.
+                handle.seekTo(20.minutes)
+                player.togglePlaying()
+                player.sleepTimer.choose(SleepTime.END)
+                handle.seekTo(30.minutes - 600.milliseconds)
+                player.togglePlaying()
+                delay(500.milliseconds)
+                player.sleepTimer.state.value shouldNotBe null
+            }
+        }
+
+        test("the system shows the album, the place in the queue and the chapter") {
+            Fixture().run {
+                player.play(tracks, startIndex = 1)
+                handle.nowPlaying?.run { listOf(title, subtitle, album, queueIndex, queueSize) } shouldBe
+                    listOf("b", "Artist", "Album", 1, 3)
+                handle.nowPlaying?.onSpeed shouldBe null
+
+                player.playBook(book, 10.minutes)
+                handle.nowPlaying?.run { listOf(title, album, queueIndex) } shouldBe listOf("First", "Book", null)
+                handle.seekTo(31.minutes)
+                handle.nowPlaying?.title shouldBe "Second"
+                handle.nowPlaying?.onSpeed?.invoke(2f)
+                handle.speedFlow.value shouldBe 2f
+            }
+        }
+
+        test("a track that can't be played is skipped") {
+            Fixture().run {
+                player.play(tracks)
+                fail()
+                handle.calls.last() shouldBe "load b"
+                state?.isPlaying shouldBe true
+                state?.notice shouldBe "Couldn't play a"
+                end()
+                handle.calls.last() shouldBe "load c"
+                state?.notice shouldBe null
+                // The last one
+                fail()
+                handle.calls.last() shouldBe "load c"
+                state?.isPlaying shouldBe false
+            }
+        }
+
+        test("tracks are not skipped forever, and not for another reason") {
+            Fixture().run {
+                player.play(listOf("a", "b", "c", "d", "e").map(::track))
+                repeat(3) { fail() }
+                handle.calls shouldContainExactly listOf("load a", "load b", "load c")
+                player.next()
+                fail()
+                handle.calls.last() shouldBe "load e"
+            }
+            listOf(PlaybackFailure.CONNECTION, PlaybackFailure.REFUSED).forEach { failure ->
+                Fixture().run {
+                    player.play(tracks)
+                    fail(failure)
+                    handle.calls shouldContainExactly listOf("load a")
+                }
+            }
+            Fixture().run {
+                player.play(tracks)
+                player.setRepeat(RepeatMode.ONE)
+                fail()
+                handle.calls shouldContainExactly listOf("load a")
+                player.playBook(book)
+                fail()
+                handle.calls shouldContainExactly listOf("load one")
+            }
+        }
+
         test("an error is shown and playing tries again") {
             Fixture().run {
                 player.play(tracks)
+                handle.failure = PlaybackFailure.CONNECTION
                 handle.errorMessageFlow.value = "Broken"
                 handle.stateFlow.value = PlayerHandle.State.ERROR
                 state?.errorMessage shouldBe "Broken"
@@ -460,6 +551,18 @@ class MusicPlayerTest :
                 state shouldBe null
             }
             Fixture(data).state shouldBe null
+        }
+
+        test("music that was paused is restored exactly there") {
+            val data = MemoryStorage()
+            Fixture(data).run {
+                session.writeUser(UserPublic(UserId("a"), "a", "Name"))
+                player.play(tracks)
+                handle.seekTo(50.seconds)
+                handle.seekTo(59.seconds)
+                player.togglePlaying()
+            }
+            Fixture(data).run { player.progress.value.position shouldBe 59.seconds }
         }
 
         test("a book is not restored, and replaces the music") {

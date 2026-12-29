@@ -19,6 +19,7 @@ package anystream.ui.video
 
 import anystream.client.PlayerTracks
 import anystream.client.SeekPreviews
+import anystream.client.api.PlaybackFailure
 import anystream.models.MediaLinkId
 import anystream.models.MediaMarker
 import anystream.models.SubtitleCue
@@ -47,8 +48,10 @@ internal class StubPlayerHandle(
     override val progressPercentFlow = MutableStateFlow((position / duration).toFloat())
     override val bufferProgressPercentFlow = MutableStateFlow((position / duration).toFloat())
     override val playWhenReadyFlow = MutableStateFlow(true)
+    override val isInterruptedFlow = MutableStateFlow(false)
     override val stateFlow = MutableStateFlow(PlayerHandle.State.READY)
     override val errorMessageFlow = MutableStateFlow<String?>(null)
+    override var failure = PlaybackFailure.MEDIA
     override val canSkipForward = MutableStateFlow(true)
     override val canSkipBackward = MutableStateFlow(true)
     override val tracksFlow = MutableStateFlow(PlayerTracks.State())

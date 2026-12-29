@@ -22,6 +22,7 @@ import androidx.media3.common.C
 import androidx.media3.common.ForwardingSimpleBasePlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.SimpleBasePlayer
 import androidx.media3.common.util.UnstableApi
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -55,7 +56,13 @@ internal class SessionPlayer(
     fun update() = invalidateState()
 
     override fun getState(): State {
-        val state = super.getState().let { if (isLoadingFirstMedia()) it.withPlaceholder() else it }
+        val state = super.getState().let {
+            when {
+                !isAwaitingMedia() -> it
+                handle.player.mediaItemCount == 0 -> it.withPlaceholder()
+                else -> it.asLoading()
+            }
+        }
         val allowed = findSessionCommands(isEnabled, nowPlaying)
         val commands = Player.Commands
             .Builder()
@@ -64,7 +71,12 @@ internal class SessionPlayer(
         return state.buildUpon().setAvailableCommands(commands).build()
     }
 
-    private fun isLoadingFirstMedia() = handle.stateFlow.value == PlayerHandle.State.BUFFERING && handle.player.mediaItemCount == 0
+    /** The player is stopped while the next media is requested, or while it waits for the connection. */
+    private fun isAwaitingMedia(): Boolean =
+        handle.stateFlow.value == PlayerHandle.State.BUFFERING &&
+            (handle.player.mediaItemCount == 0 || handle.player.playbackState == Player.STATE_IDLE)
+
+    private fun State.asLoading(): State = asLoading(handle.playWhenReadyFlow.value, handle.progressFlow.value)
 
     /** The service can only move to the foreground with something to play, and only while the app is visible. */
     private fun State.withPlaceholder(): State {
@@ -78,18 +90,20 @@ internal class SessionPlayer(
                         .setIsPlaceholder(true)
                         .build(),
                 ),
-            ).setPlaybackState(Player.STATE_BUFFERING)
-            .setPlayWhenReady(handle.playWhenReadyFlow.value, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
-            // Of the previous attempt
-            .setPlayerError(null)
-            .build()
+            ).build()
+            .asLoading()
     }
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
         val onPlayAtEnd = onPlayAtEnd
         when {
             !playWhenReady -> handle.pause()
+
             onPlayAtEnd != null -> onPlayAtEnd()
+
+            // There is nothing in the player that could start.
+            handle.stateFlow.value == PlayerHandle.State.ERROR -> handle.retry()
+
             else -> handle.play()
         }
         return Futures.immediateVoidFuture()
@@ -118,6 +132,19 @@ internal class SessionPlayer(
         return Futures.immediateVoidFuture()
     }
 }
+
+/** Otherwise the notification would show that it is paused, and where the previous media was. */
+internal fun SimpleBasePlayer.State.asLoading(
+    playWhenReady: Boolean,
+    position: Duration,
+): SimpleBasePlayer.State =
+    buildUpon()
+        .setPlaybackState(Player.STATE_BUFFERING)
+        .setPlayWhenReady(playWhenReady, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+        .setContentPositionMs(position.inWholeMilliseconds)
+        // Of the previous attempt
+        .setPlayerError(null)
+        .build()
 
 /** The media of the player never changes for them. */
 private val EPISODE_COMMANDS = setOf(Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_NEXT)

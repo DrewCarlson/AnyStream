@@ -114,6 +114,15 @@ the volume, so normalization and crossfade don't work there. Some MP3 files and 
 start and end, which can cause a gap in any app. While two tracks are loaded, they count as one stream toward the
 [user's limit](#limit-users).
 
+On phones and tablets, music keeps playing when something goes wrong:
+
+- A track that can't be played is skipped. After three of them in a row, the music stops.
+- If the connection is lost, what has already loaded keeps playing. The app then tries to reconnect for up to 10 minutes and
+  continues where it stopped. iOS only allows about 30 seconds of this in the background. After that, playback continues once you
+  open the app again.
+
+Audiobooks also reconnect, but a file that can't be played is never skipped.
+
 ## Audio and Subtitles
 
 Choose a different audio track or subtitles in the player options. Your choice is remembered for the movie or the whole
@@ -613,6 +622,8 @@ The Android and iOS apps share audio with your other apps:
 - Headphone buttons control the player, as do the lock screen and Control Center on iOS. You can also skip to the next or previous
   episode there.
 
+The lock screen and most cars also show the album. For audiobooks, they show the chapter and the title of the book.
+
 Choose what happens to a video when you leave the app with **When leaving the app** in **Settings > Playback**:
 
 - **Picture-in-picture** is the default on Android 8 and later and on iPhones. Closing the window or turning off the
@@ -626,8 +637,10 @@ you can't see the countdown. TVs always pause when you leave the app.
 
 ## AirPlay
 
-Choose a TV with the AirPlay button at the top of the player in the iOS app. The TV loads the video directly from the
-server, so it must be able to reach the address that the app uses.
+Choose a TV or speaker with the AirPlay button at the top of the player in the iOS app, for videos as well as music and
+audiobooks.
+
+For videos, the TV loads the file directly from the server, so it must be able to reach the address that the app uses.
 
 The TV also shows text subtitles, with its own style and the timing from the file. The app doesn't show them in the
 meantime. The subtitles must be part of the stream, so if you turn them on during direct play, the video continues as a

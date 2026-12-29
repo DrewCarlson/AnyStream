@@ -20,6 +20,13 @@ package anystream.ui.video
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 
-/** Lets the user play on another device, only on iOS. */
+/**
+ * Lets the user play on another device, only on iOS.
+ *
+ * @param isVideo then televisions come first.
+ */
 @Composable
-internal expect fun AirPlayButton(modifier: Modifier = Modifier)
+internal expect fun AirPlayButton(
+    modifier: Modifier = Modifier,
+    isVideo: Boolean = true,
+)

@@ -273,7 +273,7 @@ class StreamService(
         } ?: throw StreamStartException("The file is missing or can't be read")
         val analysisTime = startedAt.elapsedNow()
         val limits = queries.fetchLimits(userId, isAtHome)
-        if (isRemembered) limits.viewingMessage?.let { throw StreamStartException(it) }
+        if (isRemembered) limits.viewingMessage?.let { throw StreamStartException(it, isRefused = true) }
         val qualities = SessionQualities(info, request.quality, limits.maxBitrate, limits.allowsEncoding)
         val canBurnSubtitles = request.burnsSubtitles && info.canBurnSubtitles && limits.allowsEncoding
         val subtitleFiles = findSubtitleFiles(mediaLink, file, access)
@@ -339,12 +339,17 @@ class StreamService(
         val session = stateLock.withLock {
             previousSessions = findPreviousSessions(userId, request)
             // It can have been stopped or replaced until now, which counts for this one too.
-            if (failed != null && failed !in previousSessions) throw StreamStartException("The stream was stopped")
+            if (failed != null && failed !in previousSessions) throw StreamStartException("The stream was stopped", isRefused = true)
             // Preparing this one can have taken longer than a later request of the same player.
-            if (previousSessions.any { it.startNumber > startNumber }) throw StreamStartException("Playback was restarted")
+            if (previousSessions.any { it.startNumber > startNumber }) {
+                throw StreamStartException(
+                    "Playback was restarted",
+                    isRefused = true,
+                )
+            }
             // Another device can have started in the meantime.
             val followed = if (isMusic) findFollowedSession(userId, request) else null
-            if (!hasFreeStream(limits, previousSessions, followed)) throw StreamStartException(limits.streamsMessage)
+            if (!hasFreeStream(limits, previousSessions, followed)) throw StreamStartException(limits.streamsMessage, isRefused = true)
             // Every session of a user and file has the same state id, so only one row is stored.
             val replaced = previousSessions.firstOrNull { it.state.mediaLinkId == mediaLinkId }
             val stored = when {
@@ -478,7 +483,7 @@ class StreamService(
             }
             // A change of the access only ends the sessions that it finds.
             if (!canPlay(session.state, permissions)) throw StreamStartException("This title isn't available")
-            if (!isSessionActive(session)) throw StreamStartException("The stream was stopped")
+            if (!isSessionActive(session)) throw StreamStartException("The stream was stopped", isRefused = true)
             request.tracks?.let { rememberTracks(session, it) }
         } catch (e: Throwable) {
             endSession(session)

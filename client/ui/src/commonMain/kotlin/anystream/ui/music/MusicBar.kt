@@ -134,12 +134,12 @@ internal fun MusicBar(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = state.errorMessage ?: track.artist,
+                            text = state.message ?: track.artist,
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (state.errorMessage == null) SecondaryLabelColor else MaterialTheme.colorScheme.error,
+                            color = if (state.message == null) SecondaryLabelColor else MaterialTheme.colorScheme.error,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = if (state.errorMessage == null) {
+                            modifier = if (state.message == null) {
                                 Modifier
                             } else {
                                 Modifier.semantics { liveRegion = LiveRegionMode.Polite }
@@ -250,7 +250,7 @@ private fun NowPlaying(
             }
         },
     ) {
-        PlayerTitle(track.title, "${track.artist} · ${track.album}", state.errorMessage, onLinkClick = { onAlbumClick(track.albumId) })
+        PlayerTitle(track.title, "${track.artist} · ${track.album}", state.message, onLinkClick = { onAlbumClick(track.albumId) })
         SeekBar(player, Modifier.widthIn(max = 480.dp))
         PlayerButtons {
             ShuffleButton(player, state)

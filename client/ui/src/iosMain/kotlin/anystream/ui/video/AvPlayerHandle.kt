@@ -30,6 +30,7 @@ import kotlinx.cinterop.useContents
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -85,6 +86,19 @@ class AvPlayerHandle(
     /** Shows the picture, it is moved into the view that is on the screen. */
     val playerLayer: AVPlayerLayer = AVPlayerLayer.playerLayerWithPlayer(player)
 
+    override val recovers: Boolean get() = isMusic
+
+    // The position in a book must not get lost.
+    override val playsWithoutConnection: Boolean get() = isMusic && !isBook
+
+    override val failureMessage: String get() = findFailureMessage(isMusic, isBook)
+
+    internal val isAppVisible = MutableStateFlow(true)
+
+    // The small window has buttons of its own, which have to be noticed.
+    override val isSeen: Flow<Boolean>
+        get() = combine(isAppVisible, isInPictureInPicture) { isAppVisible, isInPictureInPicture -> isAppVisible || isInPictureInPicture }
+
     override val isInPictureInPicture = MutableStateFlow(false)
     override val isInBackground = MutableStateFlow(false)
 
@@ -95,7 +109,7 @@ class AvPlayerHandle(
         client.playbackPreferences.findLeaveAction(findSupportedLeaveActions())
     }
 
-    private val system = AvPlayerSystem(this, scope, client.images::headersFor)
+    internal val system = AvPlayerSystem(this, scope, client.images::headersFor)
 
     private var updateStateJob: Job? = null
 
@@ -236,6 +250,7 @@ class AvPlayerHandle(
             ) {
                 val isQueued = nextItem != null && nextPlayer == null
                 if (isQueued && pendingSeek == null) startQueuedItem() else end.onEnd(isSeeking = pendingSeek != null)
+                requestUpdate()
             }
             val failureObserver = center.addObserverForName(
                 name = AVPlayerItemFailedToPlayToEndTimeNotification,
@@ -440,6 +455,7 @@ class AvPlayerHandle(
             var lastPosition = CMTimeGetSeconds(item.currentTime())
             var playedTime = ZERO
             while (playedTime < CONFIRMATION_TIMEOUT) {
+                playWhenReadyFlow.first { it }
                 delay(PLAYER_STATE_UPDATE_INTERVAL)
                 val position = CMTimeGetSeconds(item.currentTime())
                 val isPlaying = player.timeControlStatus == AVPlayerTimeControlStatusPlaying && position > lastPosition
@@ -515,7 +531,8 @@ class AvPlayerHandle(
                     }
                 },
             )
-            delay(PLAYER_STATE_UPDATE_INTERVAL)
+            // It stops a moment after it has told that it is at the end.
+            if (end.hasEnded && !isStopped) delay(PLAYER_STATE_UPDATE_INTERVAL) else awaitNextUpdate()
         }
     }
 
@@ -531,6 +548,15 @@ class AvPlayerHandle(
         canStart = false
         endFade()
         player.stop()
+    }
+
+    /** The system has restarted its media services, and nothing that was created before plays again. */
+    internal fun replacePlayer() {
+        endFade()
+        val isShown = playerLayer.player != null
+        player = createPlayer()
+        playerLayer.player = player.takeIf { isShown }
+        reload()
     }
 
     override fun dispose() {

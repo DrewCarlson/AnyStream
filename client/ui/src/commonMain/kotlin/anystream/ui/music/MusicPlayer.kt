@@ -19,6 +19,7 @@ package anystream.ui.music
 
 import androidx.compose.runtime.Stable
 import anystream.client.AnyStreamClient
+import anystream.client.api.PlaybackFailure
 import anystream.client.downloads.AudioDownloadItem
 import anystream.client.downloads.Downloads
 import anystream.models.Lyrics
@@ -28,6 +29,7 @@ import anystream.models.api.AudiobookResponse
 import anystream.models.api.MusicTrack
 import anystream.presentation.audiobook.AUDIOBOOK_SKIP
 import anystream.presentation.audiobook.ChapterSleep
+import anystream.presentation.audiobook.chapterTitle
 import anystream.presentation.audiobook.nextChapterStart
 import anystream.presentation.audiobook.previousChapterStart
 import anystream.presentation.audiobook.resumePosition
@@ -50,6 +52,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -72,6 +75,14 @@ private const val ARTWORK_WIDTH = 600
 /** Later, going back starts the current track again. */
 private val RESTART_POSITION = 3.seconds
 
+/** So many that can't be played one after the other are not the problem of a single file. */
+private const val MAX_FAILED_TRACKS = 3
+
+private val NOTICE_TIME = 5.seconds
+
+/** The end of a chapter is closer than the next report of the position. */
+private val CHAPTER_END_LEAD = 2.seconds
+
 data class MusicPlayerState(
     val queue: MusicQueue,
     /** Then [queue] has its files, null for music. */
@@ -79,9 +90,13 @@ data class MusicPlayerState(
     val isPlaying: Boolean = false,
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
+    /** Tells for a moment what was skipped. */
+    val notice: String? = null,
     /** Nothing was played yet, it is only what the user heard before the app was closed. */
     val isRestored: Boolean = false,
-)
+) {
+    val message: String? get() = errorMessage ?: notice
+}
 
 /** Of the current track or the whole book. */
 data class MusicProgress(
@@ -121,6 +136,14 @@ class MusicPlayer(
     private val chapterSleep = ChapterSleep(sleepTimer)
     private var speedJob: Job? = null
     private var openJob: Job? = null
+    private var noticeJob: Job? = null
+    private var chapterEndJob: Job? = null
+
+    /** One after the other. */
+    private var failedTracks = 0
+
+    /** What the system shows, -1 without chapters. */
+    private var shownChapter = -1
 
     /** What [player] was asked to play, it reports the previous track for a moment. */
     private var loadedId: MediaLinkId? = null
@@ -134,7 +157,7 @@ class MusicPlayer(
             _progress.value = MusicProgress(position, queue.current.duration)
         }
         combine(_state, _progress) { state, progress ->
-            keeper.update(state?.takeIf { it.book == null }?.queue, progress.position)
+            keeper.update(state?.takeIf { it.book == null }?.queue, progress.position, isPlaying = state?.isPlaying == true)
         }.launchIn(scope)
         // The next user of this device must not hear or see it.
         client.user.user
@@ -250,8 +273,13 @@ class MusicPlayer(
         queue: MusicQueue,
         startAt: Duration = ZERO,
         book: AudiobookResponse? = null,
+        isAfterFailure: Boolean = false,
     ) {
         openJob?.cancel()
+        if (!isAfterFailure) {
+            failedTracks = 0
+            showNotice(null)
+        }
         val shown = _state.value
         if (shown != null && shown.book?.book?.id != book?.book?.id) {
             sleepTimer.choose(null)
@@ -321,6 +349,7 @@ class MusicPlayer(
     /** The player went on without being asked. */
     private fun onAdvanced(queue: MusicQueue) {
         loadedId = queue.current.mediaLinkId
+        failedTracks = 0
         _progress.value = MusicProgress(duration = queue.current.duration)
         show(queue)
         prepareNext()
@@ -335,15 +364,20 @@ class MusicPlayer(
 
     private fun show(queue: MusicQueue) {
         _state.update { it?.copy(queue = queue) }
-        val isBook = _state.value?.book != null
+        val book = _state.value?.book
+        val isBook = book != null
         val track = queue.current
+        shownChapter = book?.chapterAt(_progress.value.position) ?: -1
         player?.setNowPlaying(
             PlayerHandle.NowPlaying(
-                title = track.title,
+                title = if (book != null && shownChapter >= 0) book.chapterTitle(shownChapter) else track.title,
                 subtitle = track.artist,
                 artworkUrl = track.coverId?.let {
                     downloads?.findArtworkUrl("poster", it) ?: client.images.buildImageUrl("poster", it, ARTWORK_WIDTH)
                 },
+                album = if (isBook) track.title.takeIf { shownChapter >= 0 } else track.album.ifBlank { null },
+                queueIndex = queue.position.takeUnless { isBook },
+                queueSize = queue.tracks.size.takeUnless { isBook },
                 onPrevious = if (isBook) ({ skip(-AUDIOBOOK_SKIP) }) else ::previous,
                 onNext = when {
                     isBook -> ({ skip(AUDIOBOOK_SKIP) })
@@ -352,6 +386,7 @@ class MusicPlayer(
                 },
                 // The next file follows when the sleep timer has stopped at the end of one.
                 onPlayAtEnd = if (isBook) ::togglePlaying else null,
+                onSpeed = if (isBook) ::setSpeed else null,
             ),
         )
     }
@@ -370,6 +405,34 @@ class MusicPlayer(
         val positionInBook = part.start + position
         _progress.value = MusicProgress(positionInBook, book.book.duration)
         chapterSleep.update(book, positionInBook)
+        if (book.chapterAt(positionInBook) != shownChapter) show(state.queue)
+        awaitChapterEnd(book, positionInBook)
+    }
+
+    /** The position isn't reported often enough to pause exactly there. */
+    private fun awaitChapterEnd(
+        book: AudiobookResponse,
+        position: Duration,
+    ) {
+        chapterEndJob?.cancel()
+        val player = player?.takeIf { it.playWhenReadyFlow.value && it.stateFlow.value == PlayerHandle.State.READY } ?: return
+        val end = chapterSleep.findEnd(book, position) ?: return
+        val timeLeft = (end - position) / player.speedFlow.value.toDouble()
+        if (timeLeft > CHAPTER_END_LEAD) return
+        chapterEndJob = scope.launch {
+            delay(timeLeft)
+            if (player.stateFlow.value == PlayerHandle.State.READY) chapterSleep.update(book, end)
+        }
+    }
+
+    private fun showNotice(text: String?) {
+        noticeJob?.cancel()
+        _state.update { if (it?.notice == text) it else it?.copy(notice = text) }
+        if (text == null) return
+        noticeJob = scope.launch {
+            delay(NOTICE_TIME)
+            showNotice(null)
+        }
     }
 
     private fun observe(newPlayer: PlayerHandle) {
@@ -389,7 +452,13 @@ class MusicPlayer(
                 )
             }
         }.launchIn(newScope)
-        combine(newPlayer.mediaLinkIdFlow, newPlayer.progressFlow, newPlayer.durationFlow) { mediaLinkId, position, duration ->
+        combine(
+            newPlayer.mediaLinkIdFlow,
+            newPlayer.progressFlow,
+            newPlayer.durationFlow,
+            // Nothing is timed while it is paused.
+            newPlayer.playWhenReadyFlow,
+        ) { mediaLinkId, position, duration, _ ->
             if (mediaLinkId == loadedId && duration > ZERO) showProgress(position, duration)
         }.launchIn(newScope)
         newPlayer.mediaLinkIdFlow
@@ -401,6 +470,24 @@ class MusicPlayer(
             .filter { it }
             .onEach { onEnded() }
             .launchIn(newScope)
+        combine(newPlayer.stateFlow, newPlayer.mediaLinkIdFlow) { state, mediaLinkId ->
+            mediaLinkId.takeIf { state == PlayerHandle.State.ERROR }
+        }.distinctUntilChanged()
+            // The state can still be the one of the track before.
+            .filter { it != null && it == loadedId && newPlayer.stateFlow.value == PlayerHandle.State.ERROR }
+            .onEach { onFailed(newPlayer.failure) }
+            .launchIn(newScope)
+    }
+
+    /** The player has tried it again already. A book stops, as a part of it would be missing. */
+    private fun onFailed(failure: PlaybackFailure) {
+        val state = _state.value ?: return
+        failedTracks++
+        if (state.book != null || state.queue.repeat == RepeatMode.ONE) return
+        if (failure != PlaybackFailure.MEDIA || failedTracks >= MAX_FAILED_TRACKS) return
+        val next = state.queue.next?.takeIf { it.current.mediaLinkId != loadedId && player?.playWhenReadyFlow?.value == true } ?: return
+        showNotice("Couldn't play ${state.queue.current.title}")
+        start(next, isAfterFailure = true)
     }
 
     private fun onEnded() {
@@ -543,11 +630,12 @@ class MusicPlayer(
     fun release() {
         val oldPlayer = player ?: return
         playerScope?.cancel()
+        chapterEndJob?.cancel()
         player = null
         loadedId = null
         preparedQueue = null
         oldPlayer.dispose()
-        _state.update { it?.copy(isPlaying = false, isLoading = false, errorMessage = null) }
+        _state.update { it?.copy(isPlaying = false, isLoading = false, errorMessage = null, notice = null) }
     }
 
     fun stop() {

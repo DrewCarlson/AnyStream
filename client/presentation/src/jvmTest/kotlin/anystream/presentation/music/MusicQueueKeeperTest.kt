@@ -69,6 +69,10 @@ class MusicQueueKeeperTest :
             keeper.update(queue, 5.seconds)
             MusicQueueKeeper(store).restore() shouldBe (queue to 5.seconds)
 
+            // Paused, so it doesn't change often.
+            keeper.update(queue, 6.seconds, isPlaying = false)
+            MusicQueueKeeper(store).restore() shouldBe (queue to 6.seconds)
+
             // What was restored is stored already.
             val next = MusicQueueKeeper(store)
             data.writes.clear()

@@ -21,4 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 
 @Composable
-internal actual fun AirPlayButton(modifier: Modifier) = Unit
+internal actual fun AirPlayButton(
+    modifier: Modifier,
+    isVideo: Boolean,
+) = Unit

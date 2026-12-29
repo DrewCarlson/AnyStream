@@ -20,6 +20,7 @@ package anystream.ui.video
 import anystream.client.AutomaticQuality
 import anystream.client.PlayerTracks
 import anystream.client.SeekPreviews
+import anystream.client.api.PlaybackFailure
 import anystream.models.AudioTrack
 import anystream.models.MediaLinkId
 import anystream.models.MediaMarker
@@ -59,10 +60,16 @@ interface PlayerHandle {
         val title: String,
         val subtitle: String? = null,
         val artworkUrl: String? = null,
+        val album: String? = null,
+        /** The place in what is played one after the other, null when there is only this one. */
+        val queueIndex: Int? = null,
+        val queueSize: Int? = null,
         val onPrevious: (() -> Unit)? = null,
         val onNext: (() -> Unit)? = null,
         /** What the play buttons of the system do once the media has ended, null to play it again. */
         val onPlayAtEnd: (() -> Unit)? = null,
+        /** Null when the system shouldn't offer other speeds. */
+        val onSpeed: ((Float) -> Unit)? = null,
     )
 
     /** What plays after the current media, without the user noticing that it is another file. */
@@ -82,10 +89,16 @@ interface PlayerHandle {
     val progressPercentFlow: StateFlow<Float>
     val bufferProgressPercentFlow: StateFlow<Float>
     val playWhenReadyFlow: StateFlow<Boolean>
+
+    /** While it is true, nothing plays although [playWhenReadyFlow] stays true, for example during a call. */
+    val isInterruptedFlow: StateFlow<Boolean>
     val stateFlow: StateFlow<State>
 
     /** A short message for the user while in [State.ERROR]. */
     val errorMessageFlow: StateFlow<String?>
+
+    /** Why it is in [State.ERROR]. */
+    val failure: PlaybackFailure get() = PlaybackFailure.MEDIA
     val canSkipForward: StateFlow<Boolean>
     val canSkipBackward: StateFlow<Boolean>
 

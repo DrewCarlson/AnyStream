@@ -19,6 +19,7 @@ package anystream.ui.video
 
 import androidx.media3.common.C
 import androidx.media3.common.Player
+import androidx.media3.common.SimpleBasePlayer
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -67,6 +68,22 @@ class Media3SystemTest {
     fun `starts over without a position`() {
         assertEquals(ZERO, findSeekPosition(C.TIME_UNSET))
         assertEquals(90.seconds, findSeekPosition(90_000))
+    }
+
+    @Test
+    fun `media that is still loading doesn't show the position of the previous one`() {
+        val previous = SimpleBasePlayer.State
+            .Builder()
+            .setPlaylist(listOf(SimpleBasePlayer.MediaItemData.Builder("previous").build()))
+            .setPlaybackState(Player.STATE_ENDED)
+            .setContentPositionMs(40_000)
+            .build()
+
+        val loading = previous.asLoading(playWhenReady = true, position = ZERO)
+        assertEquals(0, loading.contentPositionMsSupplier.get())
+        assertEquals(Player.STATE_BUFFERING, loading.playbackState)
+        assertTrue(loading.playWhenReady)
+        assertEquals(90_000, previous.asLoading(playWhenReady = true, position = 90.seconds).contentPositionMsSupplier.get())
     }
 
     @Test

@@ -113,7 +113,7 @@ internal fun ColumnScope.BookPlayer(
     val book = content.book
     val chapter = player.playingChapter(content)
     PlayerLayout(isPictureAside = isShortWindow, picture = { LargeCover(book.coverId) }) {
-        PlayerTitle(book.title, book.authorNames.ifEmpty { "Open audiobook" }, state.errorMessage, onLinkClick = { onBookClick(book.id) })
+        PlayerTitle(book.title, book.authorNames.ifEmpty { "Open audiobook" }, state.message, onLinkClick = { onBookClick(book.id) })
         if (chapter >= 0) {
             Text(content.chapterTitle(chapter), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         }

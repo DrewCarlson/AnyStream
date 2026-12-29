@@ -566,10 +566,10 @@ class StreamRoutesTest :
                     val second = client.webSocketSession("/ws/stream/link/state")
                     second.send("owner")
                     second.send(request)
-                    second.closeReason
-                        .await()
-                        .shouldNotBeNull()
-                        .message shouldBe "You can only play one video at a time. Stop the other one first."
+                    val reason = second.closeReason.await().shouldNotBeNull()
+                    reason.message shouldBe "You can only play one video at a time. Stop the other one first."
+                    // Players don't try the next track then.
+                    reason.knownReason shouldBe CloseReason.Codes.TRY_AGAIN_LATER
 
                     // Another quality or track is the same stream.
                     val changed = client.webSocketSession("/ws/stream/link/state")

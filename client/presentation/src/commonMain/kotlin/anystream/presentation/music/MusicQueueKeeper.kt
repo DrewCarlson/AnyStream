@@ -40,15 +40,22 @@ class MusicQueueKeeper(
         return queue to position
     }
 
-    /** Has to be called for every change. [queue] is null without music, also while a book plays, as the server knows its position. */
+    /**
+     * Has to be called for every change.
+     *
+     * @param queue null without music, also while a book plays, as the server knows its position.
+     * @param isPlaying then not every position is stored.
+     */
     fun update(
         queue: MusicQueue?,
         position: Duration,
+        isPlaying: Boolean = true,
     ) {
         when {
             queue == null -> if (keptQueue != null) store.clear()
             queue !== keptQueue -> store.write(queue.toStored(), position)
-            (position - keptPosition).absoluteValue < POSITION_STEP -> return
+            position == keptPosition -> return
+            isPlaying && (position - keptPosition).absoluteValue < POSITION_STEP -> return
             else -> store.writePosition(position)
         }
         keptQueue = queue

@@ -57,6 +57,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.seconds
+import android.media.session.MediaSession as PlatformMediaSession
 
 private val SERVER_TIMEOUT = 10.seconds
 
@@ -114,8 +115,15 @@ class AudioLibraryService : MediaLibraryService() {
     override fun onDestroy() {
         scope.cancel()
         session.release()
+        returnMediaButtons()
         super.onDestroy()
     }
+
+    /**
+     * The system gives the buttons of headphones to the last session, and to none of the app once that one ends. It also starts
+     * this service for a moment whenever music starts. A new session lets it look again who plays.
+     */
+    private fun returnMediaButtons() = PlatformMediaSession(this, "buttons").release()
 
     private inner class LibraryCallback(
         private val client: AnyStreamClient,

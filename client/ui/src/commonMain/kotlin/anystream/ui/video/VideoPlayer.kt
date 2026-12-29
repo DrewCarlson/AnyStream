@@ -353,6 +353,7 @@ internal fun PlayerScreen(
     val speed by playerHandle.speedFlow.collectAsState()
     val sleep by sleepTimer.state.collectAsState()
     val isPlaying by playerHandle.playWhenReadyFlow.collectAsState()
+    val isInterrupted by playerHandle.isInterruptedFlow.collectAsState()
     val playerState by playerHandle.stateFlow.collectAsState()
     val duration by playerHandle.durationFlow.collectAsState()
     val errorMessage by playerHandle.errorMessageFlow.collectAsState()
@@ -376,8 +377,9 @@ internal fun PlayerScreen(
 
     EnableFullscreen(isUserRequested = isFullscreen, areControlsVisible = controls == Controls.ALL)
 
-    LaunchedEffect(hasEnded) {
-        if (hasEnded) requestedControls = Controls.ALL
+    // The system can pause it too, and a picture that only stands still would look broken.
+    LaunchedEffect(hasEnded, isPlaying) {
+        if (hasEnded || !isPlaying) requestedControls = Controls.ALL
     }
 
     val currentOnInput by rememberUpdatedState(onInput)
@@ -611,7 +613,7 @@ internal fun PlayerScreen(
             }.onKeyEvent(focusManager::moveFocus)
             .focusTarget()
             .then(
-                if (isPlaying && playerState.isActive && !isCasting) Modifier.keepScreenOn() else Modifier,
+                if (keepsScreenOn(isPlaying, isInterrupted, playerState, isCasting)) Modifier.keepScreenOn() else Modifier,
             ).pointerInput(Unit) {
                 fun sideOf(tap: Offset) = (tap.x * 3 / size.width).toInt() - 1
                 detectTapGestures(
@@ -892,6 +894,13 @@ private fun PlayerSubtitles(
 
 private val PlayerHandle.State.isActive: Boolean
     get() = this == PlayerHandle.State.BUFFERING || this == PlayerHandle.State.READY
+
+internal fun keepsScreenOn(
+    playWhenReady: Boolean,
+    isInterrupted: Boolean,
+    state: PlayerHandle.State,
+    isCasting: Boolean,
+): Boolean = playWhenReady && !isInterrupted && state.isActive && !isCasting
 
 private fun AnyStreamClient.loadPlayedMedia(
     mediaLinkId: MediaLinkId,

@@ -39,6 +39,7 @@ compose-material = "androidx.compose.material3:material3:1.5.0"
 compose-livedata = { module = "androidx.compose.runtime:runtime-livedata", version.ref = "compose" }
 compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview", version.ref = "compose" }
 compose-lifecycle = { module = "org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose", version.ref = "composejb_lifecycle" }
+lifecycle-process = { module = "androidx.lifecycle:lifecycle-process", version.ref = "composejb_lifecycle" }
 compose-viewmodel = { module = "org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "composejb_lifecycle" }
 compose-desktop = { module = "org.jetbrains.compose.desktop:desktop", version.ref = "composejb" }
 compose-runtime = { module = "org.jetbrains.compose.runtime:runtime", version.ref = "composejb" }

@@ -50,12 +50,14 @@ import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsBytes
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.HttpStatusCode.Companion.OK
 import io.ktor.http.URLBuilder
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.http.path
 import io.ktor.http.takeFrom
+import io.ktor.websocket.CloseReason
 import io.ktor.websocket.Frame
 import io.ktor.websocket.close
 import io.ktor.websocket.readText
@@ -87,6 +89,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -100,6 +103,16 @@ import kotlin.time.Duration.Companion.seconds
 
 private const val CONNECTION_LOST = "Lost connection to the server"
 private const val ABNORMAL_CLOSE_CODE: Short = 1006
+
+/** While the server behind it restarts. */
+private val PROXY_ERRORS = setOf(HttpStatusCode.BadGateway, HttpStatusCode.ServiceUnavailable, HttpStatusCode.GatewayTimeout)
+
+/** Another file would end the same way. */
+private val REFUSED_CODES = setOf(
+    CloseReason.Codes.GOING_AWAY,
+    CloseReason.Codes.TRY_AGAIN_LATER,
+    CloseReason.Codes.VIOLATED_POLICY,
+)
 private val START_TIMEOUT = 60.seconds
 private val CLOSE_TIMEOUT = 5.seconds
 private val POSITION_UPDATE_INTERVAL = 5.seconds
@@ -189,7 +202,12 @@ class StreamApiClient(
             } catch (e: Throwable) {
                 if (!closeRequested.isCompleted) {
                     val error = e as? PlaybackSessionException
-                        ?: PlaybackSessionException(CONNECTION_LOST, e)
+                        ?: PlaybackSessionException(
+                            message = CONNECTION_LOST,
+                            cause = e,
+                            // An answer that can't be read doesn't change with the connection.
+                            kind = if (e is SerializationException) PlaybackFailure.MEDIA else PlaybackFailure.CONNECTION,
+                        )
                     failure.value = error
                     initialState.completeExceptionally(error)
                     source.completeExceptionally(error)
@@ -293,12 +311,20 @@ class StreamApiClient(
             }.orThrow()
     }
 
-    override suspend fun isReachable(source: PlaybackSource): Boolean =
+    override suspend fun isReachable(source: PlaybackSource): Boolean = requestStart(source)?.isSuccess() == true
+
+    /** Whether the server answers, although it may no longer have [source]. */
+    suspend fun isConnected(source: PlaybackSource): Boolean {
+        val status = requestStart(source) ?: return false
+        return status.value > 0 && status !in PROXY_ERRORS
+    }
+
+    private suspend fun requestStart(source: PlaybackSource): HttpStatusCode? =
         withTimeoutOrNull(REACHABLE_TIMEOUT) {
             core.http
                 .prepareGet(source.url) { header(HttpHeaders.Range, "bytes=0-0") }
-                .execute { it.status.isSuccess() }
-        } ?: false
+                .execute { it.status }
+        }
 
     private suspend fun DefaultClientWebSocketSession.receiveReply(): JsonObject {
         val frame = withTimeoutOrNull(START_TIMEOUT) { incoming.receiveCatching() }
@@ -341,7 +367,8 @@ class StreamApiClient(
         }
         updates.cancelAndJoin()
         if (!closeRequested.isCompleted) {
-            throw endMessage?.let(::PlaybackSessionException) ?: closedByServer("The server stopped playback")
+            throw endMessage?.let { PlaybackSessionException(it, kind = PlaybackFailure.REFUSED) }
+                ?: closedByServer("The server stopped playback")
         }
         withTimeoutOrNull(CLOSE_TIMEOUT) {
             if (latestPosition.value != null) sendPosition()
@@ -353,11 +380,14 @@ class StreamApiClient(
 
     private suspend fun DefaultClientWebSocketSession.closedByServer(defaultMessage: String): PlaybackSessionException {
         val reason = withTimeoutOrNull(CLOSE_TIMEOUT) { runCatching { closeReason.await() }.getOrNull() }
+        val isLost = reason == null || reason.code == ABNORMAL_CLOSE_CODE ||
+            // It shuts down, while a stopped stream has a message.
+            (reason.knownReason == CloseReason.Codes.GOING_AWAY && reason.message.isBlank())
+        if (isLost) return PlaybackSessionException(CONNECTION_LOST, kind = PlaybackFailure.CONNECTION)
+        val isRefused = reason.knownReason in REFUSED_CODES
         return PlaybackSessionException(
-            when {
-                reason == null || reason.code == ABNORMAL_CLOSE_CODE -> CONNECTION_LOST
-                else -> reason.message.ifBlank { defaultMessage }
-            },
+            message = reason.message.ifBlank { defaultMessage },
+            kind = if (isRefused) PlaybackFailure.REFUSED else PlaybackFailure.MEDIA,
         )
     }
 
@@ -387,10 +417,23 @@ class StreamApiClient(
 /** Servers send links to themselves without their address. */
 internal fun AnyStreamApiCore.absoluteUrl(url: String): String = URLBuilder(serverUrl.orEmpty()).takeFrom(url).buildString()
 
+/** Why playback ended, which tells whether something else could still be played. */
+enum class PlaybackFailure {
+    /** The file or its stream. */
+    MEDIA,
+
+    /** The server can't be reached. */
+    CONNECTION,
+
+    /** The server doesn't want to play anything, for example because of a limit. */
+    REFUSED,
+}
+
 /** A playback session that could not start or ended without the client closing it. */
 class PlaybackSessionException(
     override val message: String,
     cause: Throwable? = null,
+    val kind: PlaybackFailure = PlaybackFailure.MEDIA,
 ) : Exception(message, cause)
 
 /**

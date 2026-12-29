@@ -474,7 +474,8 @@ class StreamRoutes(
                 serveSession(session)
             }
         } catch (e: StreamStartException) {
-            close(closeReason(CloseReason.Codes.INTERNAL_ERROR, e.message.orEmpty()))
+            val code = if (e.isRefused) CloseReason.Codes.TRY_AGAIN_LATER else CloseReason.Codes.INTERNAL_ERROR
+            close(closeReason(code, e.message.orEmpty()))
         } finally {
             // The user can be signed out at any moment, also between the start and the first message.
             startedSession?.let { withContext(NonCancellable) { streamService.closeSession(it) } }

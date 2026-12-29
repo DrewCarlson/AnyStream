@@ -95,7 +95,10 @@ internal class AudioSessionPlayer(
         val book = state.book
         val position = music.progress.value.position.inWholeMilliseconds
         val speed = book?.speed ?: 1f
-        val error = state.errorMessage?.let { PlaybackException(it, null, PlaybackException.ERROR_CODE_UNSPECIFIED) }
+        val error = state.errorMessage
+            ?.takeUnless {
+                state.isPlaying
+            }?.let { PlaybackException(it, null, PlaybackException.ERROR_CODE_UNSPECIFIED) }
         val moves = state.isPlaying && !state.isLoading
         return builder
             .setPlaylist(if (book == null) findItems(state.queue.playOrder) else listOf(createItem(book)))

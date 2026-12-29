@@ -1354,7 +1354,7 @@ class StreamServiceTest :
 
         test("an original file that can't be read doesn't start") {
             val service = serviceFor()
-            shouldThrow<StreamStartException> { service.start(playsOriginal) }
+            shouldThrow<StreamStartException> { service.start(playsOriginal) }.isRefused shouldBe false
             service.getPlaybackSessions().sessions.shouldBeEmpty()
         }
 
@@ -1386,7 +1386,7 @@ class StreamServiceTest :
             queries.accounts[UserId("profile")] = UserId("user")
             val service = serviceFor()
             val session = service.start()
-            shouldThrow<StreamStartException> { service.start(user = UserId("profile")) }
+            shouldThrow<StreamStartException> { service.start(user = UserId("profile")) }.isRefused shouldBe true
             service.closeSession(session)
             service.start(user = UserId("profile"))
             shouldThrow<StreamStartException> { service.start() }

@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
@@ -70,11 +71,19 @@ import anystream.ui.components.OverflowMenu
 import anystream.ui.components.SecondaryLabelColor
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
+import anystream.ui.util.ComposePlatform
+import anystream.ui.util.composePlatform
 import anystream.ui.util.takesFocus
+import anystream.ui.video.AirPlayButton
+import anystream.ui.video.PLAYER_BUTTON_SIZE
 
 private val MAX_CONTROLS_WIDTH = 480.dp
 
-/** The open player. Its cover is drawn by the [MusicSheet], here is only the room for it. */
+/**
+ * The open player. Its cover is drawn by the [MusicSheet], here is only the room for it.
+ *
+ * @param isStill false while it moves or something covers it.
+ */
 @Composable
 internal fun PlayerLayer(
     player: MusicPlayer,
@@ -87,8 +96,12 @@ internal fun PlayerLayer(
     onBookClick: (MetadataId) -> Unit,
     modifier: Modifier = Modifier,
     coverModifier: Modifier = Modifier,
+    isStill: Boolean = true,
 ) {
-    val menu = @Composable { PlayerMenu(state, onAlbumClick, onBookClick) }
+    val menu = @Composable {
+        AirPlaySlot(isStill)
+        PlayerMenu(state, onAlbumClick, onBookClick)
+    }
     val controls: @Composable ColumnScope.(ControlSizes) -> Unit = { sizes ->
         val book = state.book
         if (book == null) {
@@ -124,6 +137,13 @@ internal fun PlayerLayer(
             Controls(Arrangement.Top, Modifier.weight(1f).padding(top = Space.xl), controls)
         }
     }
+}
+
+/** The button of the system is always in front of everything and doesn't fade, so it is only there while nothing moves. */
+@Composable
+private fun AirPlaySlot(isStill: Boolean) {
+    if (composePlatform != ComposePlatform.IOS) return
+    Box(Modifier.size(PLAYER_BUTTON_SIZE)) { if (isStill) AirPlayButton(isVideo = false) }
 }
 
 @Composable
@@ -208,7 +228,7 @@ private fun ColumnScope.MusicControls(
     onAlbumClick: (MetadataId) -> Unit,
 ) {
     val track = state.queue.current
-    TrackInfo(track.title, "${track.artist} · ${track.album}", state.errorMessage, onLinkClick = { onAlbumClick(track.albumId) }) {
+    TrackInfo(track.title, "${track.artist} · ${track.album}", state.message, onLinkClick = { onAlbumClick(track.albumId) }) {
         ControlButton(Icons.AutoMirrored.Rounded.PlaylistAdd, "Add to playlist", onClick = { onAdd(track.id) })
     }
     SeekBar(player, Modifier.padding(top = Space.m, bottom = Space.xs))
@@ -244,7 +264,7 @@ private fun ColumnScope.BookControls(
 ) {
     val book = content.book
     val chapter = player.playingChapter(content)
-    TrackInfo(book.title, book.authorNames.ifEmpty { "Open audiobook" }, state.errorMessage, onLinkClick = { onBookClick(book.id) })
+    TrackInfo(book.title, book.authorNames.ifEmpty { "Open audiobook" }, state.message, onLinkClick = { onBookClick(book.id) })
     if (chapter >= 0) {
         Text(
             text = content.chapterTitle(chapter),

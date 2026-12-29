@@ -18,6 +18,7 @@
 package anystream.ui.video
 
 import anystream.client.LeaveAction
+import anystream.presentation.player.PLAYBACK_SPEEDS
 import kotlinx.cinterop.ObjCSignatureOverride
 import kotlinx.cinterop.useContents
 import kotlinx.coroutines.CoroutineScope
@@ -101,8 +102,13 @@ internal class AvPlayerSystem(
             // Headphones were disconnected.
             if (reason == AVAudioSessionRouteChangeReasonOldDeviceUnavailable) handle.pause()
         }
-        observe(UIApplicationDidEnterBackgroundNotification) { leave() }
+        observe(AVAudioSessionMediaServicesWereResetNotification) { handle.replacePlayer() }
+        observe(UIApplicationDidEnterBackgroundNotification) {
+            handle.isAppVisible.value = false
+            leave()
+        }
         observe(UIApplicationWillEnterForegroundNotification) {
+            handle.isAppVisible.value = true
             handle.isInBackground.value = false
             handle.playerLayer.player = handle.player
             pictureInPicture?.stopPictureInPicture()
@@ -169,6 +175,8 @@ internal class AvPlayerSystem(
     }
 
     private fun addCommands() {
+        // Another player can have been there before.
+        commandCenter.changePlaybackRateCommand.enabled = handle.isBook
         addCommand(commandCenter.playCommand) { play() }
         addCommand(commandCenter.pauseCommand) { handle.pause() }
         addCommand(commandCenter.togglePlayPauseCommand) {
@@ -184,25 +192,37 @@ internal class AvPlayerSystem(
             commandCenter.skipForwardCommand.preferredIntervals = listOf(BOOK_SKIP_SECONDS)
             commandCenter.skipBackwardCommand.preferredIntervals = listOf(BOOK_SKIP_SECONDS)
             // The target can be in another file.
-            addCommand(commandCenter.skipForwardCommand) { nowPlaying.value?.onNext?.invoke() }
-            addCommand(commandCenter.skipBackwardCommand) { nowPlaying.value?.onPrevious?.invoke() }
+            addCommand(commandCenter.skipForwardCommand, { nowPlaying.value?.onNext }) { nowPlaying.value?.onNext?.invoke() }
+            addCommand(commandCenter.skipBackwardCommand, { nowPlaying.value?.onPrevious }) { nowPlaying.value?.onPrevious?.invoke() }
+            commandCenter.changePlaybackRateCommand.supportedPlaybackRates = PLAYBACK_SPEEDS.map { (speed) -> speed }
+            addCommand(commandCenter.changePlaybackRateCommand, { nowPlaying.value?.onSpeed }) { event ->
+                if (event is MPChangePlaybackRateCommandEvent) nowPlaying.value?.onSpeed?.invoke(event.playbackRate)
+            }
         }
-        addCommand(commandCenter.changePlaybackPositionCommand) { event ->
+        addCommand(commandCenter.changePlaybackPositionCommand, { handle.durationFlow.value.takeIf { it > ZERO } }) { event ->
             if (event is MPChangePlaybackPositionCommandEvent) handle.seekByUser(event.positionTime.seconds)
         }
-        addCommand(commandCenter.nextTrackCommand) { nowPlaying.value?.onNext?.invoke() }
-        addCommand(commandCenter.previousTrackCommand) { nowPlaying.value?.onPrevious?.invoke() }
+        addCommand(commandCenter.nextTrackCommand, { nowPlaying.value?.onNext }) { nowPlaying.value?.onNext?.invoke() }
+        addCommand(commandCenter.previousTrackCommand, { nowPlaying.value?.onPrevious }) { nowPlaying.value?.onPrevious?.invoke() }
     }
 
+    /** @param target what [onCommand] needs, null when there is nothing to do. */
     private fun addCommand(
         command: MPRemoteCommand,
+        target: () -> Any? = { Unit },
         onCommand: (MPRemoteCommandEvent?) -> Unit,
     ) {
-        val target = command.addTargetWithHandler { event ->
-            scope.launch { if (activeSystem === this@AvPlayerSystem && canPlay) onCommand(event) }
-            MPRemoteCommandHandlerStatusSuccess
+        commandTargets += command to command.addTargetWithHandler { event ->
+            val status = findCommandStatus(
+                canPlay = activeSystem === this && canPlay,
+                hasMedia = handle.mediaLinkIdFlow.value != null,
+                hasTarget = target() != null,
+            )
+            if (status == MPRemoteCommandHandlerStatusSuccess) {
+                scope.launch { if (activeSystem === this@AvPlayerSystem && canPlay) onCommand(event) }
+            }
+            status
         }
-        commandTargets += command to target
     }
 
     private fun play() {
@@ -210,6 +230,8 @@ internal class AvPlayerSystem(
             nowPlaying.value?.onPlayAtEnd?.let { return it() }
             handle.seekByUser(ZERO)
         }
+        // There is nothing in the player that could start.
+        if (handle.stateFlow.value == PlayerHandle.State.ERROR) return handle.retry()
         handle.play()
     }
 
@@ -252,6 +274,9 @@ internal class AvPlayerSystem(
                 val duration = handle.durationFlow.value
                 if (duration > ZERO) put(MPMediaItemPropertyPlaybackDuration, duration.toDouble(SECONDS))
                 media.subtitle?.let { put(MPMediaItemPropertyArtist, it) }
+                media.album?.let { put(MPMediaItemPropertyAlbumTitle, it) }
+                media.queueIndex?.let { put(MPNowPlayingInfoPropertyPlaybackQueueIndex, it) }
+                media.queueSize?.let { put(MPNowPlayingInfoPropertyPlaybackQueueCount, it) }
                 artwork.value?.let { put(MPMediaItemPropertyArtwork, it) }
             }
         }
@@ -269,8 +294,11 @@ internal class AvPlayerSystem(
             handle.isMusic -> AVAudioSessionModeDefault
             else -> AVAudioSessionModeMoviePlayback
         }
-        val isActive = session.setCategory(AVAudioSessionCategoryPlayback, mode, 0uL, null) &&
-            session.setActive(true, null)
+        // Other devices then play it by themselves, while this one keeps its own sounds.
+        val policy = if (handle.isMusic) AVAudioSessionRouteSharingPolicyLongFormAudio else AVAudioSessionRouteSharingPolicyLongFormVideo
+        val hasCategory = session.setCategory(AVAudioSessionCategoryPlayback, mode, policy, 0uL, null) ||
+            session.setCategory(AVAudioSessionCategoryPlayback, mode, 0uL, null)
+        val isActive = hasCategory && session.setActive(true, null)
         // Such as during a call
         if (!isActive) println("[player] the sound can't be used")
     }
@@ -287,6 +315,19 @@ internal class AvPlayerSystem(
         AVAudioSession.sharedInstance().setActive(false, AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation, null)
     }
 }
+
+/** The system can show that nothing happened. */
+internal fun findCommandStatus(
+    canPlay: Boolean,
+    hasMedia: Boolean,
+    hasTarget: Boolean,
+): MPRemoteCommandHandlerStatus =
+    when {
+        !canPlay -> MPRemoteCommandHandlerStatusCommandFailed
+        !hasMedia -> MPRemoteCommandHandlerStatusNoActionableNowPlayingItem
+        !hasTarget -> MPRemoteCommandHandlerStatusNoSuchContent
+        else -> MPRemoteCommandHandlerStatusSuccess
+    }
 
 private class PictureInPictureDelegate(
     private val onChange: (isOpen: Boolean) -> Unit,

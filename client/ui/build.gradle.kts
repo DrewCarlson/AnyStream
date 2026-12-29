@@ -70,6 +70,7 @@ kotlin {
                     implementation(libsClient.bundles.camerax)
                     implementation(libsClient.bundles.media3)
                     implementation(libsClient.mediarouter)
+                    implementation(libsClient.lifecycle.process)
                     implementation(libsAndroid.androidx.activity.ktx)
                     implementation(libsAndroid.androidx.activity.compose)
                     implementation(libsAndroid.androidx.browser)

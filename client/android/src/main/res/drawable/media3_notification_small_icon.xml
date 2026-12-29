@@ -1,0 +1,38 @@
+<!-- The logo in one color. The name replaces the icon that the notification of the player has by default. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="94"
+    android:viewportHeight="94">
+    <group
+        android:translateX="11.7"
+        android:translateY="-0.2">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M64.88,19.9c-0.7,0 -1.4,0.1 -2,0.3c-1.1,-4.8 -5.4,-8.3 -10.5,-8.3c-0.2,0 -0.3,0 -0.5,0c-3.4,-5.6 -9.6,-9.4 -16.6,-9.4c-6.4,0 -12.1,3.1 -15.7,7.9c-0.4,0.5 -0.7,1 -1,1.5c-0.2,0 -0.3,0 -0.5,0c-5.1,0 -9.4,3.6 -10.5,8.3c-0.6,-0.2 -1.3,-0.3 -2,-0.3c-0.2,0 -0.5,0 -0.7,0c-4.1,0.4 -3.7,6.7 0.5,6.7h2.7h4.2h3.9h11.8h14.3h11.8h3.9h4.2h2.7c4.2,0 4.7,-6.3 0.5,-6.7C65.38,19.9 65.18,19.9 64.88,19.9z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M35.27,48.9c-6.9,0 -12.5,5.6 -12.5,12.5c0,6.9 5.6,12.5 12.5,12.5s12.5,-5.6 12.5,-12.5C47.77,54.5 42.17,48.9 35.27,48.9zM40.67,62.7l-8,4.6c-1,0.6 -2.2,-0.1 -2.2,-1.3v-9.2c0,-1.1 1.2,-1.9 2.2,-1.3l8,4.6C41.67,60.7 41.67,62.1 40.67,62.7z" />
+        <path
+            android:fillColor="#80FFFFFF"
+            android:pathData="M21.48,72L6.38,56.9L3.88,41.2l14.9,14.9c-0.5,1.7 -0.9,3.5 -0.9,5.4C17.88,65.4 19.18,69 21.48,72z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M61.57,73.3l-1.8,11.4L48.17,73.1c2.2,-2.4 3.7,-5.5 4.3,-8.9L61.57,73.3z" />
+        <path
+            android:fillColor="#80FFFFFF"
+            android:pathData="M54.37,91.8c-0.4,0.1 -0.9,0.1 -1.3,0.1L41.37,91.9L24.77,75.3c2.9,2.2 6.6,3.6 10.6,3.6c1.9,0 3.7,-0.3 5.4,-0.9L54.37,91.8z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M28.87,91.9L17.47,91.9c-3.2,0 -5.9,-2.3 -6.4,-5.5l-2.4,-14.7L28.87,91.9z" />
+        <path
+            android:fillColor="#80FFFFFF"
+            android:pathData="M31.67,31l31.6,31.6l1.9,-11.4l-20.3,-20.2z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M11.38,31h-1.6L5.98,31l2.7,2.6l14.9,14.9c2.4,-2.2 5.5,-3.7 8.9,-4.3L19.28,31L11.38,31z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M68.38,31h-7.6h-2.8h-0.6l9.6,9.6l0.3,-2c0,0 0,0 0,0L68.38,31z" />
+    </group>
+</vector>

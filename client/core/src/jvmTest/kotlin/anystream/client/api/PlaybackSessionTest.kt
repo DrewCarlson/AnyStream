@@ -100,6 +100,25 @@ class PlaybackSessionTest :
             }
         }
 
+        test("the player learns whether another file could be played") {
+            suspend fun findKind(reason: CloseReason): PlaybackFailure? {
+                var kind: PlaybackFailure? = null
+                withSession(server = { close(reason) }) { handle, _ ->
+                    kind = handle.failure
+                        .filterNotNull()
+                        .first()
+                        .kind
+                }
+                return kind
+            }
+            findKind(CloseReason(CloseReason.Codes.INTERNAL_ERROR, "File is missing")) shouldBe PlaybackFailure.MEDIA
+            findKind(CloseReason(CloseReason.Codes.TRY_AGAIN_LATER, "Too many streams")) shouldBe PlaybackFailure.REFUSED
+            findKind(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "Not allowed")) shouldBe PlaybackFailure.REFUSED
+            findKind(CloseReason(CloseReason.Codes.GOING_AWAY, "Session ended by server")) shouldBe PlaybackFailure.REFUSED
+            // Without a message the server itself ends.
+            findKind(CloseReason(CloseReason.Codes.GOING_AWAY, "")) shouldBe PlaybackFailure.CONNECTION
+        }
+
         test("a session ended by the server is reported") {
             val stop = CompletableDeferred<Unit>()
             withSession(
@@ -324,11 +343,24 @@ class PlaybackSessionTest :
             isReachable { error("unreachable") } shouldBe false
         }
 
+        test("a missing file is not a lost connection") {
+            suspend fun isConnected(respond: MockRequestHandler): Boolean {
+                val (core, _) = fakeCore(handler = respond)
+                return StreamApiClient(core)
+                    .isConnected(PlaybackSource("https://test.local/video.mkv", "video/x-matroska"))
+                    .also { core.scope.cancel() }
+            }
+            isConnected { respond("a", HttpStatusCode.PartialContent) } shouldBe true
+            isConnected { respond("", HttpStatusCode.NotFound) } shouldBe true
+            isConnected { respond("", HttpStatusCode.BadGateway) } shouldBe false
+            isConnected { error("unreachable") } shouldBe false
+        }
+
         test("a server that cannot be reached is a failure") {
             val (core, _) = fakeCore { error("unreachable") }
             val handle = StreamApiClient(core).playbackSession(core.scope, MEDIA_LINK_ID, { CAPABILITIES })
             withTimeout(10_000) {
-                shouldThrow<PlaybackSessionException> { handle.source.await() }
+                shouldThrow<PlaybackSessionException> { handle.source.await() }.kind shouldBe PlaybackFailure.CONNECTION
                 handle.token shouldBe null
             }
             core.scope.cancel()

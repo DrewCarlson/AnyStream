@@ -24,6 +24,7 @@ import anystream.client.PlaybackPreferences
 import anystream.client.PlayerTracks.SubtitleStatus
 import anystream.client.SessionDataStore
 import anystream.client.SessionManager
+import anystream.client.api.PlaybackFailure
 import anystream.client.downloads.DownloadFiles
 import anystream.client.downloads.DownloadKey
 import anystream.client.downloads.DownloadRecord
@@ -69,7 +70,9 @@ import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
 import io.ktor.server.websocket.WebSockets
 import io.ktor.server.websocket.webSocket
+import io.ktor.websocket.CloseReason
 import io.ktor.websocket.Frame
+import io.ktor.websocket.close
 import io.ktor.websocket.readText
 import io.ktor.websocket.send
 import kotlinx.coroutines.CompletableDeferred
@@ -84,6 +87,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.Buffer
 import kotlinx.io.readByteArray
 import kotlinx.io.writeIntLe
@@ -195,6 +199,8 @@ private class FakePlayerHandle(
     client: AnyStreamClient,
     downloads: Downloads?,
     mobileData: MobileData,
+    override val recovers: Boolean = false,
+    override val playsWithoutConnection: Boolean = false,
 ) : BasePlayerHandle(client, Dispatchers.Default.limitedParallelism(1), downloads, mobileData) {
     /** The method and position of everything that was opened. */
     val opened = Channel<Pair<PlaybackMethod?, Duration>>(Channel.UNLIMITED)
@@ -256,6 +262,12 @@ private class FakePlayerHandle(
         height: Int,
     ) = emitVideoSize(width, height)
 
+    public override val isSeen = MutableStateFlow(true)
+
+    suspend fun awaitUpdate() = awaitNextUpdate()
+
+    fun replace() = reload()
+
     fun failWith(isUnplayable: Boolean) = fail(isUnplayable = isUnplayable)
 
     fun interrupt() = emitInterrupted(true)
@@ -263,6 +275,8 @@ private class FakePlayerHandle(
     fun end() = emitState(PlayerHandle.State.ENDED)
 
     fun start() = emitState(PlayerHandle.State.READY)
+
+    fun buffer() = emitState(PlayerHandle.State.BUFFERING)
 
     fun moveToOtherDevice(isAway: Boolean = true) {
         isOnOtherDevice.value = isAway
@@ -302,6 +316,10 @@ class BasePlayerHandleTest :
             isDownloaded: Boolean = false,
             updatedAt: Instant = Clock.System.now(),
             startPosition: Duration = SAVED_POSITION,
+            recovers: Boolean = false,
+            playsWithoutConnection: Boolean = false,
+            /** Ends the connection of the first session. */
+            drop: CompletableDeferred<Unit> = CompletableDeferred(),
             block: suspend TestPlayer.() -> Unit,
         ) = testApplication {
             val requests = Channel<PlaybackRequest>(Channel.UNLIMITED)
@@ -374,9 +392,14 @@ class BasePlayerHandleTest :
                         )
                         send(JsonObject(json.encodeToJsonElement(state).jsonObject + ("source" to source)).toString())
                         var position: Duration? = null
+                        val dropping = launch {
+                            drop.await()
+                            if (request.replaces == null) close(CloseReason(CloseReason.Codes.GOING_AWAY, ""))
+                        }
                         for (frame in incoming) {
                             position = json.decodeFromString<PlaybackState>((frame as Frame.Text).readText()).position
                         }
+                        dropping.cancel()
                         ended.send(id to position)
                     }
                 }
@@ -407,7 +430,7 @@ class BasePlayerHandleTest :
             val downloads = if (isDownloaded) FakeDownloadPlatform().let { Downloads(client, it, it) } else null
             downloads?.items?.first { !it.isNullOrEmpty() }
             val isOnMobileData = MutableStateFlow(false)
-            val player = FakePlayerHandle(client, downloads) { isOnMobileData.value }
+            val player = FakePlayerHandle(client, downloads, { isOnMobileData.value }, recovers, playsWithoutConnection)
             try {
                 withTimeout(30.seconds) {
                     player.loadMediaLink(MediaLinkId("link"))
@@ -1169,6 +1192,91 @@ class BasePlayerHandleTest :
                 player.failWith(isUnplayable = true)
                 player.awaitError()
                 requests.tryReceive().isFailure shouldBe true
+            }
+        }
+
+        test("sound tries the same place again once, and later places too") {
+            withPlayer(recovers = true) {
+                player.start()
+                player.seekTo(20.minutes)
+                player.failWith(isUnplayable = false)
+                requests.receive().failedMethod shouldBe null
+                player.opened.receive() shouldBe (PlaybackMethod.DIRECT to 20.minutes)
+                player.playWhenReadyFlow.value shouldBe true
+                player.errorMessageFlow.value shouldBe null
+
+                player.seekTo(21.minutes)
+                player.failWith(isUnplayable = false)
+                player.opened.receive() shouldBe (PlaybackMethod.DIRECT to 21.minutes)
+
+                player.failWith(isUnplayable = false)
+                player.awaitError()
+                player.failure shouldBe PlaybackFailure.MEDIA
+            }
+        }
+
+        test("what is loaded is played without a connection, a book tries again at once") {
+            val drop = CompletableDeferred<Unit>()
+            withPlayer(recovers = true, playsWithoutConnection = true, drop = drop) {
+                player.start()
+                player.seekTo(20.minutes)
+                drop.complete(Unit)
+                ended.receive()
+                delay(300.milliseconds)
+                player.stateFlow.value shouldBe PlayerHandle.State.READY
+                player.buffer()
+                player.errorMessageFlow.first { it != null } shouldBe WAITING_FOR_CONNECTION
+                player.opened.receive() shouldBe (PlaybackMethod.DIRECT to 20.minutes)
+                player.errorMessageFlow.value shouldBe null
+            }
+            withPlayer(recovers = true, drop = CompletableDeferred(Unit)) {
+                player.opened.receive() shouldBe (PlaybackMethod.DIRECT to SAVED_POSITION)
+            }
+        }
+
+        test("a connection that is lost ends a video") {
+            withPlayer(drop = CompletableDeferred(Unit)) {
+                player.awaitError()
+                player.failure shouldBe PlaybackFailure.CONNECTION
+            }
+        }
+
+        test("paused sound isn't tried again") {
+            withPlayer(recovers = true) {
+                player.pause()
+                player.failWith(isUnplayable = false)
+                player.awaitError()
+                requests.tryReceive().isFailure shouldBe true
+            }
+        }
+
+        test("media that was lost by the system is opened again and stays paused") {
+            withPlayer {
+                player.start()
+                player.pause()
+                player.seekTo(20.minutes)
+                player.replace()
+                player.opened.receive() shouldBe (PlaybackMethod.DIRECT to 20.minutes)
+                player.playWhenReadyFlow.value shouldBe false
+            }
+        }
+
+        test("positions are only asked for while somebody sees them or something plays") {
+            withPlayer {
+                player.pause()
+                player.isSeen.value = false
+                player.awaitUpdate()
+                withTimeoutOrNull(2.seconds) { player.awaitUpdate() } shouldBe null
+                val update = async { player.awaitUpdate() }
+                delay(100.milliseconds)
+                update.isCompleted shouldBe false
+                player.play()
+                withTimeout(500.milliseconds) { update.await() }
+                delay(100.milliseconds)
+                withTimeoutOrNull(600.milliseconds) { player.awaitUpdate() } shouldBe null
+                player.isSeen.value = true
+                delay(100.milliseconds)
+                withTimeout(700.milliseconds) { player.awaitUpdate() }
             }
         }
     })

@@ -26,6 +26,8 @@ import android.os.PowerManager
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle.State.STARTED
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Format
@@ -63,13 +65,15 @@ import anystream.presentation.music.fade
 import anystream.ui.downloads.MediaTransfers
 import anystream.ui.util.MobileData
 import anystream.ui.util.findSupportedLeaveActions
+import anystream.ui.util.isTelevision
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -135,10 +139,15 @@ private fun createArtworkLoader(
 }
 
 /** Opens the app from the notification, with the player that is still there. */
-internal fun findAppIntent(context: Context): PendingIntent? =
-    context.packageManager
-        .getLaunchIntentForPackage(context.packageName)
-        ?.let { PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE) }
+internal fun findAppIntent(context: Context): PendingIntent? {
+    val packageManager = context.packageManager
+    // Televisions start another activity, and the one for phones would open above it.
+    val intent = packageManager
+        .takeIf { it.isTelevision }
+        ?.getLeanbackLaunchIntentForPackage(context.packageName)
+        ?: packageManager.getLaunchIntentForPackage(context.packageName)
+    return intent?.let { PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE) }
+}
 
 private val RefreshRateMode.strategy: Int
     get() = if (this == RefreshRateMode.OFF) {
@@ -152,6 +161,9 @@ private const val SYSTEM_SKIP_MS = 10_000L
 
 /** For the next video while the screen is off. */
 private const val MAX_LOADING_MS = 60_000L
+
+/** Music also waits for the connection, a little shorter than this. */
+private const val MAX_MUSIC_LOADING_MS = 11 * 60_000L
 
 /** An error this close to the end belongs to the next track, which is loaded then. */
 private val MAX_NEXT_ERROR_DISTANCE = 3.seconds
@@ -198,6 +210,19 @@ class Media3PlayerHandle(
     } else {
         client.playbackPreferences.findLeaveAction(context.findSupportedLeaveActions())
     }
+
+    override val recovers: Boolean get() = isMusic
+
+    // The position in a book must not get lost.
+    override val playsWithoutConnection: Boolean get() = isMusic && !isBook
+
+    override val failureMessage: String get() = findFailureMessage(isMusic, isBook)
+
+    // The small window belongs to a visible activity.
+    override val isSeen: Flow<Boolean> get() = ProcessLifecycleOwner
+        .get()
+        .lifecycle.currentStateFlow
+        .map { it.isAtLeast(STARTED) }
 
     override val isInPictureInPicture = MutableStateFlow(false)
     override val isInBackground = MutableStateFlow(false)
@@ -246,9 +271,9 @@ class Media3PlayerHandle(
     init {
         player.addListener(listener)
         isLoadingInBackground
-            .onEach { if (it) loadingLock.acquire(MAX_LOADING_MS) else loadingLock.release() }
+            .onEach { if (it) loadingLock.acquire(if (isMusic) MAX_MUSIC_LOADING_MS else MAX_LOADING_MS) else loadingLock.release() }
             .launchIn(scope)
-        combine(stateFlow, playWhenReadyFlow) { _, _ -> sessionPlayer.update() }.launchIn(scope)
+        combine(stateFlow, playWhenReadyFlow, mediaLinkIdFlow) { _, _, _ -> sessionPlayer.update() }.launchIn(scope)
         if (isMusic) setVisible(false)
     }
 
@@ -260,7 +285,7 @@ class Media3PlayerHandle(
                     while (true) {
                         emitProgress(player.currentPosition.milliseconds)
                         emitBufferProgress(player.bufferedPosition.milliseconds)
-                        delay(PLAYER_STATE_UPDATE_INTERVAL)
+                        awaitNextUpdate()
                     }
                 }
             }
@@ -438,6 +463,9 @@ class Media3PlayerHandle(
             .Builder()
             .setTitle(nowPlaying?.title)
             .setArtist(nowPlaying?.subtitle)
+            .setAlbumTitle(nowPlaying?.album)
+            .setTrackNumber(nowPlaying?.queueIndex?.plus(1))
+            .setTotalTrackCount(nowPlaying?.queueSize)
             .setArtworkUri(nowPlaying?.artworkUrl?.toUri())
             .build()
         sessionPlayer.nowPlaying = nowPlaying

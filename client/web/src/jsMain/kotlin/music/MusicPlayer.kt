@@ -671,6 +671,7 @@ internal class MusicPlayer(
         // Also when the browser or the system does it.
         element.onpause = {
             if (!element.ended) isPlaying = false
+            keepQueue()
             tellProgress()
             true
         }
@@ -780,7 +781,7 @@ internal class MusicPlayer(
         }
     }
 
-    private fun keepQueue() = keeper.update(queue.takeIf { book == null }, position)
+    private fun keepQueue() = keeper.update(queue.takeIf { book == null }, position, isPlaying)
 
     private fun tellProgress() = mediaSession.setProgress(shownPosition, shownDuration, speed, isPlaying)
 

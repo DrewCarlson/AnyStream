@@ -112,6 +112,12 @@ class ChapterSleep(
         timer.onEnded()
     }
 
+    /** Where the book pauses, null when that is the end of a file or not decided. */
+    fun findEnd(
+        book: AudiobookResponse,
+        position: Duration,
+    ): Duration? = if (timer.state.value?.time == SleepTime.END) book.nextChapterStart(position) else null
+
     /** The user moved to another chapter, whose end counts now. */
     fun onSeek() {
         chapter = null

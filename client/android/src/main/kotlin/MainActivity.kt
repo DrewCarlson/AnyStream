@@ -22,6 +22,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.SystemBarStyle
 import androidx.activity.addCallback
 import androidx.activity.compose.setContent
@@ -142,6 +143,15 @@ open class MainActivity : AppCompatActivity() {
         appGraph.watchNextPublisher.refresh()
         appGraph.mediaTransfers?.onAppVisible()
         appGraph.downloads?.syncLater()
+    }
+
+    /**
+     * The system takes the flag of a view that keeps the screen on for one of the window then, and it would stay after
+     * the view is gone. Views that still need it set it again.
+     */
+    override fun onPostResume() {
+        super.onPostResume()
+        window.decorView.post { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

@@ -315,6 +315,7 @@ private fun Sheet(
     var barWidth by remember { mutableFloatStateOf(1f) }
     val hasBar by remember(sheet) { derivedStateOf { sheet.player.progress < 0.999f } }
     val hasPlayer by remember(sheet) { derivedStateOf { sheet.player.progress > 0.001f } }
+    val isStill by remember(sheet) { derivedStateOf { sheet.player.progress > 0.999f && sheet.panel.progress < 0.001f } }
     val hasControls by remember(sheet) { derivedStateOf { sheet.panel.progress < 0.999f } }
     val isReduced = prefersReducedMotion()
 
@@ -377,6 +378,7 @@ private fun Sheet(
                 onAlbumClick = onAlbumClick,
                 onBookClick = onBookClick,
                 coverModifier = Modifier.swipesTracks { places.swipeDistance },
+                isStill = isStill,
                 modifier = Modifier.fillsWindow(places).graphicsLayer {
                     alpha = ((sheet.player.progress - 0.7f) / 0.3f).coerceIn(0f, 1f) *
                         // The panel passes over the controls, which would shine through.
@@ -501,7 +503,7 @@ private fun BarLayer(
                         val isCurrent = track === tracks.current
                         BarTitle(
                             track = track,
-                            errorMessage = state.errorMessage.takeIf { isCurrent },
+                            errorMessage = state.message.takeIf { isCurrent },
                             isMoving = isCurrent,
                             modifier = Modifier
                                 .then(if (isCurrent) Modifier else Modifier.clearAndSetSemantics {})
