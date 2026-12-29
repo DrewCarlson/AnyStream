@@ -56,7 +56,7 @@ import anystream.presentation.statistics.toStorage
 import anystream.presentation.statistics.toText
 import anystream.presentation.statistics.value
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.web.attributes.ButtonType
 import org.jetbrains.compose.web.attributes.type
@@ -76,7 +76,7 @@ import org.jetbrains.compose.web.dom.Ul
 import kotlin.time.Duration
 import kotlin.time.Instant
 
-private val Instant.day: LocalDate get() = toLocalDateTime(TimeZone.currentSystemDefault()).date
+private val Instant.day: LocalDate get() = toLocalDateTime(TimeZoneContext.System.currentTimeZone()).date
 
 @Composable
 internal fun StatsPeoplePage(

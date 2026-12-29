@@ -45,6 +45,7 @@ import io.kotest.matchers.string.shouldContain
 import io.ktor.client.engine.mock.toByteArray
 import io.ktor.http.HttpMethod
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -54,6 +55,7 @@ import kotlin.time.Instant
 
 private const val NEW_EPISODES = "/api/new-episodes"
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class NewEpisodesTest :
     FunSpec({
         val start = Instant.parse("2026-01-10T12:00:00Z")

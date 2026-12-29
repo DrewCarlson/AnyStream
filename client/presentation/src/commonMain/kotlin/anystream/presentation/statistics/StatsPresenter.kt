@@ -249,7 +249,7 @@ class StatsPresenter(
                     session.forget()
                     val shortened = loaded?.content?.without(play)
                     if (shortened != null) {
-                        session.keep(Loaded(shortened, loaded?.cursor))
+                        session.keep(Loaded(shortened, loaded.cursor))
                     } else {
                         loads += 1
                     }

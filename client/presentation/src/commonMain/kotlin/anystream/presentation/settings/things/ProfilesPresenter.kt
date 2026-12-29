@@ -748,7 +748,7 @@ class ProfilesPresenter(
                 SavePart("The viewing time wasn't saved.") {
                     if (limits != null && days != null) open.save(limits.copy(days = days))
                     null
-                }.takeIf { days != null && days != limits?.days },
+                }.takeIf { days != null && days != limits.days },
                 SavePart("The PIN wasn't saved.", PIN) {
                     client.household.setPin(open.id, values.text(PIN).ifEmpty { null })
                     null

@@ -76,9 +76,7 @@ private fun Watchlist(model: WatchlistScreenModel.Loaded) {
     PlaybackEndEffect(model.onRefresh)
     ListPage(TITLE, count = count(model.cards.size, "title").takeIf { model.cards.isNotEmpty() }) {
         when {
-            model.cards.isNotEmpty() -> {
-                Unit
-            }
+            model.cards.isNotEmpty() -> {}
 
             model.isHiddenOnHome -> {
                 EmptyState("bi-bookmark", "Your watchlist can't be shown", "Update the server, or show the watchlist on the home screen.")

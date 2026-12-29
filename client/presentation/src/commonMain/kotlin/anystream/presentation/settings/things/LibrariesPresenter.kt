@@ -144,9 +144,9 @@ class LibrariesPresenter(
                     // It can be one that was removed before.
                     removed.clear()
                     changes += 1
-                    if (loaded?.folders?.get(it.id)?.isEmpty() == true) state.askToLookUp(it, settings)
+                    if (loaded.folders?.get(it.id)?.isEmpty() == true) state.askToLookUp(it, settings)
                 }
-                val folders = loaded?.folders?.get(it.id).orEmpty()
+                val folders = loaded.folders?.get(it.id).orEmpty()
                 val status = findStatus(it, folders, snapshot, props.numbers)
                 state.page(it, folders, status, writesNfo, form) { id ->
                     removed += id

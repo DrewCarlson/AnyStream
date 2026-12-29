@@ -52,6 +52,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.minus
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Clock
@@ -65,7 +66,7 @@ private const val SERVER = "/api/admin/statistics"
 
 private val today = Clock.System
     .now()
-    .toLocalDateTime(TimeZone.currentSystemDefault())
+    .toLocalDateTime(TimeZoneContext.System.currentTimeZone())
     .date
 private val lastYear = today.year - 1
 private val first = LocalDate(today.year - 3, 2, 10)

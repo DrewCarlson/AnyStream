@@ -263,7 +263,7 @@ class RequestListsTest :
                 review.library?.isShown shouldBe true
                 review.library?.onSelect?.invoke(LibraryId("b"))
                 val other = models
-                    .awaitModel<RequestsToReviewModel> { it.review?.library?.selected == LibraryId("b") && it.review?.canApprove == true }
+                    .awaitModel<RequestsToReviewModel> { it.review?.library?.selected == LibraryId("b") && it.review.canApprove }
                     .review
                     .shouldNotBeNull()
                 other.notes.last() shouldBe "Ben can't use this library. That request stays open."

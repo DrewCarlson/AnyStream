@@ -162,7 +162,7 @@ class FileNamesPresenter(
             emptyTitle = "No libraries",
             emptyText = "Add a library for movies or shows first.",
             add = null,
-            open = if (info == null || loaded == null) {
+            open = if (info == null) {
                 null
             } else {
                 val form = produceForm(props, state, loaded, info) { saves += 1 }

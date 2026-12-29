@@ -1,7 +1,7 @@
-<!-- The play button of the logo, where the animation of the app begins. Same size and place as in SplashTimeline.kt. -->
+<!-- The play button of the logo, where the animation of the app begins. The system scales it to 288 dp, which makes it as large as in SplashTimeline.kt. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="288dp"
-    android:height="288dp"
+    android:width="200dp"
+    android:height="200dp"
     android:viewportWidth="288"
     android:viewportHeight="288">
   <group

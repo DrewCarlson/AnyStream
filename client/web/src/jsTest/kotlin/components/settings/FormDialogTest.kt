@@ -44,7 +44,6 @@ import kotlinx.browser.document
 import kotlinx.coroutines.test.TestResult
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.compose.web.renderComposable
-import org.w3c.dom.HTMLElement
 import org.w3c.dom.HTMLInputElement
 import org.w3c.dom.events.Event
 import org.w3c.dom.events.MouseEvent
@@ -165,7 +164,7 @@ class FormDialogTest {
             sections = listOf(FormSection("Days", listOf("1", "2"), table = table)),
         )
         check {
-            (root.all("[aria-label='Copy to all days']").single() as HTMLElement).click()
+            root.all("[aria-label='Copy to all days']").single().click()
             assertEquals(listOf("2=b"), copied)
         }
     }

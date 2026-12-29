@@ -48,6 +48,7 @@ import kotlinx.coroutines.launch
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TransitionHandler
 import kotlinx.datetime.atTime
 import kotlinx.datetime.plus
 import kotlinx.datetime.toInstant
@@ -128,7 +129,7 @@ enum class AutomationPause(
                     .date
                     .plus(1, DateTimeUnit.DAY)
                     .atTime(MORNING)
-                    .toInstant(zone)
+                    .toInstant(zone, TransitionHandler.USE_OFFSET_BEFORE)
             }
 
             UNTIL_RESUMED -> {

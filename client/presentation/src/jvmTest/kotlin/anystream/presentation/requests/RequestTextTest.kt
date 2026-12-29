@@ -32,6 +32,7 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
@@ -91,7 +92,7 @@ class RequestTextTest :
             val movie = request(progress = RequestProgress.NOT_RELEASED, availableAt = march, isPromised = true)
             movie.text() shouldBe "Will be downloaded when it's released · March 12"
             // Episodes have a day, which is the same everywhere.
-            val west = TimeZone.of("America/New_York")
+            val west = TimeZoneContext.System.get("America/New_York")
             show(RequestProgress.NOT_RELEASED, due = 0, availableAt = march, isPromised = true).text(west) shouldBe
                 "Will be downloaded when it airs · March 12"
             request(progress = RequestProgress.NOT_RELEASED, availableAt = march).text() shouldBe "Not released yet"

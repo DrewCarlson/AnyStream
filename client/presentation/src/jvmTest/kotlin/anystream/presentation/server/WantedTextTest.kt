@@ -42,6 +42,7 @@ import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
@@ -177,7 +178,7 @@ class WantedTextTest :
             // Dates are stored as the start of the day in UTC.
             val status = WantedStatus(WantedState.NOT_RELEASED, availableAt = Instant.parse("2027-03-12T00:00:00Z"))
             listOf("Pacific/Kiritimati", "Pacific/Pago_Pago", "UTC").forEach { id ->
-                status.availabilityText(now, TimeZone.of(id), MediaKind.TV) shouldBe "Airs March 12"
+                status.availabilityText(now, TimeZoneContext.System.get(id), MediaKind.TV) shouldBe "Airs March 12"
             }
             WantedStatus(WantedState.NO_DATE).availabilityText(now, zone, MediaKind.TV) shouldBe "No air date yet"
         }

@@ -47,11 +47,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -162,7 +163,9 @@ private fun KeepPagePlaces(
     var shownView by rememberSaveable { mutableStateOf(view) }
     var places by rememberSaveable { mutableStateOf(emptyMap<String, List<Int>>()) }
     // Before anything of the other time is laid out.
-    val isAtTop = Snapshot.withoutReadObservation { state.layoutInfo.visibleItemsInfo.any { it.key == "filters" || it.key == "time" } }
+    val isAtTop = remember(state) {
+        derivedStateOf { state.layoutInfo.visibleItemsInfo.any { it.key == "filters" || it.key == "time" } }
+    }.value
     LaunchedEffect(view) {
         if (shownView == view) return@LaunchedEffect
         val isKept = shownPage == page && isAtTop && view !in places

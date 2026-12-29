@@ -276,9 +276,7 @@ private class OpenSteps(
                 }
             }
 
-            StepsResult.Continue -> {
-                Unit
-            }
+            StepsResult.Continue -> {}
 
             is StepsResult.Refused -> {
                 if (form.isClosed) {

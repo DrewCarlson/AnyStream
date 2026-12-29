@@ -45,6 +45,7 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainInOrder
 import io.kotest.matchers.collections.shouldNotContain
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -252,7 +253,7 @@ private fun ScreenFixture.enterRow(text: String) {
 /** The button of the sheet, which can have the name of the row below it. */
 private fun ScreenFixture.clickMain(name: String) {
     val button = nodes.last { node -> node.config.getOrNull(SemanticsActions.OnClick) != null && textOf(node) == name }
-    button.config[SemanticsActions.OnClick].action!!()
+    button.config[SemanticsActions.OnClick].action.shouldNotBeNull()() shouldBe true
     advance(500.milliseconds)
 }
 

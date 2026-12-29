@@ -257,7 +257,7 @@ internal fun FormFrame(
                             focus = frame.focus,
                         )
 
-                        button == PartButton.FORM && mainText != null -> HeaderButtons(
+                        button == PartButton.FORM -> HeaderButtons(
                             mainText,
                             onMain,
                             isBusy,

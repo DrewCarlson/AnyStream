@@ -1,5 +1,7 @@
 <!-- The logo in one color. The name replaces the icon that the notification of the player has by default. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/media3_notification_small_icon"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="94"

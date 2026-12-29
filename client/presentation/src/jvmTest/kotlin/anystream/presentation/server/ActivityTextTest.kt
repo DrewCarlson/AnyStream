@@ -30,7 +30,7 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
 
@@ -80,7 +80,7 @@ class ActivityTextTest :
         }
 
         test("a pause ends in an hour, in the morning or never") {
-            val zone = TimeZone.of("Europe/Berlin")
+            val zone = TimeZoneContext.System.get("Europe/Berlin")
             val now = Instant.parse("2026-01-31T14:20:00Z")
             PauseLength.HOUR.until(now, zone) shouldBe Instant.parse("2026-01-31T15:20:00Z")
             PauseLength.TOMORROW.until(now, zone) shouldBe Instant.parse("2026-02-01T07:00:00Z")

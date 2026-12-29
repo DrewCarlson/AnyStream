@@ -198,7 +198,7 @@ class CollectionScreenTest {
                 FakeApp(server.client, FakeRouter()) { RatingDialog("Film", PersonalRating(7), onRate = { ratings += it }, onClose = {}) }
             }
             waitUntil { root.all("dialog").isNotEmpty() }
-            val current = root.all("[aria-pressed=true]").single() as HTMLElement
+            val current = root.all("[aria-pressed=true]").single()
             current.focus()
             current.dispatchEvent(KeyboardEvent("keydown", KeyboardEventInit(key = "ArrowRight", bubbles = true)))
             waitUntil { root.all(".as-rating-stars .bi-star-fill").size == 4 }

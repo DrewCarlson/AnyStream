@@ -134,6 +134,7 @@ internal class SessionPlayer(
 }
 
 /** Otherwise the notification would show that it is paused, and where the previous media was. */
+@OptIn(UnstableApi::class)
 internal fun SimpleBasePlayer.State.asLoading(
     playWhenReady: Boolean,
     position: Duration,

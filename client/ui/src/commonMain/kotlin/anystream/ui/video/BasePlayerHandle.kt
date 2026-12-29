@@ -541,9 +541,7 @@ abstract class BasePlayerHandle(
                     restartSession(mediaLinkId, PlaybackAttempts())
                 }
 
-                PlayerHandle.State.IDLE, PlayerHandle.State.ERROR -> {
-                    Unit
-                }
+                PlayerHandle.State.IDLE, PlayerHandle.State.ERROR -> {}
             }
         }
     }

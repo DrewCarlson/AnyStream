@@ -32,6 +32,7 @@ import anystream.presentation.history.toDayLabel
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.TimeZoneContext
+import kotlinx.datetime.TransitionHandler
 import kotlinx.datetime.atTime
 import kotlinx.datetime.plus
 import kotlinx.datetime.toInstant
@@ -56,9 +57,19 @@ internal fun PauseLength.until(
     zone: TimeZone,
 ): Instant? =
     when (this) {
-        PauseLength.HOUR -> now + 1.hours
-        PauseLength.TOMORROW -> (now.toLocalDateTime(zone).date + DatePeriod(days = 1)).atTime(MORNING, 0).toInstant(zone)
-        PauseLength.UNLIMITED -> null
+        PauseLength.HOUR -> {
+            now + 1.hours
+        }
+
+        PauseLength.TOMORROW -> {
+            (now.toLocalDateTime(zone).date + DatePeriod(days = 1))
+                .atTime(MORNING, 0)
+                .toInstant(zone, TransitionHandler.USE_OFFSET_BEFORE)
+        }
+
+        PauseLength.UNLIMITED -> {
+            null
+        }
     }
 
 /** Like "15:20" or "tomorrow, 08:00". [formatTime] shows the time of day. */

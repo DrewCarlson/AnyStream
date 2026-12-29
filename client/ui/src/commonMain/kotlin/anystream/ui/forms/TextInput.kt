@@ -36,7 +36,7 @@ import androidx.compose.foundation.text.input.TextFieldDecorator
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.maxLength
+import androidx.compose.foundation.text.input.maxLengthReject
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.Visibility
@@ -189,7 +189,7 @@ internal fun TextInput(
                     if (contentType != null) this.contentType = contentType
                 },
             readOnly = isReadOnly,
-            inputTransformation = maxLength?.let { InputTransformation.maxLength(it) },
+            inputTransformation = maxLength?.let { InputTransformation.maxLengthReject(it) },
             textStyle = fieldTextStyle(isMono),
             keyboardOptions = keyboard,
             onKeyboardAction = KeyboardActionHandler { performDefaultAction ->

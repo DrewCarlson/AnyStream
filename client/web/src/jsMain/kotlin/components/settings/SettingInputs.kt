@@ -56,7 +56,6 @@ import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
 import org.w3c.dom.Element
 import org.w3c.dom.HTMLElement
-import org.w3c.dom.HTMLSelectElement
 import org.w3c.dom.Node
 
 /** The value of [OTHER_AMOUNT], which no setting has. */
@@ -270,7 +269,7 @@ internal fun SelectInput(
         onChange { event ->
             val chosen = event.value ?: return@onChange
             // It can be refused, and then it is still the old one.
-            (event.target as HTMLSelectElement).value = shown
+            event.target.value = shown
             onSelect(chosen)
         }
     }) {
