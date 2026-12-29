@@ -1,3 +1,5 @@
+@use "theme" as *;
+
 // When movies and episodes come out: as a list of days, a week and a month.
 .as-calendar-page { container: calendar / inline-size; }
 

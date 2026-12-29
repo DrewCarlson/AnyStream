@@ -21,6 +21,7 @@ composeCompiler {
 
 kotlinVite {
     viteVersion = "8.4.6"
+    configFilePath.set(file("vite.config.mjs"))
     val anystreamUrl = localProperties.getProperty("anystream.serverUrl", "http://localhost:8888")
     environment["ANYSTREAM_SERVER_URL"] = anystreamUrl
 }

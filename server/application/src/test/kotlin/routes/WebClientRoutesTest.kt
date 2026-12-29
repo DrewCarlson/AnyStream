@@ -102,7 +102,7 @@ class WebClientRoutesTest :
                 client.get("/images/icon-192.png").headers[HttpHeaders.CacheControl] shouldBe "max-age=86400"
                 val serviceWorker = client.get("/service-worker.js")
                 serviceWorker.contentType()?.contentSubtype shouldBe "javascript"
-                // The build puts its files there, see vite.config.js.
+                // The build puts its files there, see vite.config.mjs.
                 listOf("const VERSION = ''", "const FILES = []").forEach { serviceWorker.bodyAsText() shouldContain it }
             }
         }

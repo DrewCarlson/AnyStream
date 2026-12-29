@@ -19,7 +19,7 @@
 // Keeps the files of one build, and shows a page of its own when the server can't be reached. Everything else, like the app
 // page, answers of the API, streams and logins, always comes from the server and is never stored.
 
-// The build fills these in, see vite.config.js. The development server doesn't and has no use for a service worker.
+// The build fills these in, see vite.config.mjs. The development server doesn't and has no use for a service worker.
 const VERSION = ''
 const FILES = []
 

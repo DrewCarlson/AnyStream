@@ -1,3 +1,6 @@
+@use "sass:color";
+@use "theme" as *;
+
 // Shared components, in the order of docs/development/web-design.md.
 
 // ── Page and section headers ────────────────────────────────────
@@ -105,7 +108,7 @@
   color: #fff;
 
   &:hover:not(:disabled):not(.disabled) {
-    background: darken($primary, 5%);
+    background: color.adjust($primary, $lightness: -5%);
   }
 
   &:disabled,

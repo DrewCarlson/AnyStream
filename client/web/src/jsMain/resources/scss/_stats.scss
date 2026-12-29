@@ -1,3 +1,5 @@
+@use "sass:list";
+
 .as-stats-row {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(40px, 3fr) 100px;
@@ -40,8 +42,8 @@ $stats-grid: rgba(255, 255, 255, .08);
 .as-stats-stream { background-color: $stats-stream; }
 .as-stats-transcode { background-color: $stats-transcode; }
 .as-stats-level-0 { background-color: var(--as-surface-hover); }
-@for $level from 1 through length($stats-amounts) {
-  .as-stats-level-#{$level} { background-color: nth($stats-amounts, $level); }
+@for $level from 1 through list.length($stats-amounts) {
+  .as-stats-level-#{$level} { background-color: list.nth($stats-amounts, $level); }
 }
 
 // Charts need more space than settings.

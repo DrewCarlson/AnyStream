@@ -1,0 +1,39 @@
+// Bootstrap in the colors of the app. Everything that uses its variables and mixins takes them from here.
+$-background: #0b0c0f;
+$-text: white;
+$-dark: #282B2F;
+$-primary: #ff081c;
+$-border: rgba(255, 255, 255, 0.08);
+
+@forward "bootstrap/scss/bootstrap" with (
+  $body-bg: $-background,
+  $body-color: $-text,
+
+  $dark: $-dark,
+  $primary: $-primary,
+  $border-color: $-border,
+
+  $font-family-base: (Open Sans, Open Sans Regular, var(--bs-font-sans-serif)),
+
+  $btn-link-color: white,
+
+  $table-color: $-text,
+  $table-bg: transparent,
+  $table-border-color: $-border,
+
+  $tooltip-color: $-text,
+  $tooltip-bg: $-dark,
+
+  $dropdown-dark-bg: $-dark,
+
+  $input-group-addon-bg: $-dark,
+
+  $nav-link-color: rgba(255, 255, 255, 0.7),
+  $nav-link-hover-color: white,
+
+  $nav-pills-link-active-color: $-primary,
+  $nav-pills-link-active-bg: transparent,
+
+  $navbar-dark-active-color: $-primary,
+  $navbar-light-active-color: $-primary
+);

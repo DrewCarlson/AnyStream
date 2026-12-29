@@ -90,7 +90,7 @@ fun Application.installWebClientRoutes(config: AnyStreamConfig) {
     }
 }
 
-/** The app page answers for all paths that aren't files. The build adds the compressed files, see vite.config.js. */
+/** The app page answers for all paths that aren't files. The build adds the compressed files, see vite.config.mjs. */
 private fun StaticContentConfig<*>.serveApp() {
     default("index.html")
     etag(ETagProvider.StrongSha256)

@@ -213,7 +213,7 @@ Skeletons have the size of what replaces them and are hidden from screen readers
 
 `manifest.json`, `service-worker.js` and `offline.html` are in `client/web/src/jsMain/resources/public`.
 
-- The build writes the names of its files and a version made from them into the service worker, see `vite.config.js`. Those
+- The build writes the names of its files and a version made from them into the service worker, see `vite.config.mjs`. Those
   names change with their content, so the service worker never has to ask whether they are still right.
 - Pages always come from the server, so a reload shows a new version at once. The new service worker waits until every tab of
   the old version is closed, then it deletes the files of that version.
