@@ -24,7 +24,8 @@ package `jellyfin-ffmpeg8` from its [releases](https://github.com/jellyfin/jelly
     sudo usermod -aG render anystream
     ```
 
-- **Intel** also requires OpenCL to convert some HDR videos. On Debian and Ubuntu, install the package `intel-opencl-icd`.
+- **Intel** also requires OpenCL to convert HLG and Dolby Vision. On Debian and Ubuntu, install the package
+  `intel-opencl-icd`. For Docker, there's an [image that includes it](docker.md#intel-opencl).
 - **NVIDIA** requires the official NVIDIA driver, not Nouveau. Some distributions have separate packages for the video
   libraries, such as `libnvcuvid1` and `libnvidia-encode1` on Debian.
 - **Rockchip** requires the manufacturer's kernel (5.10 or 6.1) and `jellyfin-ffmpeg`. `/dev/mpp_service`, `/dev/rga`,
@@ -124,7 +125,7 @@ paths are those of the Docker image. Otherwise, use your own `ffmpeg`.
 | What does the Intel or AMD driver support? | `/usr/lib/jellyfin-ffmpeg/vainfo --display drm --device /dev/dri/renderD128` |
 | Does the NVIDIA driver work? | `nvidia-smi` |
 | Which encoders does FFmpeg include? | `/usr/lib/jellyfin-ffmpeg/ffmpeg -hide_banner -encoders` |
-| Does OpenCL work on Intel? | `/usr/lib/jellyfin-ffmpeg/ffmpeg -v verbose -init_hw_device vaapi=va:/dev/dri/renderD128 -init_hw_device opencl@va` |
+| Does OpenCL work on Intel? In Docker, only the image with Intel OpenCL has it | `/usr/lib/jellyfin-ffmpeg/ffmpeg -v verbose -init_hw_device vaapi=va:/dev/dri/renderD128 -init_hw_device opencl@va` |
 | Does Vulkan work on AMD? | `/usr/lib/jellyfin-ffmpeg/ffmpeg -v verbose -init_hw_device drm=dr:/dev/dri/renderD128 -init_hw_device vulkan@dr` |
 
 The last two end with an error about a missing output file, which you can ignore. The lines before it show whether it works.

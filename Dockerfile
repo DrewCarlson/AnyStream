@@ -5,7 +5,7 @@ WORKDIR /build-project
 
 RUN ./gradlew :client:web:jsBrowserProductionDist :server:application:installShadowDist -PbuildWebClient=false --console=plain --no-daemon
 
-FROM eclipse-temurin:21-jre-resolute
+FROM eclipse-temurin:21-jre-resolute AS server
 
 WORKDIR /app
 
@@ -17,8 +17,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends wget \
     && wget -O jellyfin-ffmpeg.deb "$FFMPEG_DEB" \
     && apt-get install -y --no-install-recommends ./jellyfin-ffmpeg.deb \
     && rm jellyfin-ffmpeg.deb \
-    # Converts HDR on Intel, the only driver that isn't part of the package above.
-    && if [ "$ARCH" = "amd64" ]; then apt-get install -y intel-opencl-icd; fi \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 
 ENV DATA_PATH=/app/storage/
@@ -56,3 +54,17 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=10m --retries=3 \
     CMD wget -q -O /dev/null "http://127.0.0.1:${PORT}/api/health" || exit 1
 
 ENTRYPOINT ["./entrypoint.sh"]
+
+# With Intel's OpenCL driver, which only exists for amd64
+FROM server AS intel
+
+ARG user=anystream
+
+USER root
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends intel-opencl-icd intel-opencl-icd-legacy \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
+USER $user
+
+# What is built without a target
+FROM server

@@ -267,8 +267,8 @@ NVIDIA cards only convert HDR with `jellyfin-ffmpeg`. With other builds, the CPU
 video down.
 
 Intel converts HDR10 to SDR with `jellyfin-ffmpeg`, and on Linux also with other builds. With OpenCL, the brightness is
-closer to the CPU's result, and HLG works too, as does Dolby Vision on Linux. This requires `jellyfin-ffmpeg`, and
-`intel-opencl-icd` on Linux.
+closer to the CPU's result, and HLG works too, as does Dolby Vision on Linux. This requires `jellyfin-ffmpeg`, and on Linux
+also `intel-opencl-icd`. For Docker, use the [image with Intel OpenCL](installation/docker.md#intel-opencl).
 
 For AMD without Docker:
 

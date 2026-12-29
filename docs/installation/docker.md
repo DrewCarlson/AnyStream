@@ -237,9 +237,11 @@ computer. There are two ways to set this up:
           - /dev/dri:/dev/dri
     ```
 
-    The image includes the drivers. Its OpenCL driver is older than Intel Arc and Core Ultra, so the CPU may have to
-    convert some HDR videos on them. AMD cards convert HDR and burn in subtitles with Vulkan, which doesn't require
-    anything else. To use `group_add` instead:
+    The image includes the drivers. AMD cards convert HDR and burn in subtitles with Vulkan, which doesn't require
+    anything else. Intel graphics convert HDR10. If you also want them to convert HLG and Dolby Vision, use the
+    [image with Intel OpenCL](#intel-opencl).
+
+    To use `group_add` instead of `user: root`:
 
     ```yaml
     services:
@@ -305,6 +307,22 @@ computer. There are two ways to set this up:
 
     The encoder is only used if it repeats its headers. With FFmpeg, the Raspberry Pi 4 encoder doesn't, and the
     Raspberry Pi 5 has no encoder.
+
+#### Intel OpenCL
+
+With the regular image, Intel graphics convert HDR10 to SDR, and the CPU converts HLG and Dolby Vision. There's a larger
+image that includes Intel's OpenCL driver. With it, the GPU converts all of them, and the brightness of HDR10 is closer to
+the CPU's result. It's only available for amd64. Add `-intel` to the tag to use it:
+
+```yaml
+services:
+  anystream:
+    image: ghcr.io/drewcarlson/anystream:main-intel
+```
+
+Releases have `latest-intel` and tags like `1.0.0-intel`. You can switch between the images at any time.
+
+#### Several GPUs
 
 If you have several GPUs, pass all of `/dev/dri`. AnyStream distributes the videos between them, or prefers the one you
 choose in the settings.

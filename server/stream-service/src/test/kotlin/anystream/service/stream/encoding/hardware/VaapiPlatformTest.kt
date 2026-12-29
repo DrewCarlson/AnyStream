@@ -170,7 +170,15 @@ class VaapiPlatformTest :
             pipeline.findSuspects("[Parsed_tonemap_vaapi_3 @ 0x1] No mastering display data from input") shouldBe setOf(TONE_MAP)
 
             val hlg = createJob("hevc", bitDepth = 10, range = DynamicRange.HLG, directory = dir)
-            platform.plan(hlg, intel).steps shouldNotContain TONE_MAP
+            platform.plan(hlg.copy(limit = hd), intel).run {
+                steps shouldBe setOf(DECODE, SCALE, ENCODE)
+                filters() shouldContainInOrder ToneMapper.createFilters(DynamicRange.HLG, dir) + "format=nv12,hwupload"
+            }
+            val dolbyVision = createJob("hevc", bitDepth = 10, range = DynamicRange.DOLBY_VISION, directory = dir)
+            platform.plan(dolbyVision, intel).run {
+                steps shouldBe setOf(ENCODE)
+                filters() shouldContainInOrder ToneMapper.createFilters(DynamicRange.DOLBY_VISION, dir) + "format=nv12,hwupload"
+            }
             platform.plan(film, amd).filters() shouldBe
                 listOf("setparams=colorspace=bt2020nc", "scale_vaapi=w=1280:h=720:format=p010le", "hwdownload", "format=p010le") +
                 ToneMapper.createFilters(DynamicRange.HDR10, dir) + "format=nv12,hwupload"

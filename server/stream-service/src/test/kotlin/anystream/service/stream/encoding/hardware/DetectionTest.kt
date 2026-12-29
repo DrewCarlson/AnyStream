@@ -171,6 +171,10 @@ class DetectionTest :
             countTests(intel("0xa780")) shouldBeGreaterThan 0
             countTests(intel("0xa780")) shouldBe 0
             countTests(intel("0x56a0")) shouldBeGreaterThan 0
+            // Another Docker image can have or lack its driver.
+            countTests(intel("0x56a0").copy(interfaces = setOf(OPENCL))) shouldBeGreaterThan 0
+            countTests(intel("0x56a0").copy(interfaces = setOf(OPENCL))) shouldBe 0
+            countTests(intel("0x56a0")) shouldBeGreaterThan 0
             repeat(2) { countTests(intel("0x56a0").copy(driver = null)) shouldBeGreaterThan 0 }
         }
 
