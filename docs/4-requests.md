@@ -49,6 +49,9 @@ The page of the title shows how far it is, for example **Waiting for approval**,
 **Play** works as soon as the title is in your library. You can watch a show from its first episode on, while the others are still being
 downloaded.
 
+Choose **Play when ready** to start a title as soon as it's here. For a show, AnyStream waits for the next episode you haven't seen. If
+another one is ready before that, you can start it with a button, for example **Play S1 E3 now**.
+
 **Requests** lists everything you've requested, with the reason if a request was denied. You find it in the menu of the web client
 and under **Library** in the apps. A number shows how many requests have news. To take a request back, choose **Withdraw request** in
 its menu. On a TV, press and hold **OK** on its poster. This isn't possible once a download has started.

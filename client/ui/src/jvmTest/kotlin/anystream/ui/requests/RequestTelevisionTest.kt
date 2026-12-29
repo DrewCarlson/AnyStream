@@ -33,6 +33,7 @@ import anystream.models.RequestScope
 import anystream.models.api.RequestToReview
 import anystream.presentation.app.AppMessage
 import anystream.presentation.app.AppNotice
+import anystream.presentation.requests.ReadyEpisode
 import anystream.presentation.requests.RequestAction
 import anystream.presentation.requests.RequestsScreenModel
 import anystream.presentation.requests.RequestsToReviewModel
@@ -209,6 +210,34 @@ class RequestTelevisionTest :
                 screen.focused shouldBe "Back"
                 screen.press(Key.DirectionCenter)
                 backs shouldBe 1
+            }
+        }
+
+        test("another episode that is ready can be started with the remote") {
+            var plays = 0
+            var model by mutableStateOf(waiting.copy(episode = "S2 E3 · Low Tide"))
+            ScreenFixture(hasTabs = false) { PlayWhenReadyScreen(model, {}) }.use { screen ->
+                screen.names shouldContain "S2 E3 · Low Tide"
+                screen.focused shouldBe "Back"
+                model = model.copy(ready = ReadyEpisode("Play S2 E5 now", onPlay = { plays++ }))
+                screen.advance(1.seconds)
+                screen.focused shouldBe "Back"
+                screen.press(Key.DirectionRight)
+                screen.focused shouldBe "Play S2 E5 now"
+                screen.press(Key.DirectionCenter)
+                plays shouldBe 1
+            }
+        }
+
+        test("a show can be waited for while something else of it can be played") {
+            var waits = 0
+            val status = TitleStatusModel(isPlayExpected = true)
+            ScreenFixture { MediaScreen(movieModel.copy(status = status), {}, {}, {}, {}, onPlayWhenReady = { waits++ }) }.use { screen ->
+                screen.focused shouldBe "Resume"
+                screen.press(Key.DirectionRight)
+                screen.focused shouldBe "Play when ready"
+                screen.press(Key.DirectionCenter)
+                waits shouldBe 1
             }
         }
 

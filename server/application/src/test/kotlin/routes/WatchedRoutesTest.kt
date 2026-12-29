@@ -145,6 +145,7 @@ class WatchedRoutesTest :
                             mockk { coEvery { find(any(), any()) } returns null },
                             mockk(),
                         ),
+                        mockk { coEvery { find(any(), any(), any(), any()) } returns null },
                     ),
                     LibraryRoutes(reader, mockk(), queries, mockk(), access, mockk()),
                     SearchRoutes(

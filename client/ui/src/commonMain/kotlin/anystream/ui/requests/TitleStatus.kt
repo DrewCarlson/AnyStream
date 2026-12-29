@@ -33,6 +33,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -117,6 +118,15 @@ internal fun RequestButton(
         val label = if (ask.isSending) "Sending…" else ask.label
         MainButton(label, Icons.Rounded.CloudDownload, ask.onClick, modifier, isEnabled = !ask.isSending)
     }
+}
+
+/** Beside the main button, for a show whose next episode is on its way while others are here. */
+@Composable
+internal fun WaitButton(
+    onPlayWhenReady: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    OutlinedButton(onPlayWhenReady, modifier.heightIn(min = 48.dp).focusHighlight()) { Text("Play when ready") }
 }
 
 /** It keeps the focus while something is sent. */

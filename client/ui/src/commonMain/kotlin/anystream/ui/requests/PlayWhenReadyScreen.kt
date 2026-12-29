@@ -22,6 +22,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.HourglassEmpty
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.CircularProgressIndicator
@@ -148,13 +150,18 @@ internal fun PlayWhenReadyScreen(
                 .padding(horizontal = if (hasWideDetails) Space.xxl else Space.m, vertical = Space.xl),
             verticalArrangement = Arrangement.spacedBy(Space.m),
         ) {
-            Text(
-                text = model.title,
-                style = MaterialTheme.typography.run { if (hasWideDetails) displaySmall else headlineMedium },
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.semantics { heading() },
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
+                Text(
+                    text = model.title,
+                    style = MaterialTheme.typography.run { if (hasWideDetails) displaySmall else headlineMedium },
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.semantics { heading() },
+                )
+                model.episode?.let {
+                    Text(it, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
             val progress = model.progress
             if (progress == null) {
                 CircularProgressIndicator(Modifier.size(24.dp).semantics { contentDescription = "Loading" })
@@ -168,8 +175,20 @@ internal fun PlayWhenReadyScreen(
                     )
                 }
             }
-            if (isTelevision) {
-                OutlinedButton(onBackClick, Modifier.heightIn(min = 48.dp).focusHighlight(isFirst = true)) { Text("Back") }
+            // The button for another episode appears later and doesn't move the one with the focus.
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(Space.m),
+                verticalArrangement = Arrangement.spacedBy(Space.xs),
+            ) {
+                if (isTelevision) {
+                    OutlinedButton(onBackClick, Modifier.heightIn(min = 48.dp).focusHighlight(isFirst = true)) { Text("Back") }
+                }
+                model.ready?.let { ready ->
+                    OutlinedButton(ready.onPlay, Modifier.heightIn(min = 48.dp).focusHighlight()) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                        Text(ready.label, Modifier.padding(start = Space.xs))
+                    }
+                }
             }
         }
         BackButton(onBackClick, Modifier.safeDrawingPadding().padding(Space.xxs))

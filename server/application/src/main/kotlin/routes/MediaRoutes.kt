@@ -27,6 +27,7 @@ import anystream.models.RemoteId
 import anystream.models.UserId
 import anystream.models.api.*
 import anystream.service.acquisition.TitleAcquisitions
+import anystream.service.requests.AwaitedEpisodes
 import anystream.service.stream.WatchedStateService
 import anystream.util.contentAccess
 import anystream.util.isRemoteId
@@ -54,6 +55,7 @@ class MediaRoutes(
     private val watchedStateService: WatchedStateService,
     private val userAccessDao: UserAccessDao,
     private val titleAcquisitions: TitleAcquisitions,
+    private val awaitedEpisodes: AwaitedEpisodes,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/media") {
@@ -108,7 +110,13 @@ class MediaRoutes(
             call.respond(NotFound)
         } else {
             val canManage = Permission.check(Permission.ManageTorrents, session.permissions)
-            call.respond(titleAcquisitions.addTo(response, access, canManage))
+            val showId = (response as? TvShowResponse)?.tvShow?.id
+            val awaited = if (showId == null || playbackStateUserId == null) {
+                null
+            } else {
+                awaitedEpisodes.find(showId, playbackStateUserId, access, canManage)
+            }
+            call.respond(titleAcquisitions.addTo(response, access, canManage, awaited))
         }
     }
 

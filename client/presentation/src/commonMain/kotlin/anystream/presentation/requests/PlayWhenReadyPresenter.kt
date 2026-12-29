@@ -35,9 +35,12 @@ import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.RequestProblem
 import anystream.models.RequestProgress
+import anystream.models.api.AwaitedEpisode
+import anystream.models.api.AwaitedState
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MediaRequest
 import anystream.models.api.TvShowResponse
+import anystream.models.api.UpNext
 import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
 import anystream.presentation.media.KnownTitle
@@ -71,7 +74,10 @@ data class PlayWhenReadyProps(
     val onPlay: (MediaLinkId) -> Unit = {},
 )
 
-/** Follows the download of a title and plays it as soon as that's possible, of a show the first episode that arrives. */
+/**
+ * Follows the download of a title and plays it as soon as that's possible. Of a show it's the next episode that the user hasn't
+ * seen, others only start when the user wants it.
+ */
 @SingleIn(AppScope::class)
 @Inject
 class PlayWhenReadyPresenter(
@@ -159,7 +165,8 @@ class PlayWhenReadyPresenter(
         fun isSoon(): Boolean =
             title.failures > 0 ||
                 currentStatus?.progress?.isBusy == true ||
-                currentStatus?.request?.progress == RequestProgress.READY
+                currentStatus?.request?.progress == RequestProgress.READY ||
+                title.response.awaited?.state == AwaitedState.LOADING
         LaunchedEffect(isWatched, reloads) {
             while (isWatched) {
                 title.load(currentStatus?.request)
@@ -172,8 +179,25 @@ class PlayWhenReadyPresenter(
             }
         }
 
+        val awaited = response.awaited
         val coming = status?.progress
-        val file = response?.toPlayModel()?.mediaLinkId?.takeUnless { coming?.isBusy == true && response.isWatchedAgain }
+        var isRequestKnown by remember { mutableStateOf(false) }
+        LaunchedEffect(status == null) {
+            if (status == null) return@LaunchedEffect
+            delay(LOADING_INTERVAL)
+            isRequestKnown = true
+        }
+        val missing = awaited
+            ?.takeIf { it.mediaLinkId == null }
+            // What is said about it depends on the request.
+            ?.takeUnless { it.state == AwaitedState.NOT_WANTED && status?.request == null && !isRequestKnown }
+        val progress = missing?.toTitleProgress(status?.request, coming) ?: coming
+        val file = when (awaited) {
+            // Older servers only say what is here.
+            null -> response?.toPlayModel()?.mediaLinkId?.takeUnless { coming?.isBusy == true && response.isWatchedAgain }
+
+            else -> awaited.mediaLinkId
+        }
         val onPlay by rememberUpdatedState(props.onPlay)
         var hasPlayed by remember { mutableStateOf(false) }
         LaunchedEffect(file, isWatched) {
@@ -181,14 +205,27 @@ class PlayWhenReadyPresenter(
             hasPlayed = true
             onPlay(file)
         }
+        val ready = awaited?.takeIf { it.mediaLinkId == null }?.let { (response as TvShowResponse).findReady() }
         return PlayWhenReadyModel(
             title = response?.title.orEmpty(),
             storedId = title.storedId,
+            episode = awaited?.episode?.run { listOf("S$seasonNumber E$number", name).filter(String::isNotBlank).joinToString(" · ") },
             pictures = props.known?.pictures ?: TitlePictures(),
             progress = when {
                 title.isGone -> TitleProgress(TitleStep.PROBLEM, TITLE_NOT_AVAILABLE)
-                title.failures >= MAX_QUIET_FAILURES -> withoutConnection(coming)
-                else -> coming ?: rememberLastStep(status, isWatched)
+                title.failures >= MAX_QUIET_FAILURES -> withoutConnection(progress)
+                else -> progress ?: rememberLastStep(status, isWatched)
+            },
+            ready = ready?.takeUnless { title.isGone }?.let { next ->
+                ReadyEpisode(
+                    label = "Play S${next.episode.seasonNumber} E${next.episode.number} now",
+                    onPlay = {
+                        if (!hasPlayed) {
+                            hasPlayed = true
+                            onPlay(next.mediaLinkId)
+                        }
+                    },
+                )
             },
         )
     }
@@ -223,6 +260,12 @@ class PlayWhenReadyPresenter(
         }
     }
 }
+
+private val MediaLookupResponse?.awaited: AwaitedEpisode?
+    get() = (this as? TvShowResponse)?.awaited
+
+/** One that the user has seen before isn't worth a button. */
+private fun TvShowResponse.findReady(): UpNext? = upNext?.takeUnless { userStates[it.episode.id]?.isWatched == true }
 
 /** Whether there are only episodes that the user has seen before. Specials aren't counted. */
 private val MediaLookupResponse.isWatchedAgain: Boolean

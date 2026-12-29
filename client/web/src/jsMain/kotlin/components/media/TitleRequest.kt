@@ -141,15 +141,18 @@ internal fun DownloadProgress(progress: Float) {
     }) { Div({ style { width((progress * 100).percent) } }) }
 }
 
-/** In place of the button to play, as long as there is no file. */
+/** @param isMain whether it's in place of the button to play, as long as there is no file. */
 @Composable
-internal fun PlayWhenReadyButton(onClick: () -> Unit) {
+internal fun PlayWhenReadyButton(
+    isMain: Boolean = true,
+    onClick: () -> Unit,
+) {
     Button({
-        classes("as-media-play")
+        classes(if (isMain) "as-media-play" else "as-btn-secondary")
         type(ButtonType.Button)
         onClick { onClick() }
     }) {
-        MediaIcon("play-fill")
+        if (isMain) MediaIcon("play-fill")
         Text("Play when ready")
     }
 }

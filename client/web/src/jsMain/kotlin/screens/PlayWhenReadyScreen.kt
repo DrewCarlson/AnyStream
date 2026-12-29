@@ -120,6 +120,7 @@ internal fun PlayWhenReadyPage(
         }) { MediaIcon("chevron-left") }
         Div({ classes("as-waiting-content") }) {
             H1 { Text(model.title) }
+            model.episode?.let { P({ classes("as-waiting-episode") }) { Text(it) } }
             val progress = model.progress
             if (progress == null) {
                 Div({
@@ -130,6 +131,16 @@ internal fun PlayWhenReadyPage(
             } else {
                 TitleProgressView(progress)
                 if (progress.step != TitleStep.PROBLEM) P({ classes("as-waiting-hint") }) { Text("Starts playing when it's ready") }
+            }
+            model.ready?.let { ready ->
+                Button({
+                    classes("as-btn-secondary", "as-waiting-ready")
+                    type(ButtonType.Button)
+                    onClick { ready.onPlay() }
+                }) {
+                    MediaIcon("play-fill")
+                    Text(ready.label)
+                }
             }
         }
     }

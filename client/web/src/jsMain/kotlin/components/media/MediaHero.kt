@@ -140,8 +140,8 @@ internal fun MediaHero(
                             Text(if (linked == null) play.label else "Play from ${linked.formatted()}")
                         }
                     }
-                    if (play == null && status.isPlayExpected) {
-                        PlayWhenReadyButton {
+                    if (status.isPlayExpected) {
+                        PlayWhenReadyButton(isMain = play == null) {
                             val id = details.item.mediaId.value
                             waitingTitle.value = WaitingTitle(KnownTitle(id, details.response, model.earlierPictures), isStored = true)
                         }

@@ -71,11 +71,15 @@ import anystream.presentation.releases.ReleaseListPresenter
 import anystream.presentation.requests.ApproveAllModel
 import anystream.presentation.requests.NewTitleScreenPresenter
 import anystream.presentation.requests.NewTitleScreenProps
+import anystream.presentation.requests.PlayWhenReadyModel
+import anystream.presentation.requests.ReadyEpisode
 import anystream.presentation.requests.RequestReleasesPresenter
 import anystream.presentation.requests.RequestsScreenPresenter
 import anystream.presentation.requests.RequestsScreenProps
 import anystream.presentation.requests.RequestsToReviewModel
+import anystream.presentation.requests.TitleProgress
 import anystream.presentation.requests.TitleStatusPresenter
+import anystream.presentation.requests.TitleStep
 import anystream.routing.newTitleAddress
 import anystream.settle
 import anystream.util.RecentSearches
@@ -363,6 +367,25 @@ class RequestsTest {
                 waitingTitle.value = null
                 playerMediaLinkId.value = null
             }
+        }
+
+    @Test
+    fun anotherEpisodeThatIsReadyOnlyStartsWithItsButton() =
+        runTest {
+            allow()
+            var plays = 0
+            val waiting = PlayWhenReadyModel(
+                title = "Harbor",
+                episode = "S1 E1 · Low Tide",
+                progress = TitleProgress(TitleStep.PROBLEM, "This episode isn't part of your request"),
+                ready = ReadyEpisode("Play S1 E3 now", onPlay = { plays++ }),
+            )
+            show { PlayWhenReadyPage(waiting, onClose = {}) }
+            waitUntil { "S1 E1 · Low Tide" in text() }
+            assertContains(text(), "This episode isn't part of your request")
+            assertTrue("Starts playing when it's ready" !in text())
+            button("Play S1 E3 now").click()
+            assertEquals(1, plays)
         }
 
     @Test

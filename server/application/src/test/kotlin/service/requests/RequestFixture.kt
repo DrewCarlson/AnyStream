@@ -182,7 +182,7 @@ class RequestFixture(
             if (hasSite) listOf(site) else emptyList()
         }
     }
-    private val queue = mockk<AcquisitionQueue> {
+    val queue = mockk<AcquisitionQueue> {
         coEvery { findForTitles(any(), any(), any()) } answers { firstArg<Collection<MetadataId>>().associateWithNotNull(progress::get) }
         coEvery { findLibraries(any()) } coAnswers {
             val access = firstArg<ContentAccess>()

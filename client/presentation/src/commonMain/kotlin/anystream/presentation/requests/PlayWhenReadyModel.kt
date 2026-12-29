@@ -27,8 +27,18 @@ data class PlayWhenReadyModel(
     val title: String = "",
     /** Whose pictures are shown. Null as long as only the metadata provider knows the title. */
     val storedId: MetadataId? = null,
+    /** Which one of a show, like "S1 E4 · Low Tide". Null for movies, and until it's known. */
+    val episode: String? = null,
     /** Of the metadata provider, until the server has its own. */
     val pictures: TitlePictures = TitlePictures(),
     /** Also why nothing comes anymore. Null at the start, until it's known. */
     val progress: TitleProgress? = null,
+    /** Another episode that the user hasn't seen, which is here already. */
+    val ready: ReadyEpisode? = null,
 ) : ScreenModel
+
+data class ReadyEpisode(
+    /** Like "Play S1 E3 now". */
+    val label: String,
+    val onPlay: () -> Unit = {},
+)

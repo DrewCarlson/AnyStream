@@ -22,10 +22,15 @@ import anystream.models.MediaKind
 import anystream.models.MetadataId
 import anystream.models.OtherReleaseState
 import anystream.models.RequestProgress
+import anystream.models.WantedState
 import anystream.models.api.AcquisitionEpisode
+import anystream.models.api.AwaitedEpisode
+import anystream.models.api.AwaitedState
 import anystream.models.api.LoadingEpisodes
 import anystream.models.api.MediaRequest
 import anystream.models.api.TitleAcquisition
+import anystream.models.api.WantedStatus
+import anystream.presentation.server.availabilityText
 import anystream.presentation.server.formatTimeLeft
 import anystream.presentation.server.label
 import anystream.presentation.server.shownProgress
@@ -162,6 +167,63 @@ fun TitleAcquisition.toTitleProgress(canPlay: Boolean = false): TitleProgress? {
             downloading(shownProgress, secondsLeft, episodes)
         }
     }
+}
+
+/**
+ * For the only episode that a user waits for.
+ *
+ * @param coming what happens for the whole show.
+ */
+internal fun AwaitedEpisode.toTitleProgress(
+    request: MediaRequest?,
+    coming: TitleProgress?,
+    now: Instant = Clock.System.now(),
+    zone: TimeZone = currentZone(),
+): TitleProgress {
+    acquisition?.toTitleProgress()?.let { return it.copy(note = coming?.note) }
+    val problem = coming?.takeIf { it.step == TitleStep.PROBLEM }?.facts
+    val (step, label, facts) = when (state) {
+        AwaitedState.WAITING_FOR_APPROVAL -> {
+            Triple(TitleStep.WAITING, "Waiting for approval", null)
+        }
+
+        AwaitedState.SEARCHING -> {
+            Triple(TitleStep.SEARCHING, "Looking for a download", null)
+        }
+
+        AwaitedState.NOT_FOUND_YET -> {
+            Triple(TitleStep.WAITING, "Not found yet", "The server keeps looking.")
+        }
+
+        AwaitedState.NOT_RELEASED -> {
+            val day = WantedStatus(WantedState.NOT_RELEASED, availableAt).availabilityText(now, zone, MediaKind.TV)
+            Triple(TitleStep.WAITING, NOT_RELEASED, day)
+        }
+
+        AwaitedState.PAUSED -> {
+            Triple(TitleStep.WAITING, "Downloads are paused", null)
+        }
+
+        AwaitedState.PROBLEM -> {
+            Triple(TitleStep.PROBLEM, "This episode couldn't be downloaded", problem ?: NEEDS_ADMINISTRATOR)
+        }
+
+        AwaitedState.NOT_WANTED -> {
+            val isRequested = request?.isRunning == true
+            Triple(TitleStep.PROBLEM, if (isRequested) "This episode isn't part of your request" else "This episode isn't on its way", null)
+        }
+
+        AwaitedState.LOADING, null -> {
+            Triple(TitleStep.IMPORTING, IMPORTING, null)
+        }
+    }
+    val others = coming?.takeIf { it.isBusy && it.step != TitleStep.SEARCHING && step != TitleStep.IMPORTING }
+    return TitleProgress(
+        step = step,
+        label = label,
+        facts = facts,
+        note = others?.run { listOfNotNull(this.label, this.facts).joinToString(" · ") } ?: coming?.note,
+    )
 }
 
 private fun downloading(

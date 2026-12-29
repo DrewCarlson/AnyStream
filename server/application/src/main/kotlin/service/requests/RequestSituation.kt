@@ -149,14 +149,15 @@ internal class RequestSituation(
 
     private val grantedOrChosenAt: Instant? get() = listOfNotNull(request.grantedAt, request.chosenAt).minOrNull()
 
-    private fun wasJustImported(): Boolean =
+    /** Whether the library is about to show one of these. */
+    fun wasJustImported(ids: Set<MetadataId> = openIds): Boolean =
         downloads.any { download ->
             val importedAt = download.row.importedAt
             // What was imported before somebody asked is gone again.
             importedAt != null &&
                 importedAt >= request.createdAt &&
                 now - importedAt < IMPORT_TIME &&
-                download.itemIds.any(openIds::contains)
+                download.itemIds.any(ids::contains)
         }
 
     /** Whether something of it can still come without a new decision. */

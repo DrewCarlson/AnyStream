@@ -29,6 +29,8 @@ import anystream.models.MetadataId
 import anystream.models.Permission
 import anystream.models.RequestProgress
 import anystream.models.UserMediaState
+import anystream.models.api.AwaitedEpisode
+import anystream.models.api.AwaitedState
 import anystream.models.api.LoadingEpisodes
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MovieResponse
@@ -149,7 +151,116 @@ class PlayWhenReadyPresenterTest :
             }
         }
 
-        test("the first episode of a show that arrives is played, but not one that was watched before") {
+        /** Season 1 has been requested, and [ready] is here. */
+        fun FakeServer.answerShow(
+            awaited: AwaitedEpisode?,
+            ready: Int? = null,
+            isReadyWatched: Boolean = false,
+            progress: RequestProgress = RequestProgress.DOWNLOADING,
+        ) {
+            val request = request(
+                kind = MediaKind.TV,
+                metadataId = "show",
+                progress = progress,
+                fraction = 0.3f.takeIf { progress == RequestProgress.DOWNLOADING },
+                due = 10,
+                here = if (ready == null) 0 else 1,
+            )
+            answer("$REQUESTS/titles/show/options", RequestOptions(true, request = request))
+            answer("$REQUESTS/1", request)
+            val upNext = ready?.let { UpNext(episode(1, it), MediaLinkId("e$it")) }
+            answer<MediaLookupResponse>(
+                "/api/media/show",
+                TvShowResponse(
+                    show("show"),
+                    listOf(season(1)),
+                    upNext = upNext,
+                    userStates = upNext
+                        ?.let {
+                            mapOf(
+                                it.episode.id to UserMediaState(watchedAt = start.takeIf { isReadyWatched }),
+                            )
+                        }.orEmpty(),
+                    awaited = awaited,
+                ),
+            )
+        }
+
+        test("a show waits for the next episode that wasn't seen, others only start when the user wants it") {
+            val requests = FakeRequests()
+            val server = requests.server
+            val loading = AwaitedEpisode(
+                episode(1, 1),
+                state = AwaitedState.LOADING,
+                acquisition = TitleAcquisition(AcquisitionState.DOWNLOADING, 0.5f, 120),
+            )
+            server.answerShow(loading, ready = 3)
+            val played = mutableListOf<MediaLinkId>()
+            val presenter = requests.presenter()
+            val props = PlayWhenReadyProps("show", isStored = true, onPlay = { played += it })
+            present({ presenter.model(props) }) { models ->
+                val model = models.awaitModel<PlayWhenReadyModel> { it.progress?.note != null }
+                model.episode shouldBe "S1 E1 · ${episode(1, 1).name}"
+                // Of this episode, not of the whole season.
+                model.progress shouldBe
+                    TitleProgress(TitleStep.DOWNLOADING, "Downloading", 0.5f, "2 min left", "1 of 10 episodes are here")
+                model.ready?.label shouldBe "Play S1 E3 now"
+                delay(1.minutes)
+                played.shouldBeEmpty()
+                server.answerShow(AwaitedEpisode(episode(1, 1), MediaLinkId("e1")), ready = 1)
+                delay(5.seconds)
+                played shouldBe listOf(MediaLinkId("e1"))
+            }
+            played.clear()
+            server.answerShow(loading, ready = 3)
+            present({ presenter.model(props) }) { models ->
+                models
+                    .awaitModel<PlayWhenReadyModel> { it.ready != null }
+                    .ready
+                    .shouldNotBeNull()
+                    .onPlay()
+                server.answerShow(AwaitedEpisode(episode(1, 1), MediaLinkId("e1")), ready = 1)
+                delay(10.seconds)
+                played shouldBe listOf(MediaLinkId("e3"))
+            }
+        }
+
+        test("an episode that doesn't come is told plainly, and one that was seen isn't offered") {
+            val requests = FakeRequests()
+            val server = requests.server
+            val played = mutableListOf<MediaLinkId>()
+            val presenter = requests.presenter()
+
+            suspend fun find(
+                state: AwaitedState,
+                isReadyWatched: Boolean = false,
+            ): PlayWhenReadyModel {
+                server.answerShow(AwaitedEpisode(episode(1, 4), state = state), ready = 1, isReadyWatched = isReadyWatched)
+                var found: PlayWhenReadyModel? = null
+                present({ presenter.model(PlayWhenReadyProps("show", isStored = true, onPlay = { played += it })) }) { models ->
+                    found = models.awaitModel<PlayWhenReadyModel> { it.progress != null }
+                    delay(1.minutes)
+                }
+                return found.shouldNotBeNull()
+            }
+            find(AwaitedState.NOT_WANTED).run {
+                progress shouldBe TitleProgress(
+                    TitleStep.PROBLEM,
+                    "This episode isn't part of your request",
+                    note = "Downloading",
+                )
+                ready?.label shouldBe "Play S1 E1 now"
+            }
+            find(AwaitedState.PROBLEM).progress?.run { listOf(label, facts) } shouldBe
+                listOf("This episode couldn't be downloaded", "An administrator needs to look into it.")
+            find(AwaitedState.NOT_FOUND_YET).progress?.run { listOf(label, facts) } shouldBe
+                listOf("Not found yet", "The server keeps looking.")
+            find(AwaitedState.NOT_RELEASED).progress?.run { listOf(label, facts) } shouldBe listOf("Not released yet", "No air date yet")
+            find(AwaitedState.SEARCHING, isReadyWatched = true).ready.shouldBeNull()
+            played.shouldBeEmpty()
+        }
+
+        test("from older servers the first episode that arrives is played, but not one that was watched before") {
             val requests = FakeRequests()
             val server = requests.server
             server.answer("$REQUESTS/titles/show/options", RequestOptions(true))

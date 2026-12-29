@@ -112,6 +112,7 @@ import anystream.ui.components.WatchedProgress
 import anystream.ui.manage.menuActions
 import anystream.ui.requests.RequestButton
 import anystream.ui.requests.TitleStatus
+import anystream.ui.requests.WaitButton
 import anystream.ui.requests.WithdrawQuestion
 import anystream.ui.requests.hasMainButton
 import anystream.ui.requests.menuActions
@@ -172,6 +173,7 @@ internal fun MediaActions(
         ) {
             val width = if (isWide) Modifier.width(220.dp) else Modifier.fillMaxWidth()
             if (play != null) PlayButton(play, onPlayClick, width) else status?.let { RequestButton(it, onPlayWhenReady, width) }
+            if (play != null && status?.isPlayExpected == true) WaitButton(onPlayWhenReady, width)
             QuietActions(model, isWide, onPlayClick, onTrailerClick, share, onShowDevices)
         }
         if (hasVersions || download != null) {

@@ -294,6 +294,24 @@ class MetadataDbQueries(
         )
     }
 
+    /** @param findExpected see [anystream.data.findNextUnseen]. */
+    suspend fun findNextUnseen(
+        userId: UserId,
+        access: ContentAccess,
+        showId: MetadataId,
+        findExpected: suspend (List<Episode>) -> Set<MetadataId>,
+    ): NextUnseen? {
+        val episodes = findEpisodesByShow(showId)
+        val episodeIds = episodes.map(Episode::id)
+        return findNextUnseen(
+            episodes = episodes,
+            mediaLinks = mediaLinkDao.findFilesToPlay(episodeIds, access, userId),
+            playbackStates = playbackStatesDao.findByUserIdAndMetadataIds(userId, episodeIds, access),
+            watchedAt = watchedMediaDao.findWatchedAt(userId, episodeIds),
+            findExpected = findExpected,
+        )
+    }
+
     suspend fun findSeasonById(
         seasonId: MetadataId,
         access: ContentAccess,

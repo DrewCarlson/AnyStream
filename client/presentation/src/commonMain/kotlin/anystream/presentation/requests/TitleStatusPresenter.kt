@@ -41,6 +41,7 @@ import anystream.models.RequestProblem
 import anystream.models.RequestProgress
 import anystream.models.RequestScope
 import anystream.models.ShowStatus
+import anystream.models.api.AwaitedState
 import anystream.models.api.CreateRequestBody
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MediaRequest
@@ -233,7 +234,7 @@ class TitleStatusPresenter(
             status == null -> acquisition?.toTitleProgress(props.canPlay)
             else -> request.toTitleProgress(acquisition.hasFailed, issue)
         }
-        val isPlayExpected = kind != null && !props.canPlay && canWait(request, isRunning, acquisition)
+        val isPlayExpected = kind != null && if (props.canPlay) response.isNextLoading else canWait(request, isRunning, acquisition)
         return TitleStatusModel(
             text = if (status != null) status.text else availabilityOf(acquisition, response.wantedStatus, props.canPlay),
             detail = status?.detail,
@@ -304,6 +305,10 @@ class TitleStatusPresenter(
 
     private val TitleAcquisition?.hasFailed: Boolean
         get() = this?.state == AcquisitionState.FAILED || this?.state == AcquisitionState.CANCELLED
+
+    /** Whether a show has something to play, while the episode that the user would see next is only on its way. */
+    private val MediaLookupResponse.isNextLoading: Boolean
+        get() = (this as? TvShowResponse)?.awaited?.run { mediaLinkId == null && state == AwaitedState.LOADING } == true
 
     /** Nobody waits for the day when a title comes out. A download can also be one that somebody has started without a request. */
     private fun canWait(

@@ -285,7 +285,11 @@ class MediaRequestDao(
         val isActive = MEDIA_REQUEST.STATE
             .`in`(WAITING_STATES)
             .or(MEDIA_REQUEST.STATE.eq(RequestState.AVAILABLE).and(goesOn))
-        val conditions = titleIds?.distinct()?.chunked(WANTED_QUERY_IDS)?.map(MEDIA_REQUEST.METADATA_ID::`in`) ?: listOf(noCondition())
+        // Requests only get the id of their title once they are granted.
+        val conditions = titleIds?.distinct()?.chunked(WANTED_QUERY_IDS)?.map { ids ->
+            val remoteIds = select(METADATA.REMOTE_ID).from(METADATA).where(METADATA.ID.`in`(ids), METADATA.REMOTE_ID.isNotNull)
+            MEDIA_REQUEST.METADATA_ID.`in`(ids).or(MEDIA_REQUEST.METADATA_ID.isNull.and(MEDIA_REQUEST.REMOTE_ID.`in`(remoteIds)))
+        } ?: listOf(noCondition())
         return conditions
             .flatMap { isOfTitle -> db.selectFrom(MEDIA_REQUEST).where(isActive, isOfTitle).awaitInto<MediaRequestRow>() }
             .sortedBy { it.id }

@@ -24,6 +24,7 @@ import anystream.di.ServerScope
 import anystream.models.ContentAccess
 import anystream.models.MetadataId
 import anystream.models.WantedState
+import anystream.models.api.AwaitedEpisode
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MovieResponse
@@ -54,11 +55,15 @@ class TitleAcquisitions(
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
-    /** @param canManage whether the user can open the download, and sees more than the state and the date of what is wanted. */
+    /**
+     * @param canManage whether the user can open the download, and sees more than the state and the date of what is wanted.
+     * @param awaited only for shows.
+     */
     suspend fun addTo(
         page: MediaLookupResponse,
         access: ContentAccess,
         canManage: Boolean,
+        awaited: AwaitedEpisode? = null,
     ): MediaLookupResponse {
         val ids = when (page) {
             is MovieResponse -> listOf(page.movie.id)
@@ -73,12 +78,12 @@ class TitleAcquisitions(
         } catch (e: Exception) {
             // The page is of use without it.
             logger.warn("Couldn't find the downloads of a title", e)
-            return page
+            return if (page is TvShowResponse) page.with(null, null, awaited) else page
         }
-        if (found.isEmpty() && wanted.isNothing) return page
+        if (found.isEmpty() && wanted.isNothing && awaited == null) return page
         return when (page) {
             is MovieResponse -> page.with(found[page.movie.id], wanted.title)
-            is TvShowResponse -> page.with(found[page.tvShow.id], wanted.show)
+            is TvShowResponse -> page.with(found[page.tvShow.id], wanted.show, awaited)
             is SeasonResponse -> page.with(found, wanted.season)
             is EpisodeResponse -> page.with(found[page.episode.id], wanted.title)
         }
@@ -192,6 +197,7 @@ private fun MovieResponse.with(
 private fun TvShowResponse.with(
     acquisition: TitleAcquisition?,
     wanted: ShowWanted?,
+    awaited: AwaitedEpisode?,
 ) = TvShowResponse(
     tvShow = tvShow,
     seasons = seasons,
@@ -217,6 +223,7 @@ private fun TvShowResponse.with(
     orderSources = orderSources,
     acquisition = acquisition,
     wanted = wanted,
+    awaited = awaited,
 )
 
 private fun SeasonResponse.with(

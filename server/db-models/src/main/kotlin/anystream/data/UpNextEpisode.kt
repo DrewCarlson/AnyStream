@@ -19,6 +19,7 @@ package anystream.data
 
 import anystream.models.Episode
 import anystream.models.MediaLink
+import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.PlaybackState
 import anystream.models.api.UpNext
@@ -34,6 +35,28 @@ private fun Episode.toUpNext(
 ): UpNext {
     val file = files.first()
     return UpNext(this, file.id, state?.takeIf { it.mediaLinkId == file.id })
+}
+
+/** What a user has done with the episodes of a show. */
+private class ViewingHistory(
+    playbackStates: List<PlaybackState>,
+    private val watchedAt: Map<MetadataId, Instant>,
+) {
+    val states: Map<MetadataId, PlaybackState> = playbackStates.latestByEpisode()
+
+    private fun lastActivity(episode: Episode): Instant? = listOfNotNull(states[episode.id]?.updatedAt, watchedAt[episode.id]).maxOrNull()
+
+    /** A complete one is only marked as watched once its player is closed. */
+    fun isFinished(episode: Episode): Boolean =
+        states[episode.id]?.isComplete == true || watchedAt[episode.id].let { it != null && it == lastActivity(episode) }
+
+    /** The one that was watched last, null when it was none of the [episodes], which are in their order. */
+    fun findLast(episodes: List<Episode>): Episode? =
+        episodes
+            .filter { lastActivity(it) != null }
+            // Episodes that were marked together have the same time.
+            .asReversed()
+            .maxByOrNull { lastActivity(it)!! }
 }
 
 private fun List<PlaybackState>.latestByEpisode(): Map<MetadataId, PlaybackState> =
@@ -75,24 +98,16 @@ internal fun findUpNext(
         state: PlaybackState? = null,
     ): UpNext = episode.toUpNext(links.getValue(episode.id), state)
 
-    val states = playbackStates.latestByEpisode()
-
-    fun lastActivity(episode: Episode) = listOfNotNull(states[episode.id]?.updatedAt, watchedAt[episode.id]).maxOrNull()
-
-    // A complete one is only marked as watched once its player is closed.
-    fun isFinished(episode: Episode) =
-        states[episode.id]?.isComplete == true || watchedAt[episode.id].let { it != null && it == lastActivity(episode) }
+    val history = ViewingHistory(playbackStates, watchedAt)
+    val states = history.states
 
     val hasRegularEpisodes = candidates.any { it.seasonNumber != 0 }
     val last = candidates
         // A show continues with its regular episodes after a special.
-        .filterNot { hasRegularEpisodes && it.seasonNumber == 0 && isFinished(it) }
-        .filter { lastActivity(it) != null }
-        // Episodes that were marked together have the same time.
-        .asReversed()
-        .maxByOrNull { lastActivity(it)!! }
+        .filterNot { hasRegularEpisodes && it.seasonNumber == 0 && history.isFinished(it) }
+        .let(history::findLast)
         ?: return candidates.firstOrNull()?.let { upNext(it) }
-    if (!isFinished(last)) {
+    if (!history.isFinished(last)) {
         // A file with several episodes has the same position for all of them.
         val state = states.getValue(last.id)
         return upNext(candidates.first { states[it.id]?.id == state.id }, state)
@@ -104,4 +119,41 @@ internal fun findUpNext(
     // What was watched before is only repeated when nothing else is left.
     val next = following.firstOrNull { it.id !in watchedAt } ?: following.firstOrNull()
     return upNext(next ?: candidates.firstOrNull { it.id !in watchedAt } ?: candidates.first(), next?.let { states[it.id] })
+}
+
+/** The next regular episode of a show that a user hasn't seen, whether it's here or not. */
+class NextUnseen(
+    val episode: Episode,
+    /** Null without a file. */
+    val mediaLinkId: MediaLinkId?,
+)
+
+/**
+ * In the same order as [findUpNext].
+ *
+ * @param mediaLinks in the order of [anystream.db.MediaLinkDao.inPlayingOrder].
+ * @param findExpected those without a file that can still come, only asked for when nothing follows what was watched last.
+ */
+internal suspend fun findNextUnseen(
+    episodes: List<Episode>,
+    mediaLinks: List<MediaLink>,
+    playbackStates: List<PlaybackState>,
+    watchedAt: Map<MetadataId, Instant>,
+    findExpected: suspend (List<Episode>) -> Set<MetadataId>,
+): NextUnseen? {
+    val links = mediaLinks.groupBy(MediaLink::metadataId)
+    val regular = episodes.filter { it.seasonNumber != 0 }.sortedWith(EPISODE_ORDER)
+    val history = ViewingHistory(playbackStates, watchedAt)
+    val last = history.findLast(regular)
+    val next = when {
+        last == null -> null
+        history.isFinished(last) -> regular.drop(regular.indexOf(last) + 1).firstOrNull { it.id !in watchedAt }
+        else -> regular.first { history.states[it.id]?.id == history.states.getValue(last.id).id }
+    }
+    val episode = next ?: run {
+        val unseen = regular.filter { it != last && it.id !in watchedAt }
+        val expected = if (unseen.isEmpty()) emptySet() else findExpected(unseen)
+        unseen.firstOrNull { it.id in links || it.id in expected }
+    }
+    return episode?.let { NextUnseen(it, links[it.id]?.first()?.id) }
 }

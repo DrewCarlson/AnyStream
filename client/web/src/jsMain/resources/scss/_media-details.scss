@@ -72,6 +72,7 @@
 .as-media-actions { display: flex; flex-wrap: wrap; gap: var(--as-space-12); align-items: center; margin-top: var(--as-space-16);
   > .as-media-play { display: inline-flex; align-items: center; justify-content: center; gap: var(--as-space-8); border: 0; border-radius: var(--as-radius-small); min-height: 48px; padding: 8px 20px; font-size: 15px; font-weight: 600; }
   .as-media-play { background: $primary; color: #fff; min-width: 128px; i { font-size: 22px; line-height: 1; } &:hover:not(:disabled) { background: darken($primary, 5%); } &:disabled { opacity: .45; cursor: default; } }
+  > .as-btn-secondary { justify-content: center; min-height: 48px; font-size: 15px; font-weight: 600; }
   > .as-iconbtn { width: 48px; height: 48px; background: rgba(255, 255, 255, .1); color: var(--as-color-text); &:hover, &[aria-expanded="true"] { background: rgba(255, 255, 255, .18); } i { font-size: 20px; } }
 }
 .as-media-actions .as-context-menu { width: max-content; min-width: 0; max-width: calc(100vw - 32px); }
@@ -106,6 +107,8 @@
   .spinner-border { margin-top: var(--as-space-24); }
   .as-title-progress { max-width: 560px; }
 }
+.as-waiting-episode { max-width: 820px; margin: var(--as-space-8) 0 0; font-size: 18px; font-weight: 600; overflow-wrap: anywhere; }
+.as-waiting-ready { gap: var(--as-space-8); min-height: 44px; margin-top: var(--as-space-24); .bi { font-size: 20px; line-height: 1; } }
 .as-waiting-hint { margin: var(--as-space-24) 0 0; color: var(--as-color-text-secondary); font-size: var(--as-text-item); }
 .as-media-answer { max-width: 60ch; margin: var(--as-space-4) 0 0; font-size: var(--as-text-item); white-space: pre-line; overflow-wrap: anywhere; }
 .as-new-seasons { max-width: 720px; margin: 0; padding: 0; list-style: none;
@@ -298,12 +301,12 @@
   }
   .as-media-back { position: absolute; left: 16px; top: 16px; }
   .as-media-hero-content { display: block; }
+  // In front of the artwork, so that the page isn't longer than others.
+  .as-media-heading .as-title-logo { margin-top: calc(-80px - var(--as-space-12)); }
   .as-media-poster, .as-media-hero .as-media-tagline { display: none; }
   .as-media-genres a { display: inline-block; padding-block: 6px; }
   .as-media-actions {
-  // In front of the artwork, so that the page isn't longer than others.
-  .as-media-heading .as-title-logo { margin-top: calc(-80px - var(--as-space-12)); }
-    .as-media-play { flex-basis: 100%; }
+    .as-media-play, > .as-btn-secondary { flex-basis: 100%; }
   }
   .as-media-resume progress { flex: 1 0 100%; }
   .as-media-section-title { font-size: 18px; }

@@ -79,6 +79,8 @@ class TvShowResponse(
     val hasLogo: Boolean = false,
     /** Of all users, null without any rating and for older servers. */
     val averageRating: AverageRating? = null,
+    /** What the user waits for, null when nothing is left and for older servers. */
+    val awaited: AwaitedEpisode? = null,
 ) : MediaLookupResponse {
     override val title: String = tvShow.name
 }

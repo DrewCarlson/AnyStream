@@ -25,6 +25,7 @@ import anystream.models.AcquisitionId
 import anystream.models.AcquisitionState
 import anystream.models.MediaExtras
 import anystream.models.MediaKind
+import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.Permission
 import anystream.models.RequestNews
@@ -32,6 +33,8 @@ import anystream.models.RequestProblem
 import anystream.models.RequestProgress
 import anystream.models.RequestScope
 import anystream.models.ShowStatus
+import anystream.models.api.AwaitedEpisode
+import anystream.models.api.AwaitedState
 import anystream.models.api.CreateRequestBody
 import anystream.models.api.EpisodesOffer
 import anystream.models.api.MediaLookupResponse
@@ -45,6 +48,7 @@ import anystream.models.api.TvShowResponse
 import anystream.presentation.FakeServer
 import anystream.presentation.awaitModel
 import anystream.presentation.changes
+import anystream.presentation.episode
 import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.media.MediaScreenPresenter
 import anystream.presentation.media.MediaScreenProps
@@ -226,6 +230,23 @@ class TitleStatusPresenterTest :
                     .form
                     ?.error shouldBe "You've requested a lot today. Try again tomorrow."
             }
+        }
+
+        test("a show that can be played can also be waited for while its next episode loads") {
+            suspend fun canWait(awaited: AwaitedEpisode?): Boolean {
+                val requests = FakeRequests()
+                requests.server.offers()
+                val response = TvShowResponse(show("The Bear"), listOf(season(1)), awaited = awaited)
+                var isExpected = false
+                requests.show(props = TitleStatusProps(SHOW, response, canPlay = true)) { models ->
+                    isExpected = models.awaitModel<TitleStatusModel> { it.ask != null }.isPlayExpected
+                }
+                return isExpected
+            }
+            canWait(AwaitedEpisode(episode(1, 1), state = AwaitedState.LOADING)) shouldBe true
+            canWait(AwaitedEpisode(episode(1, 1), state = AwaitedState.SEARCHING)) shouldBe false
+            canWait(AwaitedEpisode(episode(1, 1), MediaLinkId("e1"))) shouldBe false
+            canWait(null) shouldBe false
         }
 
         test("a movie is requested at once and can be taken back") {
