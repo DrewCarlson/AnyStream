@@ -8,6 +8,7 @@ kotlin {
         commonMain.dependencies {
             api(projects.client.dataModels)
             implementation(libsCommon.coroutines.core)
+            implementation(libsCommon.datetime)
             implementation(libsCommon.serialization.core)
             implementation(libsCommon.serialization.json)
 

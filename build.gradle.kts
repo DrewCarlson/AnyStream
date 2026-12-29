@@ -36,7 +36,7 @@ buildscript {
 
 allprojects {
     plugins.withType<NodeJsRootPlugin> {
-        the<YarnRootExtension>().lockFileDirectory = rootDir.resolve("gradle/kotlin-js-store")
+        the<YarnRootExtension>().lockFileDirectoryProperty = rootDir.resolve("gradle/kotlin-js-store")
     }
 
     repositories {

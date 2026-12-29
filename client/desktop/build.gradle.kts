@@ -16,7 +16,7 @@ kotlin {
     sourceSets {
         named("jvmMain") {
             dependencies {
-                implementation(compose.desktop.currentOs)
+                implementation(libsClient.compose.desktop)
                 implementation(projects.client.ui)
                 implementation(libsClient.jna)
             }
