@@ -137,7 +137,9 @@ class NewEpisodesScreenPresenter(
         }
 
     private suspend fun markSeen(response: NewEpisodesResponse) {
-        val newest = response.episodes.firstOrNull { it.isNew } ?: return
+        val newest = response.episodes.firstOrNull { it.isNew }
+        // The count is older than the list, and may still have what was watched since then.
+        if (newest == null) return client.newEpisodes.refreshCount()
         try {
             client.newEpisodes.markSeen(newest.arrivedAt)
         } catch (e: CancellationException) {

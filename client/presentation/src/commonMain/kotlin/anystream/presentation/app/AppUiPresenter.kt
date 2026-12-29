@@ -143,6 +143,7 @@ import anystream.routing.toServerAddress
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flowOf
 
@@ -308,6 +309,10 @@ class AppUiPresenter(
         }
         // A player tells its last position after the screen below it is back.
         LaunchedEffect(sessions) { downloads?.positionsSent?.collect { sessions.changes.reload() } }
+        LaunchedEffect(sessions) {
+            // A new episode that was watched isn't counted anymore.
+            snapshotFlow { sessions.changes.settledRevision }.drop(1).collect { client.newEpisodes.refreshCount() }
+        }
 
         // Returning to a screen loads it again, which would lose its place if it started from a spinner.
         val lastLoaded = remember(userId) { mutableMapOf<String, LastLoaded>() }

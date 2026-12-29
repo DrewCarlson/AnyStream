@@ -38,6 +38,7 @@ import anystream.presentation.media.MediaScreenProps
 import anystream.presentation.present
 import anystream.presentation.show
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.longs.shouldBeLessThan
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -147,6 +148,26 @@ class NewEpisodesTest :
                 models.awaitModel<NewEpisodesScreenModel> { it.episodes?.size == 1 && !it.isLoading }
             }
             server.requests.none { it.method == HttpMethod.Put } shouldBe true
+        }
+
+        test("the count agrees with the list when nothing in it is new anymore") {
+            val server = FakeServer()
+            server.bodies["$NEW_EPISODES/count"] = { """{"count":1}""" }
+            server.bodies[NEW_EPISODES] = { json.encodeToString(NewEpisodesResponse()) }
+            val client = server.client()
+            runTest {
+                backgroundScope.launch { client.newEpisodes.keepUnseenCount() }
+                client.newEpisodes.unseenCount.first { it == 1 }
+                // The episode was watched in the meantime.
+                server.bodies["$NEW_EPISODES/count"] = { """{"count":0}""" }
+                val presenter = NewEpisodesScreenPresenter(client)
+                present({ presenter.model(NewEpisodesScreenProps()) }) { models ->
+                    models.awaitModel<NewEpisodesScreenModel> { it.episodes != null && !it.isLoading }
+                    client.newEpisodes.unseenCount.first { it == 0 }
+                }
+                // It also asks again after a while.
+                testScheduler.currentTime shouldBeLessThan 1.minutes.inWholeMilliseconds
+            }
         }
 
         test("the setting returns when it can't be changed") {

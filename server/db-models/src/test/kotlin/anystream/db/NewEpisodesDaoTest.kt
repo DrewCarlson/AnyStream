@@ -27,8 +27,14 @@ import anystream.models.MetadataId
 import anystream.models.UserId
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.reactive.awaitFirstOrNull
+import org.jooq.ExecuteContext
+import org.jooq.ExecuteListener
+import org.jooq.conf.ParamType
+import org.jooq.impl.DSL
+import org.jooq.impl.DefaultExecuteListenerProvider
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
@@ -174,6 +180,22 @@ class NewEpisodesDaoTest :
             count(user) shouldBe 1
             count(user, access) shouldBe 0
             episodes(user, access).shouldBeEmpty()
+        }
+
+        test("the episodes in new files are looked up, however many others there are") {
+            val user = library.addUser("user")
+            val queries = mutableListOf<String>()
+            val listener = object : ExecuteListener {
+                override fun executeStart(context: ExecuteContext) {
+                    context.query()?.let { queries += it.getSQL(ParamType.INLINED) }
+                }
+            }
+            val listening = NewEpisodesDao(DSL.using(db.configuration().deriveAppending(DefaultExecuteListenerProvider(listener))))
+            listening.find(user, ContentAccess.All, now)
+            listening.countUnseen(user, ContentAccess.All, now)
+            queries.filter { "show_follow" in it } shouldHaveSize 2
+            val steps = queries.flatMap { db.fetch("EXPLAIN QUERY PLAN $it").map { step -> step.get("detail", String::class.java) } }
+            steps.filter { it.startsWith("SCAN metadata") || "idx_metadata_type" in it }.shouldBeEmpty()
         }
 
         test("nothing is left of a deleted show or user") {

@@ -116,7 +116,7 @@ class NewEpisodesDao(
             .on(MEDIA_LINK.ROOT_METADATA_ID.eq(SHOW_FOLLOW.SHOW_ID))
             .join(METADATA)
             .on(isInFile())
-            .where(isNewFor(userId, access, now, followsWatched), arrivedAt().gt(seenAt))
+            .where(isNewFor(userId, access, now, followsWatched), MEDIA_LINK.FIRST_READY_AT.gt(seenAt), arrivedAt().gt(seenAt))
             .awaitSingle()
             .value1()
     }
@@ -137,12 +137,14 @@ class NewEpisodesDao(
         SHOW_FOLLOW.USER_ID
             .eq(userId)
             .and(isFollowed(followsWatched))
+            // The same as for the first file of the episode below, but it leaves few files to look at.
             .and(MEDIA_LINK.FIRST_READY_AT.gt((now - NEW_EPISODE_AGE).toEpochMilliseconds()))
+            .and(MEDIA_LINK.FIRST_READY_AT.gt(SHOW_FOLLOW.SINCE_AT))
             .and(MEDIA_LINK.DESCRIPTOR.`in`(PLAYABLE_DESCRIPTORS))
             .and(MEDIA_LINK.EXTRA_TYPE.isNull)
             .and(isPresent())
             .and(access.allowsFile())
-            .and(METADATA.MEDIA_TYPE.eq(MediaType.TV_EPISODE))
+            .and(typeWithoutIndex().eq(MediaType.TV_EPISODE))
             .and(arrivedAt().gt(SHOW_FOLLOW.SINCE_AT))
             .and(arrivedAt().gt((now - NEW_EPISODE_AGE).toEpochMilliseconds()))
             .and(
@@ -152,6 +154,9 @@ class NewEpisodesDao(
                         .where(WATCHED_MEDIA.USER_ID.eq(userId), WATCHED_MEDIA.METADATA_ID.eq(METADATA.ID)),
                 ),
             )
+
+    /** With its index, SQLite would read all episodes for each new file instead of looking up those in the file. */
+    private fun typeWithoutIndex(): Field<MediaType?> = field("+{0}", METADATA.MEDIA_TYPE.dataType, METADATA.MEDIA_TYPE)
 
     /** When the first file of an episode could be played, as another version of it isn't news. */
     private fun arrivedAt(): Field<Long?> {

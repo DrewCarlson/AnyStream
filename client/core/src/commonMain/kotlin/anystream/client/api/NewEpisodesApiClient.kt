@@ -132,7 +132,7 @@ class NewEpisodesApiClient(
             }
     }
 
-    private suspend fun refreshCount() {
+    suspend fun refreshCount() {
         val userId = core.sessionManager.fetchUser()?.id
         val count = try {
             core.http
