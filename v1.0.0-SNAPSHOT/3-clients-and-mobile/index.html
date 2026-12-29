@@ -2331,12 +2331,22 @@ account on your server can open it.</p>
   the page number at the top before you close the book.</li>
 </ul>
 <p><code>Esc</code> closes the book, except while you're using the browser's PDF viewer.</p>
-<p>The apps have the same comic reader, where you can zoom by pinching or double-tapping. On phones and tablets, they can
-also read EPUB files, with the same table of contents, text sizes, and colors. Swipe to the left or right to move by one
-page. Links to websites open in the browser
-there. PDF files, and EPUB files on a TV or in the desktop app, open in the browser or another app, so AnyStream doesn't
-know where you stopped. <strong>Open in another app</strong> is also in the EPUB reader's menu. The address of an open book works
-without a login for a day, so don't share it.</p>
+<p>The apps show comics and PDF files one page at a time and remember where you stopped. Zoom by pinching or double-tapping. The
+server draws the pages of PDF files, so the first look at a page can take a moment. A few PDF files made from scans contain
+pictures that the server can't read. Open those in another app.</p>
+<p>On phones, tablets and TVs, the apps also read EPUB books, with the same table of contents, text sizes, and colors. Swipe
+to the left or right to move by one page. Links to websites open in the browser. The desktop app opens EPUB books in another
+app, so AnyStream doesn't know where you stopped there. <strong>Open in another app</strong> is also in the reader's menu. The address of an
+open book works without a login for a day, so don't share it.</p>
+<p>On a TV, read with the remote:</p>
+<ul>
+<li><strong>Left and Right</strong> turn the pages, and go on to the next chapter. Channel up and down work too.</li>
+<li><strong>OK</strong> shows the table of contents, the text size and colors, and the buttons for the chapters. <strong>Back</strong> hides them again.</li>
+<li><strong>Back</strong> closes the book.</li>
+<li><strong>Fit to width</strong> makes the pages of comics and PDF files as wide as the screen. Left and Right then move down the page first.</li>
+</ul>
+<p>Links inside of a book can't be opened with a remote. Some TVs don't have the system component for EPUB books, and then
+say so on the page of the book.</p>
 <h3 id="reading-apps">Reading Apps</h3>
 <p>Book and comic apps that support OPDS catalogs, such as KOReader, Moon+ Reader, Panels, and Chunky, can browse, search,
 and download from your book libraries:</p>
@@ -2356,7 +2366,7 @@ account password doesn't work here.</p>
 <h3 id="installing-the-web-app">Installing the Web App</h3>
 <p>You can install AnyStream from your browser like an app, with its own window and icon. Use <strong>Install</strong> in the address
 bar of Chrome or Edge, or <strong>Add to Home Screen</strong> in Safari's share menu. Chrome and Edge only offer this with HTTPS or
-on <code>localhost</code>. Press and hold the icon, or right-click it, to open search, new episodes, or playlists directly.</p>
+on <code>localhost</code>. Press and hold the icon, or right-click it, to open search, the calendar, or playlists directly.</p>
 <p>With HTTPS or on <code>localhost</code>, the browser also stores the app's files, so it starts faster. If the server can't be
 reached, a page tells you so and opens the app again once the server is back. The web app never stores your library,
 streams, or login, so it doesn't work offline.</p>
@@ -2461,7 +2471,8 @@ to your name. Everyone in the household can do this.</p>
 <p>Choose <strong>Add profile</strong> in <strong>Settings &gt; Profiles</strong>, and then who it's for:</p>
 <ul>
 <li><strong>Someone without an account</strong> creates a profile without a password, which you manage.</li>
-<li><strong>Someone with an account</strong> adds a person who has their own account, see below.</li>
+<li><strong>Someone with an account</strong> asks a person who has their own account to join, see below.</li>
+<li><strong>Someone who signs in here</strong> adds such a person right away, with their password on your device.</li>
 </ul>
 <p>If you don't have a PIN yet, you choose one for yourself first. You need it to switch back to your profile, so you can
 change it but not remove it while there are other profiles. There can be up to ten besides your own.</p>
@@ -2475,9 +2486,18 @@ change it but not remove it while there are other profiles. There can be up to t
 <li>Use <strong>Viewing time</strong> to choose how long and when a profile can watch on each day of the week.</li>
 </ul>
 <p><strong>Adding existing accounts</strong></p>
-<p>People with their own account can be part of your household too. Choose <strong>Add profile &gt; Someone with an account</strong>, and let
-the other person enter their username and password, and their code if they use two-step login. Nobody can be added without
-them, not even by an administrator.</p>
+<p>People with their own account can be part of your household too. Nobody can be added without them, not even by an
+administrator. There are two ways:</p>
+<ul>
+<li>Choose <strong>Add profile &gt; Someone with an account</strong>, enter their username, and choose <strong>Ask to join</strong>. They get a message in
+  the app and can join, decline, or block you under <strong>Settings &gt; Profiles</strong>. In the Android app, they also get a
+  notification.</li>
+<li>Choose <strong>Add profile &gt; Someone who signs in here</strong>, and let the other person enter their username and password, and their
+  code if they use two-step login.</li>
+</ul>
+<p>A request waits for 14 days, and you can withdraw it until then from its menu in <strong>Settings &gt; Profiles</strong>. After somebody declines, you
+can ask them again after a week. You can have five open requests, and send ten a day.</p>
+<p>What applies to added accounts:</p>
 <ul>
 <li>The account then appears under "Who's watching?" on devices where you signed in. It keeps its own password, history,
   and limits. You can't change them.</li>
@@ -2486,12 +2506,20 @@ them, not even by an administrator.</p>
 <li>After switching to the account with its PIN, it can only watch, even if it belongs to an administrator. To manage the
   server, create API keys or a calendar link, or connect Trakt, Last.fm, or ListenBrainz, sign in with its password.</li>
 <li>On devices where the other person signs in, they only see their own profile.</li>
-<li>An account can only be in one household, and can't have profiles of its own.</li>
+<li>An account can only be in one household, and can't have profiles of its own. Leave the household or delete the profiles
+  first to join another one.</li>
+<li>Joining and leaving never changes what the account has watched, rated, or saved.</li>
 <li>To end it, open the account in <strong>Settings &gt; Profiles</strong> and choose <strong>Remove from this household</strong>. The other person can
   choose <strong>Leave this household</strong> in the same place. The account isn't deleted. Only devices of the household that are
   using it are signed out.</li>
-<li>Accounts that only sign in with an identity provider can't be added, because they have no password here.</li>
+<li>Accounts that only sign in with an identity provider have no password here, so they can only be asked to join.</li>
 </ul>
+<p><strong>Who can find you</strong></p>
+<p>Others see your name, username, and color when they search for you, and nothing else. If you don't want to be found, turn off
+<strong>Settings &gt; Account &gt; Privacy &gt; Others can find me</strong>. Users you have blocked are listed on the same page, where you can
+unblock them. They aren't told.</p>
+<p>Under <strong>Settings &gt; Users &gt; Finding users</strong>, administrators choose whether users are found by part of their name, which is
+the default, by their full username, or not at all.</p>
 <p><strong>Viewing time</strong></p>
 <p>Open a managed profile in <strong>Settings &gt; Profiles</strong> and choose <strong>Viewing time</strong>. For each day of the week, choose how much
 the profile can watch and between which hours. Days start at midnight in the time zone shown there, which is that of the
@@ -2542,7 +2570,8 @@ Because anyone can create links like this, they never play, change, or sign in t
   server, or <strong>Sign out and switch</strong> to sign in to the other server. Only sign in to servers you trust.</li>
 </ul>
 <h2 id="android">Android</h2>
-<p>The Android app provides a native experience on phones, tablets, and Google TV devices.</p>
+<p>The Android app provides a native experience on phones, tablets, and Google TV devices. <strong>Back</strong> on the home screen asks before
+it closes the app. Music stops then, and downloads continue.</p>
 <h3 id="google-tv">Google TV</h3>
 <p>Start the app from the app row on your TV, and use the arrow keys and <strong>OK</strong> on your remote. The selected title is
 slightly larger and has a border. Hold <strong>OK</strong> on a title for more options, such as marking it as watched. <strong>Right</strong>
@@ -2617,21 +2646,28 @@ play and remove what you saved. If the server can't be reached, <strong>Open Sav
 <ol>
 <li>Open the AnyStream app on the device you want to pair. A QR code appears next to the form. On phones and in small
    windows, choose <strong>Sign in with a QR code</strong> first.</li>
-<li>On a phone where you're already signed in, open <strong>Settings &gt; Account</strong>, choose <strong>Pair a device</strong>, and scan the code.</li>
-<li>Your phone asks whether to sign in the device. Choose <strong>Sign in</strong>.</li>
-<li>The new device gets the server's address from your phone, and signs in with the permissions of your phone.</li>
+<li>Scan the code with the camera of a phone where you're already signed in. It opens a page of your server, where you
+   choose <strong>Open in AnyStream</strong>. You can also open <strong>Settings &gt; Account</strong> in the app, choose <strong>Pair a device</strong>, and scan
+   the code there.</li>
+<li>Your phone shows the name of the device and asks whether to sign it in. Choose <strong>Sign in</strong>, or <strong>Don't sign in</strong> if you
+   don't know the device.</li>
+<li>The new device signs in with the permissions of your phone.</li>
 </ol>
+<p>Without the app on your phone, the page of your server can also sign in the device if you're signed in to that browser.</p>
+<p>The name comes from the device itself, so only sign in devices in front of you. Whoever has the device can use your
+account. You also see a warning if the device is certainly in another network than your phone. Behind some proxies and in
+containers, the server can't tell.</p>
 <p>You don't have to enter the server's address if both devices are on the same network:</p>
 <ul>
 <li>The devices connect to each other directly. Your phone only sends the server's address, never your password or anything
   else that could be used to sign in.</li>
 <li>The new device uses the same address as your phone, so it has to be able to reach the server there.</li>
-<li>Only scan codes on devices in front of you. Whoever has the device can use your account.</li>
+<li>Not every camera opens these codes. If yours only shows text, scan the code in the app.</li>
 <li>If your phone can't reach the device, for example because of a guest network, a VPN, or a firewall, enter the server's
-  address on the device. The code then comes from the server, and works from any network. Your phone doesn't ask again
-  before it signs in the device.</li>
+  address on the device. The code then comes from the server, and works from any network.</li>
 </ul>
-<p>In browsers, the code always comes from the server.</p>
+<p>In browsers, the code always comes from the server. If you open the server as <code>localhost</code>, phones can't open its address,
+so scan the code in the app.</p>
 <p>Codes expire after a short time. Select <strong>New code</strong> if yours has expired, or <strong>Try again</strong> if it couldn't be loaded,
 for example because a proxy in front of the server doesn't forward WebSockets.</p>
 <h2 id="desktop">Desktop</h2>
@@ -2726,8 +2762,9 @@ tabs. The button only appears if the server supports it.</p>
 <p>Users of the same server can watch a title in sync, each with their own quality, audio track, and subtitles:</p>
 <ol>
 <li>Open the devices button on the title's page or in the player, and choose <strong>Start a group</strong>.</li>
-<li>Open it again to invite people who are online or to share an invite link. Only users with access to the title can
-   join, and they always decide for themselves whether to join.</li>
+<li>Invite others right there, or later with the same button. A few people who are online are suggested, starting with those you
+   watched together with since the server started. Everyone else who is online can be found by name, and you can share an invite
+   link. Only users with access to the title can join, and they always decide for themselves whether to join.</li>
 </ol>
 <p>Everyone in the group can pause, seek, and choose another title for the whole group. If someone's player has to load,
 the others wait up to 30 seconds and then continue without it. Players speed up or slow down slightly to stay in sync,

@@ -2431,6 +2431,14 @@ music yourself. In those, the next track loads after the current one ends. Brows
 the volume, so normalization and crossfade don't work there. Some MP3 files and other formats contain silence at the
 start and end, which can cause a gap in any app. While two tracks are loaded, they count as one stream toward the
 <a href="#limit-users">user's limit</a>.</p>
+<p>On phones and tablets, music keeps playing when something goes wrong:</p>
+<ul>
+<li>A track that can't be played is skipped. After three of them in a row, the music stops.</li>
+<li>If the connection is lost, what has already loaded keeps playing. The app then tries to reconnect for up to 10 minutes and
+  continues where it stopped. iOS only allows about 30 seconds of this in the background. After that, playback continues once you
+  open the app again.</li>
+</ul>
+<p>Audiobooks also reconnect, but a file that can't be played is never skipped.</p>
 <h2 id="audio-and-subtitles">Audio and Subtitles</h2>
 <p>Choose a different audio track or subtitles in the player options. Your choice is remembered for the movie or the whole
 show, and the player tells you so. For everything else, choose your <strong>Audio language</strong> in <strong>Settings &gt; Playback</strong>. In
@@ -2981,6 +2989,7 @@ frame rate, so it has no effect with older servers.</p>
 <li>Headphone buttons control the player, as do the lock screen and Control Center on iOS. You can also skip to the next or previous
   episode there.</li>
 </ul>
+<p>The lock screen and most cars also show the album. For audiobooks, they show the chapter and the title of the book.</p>
 <p>Choose what happens to a video when you leave the app with <strong>When leaving the app</strong> in <strong>Settings &gt; Playback</strong>:</p>
 <ul>
 <li><strong>Picture-in-picture</strong> is the default on Android 8 and later and on iPhones. Closing the window or turning off the
@@ -2992,8 +3001,9 @@ frame rate, so it has no effect with older servers.</p>
 <p>With the first two, the next episode starts automatically. If only the audio is playing, it starts immediately, because
 you can't see the countdown. TVs always pause when you leave the app.</p>
 <h2 id="airplay">AirPlay</h2>
-<p>Choose a TV with the AirPlay button at the top of the player in the iOS app. The TV loads the video directly from the
-server, so it must be able to reach the address that the app uses.</p>
+<p>Choose a TV or speaker with the AirPlay button at the top of the player in the iOS app, for videos as well as music and
+audiobooks.</p>
+<p>For videos, the TV loads the file directly from the server, so it must be able to reach the address that the app uses.</p>
 <p>The TV also shows text subtitles, with its own style and the timing from the file. The app doesn't show them in the
 meantime. The subtitles must be part of the stream, so if you turn them on during direct play, the video continues as a
 direct stream from the same position. Without subtitles, the original file plays. Text subtitles aren't available with

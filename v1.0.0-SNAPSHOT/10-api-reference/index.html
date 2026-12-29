@@ -930,6 +930,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#calendar" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Calendar
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#new-episodes" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1747,6 +1758,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#calendar" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Calendar
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#new-episodes" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2146,6 +2168,21 @@
 <tr>
 <td><code>GET /api/media/{metadataId}/shuffle</code></td>
 <td>Episodes of a show or season in a random order.<br>Response: <code>List&lt;PlaylistItem&gt;</code><br>Parameters:<br><code>seed</code> (integer): The same seed gives the same order</td>
+</tr>
+</tbody>
+</table>
+<h2 id="calendar">Calendar</h2>
+<table>
+<thead>
+<tr>
+<th>Request</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET /api/calendar</code></td>
+<td>Movies and episodes that come out in a period.<br>Response: <code>CalendarResponse</code><br>Parameters:<br><code>from</code> (string): First day, like 2026-12-01. Today when it's missing<br><code>to</code> (string): Last day, at most 62 days in all<br><code>scope</code> (string): all, or mine for followed shows, the watchlist and own requests<br><code>kinds</code> (string): movie, episode or both, separated by a comma</td>
 </tr>
 </tbody>
 </table>
@@ -2819,12 +2856,20 @@
 <td>Try a waiting task again right away.</td>
 </tr>
 <tr>
+<td><code>GET /api/activity/tasks/{taskId}/items</code></td>
+<td>Files or titles of a task that are running, waiting or finished.<br>Response: <code>ActivityItemsResponse</code></td>
+</tr>
+<tr>
 <td><code>PUT /api/activity/pause</code></td>
 <td>Pause or resume background work.<br>Send: <code>ActivityPauseRequest</code></td>
 </tr>
 <tr>
 <td><code>GET /api/activity/history</code></td>
 <td>Finished work, latest first.<br>Response: <code>ActivityHistoryPage</code><br>Parameters:<br><code>before</code> (integer): Limit to entries before this ID</td>
+</tr>
+<tr>
+<td><code>GET /api/activity/history/{id}/items</code></td>
+<td>Files or titles of finished work.<br>Response: <code>ActivityItemsResponse</code></td>
 </tr>
 <tr>
 <td><code>GET /api/activity/failures/{kind}</code></td>
@@ -2950,6 +2995,14 @@
 <td>Sign in with a code approved on another device.<br>Response: <code>CreateSessionResponse</code><br>Parameters:<br><code>pairingCode</code> (string): The code that was approved<br><code>secret</code> (string): The secret of the device that is signing in</td>
 </tr>
 <tr>
+<td><code>GET /api/users/session/pairing/{code}</code></td>
+<td>The device that waits for its code to be approved.<br>Response: <code>PairingDevice</code></td>
+</tr>
+<tr>
+<td><code>DELETE /api/users/session/pairing/{code}</code></td>
+<td>Refuse to sign in a device.</td>
+</tr>
+<tr>
 <td><code>DELETE /api/users/session</code></td>
 <td>Sign out.</td>
 </tr>
@@ -3036,6 +3089,46 @@
 <tr>
 <td><code>DELETE /api/household/accounts/{userId}</code></td>
 <td>Remove an account from the household without deleting it.</td>
+</tr>
+<tr>
+<td><code>GET /api/household/requests</code></td>
+<td>Requests to join a household, from and to the user.<br>Response: <code>JoinRequestsResponse</code></td>
+</tr>
+<tr>
+<td><code>POST /api/household/requests</code></td>
+<td>Ask a user to join the household.<br>Send: <code>AskToJoinBody</code></td>
+</tr>
+<tr>
+<td><code>POST /api/household/requests/search</code></td>
+<td>Find users to ask, by what the server allows.<br>Send: <code>FindUsersBody</code><br>Response: <code>List&lt;UserPublic&gt;</code></td>
+</tr>
+<tr>
+<td><code>DELETE /api/household/requests/{id}</code></td>
+<td>Withdraw a request.</td>
+</tr>
+<tr>
+<td><code>POST /api/household/requests/{id}/accept</code></td>
+<td>Join the household of the user who asked.<br>Send: <code>JoinHouseholdBody</code></td>
+</tr>
+<tr>
+<td><code>POST /api/household/requests/{id}/decline</code></td>
+<td>Decline a request, and optionally all later ones of the same user.<br>Send: <code>DeclineToJoinBody</code></td>
+</tr>
+<tr>
+<td><code>GET /api/household/blocked</code></td>
+<td>Users whose requests are blocked.<br>Response: <code>List&lt;UserPublic&gt;</code></td>
+</tr>
+<tr>
+<td><code>DELETE /api/household/blocked/{userId}</code></td>
+<td>Let a user ask again.</td>
+</tr>
+<tr>
+<td><code>GET /api/household/privacy</code></td>
+<td>Whether others can find the user.<br>Response: <code>UserPrivacy</code></td>
+</tr>
+<tr>
+<td><code>PUT /api/household/privacy</code></td>
+<td>Change whether others can find the user.<br>Send: <code>UserPrivacy</code></td>
 </tr>
 <tr>
 <td><code>POST /api/household/switch</code></td>
@@ -3130,15 +3223,19 @@
 </tr>
 <tr>
 <td><code>GET /api/users/invite</code></td>
-<td>The open invites.<br>Response: <code>List&lt;InviteCode&gt;</code></td>
+<td>The invites that can still be used, with the accounts that were created with them.<br>Response: <code>List&lt;Invite&gt;</code><br>Parameters:<br><code>past</code> (string): 1 for those that were used up or ended as well</td>
+</tr>
+<tr>
+<td><code>GET /api/users/invite/options</code></td>
+<td>What can be chosen for an invite.<br>Response: <code>InviteOptions</code></td>
 </tr>
 <tr>
 <td><code>POST /api/users/invite</code></td>
-<td>Create an invite.<br>Send: <code>CreateInviteBody</code><br>Response: <code>InviteCode</code></td>
+<td>Create an invite.<br>Send: <code>CreateInviteBody</code><br>Response: <code>Invite</code></td>
 </tr>
 <tr>
 <td><code>DELETE /api/users/invite/{inviteCode}</code></td>
-<td>Delete an invite.</td>
+<td>End an invite. Accounts that were created with it stay.<br>Parameters:<br><code>forget</code> (string): 1 to remove it from the list as well</td>
 </tr>
 </tbody>
 </table>
@@ -3491,7 +3588,7 @@
 </tr>
 <tr>
 <td><code>POST /api/client-downloads/{clientId}/{id}/import</code></td>
-<td>Import a download that is already in a client for a movie, show, season, or episodes.<br>Send: <code>AcquisitionTarget</code><br>Response: <code>AcquisitionInfo</code></td>
+<td>Import a download that is already in a client for a movie, show, season, or episodes.<br>Send: <code>ImportDownloadBody</code><br>Response: <code>AcquisitionInfo</code></td>
 </tr>
 <tr>
 <td><code>GET /api/acquisitions</code></td>
@@ -3500,6 +3597,10 @@
 <tr>
 <td><code>POST /api/acquisitions</code></td>
 <td>Download a magnet link, a torrent file, or an NZB file for a movie, show, season, or episodes.<br>Send: <code>AddAcquisitionBody</code><br>Response: <code>AcquisitionInfo</code></td>
+</tr>
+<tr>
+<td><code>POST /api/acquisitions/present-files</code></td>
+<td>The files of the library that a download could replace. They only are when they're sent with the download.<br>Send: <code>PresentFilesBody</code><br>Response: <code>PresentFilesResponse</code></td>
 </tr>
 <tr>
 <td><code>GET /api/acquisitions/libraries</code></td>
@@ -3515,7 +3616,11 @@
 </tr>
 <tr>
 <td><code>POST /api/acquisitions/recycled/{id}/restore</code></td>
-<td>Restore a replaced file. The file that took its place moves to the recycle bin.</td>
+<td>Restore a replaced file. The file that took its place moves to the recycle bin if the server added it. Any other one has to be in the body and unchanged.<br>Send: <code>FilesInTheWay</code></td>
+</tr>
+<tr>
+<td><code>GET /api/acquisitions/recycled/{id}/files-in-the-way</code></td>
+<td>The file that has the place of a replaced one, if the server didn't add it.<br>Response: <code>FilesInTheWay</code></td>
 </tr>
 <tr>
 <td><code>GET /api/acquisitions/{id}</code></td>
@@ -3535,7 +3640,15 @@
 </tr>
 <tr>
 <td><code>POST /api/acquisitions/{id}/retry</code></td>
-<td>Try the last step of a download that needs attention again.<br>Parameters:<br><code>replace</code> (boolean): Move a file that is in the way to the recycle bin, false by default</td>
+<td>Try the last step of a download that needs attention again. Files that are in the way stay.</td>
+</tr>
+<tr>
+<td><code>GET /api/acquisitions/{id}/files-in-the-way</code></td>
+<td>The files of the library that have the places of downloaded ones.<br>Response: <code>FilesInTheWay</code></td>
+</tr>
+<tr>
+<td><code>POST /api/acquisitions/{id}/replace</code></td>
+<td>Move the files that are in the way to the recycle bin and import the download, if they haven't changed since.<br>Send: <code>FilesInTheWay</code></td>
 </tr>
 <tr>
 <td><code>GET /api/acquisitions/{id}/files</code></td>

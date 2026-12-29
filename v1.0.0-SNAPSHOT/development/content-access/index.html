@@ -1524,6 +1524,8 @@ and users only see those that they have subscribed to, see <code>PodcastDao</cod
 <li><code>user_list_share</code> lets others see a playlist, or change its titles. <code>UserPlaylists</code> checks this, and filters the titles by the
   access of whoever asks, never by that of the owner. Change a playlist inside of <code>PlaylistNotifier.announce</code>, which tells
   everybody who sees it. Users outside of the household are only found by their exact username, so that nobody can list users.</li>
+<li>Searching users for a household has its own rules, see <a href="../household-profiles/">household profiles</a>. It also finds parts
+  of names, unless an administrator has chosen something else.</li>
 <li><code>music_listen</code> is only for its user. No route shows it to administrators, unlike <code>playback_history</code>. The same applies to
   <code>scrobble</code> and <code>scrobble_account</code>.</li>
 <li><code>media_request</code> can be about titles that the server doesn't have, so their rating comes from the metadata provider, see
@@ -1546,6 +1548,8 @@ and users only see those that they have subscribed to, see <code>PodcastDao</cod
   <a href="../household-profiles/">household profiles</a>.</li>
 <li><code>/api/calendar/{token}.ics</code> replaces the login with a secret in the address, as calendar apps can't send a header. It only
   returns upcoming episodes, with <code>findCurrentAccess</code> of its user at the time of the request.</li>
+<li><code>/api/calendar</code> only has titles that are in a library, monitored, or requested by the user themselves. Whatever else the server
+  knows, like a title that somebody has looked up or that another user has requested, isn't shown to anybody there.</li>
 <li>Webhooks get the names of all titles, also of hidden ones. Only those who may configure the server can add them.</li>
 <li>TVs without an app can't sign in. <code>/api/dlna</code> uses the access of the user in the settings, and only answers the home
   network.</li>

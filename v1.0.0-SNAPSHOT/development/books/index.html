@@ -1653,6 +1653,11 @@ file that is opened, so a book can have several.</p>
 <li><strong>Pictures</strong> are only decoded within the limits of <code>readPicture</code>.</li>
 <li><strong>PDF</strong> files are read by PDFBox on a thread of its own with a timeout. It is written in Java, there is no native library.</li>
 </ul>
+<p><code>PdfPages</code> draws the pages of PDF files for the apps, in two widths. They are kept in <code>pdf-pages</code> in the data folder, up to
+1 GB, and <code>UnusedFiles</code> deletes them after 30 days without use or when the file is gone. The file itself is only read. A small
+file can describe a picture that fills the memory, so <code>LimitedRenderer</code> checks the size of pictures, masks and drawing
+instructions before they are decoded, and fails instead of leaving something out. JBIG2 pictures are supported. JPEG 2000
+isn't, because no decoder in Java has a license that fits, so pages with such pictures can't be drawn.</p>
 <p><strong>MOBI</strong> files are converted by <code>anystream.books.mobi</code>, so that readers only have to know EPUB. <code>BookFormat</code> is EPUB for them,
 because older apps don't know another value, and <code>BookFile.isConverted</code> tells them apart:</p>
 <ul>
@@ -1724,7 +1729,12 @@ So <code>EpubPages</code> can't look into a chapter, and does everything from ou
 <li><strong>Links</strong>: the view asks before it goes to another page. Only addresses of the open book are loaded, always with the
   address that the app builds itself. Other links go to the browser, and only when the user has pressed them.</li>
 </ul>
-<p><code>epubContent</code> is the web view of a platform. It is null on TVs and desktops, where another app has to open the file.</p>
+<p><code>epubContent</code> is the web view of a platform. It is null on desktops and on TVs without one, where another app has to open
+the file. <code>hasOtherReaders</code> is false when there is none either, which is usual on TVs.</p>
+<p>On TVs the web view never has the focus, because it would use the arrow keys for its links. <code>RemoteLayout</code> gets the keys and
+turns the pages from outside. A turn leaves one line of the page before, so that nothing is lost when a line is cut off.</p>
+<p>The apps show PDF files like comics, with <code>BookFile.hasPages</code> and the same addresses, plus the width of the screen. The web
+client has the viewer of the browser instead.</p>
 <h2 id="reading-apps">Reading Apps</h2>
 <p><code>/opds</code> is an OPDS 1.2 catalog. It is next to the web client and not below <code>/api</code>, because people type the address.</p>
 <ul>

@@ -1905,11 +1905,11 @@ built-in VPN support.</p>
 <li>Choose <strong>qBittorrent</strong> and enter the address of its Web UI, such as <code>http://localhost:9090</code>. If both run in Docker, use
    the name of the container, like <code>http://qbittorrent:9090</code>.</li>
 <li>Enter the username and password of the Web UI. With qBittorrent 5.2 or later, you can use an API key instead.</li>
-<li>Choose how long torrents <a href="#seeding">keep seeding</a>, then choose <strong>Add download client</strong>. AnyStream checks the
-   connection first.</li>
+<li>Choose how long torrents <a href="#seeding">keep seeding</a>. Everything else has a default that usually fits.</li>
+<li>Choose <strong>Add download client</strong>. AnyStream checks the connection first.</li>
 </ol>
-<p>To change something later, open the client in <strong>Settings &gt; Downloads</strong>. <strong>Test connection</strong> checks it again. These settings are
-under <strong>Advanced</strong>:</p>
+<p>To change something later, open the client in <strong>Settings &gt; Downloads</strong>. <strong>Test</strong> checks the connection again. These settings are
+only needed for some setups:</p>
 <table>
 <thead>
 <tr>
@@ -1928,7 +1928,7 @@ under <strong>Advanced</strong>:</p>
 </tr>
 <tr>
 <td>Time limits</td>
-<td>How long AnyStream waits for the file details, the start, and progress before it gives up on a download.</td>
+<td>How long AnyStream waits for the file details, the start, and progress before it gives up on a download, from 30 seconds to 30 days.</td>
 </tr>
 <tr>
 <td>Path mapping</td>

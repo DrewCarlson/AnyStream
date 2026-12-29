@@ -1692,8 +1692,8 @@
 <li>Choose <strong>Add download client</strong>. AnyStream checks the connection first.</li>
 </ol>
 <p>Downloads you add in AnyStream get the category <code>anystream</code>, which AnyStream creates in SABnzbd if it's missing. To
-choose another one, open the client in <strong>Settings &gt; Downloads</strong> and change it under <strong>Advanced</strong>. The category also
-decides where SABnzbd saves the files.</p>
+choose another one, change it when you add the client, or later in <strong>Settings &gt; Downloads</strong>. The category also decides where
+SABnzbd saves the files.</p>
 <p>AnyStream stores the API key encrypted and never shows it again. If you restore a <a href="../7-maintenance/">backup</a> on another server, enter
 the key again.</p>
 <h2 id="folders">Folders</h2>
@@ -1738,6 +1738,28 @@ SABnzbd's history. See <a href="../4-importing-downloads/">Importing Downloads</
 <p>SABnzbd doesn't delete the files of finished downloads, so AnyStream does it. This requires that AnyStream can find and write to the
 <a href="#folders">download folder</a>, and it only works for downloads that were added in AnyStream. Otherwise, the download isn't removed.</p>
 <p>A download also stays in SABnzbd with its remaining files if a video in it couldn't be added to your library.</p>
+<p>If a download for a movie or show makes no progress for too long, AnyStream removes it and tries another release. Under <strong>Time
+limits</strong>, you can choose how long it waits, from 30 seconds to 30 days:</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Wait without progress while downloading</strong></td>
+<td>1 day</td>
+</tr>
+<tr>
+<td><strong>Wait without progress while extracting</strong></td>
+<td>6 hours</td>
+</tr>
+</tbody>
+</table>
+<p>The second one also applies to verifying and repairing. Time in which a download is paused or waits for others doesn't count, and
+neither does time in which SABnzbd isn't connected to a news server. If the download finishes before it's removed, its files stay.</p>
 <p>Users who can only see some libraries or have an age limit don't have access to <strong>All downloads</strong>, even with the permission, because
 AnyStream can't tell what a download contains. They can still add downloads for titles they have access to.</p>
 <p>SABnzbd doesn't have tags, so AnyStream adds a short code to the names of downloads it adds. You can see it in SABnzbd. Keep
