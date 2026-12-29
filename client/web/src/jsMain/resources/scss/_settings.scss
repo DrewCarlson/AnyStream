@@ -107,6 +107,8 @@ a.as-setting-row {
 }
 
 // The poster and the actions stay next to the first lines, however long the name of the release is.
+// What was added elsewhere stands back.
+.as-downloads .as-disclosure .as-download-progress > div { background: var(--as-color-text-secondary); }
 .as-setting-row.as-download.is-title { align-items: flex-start; }
 
 .as-download-poster {

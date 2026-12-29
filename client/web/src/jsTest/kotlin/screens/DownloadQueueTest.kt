@@ -951,6 +951,9 @@ class DownloadQueueTest {
     fun aDownloadThatWasAddedByHandIsImported() =
         runTest {
             open(tab = DownloadsTab.ALL)
+            // It was added elsewhere.
+            waitUntil { buttons("Other downloads (1)").isNotEmpty() }
+            button("Other downloads (1)").click()
             waitUntil { "By hand" in text() }
             val path = "/api/client-downloads/home/by-hand/import"
             server.results[path] = json.encodeToString(acquisition("a", AcquisitionState.CHECKING))

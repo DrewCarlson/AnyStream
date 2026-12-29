@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,6 +62,7 @@ import anystream.ui.components.ScreenHeader
 import anystream.ui.components.WatchedProgress
 import anystream.ui.music.rowMotion
 import anystream.ui.profile.LoadingList
+import anystream.ui.settings.ExpandableRow
 import anystream.ui.settings.NavigationRow
 import anystream.ui.settings.RetryMessage
 import anystream.ui.settings.SettingsHeading
@@ -82,11 +84,12 @@ internal fun ServerDownloadsScreen(
     modifier: Modifier = Modifier,
 ) {
     val downloads = model.downloads
+    val isEmpty = downloads.isNullOrEmpty() && model.others.isEmpty()
     ServerPageBox(model.feedback, modifier) {
         Column(Modifier.fillMaxSize()) {
             ScreenHeader(title = "Downloads", onBackClick = onBackClick, modifier = Modifier.listWidth()) {
                 // Otherwise the page itself leads there.
-                val hasSettings = !downloads.isNullOrEmpty() || model.problems.isEmpty()
+                val hasSettings = !isEmpty || model.problems.isEmpty()
                 model.onSettingsClicked?.takeIf { hasSettings }?.let { PageActionButton(Icons.Rounded.Settings, "Settings", it) }
             }
             // Requests also wait without a program that downloads.
@@ -96,7 +99,7 @@ internal fun ServerDownloadsScreen(
 
                 downloads == null -> LoadingList()
 
-                downloads.isEmpty() && !model.hasFailed && model.problems.isNotEmpty() -> EmptyState(
+                isEmpty && !model.hasFailed && model.problems.isNotEmpty() -> EmptyState(
                     message = model.problems.joinToString("\n"),
                     icon = Icons.Rounded.CloudDownload,
                     actionLabel = "Download settings",
@@ -125,6 +128,7 @@ private fun DownloadList(
     downloads: List<ServerDownloadItem>,
 ) {
     var removed by remember { mutableStateOf<ServerDownloadItem?>(null) }
+    var showsOthers by rememberSaveable { mutableStateOf(false) }
     val state = rememberLazyListState()
     val groups = remember(downloads) { downloads.groupBy { it.group } }
     LazyColumn(
@@ -153,6 +157,22 @@ private fun DownloadList(
                     isFirst = download === downloads.first(),
                     modifier = Modifier.rowMotion(),
                 )
+            }
+        }
+        if (model.others.isNotEmpty()) {
+            item(key = "others", contentType = "others") {
+                ExpandableRow(
+                    label = "Other downloads (${model.others.size})",
+                    isExpanded = showsOthers,
+                    onClick = { showsOthers = !showsOthers },
+                    modifier = Modifier.listWidth().padding(top = Space.m),
+                    isFirst = downloads.isEmpty(),
+                )
+            }
+            if (showsOthers) {
+                items(model.others, key = { it.id }, contentType = { "download" }) { download ->
+                    DownloadRow(download, onRemoveClick = { removed = download }, isFirst = false, Modifier.rowMotion())
+                }
             }
         }
     }

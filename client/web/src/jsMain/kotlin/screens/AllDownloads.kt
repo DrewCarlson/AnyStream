@@ -38,6 +38,7 @@ import anystream.components.LocalToaster
 import anystream.components.OverflowMenu
 import anystream.components.ToastLevel
 import anystream.components.activity.BiIcon
+import anystream.components.activity.Disclosure
 import anystream.models.AcquisitionId
 import anystream.models.api.ClientDownloadInfo
 import anystream.models.api.ClientDownloadState
@@ -304,12 +305,13 @@ private fun DownloadSummary(
             null
         }
     }
-    val speed = response.clients.sumOf { it.bytesPerSecond }
-    val uploadSpeed = response.clients.sumOf { it.uploadBytesPerSecond }
+    val downloads = response.downloads.filter { it.isOfServer }
+    val speed = downloads.sumOf { it.bytesPerSecond }
+    val uploadSpeed = downloads.sumOf { it.uploadBytesPerSecond }
     val summary = listOfNotNull(
         when {
             speed > 0 -> "Downloading at ${formatBytes(speed)}/s"
-            response.downloads.none { it.group == ServerDownloadGroup.ACTIVE } -> "Nothing is downloading"
+            downloads.none { it.group == ServerDownloadGroup.ACTIVE } -> "Nothing is downloading"
             else -> null
         },
         if (uploadSpeed > 0) "Uploading at ${formatBytes(uploadSpeed)}/s" else null,
@@ -329,41 +331,56 @@ private fun DownloadList(
     onRemove: (ClientDownloadInfo) -> Unit,
 ) {
     val clients = response.clients.associateBy { it.id }
-    val groups = response.downloads.groupBy { it.group }
-    var showsAll by remember { mutableStateOf(false) }
+    val (own, others) = response.downloads.partition { it.isOfServer }
+    val groups = own.groupBy { it.group }
+
+    @Composable
+    fun Rows(
+        downloads: List<ClientDownloadInfo>,
+        isCutOff: Boolean,
+    ) {
+        var showsAll by remember { mutableStateOf(false) }
+        val shown = if (isCutOff && !showsAll) downloads.take(FINISHED_AT_FIRST) else downloads
+        Ul({ classes("list-unstyled") }) {
+            shown.forEach { download ->
+                key(download.clientId.value, download.id) {
+                    val status = clients[download.clientId]
+                    DownloadRow(
+                        download = download,
+                        clientName = status?.name.takeIf { clients.size > 1 },
+                        control = download.control.takeIf { status?.canPause != false },
+                        onPause = { onPause(download) },
+                        onResume = { onResume(download) },
+                        onShowFiles = { onShowFiles(download) },
+                        onImport = { onImport(download) }.takeIf { canImport(download) },
+                        onRemove = { onRemove(download) },
+                    )
+                }
+            }
+        }
+        if (shown.size < downloads.size) {
+            Button({
+                classes("as-btn-ghost")
+                type(ButtonType.Button)
+                onClick { showsAll = true }
+            }) { Text("Show all ${downloads.size}") }
+        }
+    }
+
     ServerDownloadGroup.entries.forEach { group ->
         val downloads = groups[group] ?: return@forEach
-        val shown = when {
-            group != ServerDownloadGroup.COMPLETE -> downloads
-            showsAll -> downloads.sortedByDescending { it.addedAt }
-            else -> downloads.sortedByDescending { it.addedAt }.take(FINISHED_AT_FIRST)
-        }
+        val isComplete = group == ServerDownloadGroup.COMPLETE
         key(group) {
             SettingsGroup(group.label) {
-                Ul({ classes("list-unstyled") }) {
-                    shown.forEach { download ->
-                        key(download.clientId.value, download.id) {
-                            val status = clients[download.clientId]
-                            DownloadRow(
-                                download = download,
-                                clientName = status?.name.takeIf { clients.size > 1 },
-                                control = download.control.takeIf { status?.canPause != false },
-                                onPause = { onPause(download) },
-                                onResume = { onResume(download) },
-                                onShowFiles = { onShowFiles(download) },
-                                onImport = { onImport(download) }.takeIf { canImport(download) },
-                                onRemove = { onRemove(download) },
-                            )
-                        }
-                    }
-                }
-                if (shown.size < downloads.size) {
-                    Button({
-                        classes("as-btn-ghost")
-                        type(ButtonType.Button)
-                        onClick { showsAll = true }
-                    }) { Text("Show all ${downloads.size}") }
-                }
+                Rows(if (isComplete) downloads.sortedByDescending { it.addedAt } else downloads, isCutOff = isComplete)
+            }
+        }
+    }
+    if (others.isNotEmpty()) {
+        key("others") {
+            Disclosure("Other downloads (${others.size})") {
+                val newestFirst = compareBy<ClientDownloadInfo> { it.group }.thenByDescending { it.addedAt }
+                Rows(others.sortedWith(newestFirst), isCutOff = true)
             }
         }
     }

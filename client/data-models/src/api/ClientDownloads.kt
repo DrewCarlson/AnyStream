@@ -84,6 +84,7 @@ class ClientStatus(
     @Serializable(ClientDownloadsProblemSerializer::class)
     val problem: ClientDownloadsProblem? = null,
     val canPause: Boolean = true,
+    /** Of the downloads that are [ClientDownloadInfo.isOfServer]. Older servers count all of them. */
     val bytesPerSecond: Long = 0,
     val uploadBytesPerSecond: Long = 0,
 )
@@ -119,7 +120,10 @@ class ClientDownloadInfo(
     val message: String? = null,
     /** Whether the server lets it be paused or resumed at the moment. */
     val canPause: Boolean = true,
-)
+) {
+    /** False for what was added to the client elsewhere and isn't used for a title. It doesn't count anywhere. */
+    val isOfServer: Boolean get() = isOwn || acquisitionId != null
+}
 
 @Poko
 @Serializable

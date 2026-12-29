@@ -68,6 +68,8 @@ data class ServerDownloadsProps(
 data class ServerDownloadsScreenModel(
     /** Null until they are loaded. */
     val downloads: List<ServerDownloadItem>? = null,
+    /** What was added to the programs elsewhere, in the same order. */
+    val others: List<ServerDownloadItem> = emptyList(),
     /** Of the programs that download, a sentence for each that doesn't work. */
     val problems: List<String> = emptyList(),
     val hasFailed: Boolean = false,
@@ -134,31 +136,35 @@ class ServerDownloadsPresenter(
             null
         }
 
+        fun toItem(download: ClientDownloadInfo): ServerDownloadItem {
+            val control = download.control
+            return download.toItem().copy(
+                onControl = {
+                    when (control) {
+                        DownloadControl.PAUSE -> change("Couldn't pause the download. Try again.") {
+                            client.serverDownloads.pause(download.clientId, download.id)
+                        }
+
+                        DownloadControl.RESUME -> change("Couldn't resume the download. Try again.") {
+                            client.serverDownloads.resume(download.clientId, download.id)
+                        }
+
+                        null -> Unit
+                    }
+                },
+                onRemove = {
+                    change("Couldn't remove the download. Try again.") {
+                        client.serverDownloads.remove(download.clientId, download.id, withFiles = false)
+                    }
+                },
+            )
+        }
+
         val loaded = content.value
+        val (own, others) = loaded?.downloads?.partition { it.isOfServer } ?: (null to null)
         return ServerDownloadsScreenModel(
-            downloads = loaded?.downloads?.sortedBy { it.group }?.map { download ->
-                val control = download.control
-                download.toItem().copy(
-                    onControl = {
-                        when (control) {
-                            DownloadControl.PAUSE -> change("Couldn't pause the download. Try again.") {
-                                client.serverDownloads.pause(download.clientId, download.id)
-                            }
-
-                            DownloadControl.RESUME -> change("Couldn't resume the download. Try again.") {
-                                client.serverDownloads.resume(download.clientId, download.id)
-                            }
-
-                            null -> Unit
-                        }
-                    },
-                    onRemove = {
-                        change("Couldn't remove the download. Try again.") {
-                            client.serverDownloads.remove(download.clientId, download.id, withFiles = false)
-                        }
-                    },
-                )
-            },
+            downloads = own?.sortedBy { it.group }?.map(::toItem),
+            others = others.orEmpty().sortedBy { it.group }.map(::toItem),
             problems = when {
                 loaded == null -> emptyList()
                 loaded.clients.isEmpty() -> listOf(ClientDownloadsProblem.NOT_CONFIGURED.title())

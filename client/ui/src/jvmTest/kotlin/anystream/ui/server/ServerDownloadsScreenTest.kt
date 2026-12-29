@@ -56,6 +56,32 @@ class ServerDownloadsScreenTest :
             }
         }
 
+        test("what was added elsewhere is closed at the end, and can be changed there") {
+            val calls = mutableListOf<String>()
+            val own = ServerDownloadItem("a", "Dune", ServerDownloadGroup.ACTIVE, "0.9 of 1.4 GB")
+            val other = ServerDownloadItem(
+                id = "b",
+                name = "Backup",
+                group = ServerDownloadGroup.ACTIVE,
+                detail = "1 of 2 GB",
+                control = DownloadControl.PAUSE,
+                onControl = { calls += "pause" },
+            )
+            ScreenFixture(hasTabs = false) { ServerDownloadsScreen(ServerDownloadsScreenModel(listOf(own), listOf(other)), {}) }.use { screen ->
+                screen.names shouldNotContain "Backup"
+                screen.click("Other downloads (1)")
+                screen.names shouldContain "Backup"
+                screen.click("More options for Backup")
+                screen.click("Pause")
+                calls shouldBe listOf("pause")
+            }
+            // Nothing else is on the page that a remote could go to.
+            ScreenFixture(hasTabs = false) { ServerDownloadsScreen(ServerDownloadsScreenModel(emptyList(), listOf(other)), {}) }.use { screen ->
+                screen.names shouldContain "Nothing is downloading"
+                screen.focused shouldBe "Other downloads (1)"
+            }
+        }
+
         test("a program that doesn't work isn't shown as an empty list") {
             val model = ServerDownloadsScreenModel(emptyList(), problems = listOf("Couldn't connect to qBittorrent"))
             var opened = 0

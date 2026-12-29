@@ -102,6 +102,7 @@ class ClientDownloads(
             problem = e.problem.toModel()
             emptyList()
         }
+        val counted = downloads.filter { it.isOfServer }
         val status = ClientStatus(
             id = settings.id,
             name = settings.name,
@@ -109,8 +110,8 @@ class ClientDownloads(
             protocol = settings.protocol,
             isWorking = problem == null,
             problem = problem,
-            bytesPerSecond = downloads.sumOf { it.bytesPerSecond },
-            uploadBytesPerSecond = downloads.sumOf { it.uploadBytesPerSecond },
+            bytesPerSecond = counted.sumOf { it.bytesPerSecond },
+            uploadBytesPerSecond = counted.sumOf { it.uploadBytesPerSecond },
         )
         return status to downloads
     }

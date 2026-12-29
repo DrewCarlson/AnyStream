@@ -117,7 +117,10 @@ class ClientDownloadsIntegrationTest :
                 bytesPerSecond = 7
                 seeders = 3
             }
-            programs.sabnzbd.add("nzo", ClientDownloadState.EXTRACTING) { isOwn = true }
+            programs.sabnzbd.add("nzo", ClientDownloadState.EXTRACTING) {
+                bytesPerSecond = 3
+                isOwn = true
+            }
             integrationTest(downloadClients = programs) {
                 val admin = signupAdmin()
                 list(admin).clients.shouldBeEmpty()
@@ -129,12 +132,14 @@ class ClientDownloadsIntegrationTest :
                     Triple(torrents, DownloadProtocol.TORRENT, true),
                     Triple(usenet, DownloadProtocol.USENET, true),
                 )
-                answer.clients.first().bytesPerSecond shouldBe 7
+                // The torrent was added elsewhere.
+                answer.clients.map { it.bytesPerSecond } shouldBe listOf(0, 3)
                 val (torrent, nzb) = answer.downloads
                 torrent.run {
                     clientId shouldBe torrents
                     id shouldBe "abc"
                     leftBytes shouldBe 40
+                    bytesPerSecond shouldBe 7
                     seeders shouldBe 3
                     isOwn shouldBe false
                 }

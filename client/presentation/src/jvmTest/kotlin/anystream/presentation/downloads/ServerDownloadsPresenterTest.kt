@@ -43,6 +43,7 @@ class ServerDownloadsPresenterTest :
             id: String,
             state: ClientDownloadState,
             left: Long = 0,
+            isOwn: Boolean = true,
         ) = ClientDownloadInfo(
             clientId = clientId,
             id = id,
@@ -54,6 +55,7 @@ class ServerDownloadsPresenterTest :
             bytesPerSecond = 1_000_000,
             secondsLeft = 720,
             message = "No space left",
+            isOwn = isOwn,
         )
 
         fun status(problem: ClientDownloadsProblem? = null) =
@@ -89,6 +91,25 @@ class ServerDownloadsPresenterTest :
                 models.awaitModel<ServerDownloadsScreenModel> { it.feedback.message != null }.feedback.isError shouldBe true
             }
             server.requests.any { it.url.encodedPath == "$DOWNLOADS/client/now/pause" } shouldBe true
+        }
+
+        test("what was added elsewhere is apart, but can be changed all the same") {
+            val server = FakeServer()
+            val downloads = listOf(
+                download("other", ClientDownloadState.DOWNLOADING, left = 1, isOwn = false),
+                download("own", ClientDownloadState.DOWNLOADING, left = 1),
+            )
+            server.bodies[DOWNLOADS] = { json.encodeToString(ClientDownloadsResponse(listOf(status()), downloads)) }
+            val presenter = ServerDownloadsPresenter(server.client())
+            val props = ServerDownloadsProps()
+            present({ presenter.model(props) }) { models ->
+                val model = models.awaitModel<ServerDownloadsScreenModel> { it.downloads != null }
+                model.downloads?.map { it.name } shouldBe listOf("Varnholm own")
+                model.others.map { it.name } shouldBe listOf("Varnholm other")
+                model.others.single().onControl()
+                models.awaitModel<ServerDownloadsScreenModel> { it.feedback.message != null }
+            }
+            server.requests.any { it.url.encodedPath == "$DOWNLOADS/client/other/pause" } shouldBe true
         }
 
         test("without any program or with one that can't be reached, it says so") {

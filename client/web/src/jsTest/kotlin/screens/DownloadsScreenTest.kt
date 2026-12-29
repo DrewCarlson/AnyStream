@@ -103,6 +103,8 @@ class DownloadsScreenTest {
         state: ClientDownloadState,
         type: DownloadClientType = DownloadClientType.QBITTORRENT,
         message: String? = null,
+        isOwn: Boolean = true,
+        bytesPerSecond: Long = 0,
     ) = ClientDownloadInfo(
         clientId = DownloadClientId(type.name),
         id = name.lowercase(),
@@ -112,6 +114,8 @@ class DownloadsScreenTest {
         sizeBytes = 10_000_000,
         leftBytes = if (state.isComplete) 0 else 5_000_000,
         message = message,
+        isOwn = isOwn,
+        bytesPerSecond = bytesPerSecond,
     )
 
     private fun answer(
@@ -289,6 +293,38 @@ class DownloadsScreenTest {
             button("Show all 60").click()
             waitUntil { root.all(".as-download").size == 60 }
             assertEquals(60, root.all(".as-download").size)
+        }
+
+    @Test
+    fun whatWasAddedElsewhereIsApartAndDoesNotCount() =
+        runTest {
+            answer(
+                listOf(client(DownloadClientType.QBITTORRENT)),
+                download("Foreign", ClientDownloadState.DOWNLOADING, isOwn = false, bytesPerSecond = 5_000_000),
+                download("Movie", ClientDownloadState.DOWNLOADING, bytesPerSecond = 1_000_000),
+            )
+            show()
+            waitUntil { "Movie" in text() }
+            assertContains(text(), "Downloading at 1 MB/s")
+            assertEquals(listOf("Movie"), root.all(".as-setting-label").map { it.textContent })
+            button("Other downloads (1)").click()
+            waitUntil { root.all(".as-setting-label").size == 2 }
+            assertEquals(listOf("Movie", "Foreign"), root.all(".as-setting-label").map { it.textContent })
+            assertEquals(1, buttons("Pause Foreign").size)
+            assertEquals(1, buttons("More options for Foreign").size)
+        }
+
+    @Test
+    fun onlyDownloadsFromElsewhereAreNotCalledDownloading() =
+        runTest {
+            answer(
+                listOf(client(DownloadClientType.QBITTORRENT)),
+                download("Foreign", ClientDownloadState.DOWNLOADING, isOwn = false, bytesPerSecond = 5_000_000),
+            )
+            show()
+            waitUntil { "Other downloads (1)" in text() }
+            assertContains(text(), "Nothing is downloading")
+            assertFalse("Foreign" in text())
         }
 
     @Test
