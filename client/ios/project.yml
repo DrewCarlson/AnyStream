@@ -91,6 +91,8 @@ targets:
             CFBundleURLName: dev.anystream
             CFBundleURLSchemes:
               - anystream
+              # Codes of devices that don't know a server yet.
+              - anystream-pair
 
     preBuildScripts:
       - name: Compile and embed Kotlin Framework

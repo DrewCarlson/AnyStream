@@ -96,6 +96,7 @@ import anystream.ui.components.LinkPromptDialog
 import anystream.ui.components.MenuPanes
 import anystream.ui.components.SettingsNavigation
 import anystream.ui.components.SideNavigation
+import anystream.ui.components.SignInHintDialog
 import anystream.ui.components.listOpenness
 import anystream.ui.components.settingsNavigationWidth
 import anystream.ui.components.sideNavigationWidth
@@ -426,6 +427,7 @@ fun App(
                     }
                 }
                 appUiModel.linkPrompt?.let { LinkPromptDialog(it) }
+                appUiModel.onSignInHintRead?.let { SignInHintDialog(it) }
                 // They can also appear over the player, which has no rings.
                 FocusRings(isShown = LocalKeyFocus.current.isShown) {
                     InvitationDialog(client.together)

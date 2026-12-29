@@ -24,6 +24,9 @@ import androidx.compose.runtime.remember
 import anystream.client.AnyStreamClient
 import anystream.client.SessionDataStore
 import anystream.client.SessionManager
+import anystream.client.pairing.NearbyPairing
+import anystream.client.pairing.NearbyPairingAnswer
+import anystream.client.pairing.NearbyPairingCode
 import anystream.components.Toaster
 import anystream.components.ToasterContainer
 import anystream.models.UserId
@@ -53,6 +56,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.await
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import org.w3c.dom.Element
 import org.w3c.dom.HTMLElement
@@ -256,4 +261,14 @@ internal fun FakeApp(
             router.route("/") { noMatch { content() } }
         }
     }
+}
+
+/** Browsers can't reach other devices. */
+internal object FakeNoPairing : NearbyPairing {
+    override fun codes(onServer: suspend (serverUrl: String) -> NearbyPairingAnswer): Flow<String?> = emptyFlow()
+
+    override suspend fun send(
+        code: NearbyPairingCode,
+        serverUrl: String,
+    ): NearbyPairingAnswer? = null
 }

@@ -40,6 +40,7 @@ import anystream.presentation.auth.OidcLauncher
 import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.newepisodes.NewEpisodesScreenModel
 import anystream.routing.AppShortcut
+import anystream.routing.isPairingCode
 import anystream.ui.App
 import anystream.ui.launcher.WatchNextPublisher
 import anystream.ui.launcher.createResumeLink
@@ -184,6 +185,9 @@ open class MainActivity : AppCompatActivity() {
         val url = intent.dataString ?: return
         if (url.startsWith(OidcLauncher.MOBILE_CALLBACK_URI)) {
             appGraph.oidcLauncher.onAuthResult(url)
+        } else if (packageManager.isTelevision && isPairingCode(url)) {
+            // TVs only show codes, nobody scans one with them.
+            return
         } else {
             appGraph.deepLinks.open(url, canPlay = intent.action == WatchNextPublisher.ACTION_RESUME)
         }

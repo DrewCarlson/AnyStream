@@ -25,13 +25,18 @@ import anystream.models.Permission
 import anystream.models.UpdateUserBody
 import anystream.models.UserId
 import anystream.models.UserStreamLimits
+import anystream.models.api.API_KEY_HEADER
 import anystream.models.api.CLIENT_HEADER
+import anystream.models.api.CreateApiKeyBody
+import anystream.models.api.CreateApiKeyResponse
 import anystream.models.api.CreateSessionBody
 import anystream.models.api.CreateSessionResponse
 import anystream.models.api.CreateUserBody
 import anystream.models.api.CreateUserResponse
 import anystream.models.api.DEVICE_HEADER
 import anystream.models.api.ManagedUser
+import anystream.models.api.PairingDevice
+import anystream.models.api.PairingLink
 import anystream.models.api.PairingMessage
 import anystream.models.api.ResetPasswordBody
 import anystream.models.api.UserDevice
@@ -562,6 +567,61 @@ class UsersIntegrationTest :
             }
         }
 
+        test("only signed in devices see what they are asked to sign in") {
+            integrationTest {
+                val admin = signupAdmin()
+                val key = createApiKey(admin)
+                val socket = openPairing(name = "Living%20Room%E2%80%AE%0ATV", details = true)
+                val started = socket.receiveMessage().shouldBeInstanceOf<PairingMessage.Started>()
+                started.acceptsLinks shouldBe true
+                val address = "/api/users/session/pairing/${started.pairingCode}"
+
+                client.get(address).status shouldBe HttpStatusCode.Unauthorized
+                client.delete(address).status shouldBe HttpStatusCode.Unauthorized
+                client.get(address) { header(API_KEY_HEADER, key) }.status shouldBe HttpStatusCode.Forbidden
+                client.delete(address) { header(API_KEY_HEADER, key) }.status shouldBe HttpStatusCode.Forbidden
+                client.get("/api/users/session/pairing/unknown") { withSession(admin) }.status shouldBe HttpStatusCode.NotFound
+
+                client.get(address) { withSession(admin) }.body<PairingDevice>() shouldBe PairingDevice("Living RoomTV")
+                // Asking doesn't sign in anything.
+                getDevices(admin) shouldHaveSize 1
+                socket.receiveMessage() shouldBe PairingMessage.Scanned
+                login("admin", started.pairingCode, admin).body<CreateSessionResponse>().shouldBeInstanceOf<CreateSessionResponse.Success>()
+                pair(socket.receiveMessage().shouldBeInstanceOf()).status shouldBe HttpStatusCode.OK
+                client.get(address) { withSession(admin) }.status shouldBe HttpStatusCode.NotFound
+            }
+        }
+
+        test("a refused device isn't signed in, and older apps are told in the way they know") {
+            integrationTest {
+                val admin = signupAdmin()
+                listOf(true to PairingMessage.Declined, false to PairingMessage.Failed).forEach { (details, expected) ->
+                    val socket = openPairing(details = details)
+                    val code = socket.receiveMessage().shouldBeInstanceOf<PairingMessage.Started>().pairingCode
+                    val address = "/api/users/session/pairing/$code"
+                    client.delete(address) { withSession(admin) }.status shouldBe HttpStatusCode.NoContent
+                    client.delete(address) { withSession(admin) }.status shouldBe HttpStatusCode.NotFound
+                    login("admin", code, admin).body<CreateSessionResponse>().shouldBeInstanceOf<CreateSessionResponse.Error>()
+                    socket.receiveMessage() shouldBe expected
+                }
+                getDevices(admin) shouldHaveSize 1
+            }
+        }
+
+        test("an older app can approve a code with the whole link that it has scanned") {
+            integrationTest {
+                val admin = signupAdmin()
+                val socket = openPairing()
+                val code = socket.receiveMessage().shouldBeInstanceOf<PairingMessage.Started>().pairingCode
+                val link = PairingLink(code, "https://media.example.com").toWebUrl()
+
+                login("admin", link).body<CreateSessionResponse>().shouldBeInstanceOf<CreateSessionResponse.Error>()
+                login("admin", link, admin).body<CreateSessionResponse>().shouldBeInstanceOf<CreateSessionResponse.Success>()
+
+                pair(socket.receiveMessage().shouldBeInstanceOf()).status shouldBe HttpStatusCode.OK
+            }
+        }
+
         test("a pairing code ends with its connection") {
             integrationTest {
                 signupAdmin()
@@ -678,8 +738,22 @@ internal suspend fun IntegrationTestScope.updateUser(
         setBody(body)
     }
 
-internal suspend fun IntegrationTestScope.openPairing(): WebSocketSession =
-    app.createClient { install(WebSockets) }.webSocketSession("/api/ws/users/pair")
+private suspend fun IntegrationTestScope.createApiKey(session: String): String =
+    client
+        .post("/api/api-keys") {
+            withSession(session)
+            contentType(ContentType.Application.Json)
+            setBody(CreateApiKeyBody("test"))
+        }.body<CreateApiKeyResponse>()
+        .key
+
+internal suspend fun IntegrationTestScope.openPairing(
+    name: String? = null,
+    details: Boolean = false,
+): WebSocketSession =
+    app.createClient { install(WebSockets) }.webSocketSession("/api/ws/users/pair" + if (details) "?details=true" else "") {
+        name?.let { header(DEVICE_HEADER, it) }
+    }
 
 internal suspend fun WebSocketSession.receiveMessage(): PairingMessage =
     json.decodeFromString((incoming.receive() as Frame.Text).readText())

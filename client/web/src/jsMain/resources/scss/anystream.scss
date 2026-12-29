@@ -400,6 +400,43 @@ html, body, #root, #main-panel {
   margin-top: 12px;
 }
 
+a.as-auth-primary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+
+  &:hover { background: darken($primary, 5%); }
+}
+
+.as-pair-device {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 24px;
+  padding: 14px 16px;
+  border-radius: var(--as-radius-medium);
+  background: var(--as-surface);
+  border: 1px solid var(--bs-border-color);
+
+  > i { font-size: 26px; }
+}
+
+.as-pair-device-text { min-width: 0; }
+
+.as-pair-device-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.as-pair-device-client {
+  color: var(--as-color-text-secondary);
+  font-size: var(--as-text-detail);
+}
+
 .as-auth-divider {
   display: flex;
   align-items: center;

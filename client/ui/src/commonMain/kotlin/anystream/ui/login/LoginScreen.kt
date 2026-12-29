@@ -169,7 +169,7 @@ internal fun LoginScreen(
                         isCodeChosen = true
                         errorOfForm = model.loginError
                         // It was loaded with the form.
-                        if (model.pairingExpired || model.pairingFailed) model.onRestartPairing()
+                        if (model.pairingExpired || model.pairingDeclined || model.pairingFailed) model.onRestartPairing()
                     }.takeIf { model.supportsPairing && !hasRoomForBoth && hasCode },
                 )
             }
@@ -180,6 +180,8 @@ internal fun LoginScreen(
 /** Longer fields aren't easier to fill. */
 internal fun Modifier.formWidth(): Modifier = widthIn(max = 480.dp).fillMaxWidth()
 
+private const val CAMERA_STEPS =
+    "Scan the code with the camera of a phone, or in the AnyStream app: go to Settings > Account and choose Pair a device."
 private const val SCAN_STEPS = "Open AnyStream on a phone where you're signed in, then go to Settings > Account and choose Pair a device"
 
 /** A code for another device that is already signed in. */
@@ -197,6 +199,7 @@ private fun PairingPanel(
     val canRestart = model.isServerUrlValid && !model.isInputLocked
     val hasFailed = model.pairingFailed && canRestart
     val hasExpired = model.pairingExpired && canRestart
+    val isDeclined = model.pairingDeclined && canRestart
     // The button stays while another code is loaded, as it has the focus.
     var isRestarting by remember(pairingCode, canRestart) { mutableStateOf(false) }
     // Smaller in narrow windows.
@@ -235,14 +238,14 @@ private fun PairingPanel(
                         modifier = Modifier.size(64.dp),
                     )
 
-                    hasExpired || hasFailed || isRestarting -> PrimaryButton(
-                        text = if (hasExpired) "New code" else "Try again",
+                    hasExpired || isDeclined || hasFailed || isRestarting -> PrimaryButton(
+                        text = if (hasExpired || isDeclined) "New code" else "Try again",
                         onClick = {
                             isRestarting = true
                             model.onRestartPairing()
                         },
                         modifier = Modifier.keepsFocus(),
-                        isLoading = !hasExpired && !hasFailed,
+                        isLoading = !hasExpired && !isDeclined && !hasFailed,
                     )
 
                     else -> CircularProgressIndicator(Modifier.semantics { contentDescription = "Loading the code" })
@@ -256,7 +259,9 @@ private fun PairingPanel(
         ) {
             Text(
                 text = when {
+                    model.isScanned -> "Confirm on your phone"
                     joiningServer != null -> "Signing in"
+                    isDeclined -> "Sign-in was declined"
                     hasExpired -> "This code has expired"
                     hasFailed -> "Couldn't get a code"
                     else -> "Scan to sign in"
@@ -268,9 +273,12 @@ private fun PairingPanel(
             Text(
                 text = when {
                     joiningServer != null -> "Connecting to $joiningServer"
+                    model.isScanned -> "This device is signed in once you confirm it."
+                    isDeclined -> "Get a new code to try again."
                     needsServer -> "Enter your server address to get a code."
                     hasExpired -> "Codes only work for a short time."
                     hasFailed -> "Check your connection to the server."
+                    model.isCodeForCameras -> CAMERA_STEPS
                     model.isServerUrlValid -> "$SCAN_STEPS."
                     else -> "$SCAN_STEPS. Your phone has to be on the same network."
                 },

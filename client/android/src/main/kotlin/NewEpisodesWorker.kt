@@ -39,12 +39,12 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import anystream.models.MetadataId
 import anystream.models.UserId
+import anystream.models.api.toServerAddress
 import anystream.presentation.newepisodes.NewEpisodesNotice
 import anystream.presentation.newepisodes.toNotices
 import anystream.presentation.requests.findRequestNotice
 import anystream.routing.DeepLink
 import anystream.routing.Routes
-import anystream.routing.toServerAddress
 import anystream.ui.util.isTelevision
 import kotlinx.coroutines.CancellationException
 import java.util.concurrent.TimeUnit

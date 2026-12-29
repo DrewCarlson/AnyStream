@@ -1161,6 +1161,13 @@
         },
         "response": "CreateSessionResponse"
       },
+      "GET /api/users/session/pairing/{code}": {
+        "summary": "The device that waits for its code to be approved",
+        "response": "PairingDevice"
+      },
+      "DELETE /api/users/session/pairing/{code}": {
+        "summary": "Refuse to sign in a device"
+      },
       "DELETE /api/users/session": {
         "summary": "Sign out"
       },

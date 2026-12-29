@@ -28,6 +28,7 @@ import anystream.models.MetadataId
 import anystream.models.Permission
 import anystream.models.TagId
 import anystream.models.UserId
+import anystream.models.api.toServerAddress
 import anystream.presentation.audiobook.AudiobookGroupKey
 import anystream.presentation.audiobook.AudiobookLibraryScreenPresenter
 import anystream.presentation.audiobook.AudiobookLibraryScreenProps
@@ -141,7 +142,6 @@ import anystream.routing.DeepLinks
 import anystream.routing.OverviewPage
 import anystream.routing.PlaceRequest
 import anystream.routing.Routes
-import anystream.routing.toServerAddress
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -445,7 +445,7 @@ class AppUiPresenter(
             showTabs = !Routes.isOnboardingRoute(currentRoute) &&
                 !Routes.isPlayer(currentRoute) &&
                 currentRoute !is Routes.ReadBook &&
-                currentRoute != Routes.PairingScanner,
+                currentRoute !is Routes.PairingScanner,
             selectedTab = screens.tab,
             selectedLibrary = screens.library,
             screenKeys = screenKeys,
@@ -456,6 +456,7 @@ class AppUiPresenter(
             goBack = { if (leavesSettings) internalRouter.leaveSettings() else router.popCurrentRoute() },
             canGoBack = leavesSettings || screens.canGoBack,
             linkPrompt = linkPrompt,
+            onSignInHintRead = openCodes(props, currentRoute, router),
             newEpisodesCount = newEpisodesCount,
             requestCounts = requestCounts,
             requestMessage = requestMessage(client, screenUserId, currentRoute.takeIf { props.isVisible }, onOpen = router::pushRoute),
@@ -517,6 +518,27 @@ class AppUiPresenter(
             deepLinks.finish(link)
         }
         return null
+    }
+
+    /**
+     * Opens the page that asks about another device, on top of what is open. Another link never changes the server here.
+     *
+     * @return see [AppUiModel.onSignInHintRead].
+     */
+    @Composable
+    private fun openCodes(
+        props: AppUiProps,
+        currentRoute: Routes,
+        router: CommonRouter,
+    ): (() -> Unit)? {
+        val pairing by deepLinks.pairing.collectAsState()
+        val code = pairing ?: return null
+        val canOpen = props.authState is AuthState.Authed && !Routes.isOnboardingRoute(currentRoute)
+        LaunchedEffect(code, canOpen) {
+            if (canOpen && !code.isOld) router.pushRoute(Routes.PairingScanner(code.text))
+            if (canOpen || code.isOld) deepLinks.finish(code)
+        }
+        return if (props.authState is AuthState.Unauthed) ({ deepLinks.finish(code) }) else null
     }
 
     @Composable
@@ -632,9 +654,10 @@ class AppUiPresenter(
                 watchlistScreenPresenter.model(WatchlistScreenProps(changes, lastLoaded))
             }
 
-            Routes.PairingScanner -> {
+            is Routes.PairingScanner -> {
                 pairingScannerScreenPresenter.model(
                     PairingScannerScreenProps(
+                        link = route.link,
                         onPairingCompleted = router::popCurrentRoute,
                         onPairingCancelled = router::popCurrentRoute,
                     ),

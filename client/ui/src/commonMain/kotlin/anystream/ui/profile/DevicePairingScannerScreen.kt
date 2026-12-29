@@ -21,12 +21,26 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Computer
+import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,11 +48,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import anystream.presentation.pairing.NearbyDevice
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import anystream.presentation.pairing.PairingQuestion
 import anystream.presentation.pairing.PairingScannerScreenModel
+import anystream.presentation.pairing.PairingScannerScreenModel.State
 import anystream.ui.components.BackButton
 import anystream.ui.components.ErrorState
 import anystream.ui.components.PrimaryButton
@@ -58,82 +79,191 @@ fun DevicePairingScannerScreen(
     // What is around it has used them up, but this is behind the bars of the system.
     val insets = WindowInsets.safeDrawing.asPaddingValues()
     Box(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
     ) {
-        QrScanner(
-            onScan = model.onScanned,
-            isEnabled = !model.hasFailed && model.device == null,
-        ) {
-            Text(
-                text = "Scan the code on the other device",
-                style = MaterialTheme.typography.bodyLarge,
-                color = Color.White,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(insets)
-                    .padding(Space.l)
-                    .background(Color.Black.copy(alpha = 0.6f), Corners.full)
-                    .padding(horizontal = Space.m, vertical = Space.s),
+        when (val state = model.state) {
+            State.Scanning -> Scanner(model.onScanned, insets)
+
+            State.Loading -> CircularProgressIndicator(
+                Modifier.align(Alignment.Center).semantics { contentDescription = "Looking for the device" },
+            )
+
+            is State.FoundNearby -> FoundNearby(state)
+
+            is State.Asking -> Question(state.question)
+
+            is State.SignedIn -> SignedIn(state)
+
+            is State.Failed -> ErrorState(message = state.reason, onRetry = model.onRetry)
+        }
+        // Otherwise the device could be signed in although the user has left.
+        val isSigningIn = (model.state as? State.Asking)?.question?.isSigningIn == true
+        BackHandler(enabled = isSigningIn) {}
+        if (!isSigningIn) {
+            BackButton(
+                onClick = model.onCancelled,
+                modifier = Modifier.padding(insets),
+                tint = Color.White,
             )
         }
-        val failure = model.failure
-        val device = model.device
-        if (failure != null) {
-            ErrorState(
-                message = failure,
-                onRetry = model.onRetry,
-                modifier = Modifier.background(MaterialTheme.colorScheme.background),
-            )
-        } else if (device != null) {
-            Confirmation(device)
-        }
-        BackButton(
-            onClick = model.onCancelled,
-            modifier = Modifier.padding(insets),
-            tint = Color.White,
-        )
     }
 }
 
 @Composable
-private fun Confirmation(device: NearbyDevice) {
-    BackHandler(enabled = !device.isSigningIn, onBack = device.onCancel)
+private fun Scanner(
+    onScan: (String) -> Unit,
+    insets: PaddingValues,
+) {
+    QrScanner(onScan = onScan) {
+        Text(
+            text = "Scan the code on the other device",
+            style = MaterialTheme.typography.bodyLarge,
+            color = Color.White,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(insets)
+                .padding(Space.l)
+                .background(Color.Black.copy(alpha = 0.6f), Corners.full)
+                .padding(horizontal = Space.m, vertical = Space.s),
+        )
+    }
+}
+
+/** What the page says about one device, in the middle of it. */
+@Composable
+private fun DevicePage(content: @Composable ColumnScope.() -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .scrollsVertically()
             .padding(horizontal = Space.l, vertical = Space.xxl),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Space.m, Alignment.CenterVertically),
+        content = content,
+    )
+}
+
+@Composable
+private fun DeviceIcon(icon: ImageVector) {
+    Box(
+        modifier = Modifier
+            .size(88.dp)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
+        contentAlignment = Alignment.Center,
     ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+@Composable
+private fun PageTitle(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.headlineSmall,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.semantics { heading() },
+    )
+}
+
+@Composable
+private fun FoundNearby(state: State.FoundNearby) {
+    DevicePage {
+        DeviceIcon(Icons.Rounded.Devices)
+        PageTitle("A device near you wants to sign in")
+        Detail("Only continue if the device is in front of you.")
+        PrimaryButton(text = "Continue", onClick = state.onContinue, modifier = Modifier.formWidth().keepsFocus(isFirst = true))
+    }
+}
+
+@Composable
+private fun Question(question: PairingQuestion) {
+    val name = question.name ?: question.client
+    DevicePage {
+        DeviceIcon(deviceIcon(question))
+        PageTitle("Sign in this device?")
+        if (name != null) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.formWidth()) {
+                Text(
+                    text = name,
+                    style = MaterialTheme.typography.titleLarge,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                question.client?.takeIf { it != name }?.let { Detail(it, maxLines = 1) }
+            }
+        }
         Text(
-            text = "Sign in this device?",
-            style = MaterialTheme.typography.headlineSmall,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.semantics { heading() },
-        )
-        Text(
-            text = "It will be signed in to ${device.serverUrl} as ${device.userName}.",
+            text = "It will be signed in to ${question.serverUrl} as ${question.userName}.",
             style = MaterialTheme.typography.bodyLarge,
             textAlign = TextAlign.Center,
             modifier = Modifier.formWidth(),
         )
-        Text(
-            text = "Only continue if the code is on a device in front of you.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.formWidth(),
-        )
+        if (question.isElsewhere) {
+            Row(
+                modifier = Modifier
+                    .background(MaterialTheme.colorScheme.errorContainer, Corners.medium)
+                    .padding(horizontal = Space.m, vertical = Space.s),
+                horizontalArrangement = Arrangement.spacedBy(Space.s),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val color = MaterialTheme.colorScheme.onErrorContainer
+                Icon(Icons.Rounded.Warning, contentDescription = null, modifier = Modifier.size(20.dp), tint = color)
+                Text("This device is in another network.", style = MaterialTheme.typography.bodyMedium, color = color)
+            }
+        }
+        Detail("Only continue if the device is in front of you.")
         PrimaryButton(
             text = "Sign in",
-            onClick = device.onConfirm,
+            onClick = question.onConfirm,
             modifier = Modifier.formWidth().keepsFocus(isFirst = true),
-            isLoading = device.isSigningIn,
+            isLoading = question.isSigningIn,
         )
-        TextButton(onClick = device.onCancel, enabled = !device.isSigningIn, modifier = Modifier.keepsFocus()) { Text("Cancel") }
+        TextButton(onClick = question.onDecline, enabled = !question.isSigningIn, modifier = Modifier.keepsFocus()) {
+            Text("Don't sign in")
+        }
     }
 }
+
+@Composable
+private fun SignedIn(state: State.SignedIn) {
+    DevicePage {
+        DeviceIcon(Icons.Rounded.Check)
+        Text(
+            text = state.text,
+            style = MaterialTheme.typography.headlineSmall,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.semantics {
+                heading()
+                liveRegion = LiveRegionMode.Polite
+            },
+        )
+    }
+}
+
+@Composable
+private fun Detail(
+    text: String,
+    maxLines: Int = Int.MAX_VALUE,
+) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+private fun deviceIcon(question: PairingQuestion): ImageVector =
+    when (question.kind) {
+        PairingQuestion.Kind.TV -> Icons.Rounded.Tv
+        PairingQuestion.Kind.PHONE -> Icons.Rounded.Smartphone
+        PairingQuestion.Kind.COMPUTER -> Icons.Rounded.Computer
+        PairingQuestion.Kind.OTHER -> Icons.Rounded.Devices
+    }

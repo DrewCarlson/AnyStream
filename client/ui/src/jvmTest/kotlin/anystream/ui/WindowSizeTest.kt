@@ -37,8 +37,9 @@ import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.login.message
 import anystream.presentation.history.HistoryScreenModel
 import anystream.presentation.media.RatingModel
-import anystream.presentation.pairing.NearbyDevice
+import anystream.presentation.pairing.PairingQuestion
 import anystream.presentation.pairing.PairingScannerScreenModel
+import anystream.presentation.pairing.PairingScannerScreenModel.State
 import anystream.presentation.settings.HomeSettingsScreenModel
 import anystream.ui.home.HomeScreen
 import anystream.ui.login.LoginScreen
@@ -57,6 +58,7 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldNotContain
+import io.kotest.matchers.floats.shouldBeLessThan
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.flow.emptyFlow
 import kotlin.time.Duration.Companion.minutes
@@ -64,6 +66,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 private const val CODE_BUTTON = "Sign in with a QR code"
+private const val ELSEWHERE = "This device is in another network."
 
 private val loginModel = LoginScreenModel(
     serverUrl = "https://test.local",
@@ -232,21 +235,50 @@ class WindowSizeTest :
             }
         }
 
-        test("the phone asks before it signs in a device without a server") {
+        test("the phone shows what it signs in, and says no without signing in") {
             val events = mutableListOf<String>()
-            val device = NearbyDevice(
-                serverUrl = "https://test.local",
-                userName = "Drew",
-                isSigningIn = false,
-                onConfirm = { events += "confirm" },
-                onCancel = { events += "cancel" },
+            val name = "Living Room TV " + "with a very long name ".repeat(3)
+            var question by mutableStateOf(
+                PairingQuestion(
+                    name = name,
+                    client = "Android TV",
+                    isElsewhere = false,
+                    serverUrl = "https://test.local",
+                    userName = "Drew",
+                    isSigningIn = false,
+                    onConfirm = { events += "confirm" },
+                    onDecline = { events += "decline" },
+                ),
             )
-            window(390, 844) { DevicePairingScannerScreen(PairingScannerScreenModel(device = device)) }.use { screen ->
+            window(390, 844) { DevicePairingScannerScreen(PairingScannerScreenModel(State.Asking(question))) }.use { screen ->
                 screen.names shouldContain "It will be signed in to https://test.local as Drew."
-                screen.click("Cancel")
+                screen.names shouldContain "Android TV"
+                // One line, however long the name is.
+                screen.boundsOf(name).height shouldBeLessThan 40f
+                screen.names shouldNotContain ELSEWHERE
+                screen.click("Don't sign in")
                 screen.click("Sign in")
+                events shouldBe listOf("decline", "confirm")
+
+                question = question.copy(isElsewhere = true, isSigningIn = true)
+                screen.advance(1.seconds)
+                screen.names shouldContain ELSEWHERE
             }
-            events shouldBe listOf("cancel", "confirm")
+        }
+
+        test("the page of another device says what it found and what went wrong") {
+            var continued = 0
+            var model by mutableStateOf(PairingScannerScreenModel(State.FoundNearby { continued++ }))
+            window(390, 844) { DevicePairingScannerScreen(model) }.use { screen ->
+                screen.click("Continue")
+                continued shouldBe 1
+                model = PairingScannerScreenModel(State.SignedIn("Living Room TV"))
+                screen.advance(1.seconds)
+                screen.names shouldContain "Living Room TV is signed in"
+                model = PairingScannerScreenModel(State.Failed("This code has expired."))
+                screen.advance(1.seconds)
+                screen.names shouldContain "This code has expired."
+            }
         }
 
         test("a small window explains why a code was refused") {

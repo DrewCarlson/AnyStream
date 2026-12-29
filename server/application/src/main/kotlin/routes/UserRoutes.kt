@@ -51,6 +51,7 @@ import io.ktor.http.HttpStatusCode.Companion.BadRequest
 import io.ktor.http.HttpStatusCode.Companion.Conflict
 import io.ktor.http.HttpStatusCode.Companion.Forbidden
 import io.ktor.http.HttpStatusCode.Companion.InternalServerError
+import io.ktor.http.HttpStatusCode.Companion.NoContent
 import io.ktor.http.HttpStatusCode.Companion.NotFound
 import io.ktor.http.HttpStatusCode.Companion.OK
 import io.ktor.http.HttpStatusCode.Companion.TooManyRequests
@@ -138,6 +139,10 @@ class UserRoutes(
                         get("/list") { listDevices() }
                         delete("/list/{id}") { endDevice() }
                         post("/revoke-others") { endOtherDevices() }
+                        route("/pairing/{code}") {
+                            get { findPairingDevice() }
+                            delete { declinePairing() }
+                        }
                     }
                 }
 
@@ -369,6 +374,15 @@ class UserRoutes(
         respondLogin(userService.redeemPairing(pairingCode, secret))
     }
 
+    suspend fun RoutingContext.findPairingDevice() {
+        val device = userService.pairingCodes.scan(call.parameters["code"]!!, trustedProxies.clientAddress(call))
+        if (device == null) call.respond(NotFound) else call.respond(device)
+    }
+
+    suspend fun RoutingContext.declinePairing() {
+        call.respond(if (userService.pairingCodes.decline(call.parameters["code"]!!)) NoContent else NotFound)
+    }
+
     /** Null when the token of the request isn't valid. */
     private fun RoutingContext.currentSessionId(): SessionId? =
         call.sessionId<UserSession>()?.takeIf { call.sessions.get<UserSession>() != null }?.let(::SessionId)
@@ -526,16 +540,24 @@ class UserRoutes(
     }
 
     suspend fun DefaultWebSocketServerSession.wsCreatePairSession() {
-        val pairingCode = userService.pairingCodes.start()
+        // Older apps don't know all messages.
+        val wantsDetails = call.parameters["details"]?.toBoolean() == true
+        val pairingCode = userService.pairingCodes.start(call.clientDevice(), trustedProxies.clientAddress(call))
         var message: PairingMessage = PairingMessage.Idle
+        var isScanned = false
         try {
-            sendSerialized<PairingMessage>(PairingMessage.Started(pairingCode))
+            sendSerialized<PairingMessage>(PairingMessage.Started(pairingCode, acceptsLinks = true))
             while (message == PairingMessage.Idle) {
                 delay(1.seconds)
                 // The device is gone, nobody is left to use the code.
                 if (closeReason.isCompleted) return
+                if (wantsDetails && !isScanned && userService.pairingCodes.isScanned(pairingCode)) {
+                    isScanned = true
+                    sendSerialized<PairingMessage>(PairingMessage.Scanned)
+                }
                 message = userService.pairingCodes[pairingCode] ?: PairingMessage.Failed
             }
+            if (message == PairingMessage.Declined && !wantsDetails) message = PairingMessage.Failed
             sendSerialized<PairingMessage>(message)
             close()
         } finally {

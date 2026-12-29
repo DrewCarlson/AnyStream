@@ -402,7 +402,7 @@ private fun GroupContent(
 private fun PairRow(onOpen: (Routes) -> Unit) {
     if (!isQrScannerSupported() || LocalKeyFocus.current.isTelevision) return
     RowLine()
-    OpenRow("Pair a device", onClick = { onOpen(Routes.PairingScanner) }, icon = Icons.Rounded.QrCodeScanner)
+    OpenRow("Pair a device", onClick = { onOpen(Routes.PairingScanner()) }, icon = Icons.Rounded.QrCodeScanner)
 }
 
 @Composable

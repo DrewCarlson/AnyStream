@@ -318,7 +318,9 @@ private fun ContentContainer(appGraph: JsAppGraph) {
         val router = remember(browser) { GuardedRouter(browser, changes) }
         CompositionLocalProvider(LocalUnsavedChanges provides changes) {
             router.route("/") {
-                AppContent(appGraph)
+                val path by Router.current.getPath("/")
+                // Also for those who aren't signed in, so it has nothing of the other pages.
+                if (path.substringBefore('?').trim('/') == PAIR_PAGE) PairScreen(appGraph.pairingPresenter) else AppContent(appGraph)
                 UnsavedChangesDialog(changes)
             }
         }

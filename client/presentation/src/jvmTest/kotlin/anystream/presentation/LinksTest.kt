@@ -29,6 +29,8 @@ import anystream.models.api.CreateSessionResponse
 import anystream.models.api.DeviceEvent
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.MediaLookupResponse
+import anystream.models.api.PairingDevice
+import anystream.models.api.PairingLink
 import anystream.models.api.PlayerCommand
 import anystream.models.api.WatchGroupId
 import anystream.presentation.app.AppUiModel
@@ -37,6 +39,7 @@ import anystream.presentation.app.AuthState
 import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.home.HomeScreenModel
 import anystream.presentation.media.MediaScreenModel
+import anystream.presentation.pairing.PairingScannerScreenModel
 import anystream.presentation.player.VideoPlayerModel
 import anystream.routing.AppShortcut
 import anystream.routing.DeepLinks
@@ -46,6 +49,8 @@ import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldNotContain
+import io.ktor.http.HttpMethod
 import io.ktor.websocket.Frame
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -55,6 +60,10 @@ import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
 
 private const val SERVER = "https://test.local"
+private const val PAIRING = "/api/users/session/pairing"
+private const val CODE = "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0"
+
+private val AppUiModel.pairing get() = (screen as? PairingScannerScreenModel)?.state
 
 class LinksTest :
     FunSpec({
@@ -378,6 +387,46 @@ class LinksTest :
                     linkedServer shouldBe "https://other.example"
                     serverUrl shouldBe "https://other.example"
                 }
+            }
+        }
+
+        test("the code of another device opens above the player, which stays, and only asks the own server") {
+            val server = FakeServer().apply { bodies["$PAIRING/$CODE"] = { json.encodeToString(PairingDevice("Living Room TV")) } }
+            val links = DeepLinks()
+            val presenter = appUiPresenter(server, deepLinks = links)
+            present({ presenter.model(AppUiProps(authState = authed, serverUrl = SERVER)) }) { models ->
+                models.awaitModel<AppUiModel>().navigate(Routes.Player(MediaLinkId("file")))
+                models.awaitModel<AppUiModel> { it.screen is VideoPlayerModel }
+                links.open(PairingLink(CODE, "https://other.example").toAppUrl())
+                val page = models.awaitModel<AppUiModel> { it.pairing is PairingScannerScreenModel.State.Asking }
+                page.screenKeys shouldContainExactly listOf("home/home", "home/player/file", "home/pairing-scanner")
+                page.showTabs shouldBe false
+                page.linkPrompt.shouldBeNull()
+                links.pairing.value.shouldBeNull()
+                delay(200.milliseconds)
+                server.requests.none { it.method == HttpMethod.Post && it.url.encodedPath == "/api/users/session" } shouldBe true
+                server.hosts() shouldBe setOf("test.local")
+
+                // The code isn't used again after a restart.
+                checkNotNull(page.saveScreens()) shouldNotContain CODE
+                page.goBack()
+                models.awaitModel<AppUiModel> { it.screen is VideoPlayerModel }
+                server.requests.none { it.method == HttpMethod.Delete } shouldBe true
+            }
+        }
+
+        test("the code of another device needs a login, and is forgotten then") {
+            val server = FakeServer(signedIn = false)
+            val links = DeepLinks()
+            val presenter = appUiPresenter(server, deepLinks = links)
+            present({ presenter.model(AppUiProps(authState = AuthState.Unauthed)) }) { models ->
+                links.open(PairingLink(CODE, "https://other.example").toAppUrl())
+                val hint = models.awaitModel<AppUiModel> { it.onSignInHintRead != null }
+                hint.linkPrompt.shouldBeNull()
+                hint.onSignInHintRead!!()
+                models.awaitModel<AppUiModel> { it.onSignInHintRead == null }.screenKeys shouldContainExactly listOf("welcome/welcome")
+                links.pairing.value.shouldBeNull()
+                server.requests.size shouldBe 0
             }
         }
 

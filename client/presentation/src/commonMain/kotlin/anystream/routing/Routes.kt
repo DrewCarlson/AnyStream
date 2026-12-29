@@ -72,8 +72,17 @@ sealed class Routes {
     }
 
     @Serializable
-    data object PairingScanner : Routes() {
+    class PairingScanner(
+        /** What the app was opened with, null to scan a code. It isn't used again after a restart. */
+        @Transient
+        val link: String? = null,
+    ) : Routes() {
         override val path: String = "pairing-scanner"
+
+        // Another link replaces the one that is open.
+        override fun equals(other: Any?): Boolean = other is PairingScanner
+
+        override fun hashCode(): Int = path.hashCode()
     }
 
     @Serializable
@@ -391,7 +400,7 @@ sealed class Routes {
                 NewEpisodes,
                 is NewTitle,
                 is Overview,
-                PairingScanner,
+                is PairingScanner,
                 is Person,
                 is PlayWhenReady,
                 is Player,

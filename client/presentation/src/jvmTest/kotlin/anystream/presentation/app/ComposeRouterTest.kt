@@ -70,7 +70,7 @@ private val allRoutes: List<Routes> = listOf(
     Routes.NewEpisodes,
     Routes.NewTitle("wire:movie:77"),
     Routes.Overview(OverviewPage.FILES),
-    Routes.PairingScanner,
+    Routes.PairingScanner(),
     Routes.Person(TagId("person")),
     Routes.PlayWhenReady("wire:movie:77", isStored = false),
     player,

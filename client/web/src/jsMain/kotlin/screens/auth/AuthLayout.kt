@@ -84,10 +84,21 @@ fun AuthPairingPane(
     code: String?,
     expired: Boolean = false,
     failed: Boolean = false,
+    declined: Boolean = false,
+    scanned: Boolean = false,
+    isForCameras: Boolean = false,
     onRestart: () -> Unit = {},
 ) {
     H2({ classes("as-auth-pair-title") }) { Text("Sign in with your phone") }
-    P({ classes("as-auth-pair-body") }) { Text("Scan this code with the AnyStream app on a phone where you're already signed in.") }
+    P({ classes("as-auth-pair-body") }) {
+        Text(
+            if (isForCameras) {
+                "Scan this code with the camera of your phone or with the AnyStream app."
+            } else {
+                "Scan this code with the AnyStream app on a phone where you're already signed in."
+            },
+        )
+    }
 
     Div({ classes("as-auth-qr-card") }) {
         if (code == null) {
@@ -95,7 +106,7 @@ fun AuthPairingPane(
         } else {
             QRCodeImage(code, "QR code to sign in with another device", "as-auth-qr-code", hasEmblem = true)
         }
-        if (expired || failed) {
+        if (expired || declined || failed) {
             Div({ classes("as-auth-qr-overlay") }) {
                 Button({
                     type(ButtonType.Button)
@@ -112,6 +123,8 @@ fun AuthPairingPane(
     }) {
         Text(
             when {
+                declined -> "Sign-in was declined"
+                scanned -> "Confirm on your phone"
                 expired -> "This code has expired"
                 failed -> "Couldn't load the code"
                 code != null -> "Waiting for your phone…"

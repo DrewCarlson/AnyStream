@@ -18,10 +18,14 @@
 package anystream.routing
 
 import anystream.models.MetadataId
+import anystream.models.api.PairingLink
 import anystream.models.api.WatchGroupId
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
 
 class DeepLinkTest :
     FunSpec({
@@ -101,5 +105,29 @@ class DeepLinkTest :
             links.pending.value shouldBe second
             links.finish(second)
             links.pending.value shouldBe null
+        }
+
+        test("the code of another device is no link to a title, and ends after a while") {
+            val time = TestTimeSource()
+            val links = DeepLinks(time)
+            val code = PairingLink("0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0", "https://media.example.com")
+            listOf(code.toAppUrl(), code.toWebUrl(), "anystream-pair:1:a:b:4000:192.168.0.7").forEach { url ->
+                withClue(url) {
+                    links.open(url) shouldBe true
+                    links.pairing.value?.text shouldBe url
+                }
+            }
+            links.pending.value shouldBe null
+            val opened = checkNotNull(links.pairing.value)
+            time += 2.minutes
+            opened.isOld shouldBe false
+            time += 1.seconds
+            opened.isOld shouldBe true
+
+            links.open("anystream://open/media/$id") shouldBe true
+            links.open("anystream://pair?c=other") shouldBe false
+            links.pairing.value shouldBe opened
+            links.clear()
+            links.pairing.value shouldBe null
         }
     })

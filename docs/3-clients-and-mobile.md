@@ -394,21 +394,30 @@ Pairing lets you sign in on devices where typing is inconvenient, such as a TV:
 
 1. Open the AnyStream app on the device you want to pair. A QR code appears next to the form. On phones and in small
    windows, choose **Sign in with a QR code** first.
-2. On a phone where you're already signed in, open **Settings > Account**, choose **Pair a device**, and scan the code.
-3. Your phone asks whether to sign in the device. Choose **Sign in**.
-4. The new device gets the server's address from your phone, and signs in with the permissions of your phone.
+2. Scan the code with the camera of a phone where you're already signed in. It opens a page of your server, where you
+   choose **Open in AnyStream**. You can also open **Settings > Account** in the app, choose **Pair a device**, and scan
+   the code there.
+3. Your phone shows the name of the device and asks whether to sign it in. Choose **Sign in**, or **Don't sign in** if you
+   don't know the device.
+4. The new device signs in with the permissions of your phone.
+
+Without the app on your phone, the page of your server can also sign in the device if you're signed in to that browser.
+
+The name comes from the device itself, so only sign in devices in front of you. Whoever has the device can use your
+account. You also see a warning if the device is certainly in another network than your phone. Behind some proxies and in
+containers, the server can't tell.
 
 You don't have to enter the server's address if both devices are on the same network:
 
 - The devices connect to each other directly. Your phone only sends the server's address, never your password or anything
   else that could be used to sign in.
 - The new device uses the same address as your phone, so it has to be able to reach the server there.
-- Only scan codes on devices in front of you. Whoever has the device can use your account.
+- Not every camera opens these codes. If yours only shows text, scan the code in the app.
 - If your phone can't reach the device, for example because of a guest network, a VPN, or a firewall, enter the server's
-  address on the device. The code then comes from the server, and works from any network. Your phone doesn't ask again
-  before it signs in the device.
+  address on the device. The code then comes from the server, and works from any network.
 
-In browsers, the code always comes from the server.
+In browsers, the code always comes from the server. If you open the server as `localhost`, phones can't open its address,
+so scan the code in the app.
 
 Codes expire after a short time. Select **New code** if yours has expired, or **Try again** if it couldn't be loaded,
 for example because a proxy in front of the server doesn't forward WebSockets.

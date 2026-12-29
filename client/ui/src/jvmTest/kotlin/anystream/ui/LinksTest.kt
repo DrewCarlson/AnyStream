@@ -27,6 +27,7 @@ import androidx.compose.ui.text.AnnotatedString
 import anystream.presentation.app.LinkPrompt
 import anystream.presentation.auth.login.LoginScreenModel
 import anystream.ui.components.LinkPromptDialog
+import anystream.ui.components.SignInHintDialog
 import anystream.ui.login.LoginScreen
 import anystream.ui.media.MediaScreen
 import io.kotest.core.spec.style.FunSpec
@@ -91,6 +92,16 @@ class LinksTest :
                 screen.press(Key.DirectionUp)
                 screen.press(Key.DirectionCenter)
                 pressed shouldBe listOf("switch")
+            }
+        }
+
+        test("without a session the code of another device only leads to a hint") {
+            var isRead = false
+            ScreenFixture { SignInHintDialog { isRead = true } }.use { screen ->
+                screen.names shouldContain "Sign in here first"
+                screen.focused shouldBe "OK"
+                screen.press(Key.DirectionCenter)
+                isRead.shouldBeTrue()
             }
         }
 

@@ -68,3 +68,15 @@ internal fun LinkPromptDialog(prompt: LinkPrompt) {
         },
     )
 }
+
+/** After the code of another device was scanned. */
+@Composable
+internal fun SignInHintDialog(onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.arrowKeys(),
+        title = { Text("Sign in here first") },
+        text = { Text("To sign in another device, sign in on this one and then scan the code again.") },
+        confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.takesFocus(true)) { Text("OK") } },
+    )
+}

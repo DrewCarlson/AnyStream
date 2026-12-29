@@ -32,6 +32,7 @@ import anystream.client.pairing.NearbyPairingAnswer
 import anystream.models.ServerValidation
 import anystream.models.api.CreateSessionResponse
 import anystream.models.api.CreateSessionResponse.CodeError
+import anystream.models.api.PairingLink
 import anystream.models.api.PairingMessage
 import anystream.presentation.auth.AuthSubProps
 import anystream.presentation.auth.NearbyServers
@@ -45,14 +46,19 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
-/** For getting a code from the server, and until the phone has approved it. */
+/** For getting a code from the server. Not longer, as the phone waits for it. */
 private val JOIN_TIMEOUT = 25.seconds
+
+/** Until somebody has confirmed it on the phone, the server usually ends the code before. */
+private val CONFIRM_TIMEOUT = 4.minutes
 
 data class LoginScreenProps(
     val supportsPairing: Boolean,
@@ -79,6 +85,8 @@ class LoginScreenPresenter(
         var needsCode by remember(props.serverUrl) { mutableStateOf(false) }
         var code by remember(props.serverUrl) { mutableStateOf("") }
         var pairingCode by remember { mutableStateOf<String?>(null) }
+        var isScanned by remember { mutableStateOf(false) }
+        var pairingDeclined by remember { mutableStateOf(false) }
         var pairingExpired by remember { mutableStateOf(false) }
         var pairingFailed by remember { mutableStateOf(false) }
         var pairingRestartNonce by remember { mutableIntStateOf(0) }
@@ -106,9 +114,16 @@ class LoginScreenPresenter(
             joining = coroutineContext.job
             loginError = null
             currentProps.authSubProps.onClearOidcError()
+            val timeout = launch {
+                delay(JOIN_TIMEOUT)
+                if (!answer.isCompleted) joining?.cancel()
+            }
             try {
-                val result = withTimeoutOrNull(JOIN_TIMEOUT) {
-                    client.user.joinServer(serverUrl) { answer.complete(NearbyPairingAnswer.Waiting(it)) }
+                val result = withTimeoutOrNull(CONFIRM_TIMEOUT) {
+                    client.user.joinServer(serverUrl) {
+                        isScanned = true
+                        answer.complete(NearbyPairingAnswer.Waiting(it))
+                    }
                 }
                 if (result is CreateSessionResponse.Success) {
                     state = State.AUTHENTICATED
@@ -121,8 +136,10 @@ class LoginScreenPresenter(
             } catch (_: Throwable) {
                 // The phone is told below, or the next code is shown.
             } finally {
+                timeout.cancel()
                 answer.complete(NearbyPairingAnswer.ServerUnreachable)
                 joiningServer = null
+                isScanned = false
                 if (state == State.AUTHENTICATING) state = State.IDLE
             }
         }
@@ -181,6 +198,8 @@ class LoginScreenPresenter(
             pairingRestartNonce,
         ) {
             pairingCode = null
+            isScanned = false
+            pairingDeclined = false
             pairingExpired = false
             pairingFailed = false
             if (!props.supportsPairing || props.serverValidation != ServerValidation.VALID) return@LaunchedEffect
@@ -193,8 +212,13 @@ class LoginScreenPresenter(
                         PairingMessage.Idle -> {}
 
                         is PairingMessage.Started -> {
-                            pairingCode = message.pairingCode
+                            val code = message.pairingCode
+                            pairingCode = if (message.acceptsLinks) PairingLink.textFor(code, props.serverUrl) else code
                             hadCode = true
+                        }
+
+                        PairingMessage.Scanned -> {
+                            isScanned = true
                         }
 
                         is PairingMessage.Authorized -> {
@@ -223,6 +247,11 @@ class LoginScreenPresenter(
                         PairingMessage.Failed -> {
                             pairingCode = null
                         }
+
+                        PairingMessage.Declined -> {
+                            pairingCode = null
+                            pairingDeclined = true
+                        }
                     }
                 }
             } catch (_: Exception) {
@@ -234,7 +263,8 @@ class LoginScreenPresenter(
             }
             if (state == State.AUTHENTICATED) return@LaunchedEffect
             pairingCode = null
-            pairingExpired = hadCode
+            isScanned = false
+            pairingExpired = hadCode && !pairingDeclined
             pairingFailed = !hadCode
         }
 
@@ -249,7 +279,9 @@ class LoginScreenPresenter(
             pairingCode = pairingCode,
             nearbyCode = nearbyCode,
             joiningServer = joiningServer,
+            isScanned = isScanned,
             pairingExpired = pairingExpired,
+            pairingDeclined = pairingDeclined,
             pairingFailed = pairingFailed,
             loginError = loginError,
             state = if (isCompletingOidc && state == State.IDLE) State.AUTHENTICATING else state,

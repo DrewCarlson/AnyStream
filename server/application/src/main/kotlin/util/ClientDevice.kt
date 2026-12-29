@@ -27,6 +27,9 @@ import io.ktor.server.request.header
 
 private const val MAX_NAME_LENGTH = 64
 
+/** They change how the rest is shown, or break the line. */
+private val HIDDEN_CHARACTERS = setOf(CharCategory.FORMAT, CharCategory.LINE_SEPARATOR, CharCategory.PARAGRAPH_SEPARATOR)
+
 /** The order matters, as browsers also name those they are compatible with. */
 private val BROWSERS = listOf(
     "Edg" to "Edge",
@@ -69,7 +72,7 @@ private fun cleanName(header: String): String? {
         header
     }
     return name
-        .filterNot { it.isISOControl() || it.category == CharCategory.FORMAT }
+        .filterNot { it.isISOControl() || it.category in HIDDEN_CHARACTERS }
         .trim()
         .take(MAX_NAME_LENGTH)
         .ifEmpty { null }

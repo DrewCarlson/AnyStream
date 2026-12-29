@@ -20,6 +20,7 @@ package anystream.presentation.auth.login
 import anystream.models.ServerValidation
 import anystream.models.api.CreateSessionResponse
 import anystream.models.api.OidcLoginError
+import anystream.models.api.PairingLink
 import anystream.presentation.auth.AuthScreenModel
 import anystream.presentation.auth.NearbyServers
 
@@ -34,12 +35,17 @@ data class LoginScreenModel(
     val needsCode: Boolean = false,
     val code: String = "",
     val supportsPairing: Boolean = false,
+    /** What to show as a QR code. */
     val pairingCode: String? = null,
     /** For a phone in the same network, which then tells the server. */
     val nearbyCode: String? = null,
     /** The server that such a phone has told, while the user is being signed in there. */
     val joiningServer: String? = null,
+    /** Somebody has scanned the code, and is asked whether to sign in this device. */
+    val isScanned: Boolean = false,
     val pairingExpired: Boolean = false,
+    /** Somebody has refused it. */
+    val pairingDeclined: Boolean = false,
     /** No code could be loaded at all. */
     val pairingFailed: Boolean = false,
     val state: State = State.IDLE,
@@ -66,6 +72,9 @@ data class LoginScreenModel(
 
     /** The one to show. While no server is known, a phone can tell it. */
     val shownCode: String? get() = if (isServerUrlValid) pairingCode else nearbyCode
+
+    /** Whether the camera of a phone can open the code, otherwise only the app can scan it. */
+    val isCodeForCameras: Boolean get() = shownCode?.let(PairingLink::parse) != null
 
     enum class State {
         IDLE,

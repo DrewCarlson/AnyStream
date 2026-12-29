@@ -488,7 +488,9 @@ class UserService(
     ): LoginResult {
         val username = body.username.lowercase()
         // Managed profiles have a longer username, as they never log in with it.
-        if (pairingCodes[body.password] != null) return approvePairing(body.password, username, sessionId)
+        // Older apps send all of a link that they have scanned.
+        val pairingCode = PairingLink.findCode(body.password)
+        if (pairingCode != null && pairingCodes[pairingCode] != null) return approvePairing(pairingCode, username, sessionId)
         return checkNotNull(checkLogin(body, clientAddress))
     }
 
@@ -555,11 +557,13 @@ class UserService(
             ?: return refuseLogin(CreateSessionResponse.Error(CreateSessionResponse.UsernameError.INVALID))
         val user = queries.fetchUser(session.userId)
         if (user == null || user.username != username) {
-            pairingCodes.fail(code)
+            pairingCodes.decline(code)
             return refuseLogin(CreateSessionResponse.Error(passwordError = CreateSessionResponse.PasswordError.INCORRECT))
         }
         val login = UserLogin(user, session.permissions, session.ownerPermissions, session.ownerId)
-        pairingCodes.authorize(code, PairingApproval(login, sessionId))
+        if (!pairingCodes.authorize(code, PairingApproval(login, sessionId))) {
+            return refuseLogin(CreateSessionResponse.Error(passwordError = CreateSessionResponse.PasswordError.INCORRECT))
+        }
         return LoginResult.Paired(login)
     }
 

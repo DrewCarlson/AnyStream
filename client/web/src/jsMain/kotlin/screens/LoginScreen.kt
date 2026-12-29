@@ -52,6 +52,10 @@ fun LoginScreen(model: LoginScreenModel) {
                     code = model.pairingCode,
                     expired = model.pairingExpired,
                     failed = model.pairingFailed,
+                    declined = model.pairingDeclined,
+                    scanned = model.isScanned,
+                    // Most are, so the text stays while there is no code.
+                    isForCameras = model.pairingCode == null || model.isCodeForCameras,
                     onRestart = model.onRestartPairing,
                 )
             }

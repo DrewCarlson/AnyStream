@@ -29,7 +29,13 @@ sealed class PairingMessage {
     @Serializable
     class Started(
         val pairingCode: String,
+        /** Whether the server finds the code in a [PairingLink] of an app that sends all of it. */
+        val acceptsLinks: Boolean = false,
     ) : PairingMessage()
+
+    /** Somebody is being asked whether to sign in the device. Only sent to those who want to know the details. */
+    @Serializable
+    data object Scanned : PairingMessage()
 
     @Poko
     @Serializable
@@ -41,4 +47,19 @@ sealed class PairingMessage {
 
     @Serializable
     data object Failed : PairingMessage()
+
+    /** Somebody refused it. Others get [Failed]. */
+    @Serializable
+    data object Declined : PairingMessage()
 }
+
+/** A device that waits for somebody to approve its code. */
+@Poko
+@Serializable
+class PairingDevice(
+    /** What the device calls itself, so it can be anything. Null when it doesn't tell, like the [client]. */
+    val name: String? = null,
+    val client: String? = null,
+    /** Whether it is certainly in another network than the one who asks. */
+    val isElsewhere: Boolean = false,
+)

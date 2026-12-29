@@ -28,6 +28,7 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>anystream</string>
+				<string>anystream-pair</string>
 			</array>
 		</dict>
 	</array>

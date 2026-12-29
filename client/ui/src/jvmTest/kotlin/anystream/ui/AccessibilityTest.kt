@@ -104,6 +104,8 @@ import anystream.presentation.music.MusicLibraryScreenModel
 import anystream.presentation.music.MusicPlaylistScreenModel
 import anystream.presentation.music.MusicState
 import anystream.presentation.newepisodes.NewEpisodesScreenModel
+import anystream.presentation.pairing.PairingQuestion
+import anystream.presentation.pairing.PairingScannerScreenModel
 import anystream.presentation.person.PersonScreenModel
 import anystream.presentation.person.PersonTitleModel
 import anystream.presentation.playlist.PlaylistScreenModel
@@ -160,6 +162,7 @@ import anystream.ui.music.MusicPlaylistScreen
 import anystream.ui.person.PersonScreen
 import anystream.ui.playlist.PlaylistScreen
 import anystream.ui.playlist.PlaylistsScreen
+import anystream.ui.profile.DevicePairingScannerScreen
 import anystream.ui.profile.HistoryScreen
 import anystream.ui.profile.NewEpisodesScreen
 import anystream.ui.profile.ProblemReportsScreen
@@ -303,6 +306,11 @@ private val screens = mapOf<String, @Composable () -> Unit>(
             {},
         )
     },
+    "question about another device" to {
+        val question = PairingQuestion("Living Room TV", "Android TV", true, "https://test.local", "Drew", false, {}, {})
+        DevicePairingScannerScreen(PairingScannerScreenModel(PairingScannerScreenModel.State.Asking(question)))
+    },
+    "device near you" to { DevicePairingScannerScreen(PairingScannerScreenModel(PairingScannerScreenModel.State.FoundNearby {})) },
     "signup" to { SignupScreen(SignupScreenModel(), {}) },
     "profiles" to {
         val lea = Profile(UserPublic(UserId("lea"), "lea", "Lea"), hasPin = true)

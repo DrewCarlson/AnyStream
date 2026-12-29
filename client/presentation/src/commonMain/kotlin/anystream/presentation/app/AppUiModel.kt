@@ -49,6 +49,8 @@ data class AppUiModel(
     val userId: UserId? = null,
     /** What to ask because of a link, in front of [screen]. */
     val linkPrompt: LinkPrompt? = null,
+    /** Not null when somebody has scanned the code of another device, but isn't signed in here. */
+    val onSignInHintRead: (() -> Unit)? = null,
     /** How many episodes of followed shows the user hasn't seen, null when it isn't known. */
     val newEpisodesCount: Int? = null,
     /** What the badges of the requests show. */

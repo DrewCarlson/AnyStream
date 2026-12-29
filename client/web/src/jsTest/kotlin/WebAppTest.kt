@@ -140,6 +140,17 @@ class WebAppTest {
         }
 
     @Test
+    fun theCodeOfAnotherDeviceDoesNotNeedALogin() =
+        runTest {
+            open("/pair#c=0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0")
+            waitUntil { root.all(".as-auth-headline").isNotEmpty() }
+            settle(100)
+            assertEquals("Sign in a device", root.all(".as-auth-headline").single().textContent)
+            assertEquals("/pair", address)
+            assertEquals(emptyList(), requests)
+        }
+
+    @Test
     fun nothingIsLoadedBeforeTheLogin() =
         runTest {
             val app = open("/home")

@@ -38,6 +38,7 @@ internal class ExpiringMap<T : Any>(
     fun put(
         key: String,
         value: T,
+        timeout: Duration = this.timeout,
     ) {
         entries.values.removeIf { it.expiresAt.hasPassedNow() }
         entries[key] = Entry(value, timeSource.markNow() + timeout)

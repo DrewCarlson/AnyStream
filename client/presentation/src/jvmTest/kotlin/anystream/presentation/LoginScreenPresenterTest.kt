@@ -83,6 +83,35 @@ class LoginScreenPresenterTest :
             }
         }
 
+        test("the code is a link once the server understands it") {
+            val pairing = Pairing()
+            val code = "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0"
+            present({ pairing.model() }) { models ->
+                pairing.awaitSession(1).send(PairingMessage.Started(code))
+                models.awaitModel<LoginScreenModel> { it.pairingCode == code }.isCodeForCameras shouldBe false
+                pairing.awaitSession(1).send(PairingMessage.Started(code, acceptsLinks = true))
+                models.awaitModel<LoginScreenModel> { it.pairingCode == "https://test.local/pair#c=$code" }.isCodeForCameras shouldBe true
+            }
+        }
+
+        test("the device tells that the phone asks, and what became of it") {
+            val pairing = Pairing()
+            present({ pairing.model() }) { models ->
+                pairing.awaitSession(1).send(PairingMessage.Started("first"))
+                pairing.awaitSession(1).send(PairingMessage.Scanned)
+                models.awaitModel<LoginScreenModel> { it.isScanned }.pairingCode shouldBe "first"
+                pairing.awaitSession(1).send(PairingMessage.Declined)
+                pairing.awaitSession(1).close()
+                val declined = models.awaitModel<LoginScreenModel> { it.pairingDeclined && it.pairingCode == null && !it.isScanned }
+                declined.pairingExpired shouldBe false
+                declined.isInputLocked shouldBe false
+
+                declined.onRestartPairing()
+                pairing.awaitSession(2).send(PairingMessage.Started("second"))
+                models.awaitModel<LoginScreenModel> { it.pairingCode == "second" }.pairingDeclined shouldBe false
+            }
+        }
+
         test("the code of another server is not shown") {
             val pairing = Pairing()
             present({ pairing.model() }) { models ->

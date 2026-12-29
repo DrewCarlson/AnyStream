@@ -24,9 +24,9 @@ import anystream.models.Episode
 import anystream.models.MetadataId
 import anystream.models.UserId
 import anystream.models.api.HomeResponse
+import anystream.models.api.toServerAddress
 import anystream.models.asFriendlyString
 import anystream.routing.DeepLink
-import anystream.routing.toServerAddress
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant

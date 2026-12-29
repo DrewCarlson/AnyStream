@@ -41,6 +41,7 @@ import anystream.models.api.CreateUserResponse
 import anystream.models.api.HistoryEntry
 import anystream.models.api.HistoryResponse
 import anystream.models.api.ManagedUser
+import anystream.models.api.PairingDevice
 import anystream.models.api.PairingMessage
 import anystream.models.api.PersonalStats
 import anystream.models.api.ResetPasswordBody
@@ -48,6 +49,7 @@ import anystream.models.api.UserDevice
 import io.ktor.client.call.body
 import io.ktor.client.plugins.websocket.receiveDeserialized
 import io.ktor.client.plugins.websocket.wss
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -63,6 +65,8 @@ import io.ktor.http.HttpStatusCode.Companion.NotFound
 import io.ktor.http.HttpStatusCode.Companion.UnprocessableEntity
 import io.ktor.http.buildUrl
 import io.ktor.http.contentType
+import io.ktor.http.encodeURLPathPart
+import io.ktor.http.isSuccess
 import io.ktor.http.path
 import io.ktor.http.takeFrom
 import io.ktor.serialization.WebsocketDeserializeException
@@ -353,7 +357,7 @@ class UserApiClient(
      * Signs in at a server that a phone has told. It only replaces the current server once the phone has approved the code.
      *
      * @param onCode gets the code to approve.
-     * @return null when the server can't be reached or nobody approved the code.
+     * @return null when the server can't be reached, or nobody approved the code.
      */
     suspend fun joinServer(
         serverUrl: String,
@@ -365,7 +369,7 @@ class UserApiClient(
                 hasCode = true
                 onCode(message.pairingCode)
             }
-            message is PairingMessage.Authorized || message == PairingMessage.Failed
+            message is PairingMessage.Authorized || message == PairingMessage.Failed || message == PairingMessage.Declined
         } as? PairingMessage.Authorized ?: return null
         return createPairedSession(approval.pairingCode, approval.secret, serverUrl)
     }
@@ -395,11 +399,38 @@ class UserApiClient(
         return response
     }
 
+    /**
+     * What waits for its [code] to be approved. Its name and client are null when the server is older and can't tell them.
+     *
+     * @return null when nothing waits for it at this server, or not any more.
+     */
+    suspend fun findPairingDevice(code: String): PairingDevice? {
+        val response = core.http.get(pairingPath(code))
+        return when {
+            response.status == NotFound -> null
+
+            // Older servers answer with the page of the web client.
+            response.status.isSuccess() && response.contentType()?.match(ContentType.Application.Json) != true -> PairingDevice()
+
+            else -> response.bodyOrThrow()
+        }
+    }
+
+    /** The device is told that nobody signs it in. */
+    suspend fun declinePairing(code: String) = core.http.delete(pairingPath(code)).orThrow()
+
+    private fun pairingPath(code: String) = "/api/users/session/pairing/${code.encodeURLPathPart()}"
+
+    private fun HttpRequestBuilder.usePairing(serverUrl: String?) {
+        useServer(serverUrl)
+        parameter("details", true)
+    }
+
     /** @param serverUrl another server than the current one. */
     @OptIn(DelicateCoroutinesApi::class)
     fun createPairingSession(serverUrl: String? = null): Flow<PairingMessage> =
         channelFlow {
-            core.http.wss(path = "/api/ws/users/pair", request = { useServer(serverUrl) }) {
+            core.http.wss(path = "/api/ws/users/pair", request = { usePairing(serverUrl) }) {
                 while (!incoming.isClosedForReceive) {
                     try {
                         trySend(receiveDeserialized<PairingMessage>())

@@ -863,8 +863,10 @@ class TelevisionTest :
         listOf(
             "Try again" to loginModel.copy(pairingFailed = true),
             "New code" to loginModel.copy(pairingExpired = true),
+            "New code" to loginModel.copy(pairingDeclined = true),
         ).forEach { (button, stopped) ->
-            test("the focus stays on \"$button\" while a code is loaded, also when that fails") {
+            val reason = if (stopped.pairingDeclined) " after a refusal" else ""
+            test("the focus stays on \"$button\" while a code is loaded$reason, also when that fails") {
                 var model by mutableStateOf(stopped)
                 var restarts = 0
                 login { model.copy(onRestartPairing = { restarts++ }) }.use { screen ->
@@ -890,6 +892,20 @@ class TelevisionTest :
                     screen.advance(1.seconds)
                     screen.names shouldNotContain "Try again"
                 }
+            }
+        }
+
+        test("login tells what the phone does with the code") {
+            var model by mutableStateOf(loginModel.copy(pairingCode = "https://test.local/pair#c=0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0"))
+            login { model }.use { screen ->
+                screen.names.any { "camera of a phone" in it }.shouldBeTrue()
+                model = model.copy(isScanned = true)
+                screen.advance(1.seconds)
+                screen.names shouldContain "Confirm on your phone"
+                model = loginModel.copy(pairingDeclined = true)
+                screen.advance(1.seconds)
+                screen.names shouldContain "Sign-in was declined"
+                screen.names shouldNotContain "This code has expired"
             }
         }
 

@@ -72,6 +72,21 @@
                     android:scheme="anystream"
                     android:host="open" />
             </intent-filter>
+            <!-- The codes of other devices, from the camera or the page of a server. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="anystream"
+                    android:host="pair" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="anystream-pair" />
+            </intent-filter>
         </activity>
         <activity
             android:name=".LeanbackActivity"
