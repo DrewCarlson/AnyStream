@@ -19,10 +19,12 @@
 
 package anystream.android
 
+import android.util.Log
 import com.github.anrwatchdog.ANRWatchDog
 
 class InitVariantFeaturesImpl : InitVariantFeatures {
     override fun init() {
-        ANRWatchDog().apply { start() }
+        // Slow devices like televisions can need longer than that to start a debug build.
+        ANRWatchDog().setANRListener { Log.w("AnyStream", "The app doesn't respond", it) }.start()
     }
 }
