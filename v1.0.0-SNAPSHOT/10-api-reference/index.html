@@ -718,6 +718,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../4-requests/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Requests
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../4-importing-downloads/" class="md-nav__link">
         
   
@@ -1035,6 +1062,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#requests" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Requests
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#server-downloads" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1095,10 +1133,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_19" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_20" >
         
           
-          <label class="md-nav__link" for="__nav_19" id="__nav_19_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_20" id="__nav_20_label" tabindex="0">
             
   
   
@@ -1116,8 +1154,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_19_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_19">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_20_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_20">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1834,6 +1872,17 @@
     <span class="md-ellipsis">
       
         Administration
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#requests" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Requests
       
     </span>
   </a>
@@ -3336,6 +3385,77 @@
 </tr>
 </tbody>
 </table>
+<h2 id="requests">Requests</h2>
+<table>
+<thead>
+<tr>
+<th>Request</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET /api/requests/search</code></td>
+<td>Movies and shows of the metadata provider that the user can request, with what is in the library already. Answers 429 after 30 searches a minute.<br>Response: <code>List&lt;RequestTitle&gt;</code><br>Parameters:<br><code>query</code> (string): The title, required</td>
+</tr>
+<tr>
+<td><code>GET /api/requests/titles/{id}</code></td>
+<td>The page of a movie or show that isn't in the library. <code>id</code> is the one of the metadata provider.<br>Response: <code>MediaLookupResponse</code></td>
+</tr>
+<tr>
+<td><code>GET /api/requests/titles/{id}/options</code></td>
+<td>What the user can request of a movie or show. <code>id</code> is the one of the metadata provider or of the library.<br>Response: <code>RequestOptions</code></td>
+</tr>
+<tr>
+<td><code>GET /api/requests</code></td>
+<td>What the user has requested, 50 at a time, newest first.<br>Response: <code>RequestsResponse</code><br>Parameters:<br><code>cursor</code> (integer): <code>nextCursor</code> of the previous page<br><code>unseen</code> (boolean): Only those with news that the user hasn't seen</td>
+</tr>
+<tr>
+<td><code>POST /api/requests</code></td>
+<td>Request a movie or show that isn't in the library. Answers 201, or 200 with the present request when the user has requested the same before, and with a <code>RequestError</code> when it isn't possible.<br>Send: <code>CreateRequestBody</code><br>Response: <code>MediaRequest</code></td>
+</tr>
+<tr>
+<td><code>GET /api/requests/{id}</code></td>
+<td>A request of the user with its present progress.<br>Response: <code>MediaRequest</code></td>
+</tr>
+<tr>
+<td><code>DELETE /api/requests/{id}</code></td>
+<td>Withdraw a request. Answers 409 with a <code>RequestError</code> once its download has started.</td>
+</tr>
+<tr>
+<td><code>PUT /api/requests/seen</code></td>
+<td>Mark the news of requests as seen.<br>Send: <code>SeenRequestsBody</code></td>
+</tr>
+<tr>
+<td><code>GET /api/requests/all</code></td>
+<td>The requests of all users. Those for the same title are one.<br>Response: <code>RequestsToReviewResponse</code><br>Parameters:<br><code>state</code> (string): <code>OPEN</code> for those to decide about, the default, <code>ACTIVE</code> for those in progress, or <code>DONE</code><br><code>cursor</code> (integer): <code>nextCursor</code> of the previous page, only for <code>DONE</code></td>
+</tr>
+<tr>
+<td><code>GET /api/requests/count</code></td>
+<td>How many requests need somebody who manages downloads.<br>Response: <code>RequestsCount</code></td>
+</tr>
+<tr>
+<td><code>GET /api/requests/{id}/review</code></td>
+<td>What approving a request would download, and where to. Changes nothing.<br>Response: <code>RequestReview</code><br>Parameters:<br><code>libraryId</code> (string): Another library than the usual one<br><code>qualityProfileId</code> (string): Another quality profile than the default one</td>
+</tr>
+<tr>
+<td><code>POST /api/requests/approve</code></td>
+<td>Approve requests, so that the server looks for their downloads. Answers with those that stay as they are.<br>Send: <code>ApproveRequestsBody</code><br>Response: <code>RequestsResult</code></td>
+</tr>
+<tr>
+<td><code>POST /api/requests/target</code></td>
+<td>What to search releases for to choose one for requests. Adds the title when the server doesn't have it, and decides nothing.<br>Send: <code>RequestTargetBody</code><br>Response: <code>RequestTarget</code></td>
+</tr>
+<tr>
+<td><code>POST /api/requests/deny</code></td>
+<td>Deny requests that aren't downloading yet. Answers with those that stay as they are.<br>Send: <code>DenyRequestsBody</code><br>Response: <code>RequestsResult</code></td>
+</tr>
+<tr>
+<td><code>POST /api/requests/stop</code></td>
+<td>Stop looking for the rest of requests once something of them is here. Answers with those that stay as they are.<br>Send: <code>StopRequestsBody</code><br>Response: <code>RequestsResult</code></td>
+</tr>
+</tbody>
+</table>
 <h2 id="server-downloads">Server downloads</h2>
 <table>
 <thead>
@@ -3547,7 +3667,7 @@
 </tr>
 <tr>
 <td><code>POST /api/releases/searches/{id}/download</code></td>
-<td>Download a result of a search. Without a title, it's never imported.<br>Send: <code>DownloadReleaseBody</code><br>Response: <code>AcquisitionInfo</code></td>
+<td>Download a result of a search. Without a title, it's never imported. With <code>requestIds</code>, it answers 409 with a <code>RequestError</code> when nobody waits for it anymore.<br>Send: <code>DownloadReleaseBody</code><br>Response: <code>AcquisitionInfo</code></td>
 </tr>
 <tr>
 <td><code>GET /api/quality-profiles</code></td>
