@@ -225,11 +225,14 @@ internal class MusicPlayer(
     private var attempts = PlaybackAttempts()
 
     init {
-        keeper.restore()?.let { (restoredQueue, restoredPosition) ->
-            queue = restoredQueue
-            position = restoredPosition
-            duration = restoredQueue.current.duration
-            isRestored = true
+        if (isLocked) {
+            // Nothing of the user is known before they entered their PIN.
+            scope.launch {
+                client.user.startGate.first { !it.isLocked }
+                if (queue == null) restore()
+            }
+        } else {
+            restore()
         }
         // The next user of this device must not hear or see it.
         client.user.user
@@ -245,6 +248,16 @@ internal class MusicPlayer(
                 dropNext()
                 if (fadeJob == null) applyLoudness()
             }.launchIn(scope)
+    }
+
+    private val isLocked: Boolean get() = client.user.startGate().isLocked
+
+    private fun restore() {
+        val (restoredQueue, restoredPosition) = keeper.restore() ?: return
+        queue = restoredQueue
+        position = restoredPosition
+        duration = restoredQueue.current.duration
+        isRestored = true
     }
 
     private val repeat: RepeatMode get() = queue?.repeat ?: RepeatMode.OFF
@@ -350,6 +363,7 @@ internal class MusicPlayer(
         startAt: Duration = ZERO,
         newBook: AudiobookResponse? = null,
     ) {
+        if (isLocked) return
         openJob?.cancel()
         playerMediaLinkId.value = null
         val isSame = newQueue.current == queue?.current && sessionJob != null

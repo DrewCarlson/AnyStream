@@ -28,10 +28,12 @@ import anystream.models.UserId
 import anystream.models.UserPublic
 import anystream.models.api.AuthProviderType
 import anystream.models.api.CreateSessionResponse
+import anystream.models.api.Profile
 import anystream.models.api.SettingGroup
 import anystream.models.api.SettingPage
 import anystream.models.api.SettingPages
 import anystream.models.api.SettingSection
+import anystream.models.api.SwitchProfileResponse
 import dev.zacsweers.metro.createGraphFactory
 import kotlinx.browser.document
 import kotlinx.browser.localStorage
@@ -67,6 +69,7 @@ class WebAppTest {
         document.body!!.appendChild(root)
         localStorage.clear()
         sessionStorage.clear()
+        forgetOpened()
         window.asDynamic().fetch = { input: dynamic, init: dynamic ->
             requests += input.toString()
             Promise.resolve(answer(input.toString(), init?.method))
@@ -81,6 +84,11 @@ class WebAppTest {
         localStorage.clear()
         sessionStorage.clear()
         window.history.replaceState(null, "", originalAddress)
+    }
+
+    /** Like closing the browser. */
+    private fun forgetOpened() {
+        document.cookie = "as-opened-${window.location.port}=; Path=/; Max-Age=0"
     }
 
     private val ownSettings = SettingSection(
@@ -108,6 +116,14 @@ class WebAppTest {
                 )
             }
 
+            url.endsWith("/api/household/profiles") -> {
+                profiles?.let { json.encodeToString(it) }
+            }
+
+            url.endsWith("/api/household/switch") -> {
+                json.encodeToString(SwitchProfileResponse("next", switchedTo, setOf(Permission.ViewCollection)))
+            }
+
             url.endsWith("/api/settings/pages") -> {
                 json.encodeToString(SettingPages(listOf(ownSettings)))
             }
@@ -121,10 +137,15 @@ class WebAppTest {
 
     private val requests = mutableListOf<String>()
     private var restarts = 0
+    private var reloads = 0
+    private var profiles: List<Profile>? = null
 
     private fun open(address: String): JsAppGraph {
         window.history.replaceState(null, "", address)
-        return createGraphFactory<JsAppGraph.Factory>().create().also { composition = webApp(it, startOver = { restarts++ }) }
+        return createGraphFactory<JsAppGraph.Factory>().create().also {
+            composition =
+                webApp(it, startOver = { restarts++ }, reload = { reloads++ })
+        }
     }
 
     @Test
@@ -241,7 +262,6 @@ class WebAppTest {
             assertEquals(0, restarts)
 
             // Another tab switched to it.
-            val child = UserPublic(UserId("child"), "child", "Child")
             SessionManager(TabStorage).replace("child-token", child, setOf(Permission.ViewCollection))
             window.dispatchEvent(Event("storage"))
             waitUntil { restarts == 1 }
@@ -257,6 +277,84 @@ class WebAppTest {
             assertEquals(1, restarts)
         }
 
+    private val alice = UserPublic(UserId("alice"), "alice", "Alice")
+    private val child = UserPublic(UserId("child"), "child", "Child")
+    private var switchedTo = alice
+
+    /** Somebody was signed in when the browser was closed. */
+    private fun openAgain(
+        address: String,
+        vararg profiles: Profile,
+    ): JsAppGraph {
+        this.profiles = profiles.toList()
+        SessionManager(TabStorage).replace("token", alice, setOf(Permission.ViewCollection))
+        return open(address)
+    }
+
+    private fun button(text: String) = root.all("button").first { text in it.textContent.orEmpty() }
+
+    @Test
+    fun nothingIsThereBeforeThePinWasEntered() =
+        runTest {
+            val app = openAgain("/search", Profile(alice, hasPin = true))
+            waitUntil { root.all("dialog input").isNotEmpty() }
+            settle(100)
+            assertEquals("Who's watching?", root.all("h1").single().textContent)
+            assertTrue(root.all(".as-sidebar").isEmpty())
+            // The client loads the names of the libraries by itself.
+            assertEquals(emptyList(), requests.filterNot { it.endsWith("/api/household/profiles") || it.endsWith("/api/library") })
+            assertTrue(root.all("dialog button").any { it.textContent == "Sign out" })
+
+            (root.all("dialog input").single() as HTMLInputElement).enter("1234")
+            settle(50)
+            button("Continue").click()
+            waitUntil { document.querySelector("h1")?.textContent == "Search" }
+            assertEquals("Search", document.querySelector("h1")?.textContent)
+            assertEquals("/search", address)
+            assertEquals(0 to 0, restarts to reloads)
+            composition?.dispose()
+
+            // A reload doesn't ask again.
+            val next = open("/search")
+            waitUntil { document.querySelector("h1")?.textContent == "Search" }
+            assertEquals("Search", document.querySelector("h1")?.textContent)
+            next.client.user.logout()
+            app.client.user.logout()
+        }
+
+    @Test
+    fun signingInAnotherDeviceWaitsForThePin() =
+        runTest {
+            val app = openAgain("/pair#c=0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0", Profile(alice, hasPin = true))
+            waitUntil { root.all("dialog input").isNotEmpty() }
+            settle(100)
+            assertEquals("Who's watching?", root.all("h1").single().textContent)
+            assertTrue(requests.none { "pair" in it })
+
+            (root.all("dialog input").single() as HTMLInputElement).enter("1234")
+            settle(50)
+            button("Continue").click()
+            waitUntil { requests.any { "pair" in it } }
+            assertTrue(requests.any { "pair" in it })
+            assertEquals("Sign in a device", root.all(".as-auth-headline").single().textContent)
+            assertEquals("/pair", address)
+            assertEquals("", window.location.hash)
+            app.client.user.logout()
+        }
+
+    @Test
+    fun whoeverIsChosenAtTheStartOpensTheSameAddress() =
+        runTest {
+            switchedTo = child
+            val app = openAgain("/search", Profile(alice, hasPin = true), Profile(child, hasPin = false))
+            waitUntil { root.all(".as-profiles button").size == 2 }
+            button("Child").click()
+            waitUntil { reloads == 1 }
+            assertEquals(0 to 1, restarts to reloads)
+            assertEquals(child, app.client.user.authedUser())
+            app.client.user.logout()
+        }
+
     private object TabStorage : SessionDataStore {
         override fun read(key: String): String? = localStorage.getItem(key)
 
@@ -268,10 +366,14 @@ class WebAppTest {
         override fun remove(key: String) = localStorage.removeItem(key)
     }
 
+    private fun HTMLInputElement.enter(text: String) {
+        value = text
+        dispatchEvent(Event("input", EventInit(bubbles = true)))
+    }
+
     private suspend fun logIn() {
         fields.zip(listOf("alice", "secret")).forEach { (field, value) ->
-            field.value = value
-            field.dispatchEvent(Event("input", EventInit(bubbles = true)))
+            field.enter(value)
         }
         settle(50)
         root.all("button.as-auth-primary").single().click()

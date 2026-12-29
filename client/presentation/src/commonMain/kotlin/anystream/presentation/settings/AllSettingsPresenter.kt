@@ -18,6 +18,7 @@
 package anystream.presentation.settings
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -32,6 +33,7 @@ import anystream.models.api.NumberStyle
 import anystream.presentation.app.OVERVIEW_PAGE
 import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
+import anystream.presentation.settings.pages.PinQuestion
 import anystream.presentation.settings.pages.SettingEntry
 import anystream.presentation.settings.pages.SettingGroupContent
 import anystream.presentation.settings.pages.SettingSlot
@@ -88,7 +90,9 @@ class AllSettingsPresenter(
 
     @Composable
     private fun produceModel(props: AllSettingsProps): SettingsModel {
-        val own = personalSlots(client, platform, downloads)
+        val pinQuestion = remember { PinQuestion(client.household) }
+        DisposableEffect(Unit) { onDispose(pinQuestion::close) }
+        val own = personalSlots(client, platform, downloads, onConfirm = pinQuestion::ask)
         var searched by remember { mutableStateOf<Set<ThingKind>>(emptySet()) }
         val entries = things.filterKeys { it in searched }.mapValues { (kind, presenter) ->
             key(kind) { findEntries(kind, presenter, props) }
@@ -103,7 +107,7 @@ class AllSettingsPresenter(
                 }
             SettingSlots(screens, isBrowser = platform.isBrowser)
         }
-        val model = settingsPresenter.model(SettingsProps(slots, props.numbers))
+        val model = settingsPresenter.model(SettingsProps(slots, props.numbers, pinQuestion.shown))
 
         // Nobody needs them before, and each kind is a request.
         val isSearching = model.search.query.isNotBlank()

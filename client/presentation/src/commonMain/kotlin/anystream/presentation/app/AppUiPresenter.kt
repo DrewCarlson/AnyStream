@@ -160,6 +160,8 @@ data class AppUiProps(
     val onRequestSent: () -> Unit = {},
     val isVisible: Boolean = true,
     val coveringRoute: Routes? = null,
+    /** Somebody was signed in since the app was started, so it isn't new to them. */
+    val isSignedOut: Boolean = false,
 )
 
 /** Of the web client, whose pages are in the history of the browser. */
@@ -277,7 +279,7 @@ class AppUiPresenter(
             val saved = props.savedScreens?.let { SavedScreens.decode(it) }?.takeIf { it.userId == client.user.authedUser()?.id }
             ComposeRouter(
                 when {
-                    !client.user.isAuthenticated() -> OpenScreens.of(listOf(Routes.Welcome))
+                    !client.user.isAuthenticated() -> OpenScreens.of(if (props.isSignedOut) Routes.LOGIN_STACK else listOf(Routes.Welcome))
                     else -> saved?.toOpenScreens() ?: OpenScreens.of(listOf(Routes.Home))
                 },
             )

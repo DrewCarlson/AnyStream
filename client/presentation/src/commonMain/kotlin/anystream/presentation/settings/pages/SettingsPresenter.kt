@@ -51,6 +51,7 @@ import dev.zacsweers.metro.SingleIn
 data class SettingsProps(
     val slots: SettingSlots,
     val numbers: NumberStyle = findNumberStyle(),
+    val pinPrompt: SettingsPinPrompt? = null,
 )
 
 private const val SERVER_SECTION = "server"
@@ -139,6 +140,7 @@ class SettingsPresenter(
             feedback = editor.feedback,
             onRetry = client.settings::refresh,
             isLoadingPages = state.pages == null && state.connection == SettingsConnection.LOADING,
+            pinPrompt = props.pinPrompt,
         )
     }
 
@@ -155,7 +157,7 @@ class SettingsPresenter(
             onQuery = { query = it },
             isChangedOnly = isChangedOnly,
             onChangedOnly = { isChangedOnly = it },
-            results = remember(pages, known, props, query, isChangedOnly) {
+            results = remember(pages, known, props.slots, props.numbers, query, isChangedOnly) {
                 searchSettings(pages, props.slots, known, props.numbers, query, isChangedOnly)
             },
         )

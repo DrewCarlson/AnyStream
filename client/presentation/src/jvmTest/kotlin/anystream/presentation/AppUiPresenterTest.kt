@@ -50,6 +50,7 @@ import anystream.models.api.Popular
 import anystream.models.api.RecentlyAdded
 import anystream.models.api.SeasonResponse
 import anystream.models.api.TvShowResponse
+import anystream.presentation.app.AppPresenter
 import anystream.presentation.app.AppUiModel
 import anystream.presentation.app.AppUiPresenter
 import anystream.presentation.app.AppUiProps
@@ -106,6 +107,7 @@ import anystream.presentation.podcast.PodcastsScreenPresenter
 import anystream.presentation.problem.ProblemReportsScreenModel
 import anystream.presentation.problem.ProblemReportsScreenPresenter
 import anystream.presentation.profile.ProfilesScreenPresenter
+import anystream.presentation.profile.StartScreenPresenter
 import anystream.presentation.releases.ReleaseListPresenter
 import anystream.presentation.requests.NewTitleScreenPresenter
 import anystream.presentation.requests.PlayWhenReadyPresenter
@@ -750,6 +752,17 @@ private fun AppUiModel.resultIds() =
         ?.map { it.tvShow.id.value }
 
 private fun AppUiModel.hasResults() = (screen as? SearchScreenModel)?.state is State.Loaded
+
+internal fun appPresenter(
+    server: FakeServer,
+    client: AnyStreamClient = server.client(),
+    deepLinks: DeepLinks = DeepLinks(),
+): AppPresenter =
+    AppPresenter(
+        appUiPresenter(server, client, deepLinks),
+        client,
+        StartScreenPresenter(client, ProfilesScreenPresenter(client), SignOut(client), deepLinks),
+    )
 
 internal fun appUiPresenter(
     server: FakeServer,

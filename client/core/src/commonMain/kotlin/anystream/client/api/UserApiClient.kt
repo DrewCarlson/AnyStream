@@ -18,6 +18,8 @@
 package anystream.client.api
 
 import anystream.client.AnyStreamClientException
+import anystream.client.SignedIn
+import anystream.client.StartGate
 import anystream.models.ContentAccess
 import anystream.models.Permission
 import anystream.models.TrackPreferences
@@ -97,6 +99,19 @@ class UserApiClient(
     val login: Flow<Pair<UserPublic, Set<Permission>>?> = core.sessionManager.loginFlow
     val token: String?
         get() = core.sessionManager.fetchToken()
+
+    /** What is asked after the start of the app, before anything of the user is shown or played. */
+    val startGate: Flow<StartGate> = core.sessionManager.gateFlow
+
+    /** With the gate that belongs to the user, null when signed out. */
+    val signedIn: Flow<SignedIn?> = core.sessionManager.signedInFlow
+
+    /** Whether somebody is signed in and has passed the [startGate]. */
+    val hasEntered: Flow<Boolean> = signedIn.map { it?.gate?.isOpen == true }.distinctUntilChanged()
+
+    fun signedIn(): SignedIn? = core.sessionManager.fetchSignedIn()
+
+    fun startGate(): StartGate = core.sessionManager.fetchGate()
 
     fun isAuthenticated(): Boolean {
         return core.sessionManager.fetchToken() != null

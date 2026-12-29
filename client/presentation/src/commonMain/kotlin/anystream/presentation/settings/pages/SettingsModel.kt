@@ -50,6 +50,8 @@ class SettingsModel(
     val isLoadingPages: Boolean = false,
     /** Null when it isn't known. */
     val serverVersion: String? = null,
+    /** Asked before a setting is saved. */
+    val pinPrompt: SettingsPinPrompt? = null,
 ) : ScreenModel {
     fun findPage(id: String): SettingPageModel? = sections.firstNotNullOfOrNull { section -> section.pages.find { it.id == id } }
 

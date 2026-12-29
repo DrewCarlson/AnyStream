@@ -23,7 +23,11 @@ import anystream.client.SkipMode
 import anystream.client.json
 import anystream.models.Permission
 import anystream.models.TrackPreferences
+import anystream.models.UserId
+import anystream.models.UserPublic
 import anystream.models.api.NumberStyle
+import anystream.models.api.Profile
+import anystream.models.api.SwitchProfileResponse
 import anystream.presentation.FakeServer
 import anystream.presentation.awaitModel
 import anystream.presentation.present
@@ -48,9 +52,15 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlin.time.Duration.Companion.seconds
 import anystream.models.api.SettingValues as Values
 
+private const val ASK_PIN = "device.ask-pin"
 private const val TRACKS = "/api/track-preferences"
 
 class AllSettingsPresenterTest :
@@ -105,6 +115,49 @@ class AllSettingsPresenterTest :
             server().run {
                 await { "device.skip" in it }.getValue("device.skip").onSave(SettingInput.Values(SkipMode.AUTOMATIC.name))
                 await { it["device.skip"]?.text == SkipMode.AUTOMATIC.label }
+            }
+        }
+
+        test("the PIN at the start is only optional without other profiles, and turning it off needs the PIN") {
+            val server = server()
+            val own = Profile(UserPublic(UserId("user"), "user", "User"), hasPin = true)
+            val child = Profile(UserPublic(UserId("child"), "child", "Child", isManaged = true), hasPin = false)
+            var profiles = listOf(own)
+            server.bodies["/api/household/profiles"] = { json.encodeToString(profiles) }
+            server.bodies["/api/household/switch"] = { json.encodeToString(SwitchProfileResponse("test-token", own.user, emptySet())) }
+            val client = server.client()
+            server.session.writePermissions(emptySet())
+            client.household.getProfiles()
+            val presenter = AllSettingsPresenter(client, SettingsPresenter(client), emptyMap())
+            present({ presenter.model(AllSettingsProps(NumberStyle.English)) }) { models ->
+                fun turnOff(rows: Map<String, SettingRow>) = rows.getValue(ASK_PIN).onSave(SettingInput.Values("false"))
+                turnOff(models.await { it[ASK_PIN]?.text == "On" })
+                models
+                    .awaitModel<SettingsModel> { it.pinPrompt != null }
+                    .pinPrompt
+                    ?.prompt
+                    ?.onDismiss
+                    ?.invoke()
+                val kept = models.awaitModel<SettingsModel> { it.pinPrompt == null && it.rows()[ASK_PIN]?.isSaving == false }
+                kept.rows()[ASK_PIN]?.run { text to error } shouldBe ("On" to null)
+                kept.feedback.shouldBeNull()
+
+                turnOff(kept.rows())
+                models
+                    .awaitModel<SettingsModel> { it.pinPrompt != null }
+                    .pinPrompt
+                    ?.prompt
+                    ?.onConfirm
+                    ?.invoke("1234")
+                // The hash of the PIN takes real time.
+                withContext(Dispatchers.Default) {
+                    withTimeout(30.seconds) { client.household.known.first { it?.asksForPin == false } }
+                }
+                models.await { it[ASK_PIN]?.text == "Off" }
+
+                profiles = listOf(own, child)
+                client.household.getProfiles()
+                models.await { "device.quality" in it && ASK_PIN !in it }
             }
         }
 

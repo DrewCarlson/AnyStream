@@ -21,15 +21,22 @@ import anystream.client.api.SwitchProfileResult
 import anystream.models.UserId
 import anystream.models.api.Profile
 import anystream.presentation.account.tooManyAttemptsMessage
+import anystream.presentation.app.SignOutModel
 import anystream.presentation.core.ScreenModel
 
 /** The people who use this device. */
 sealed interface ProfilesScreenModel : ScreenModel {
-    data object Loading : ProfilesScreenModel
+    /** Only at the start of the app, when nothing else is shown yet. */
+    val signOut: SignOutModel?
+
+    data class Loading(
+        override val signOut: SignOutModel? = null,
+    ) : ProfilesScreenModel
 
     data class LoadingFailed(
         val message: String,
         val onRetry: () -> Unit,
+        override val signOut: SignOutModel? = null,
     ) : ProfilesScreenModel
 
     data class Loaded(
@@ -45,6 +52,7 @@ sealed interface ProfilesScreenModel : ScreenModel {
         val ownPin: PinPrompt? = null,
         /** Leads to where they are added and changed, null for managed profiles, which can't do that. */
         val onManage: (() -> Unit)? = null,
+        override val signOut: SignOutModel? = null,
     ) : ProfilesScreenModel
 }
 
@@ -96,6 +104,10 @@ fun SwitchProfileResult.failure(profile: Profile): String? {
 
         is SwitchProfileResult.TooManyAttempts -> {
             tooManyAttemptsMessage(wait, secrets = "PINs")
+        }
+
+        SwitchProfileResult.Unreachable -> {
+            "Couldn't reach your server to check the PIN. Try again."
         }
     }
 }

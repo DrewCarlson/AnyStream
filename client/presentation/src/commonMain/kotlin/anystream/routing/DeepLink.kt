@@ -33,6 +33,7 @@ import io.ktor.http.parseQueryString
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
@@ -82,6 +83,10 @@ enum class AppShortcut(
     DOWNLOADS(listOf(Routes.Libraries, Routes.Saved)),
     REQUESTS(listOf(Routes.Libraries, Routes.Requests)),
     HOUSEHOLD(listOf(Routes.Settings, Routes.SettingsPage(ThingKind.PROFILE.page))),
+    ;
+
+    /** Comes from a notification for one person. */
+    internal val isPersonal: Boolean get() = this == REQUESTS || this == HOUSEHOLD
 }
 
 /** The code of another device, see [PairingLink] and [NearbyPairingCode]. */
@@ -140,6 +145,30 @@ class DeepLinks internal constructor(
         val link = parseDeepLink(url) ?: return false
         _pending.value = link.copy(isPlaying = link.isPlaying && canPlay)
         return true
+    }
+
+    /**
+     * Runs [switch], after which somebody else may use the app that was just started. They get the link that is waiting when
+     * they [canOpen] it, but nothing that was for the person before.
+     *
+     * @param switch returns whether it worked.
+     */
+    internal suspend fun handOver(
+        canOpen: suspend (DeepLink) -> Boolean,
+        switch: suspend () -> Boolean,
+    ) {
+        val link = _pending.getAndUpdate { null }
+        val shortcut = _shortcut.getAndUpdate { null }
+        var isKept = true
+        var isSwitched = false
+        try {
+            isSwitched = switch()
+            if (isSwitched && link != null) isKept = canOpen(link)
+        } finally {
+            // Another one may have been opened meanwhile.
+            if (isKept) _pending.compareAndSet(null, link)
+            if (!isSwitched || shortcut?.isPersonal != true) _shortcut.compareAndSet(null, shortcut)
+        }
     }
 
     /** For another person, who has not opened it. */

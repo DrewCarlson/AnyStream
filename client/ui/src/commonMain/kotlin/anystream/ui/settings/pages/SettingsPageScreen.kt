@@ -67,6 +67,7 @@ import anystream.ui.forms.FormSheet
 import anystream.ui.forms.LocalFormServer
 import anystream.ui.forms.StepsScreen
 import anystream.ui.forms.ThingListItems
+import anystream.ui.profile.PinDialog
 import anystream.ui.profile.ScrobblingRows
 import anystream.ui.profile.SignInRows
 import anystream.ui.server.HardwareRows
@@ -490,6 +491,9 @@ private fun Feedback(
     val home = slots.home as? HomeSettingsScreenModel.Loaded
     val homeMessage = home?.message?.let { SettingFeedback(it, onShown = home.onMessageShown) }
     val things = model.things.mapValues { (kind, list) -> slots.backups?.takeIf { kind == ThingKind.BACKUP }?.withFeedback(list) ?: list }
+    settings.pinPrompt?.let {
+        PinDialog(it.prompt, isLocked = it.isChecking, title = "PIN for ${it.prompt.profile.user.displayName}", action = "Continue")
+    }
     val feedback = settings.feedback ?: things.values.firstNotNullOfOrNull { it.feedback } ?: homeMessage
     val left by rememberUpdatedState(settings.feedback)
     // What was saved isn't told on the next page again.

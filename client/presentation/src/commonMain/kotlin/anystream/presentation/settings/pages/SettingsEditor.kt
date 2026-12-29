@@ -205,6 +205,8 @@ internal class SettingsEditor(
             }
         } catch (e: CancellationException) {
             throw e
+        } catch (_: NotConfirmed) {
+            return null
         } catch (e: Throwable) {
             return Failure(e.toSaveProblem())
         }

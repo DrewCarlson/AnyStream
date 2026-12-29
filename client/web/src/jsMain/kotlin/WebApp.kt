@@ -94,6 +94,7 @@ import anystream.screens.settings.SettingsMenu
 import anystream.screens.settings.SettingsPlace
 import anystream.screens.settings.SettingsScreen
 import anystream.screens.settings.SettingsSearchKeys
+import anystream.screens.settings.StartScreen
 import anystream.screens.settings.UnsavedChanges
 import anystream.screens.settings.UnsavedChangesDialog
 import anystream.screens.settings.filesAddress
@@ -170,13 +171,18 @@ val LocalAnyStreamClient =
 
 /**
  * Drives [AnyStreamClient.notifications] from the user's auth state: starts
- * the WebSocket once authenticated, stops it on logout. Without this gate
+ * the WebSocket once the user has signed in and entered their PIN, stops it on logout. Without this gate
  * the client would dial `/api/ws/notifications` while logged out and the
  * server would close each handshake, looping at the backoff floor.
  */
 @Composable
 private fun ManageNotificationsClient(client: AnyStreamClient) {
-    val authed by client.user.authenticated.collectAsState(client.user.isAuthenticated())
+    val authed by client.user.hasEntered.collectAsState(
+        client.user
+            .signedIn()
+            ?.gate
+            ?.isOpen == true,
+    )
     LaunchedEffect(authed) {
         if (authed) client.notifications.start() else client.notifications.stop()
     }
@@ -201,18 +207,28 @@ private fun ShareSessionWithImages(client: AnyStreamClient) {
 private fun StartOverForOtherUsers(
     client: AnyStreamClient,
     startOver: () -> Unit,
+    reload: () -> Unit,
 ) {
     DisposableEffect(client) {
         val listener: (Event) -> Unit = { client.user.reloadSession() }
+        // The PIN may have been entered in another tab.
+        val onVisible: (Event) -> Unit = { if (!client.user.startGate().isOpen) client.user.reloadSession() }
         window.addEventListener("storage", listener)
-        onDispose { window.removeEventListener("storage", listener) }
+        document.addEventListener("visibilitychange", onVisible)
+        onDispose {
+            window.removeEventListener("storage", listener)
+            document.removeEventListener("visibilitychange", onVisible)
+        }
     }
     LaunchedEffect(client) {
-        var last = client.user.authedUser()?.id
-        client.user.user.map { it?.id }.collect { next ->
-            // After a logout the login leads to a new page.
-            if (last != null && next != null && next != last) startOver()
+        var last = client.user.signedIn()
+        client.user.signedIn.collect { next ->
+            val previous = last
             last = next
+            // After a logout the login leads to a new page.
+            if (previous == null || next == null || next.user.id == previous.user.id) return@collect
+            // Whoever is chosen at the start has opened this address.
+            if (previous.gate.isOpen) startOver() else reload()
         }
     }
 }
@@ -279,6 +295,7 @@ private fun MessageToast(
 fun webApp(
     appGraph: JsAppGraph,
     startOver: () -> Unit = { window.location.assign("/home") },
+    reload: () -> Unit = { window.location.reload() },
 ) = renderComposable(rootElementId = "root") {
     Div(
         attrs = {
@@ -292,7 +309,8 @@ fun webApp(
         val musicPlayer = remember { MusicPlayer(appGraph.client) }
         ManageNotificationsClient(appGraph.client)
         ShareSessionWithImages(appGraph.client)
-        StartOverForOtherUsers(appGraph.client, startOver)
+        StartOverForOtherUsers(appGraph.client, startOver, reload)
+        LaunchedEffect(Unit) { appGraph.client.household.keepKnown() }
         CompositionLocalProvider(
             LocalAnyStreamClient provides appGraph.client,
             LocalMediaImageVersions provides imageVersions,
@@ -316,12 +334,27 @@ private fun ContentContainer(appGraph: JsAppGraph) {
         val router = remember(browser) { GuardedRouter(browser, changes) }
         CompositionLocalProvider(LocalUnsavedChanges provides changes) {
             router.route("/") {
-                val path by Router.current.getPath("/")
-                // Also for those who aren't signed in, so it has nothing of the other pages.
-                if (path.substringBefore('?').trim('/') == PAIR_PAGE) PairScreen(appGraph.pairingPresenter) else AppContent(appGraph)
+                StartOrContent(appGraph)
                 UnsavedChangesDialog(changes)
             }
         }
+    }
+}
+
+/** Nothing of the user is there before they have shown who they are. */
+@Composable
+private fun RouteBuilder.StartOrContent(appGraph: JsAppGraph) {
+    val signedIn by appGraph.client.user.signedIn
+        .collectAsState(appGraph.client.user.signedIn())
+    val user = signedIn?.takeUnless { it.gate.isOpen }?.user
+    val path by Router.current.getPath("/")
+    when {
+        user != null -> key(user.id) { StartScreen(appGraph.startScreenPresenter) }
+
+        // Also for those who aren't signed in, so it has nothing of the other pages.
+        path.substringBefore('?').trim('/') == PAIR_PAGE -> PairScreen(appGraph.pairingPresenter)
+
+        else -> AppContent(appGraph)
     }
 }
 

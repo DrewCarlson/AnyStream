@@ -64,6 +64,8 @@ data class AppUiModel(
     val settings: SettingsModel? = null,
     /** Where the open page of the settings has to scroll to, null when it did. */
     val settingsPlace: SettingsPlace? = null,
+    /** Somebody has to choose their profile or enter their PIN first, and nothing else may be shown. */
+    val isAtStart: Boolean = false,
 )
 
 /** Each request is another object, also for the same place. */

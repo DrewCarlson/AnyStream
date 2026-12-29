@@ -75,7 +75,7 @@ class ProfilesScreenPresenterTest :
             val client = server.client()
             server.session.writePermissions(setOf(Permission.Global))
             val deepLinks = DeepLinks()
-            val presenter = AppPresenter(appUiPresenter(server, client, deepLinks), client)
+            val presenter = appPresenter(server, client, deepLinks)
             val logins = mutableSetOf<Pair<UserId, Set<Permission>>>()
             present({
                 presenter.model(AppProps()).also { model ->

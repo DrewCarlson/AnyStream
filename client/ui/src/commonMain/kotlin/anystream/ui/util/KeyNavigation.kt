@@ -372,7 +372,7 @@ private val Key.movesFocus: Boolean
         else -> false
     }
 
-private val Key.isOk: Boolean get() = this == Key.DirectionCenter || this == Key.Enter || this == Key.NumPadEnter
+internal val Key.isOk: Boolean get() = this == Key.DirectionCenter || this == Key.Enter || this == Key.NumPadEnter
 
 private class KeepSurroundingsVisible(
     private val keyFocus: KeyFocus,

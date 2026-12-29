@@ -33,6 +33,7 @@ import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionError
 import anystream.client.AnyStreamClient
+import anystream.client.StartGate
 import anystream.models.MetadataId
 import anystream.presentation.music.AudioCatalog
 import anystream.presentation.music.AudioCatalogItem
@@ -54,6 +55,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
@@ -77,6 +79,9 @@ private val BROWSERS = setOf(
     "com.google.android.googlequicksearchbox",
     "com.google.android.carassistant",
 )
+
+private const val PIN_NEEDED = "Open AnyStream on your phone and enter your PIN"
+private const val UNREACHABLE = "Couldn't reach your server"
 
 /**
  * Lets cars and other media browsers choose from the music and audiobooks. The player of the app plays it, with the
@@ -103,8 +108,7 @@ class AudioLibraryService : MediaLibraryService() {
             .distinctUntilChanged()
             .onEach { isBook -> session.setMediaButtonPreferences(if (isBook) bookButtons else emptyList()) }
             .launchIn(scope)
-        graph.client.user.user
-            .map { it?.id }
+        combine(graph.client.user.user, graph.client.user.startGate) { user, gate -> user?.id to gate.isLocked }
             .distinctUntilChanged()
             .drop(1)
             .onEach { session.notifyChildrenChanged(AudioCatalog.ROOT_ID, Int.MAX_VALUE, null) }
@@ -171,19 +175,17 @@ class AudioLibraryService : MediaLibraryService() {
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
             isForPlayback: Boolean,
-        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
-            val (last, progress) = music.findLast() ?: return Futures.immediateFailedFuture(NoSuchElementException("Nothing was heard"))
-            val item = createLastItem(last, progress) { id ->
-                id
-                    .takeIf {
-                        AudioCovers.findStored(
-                            this@AudioLibraryService,
-                            it,
-                        ) != null
-                    }?.let { AudioCovers.uriOf(this@AudioLibraryService, it) }
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> =
+            futureOf {
+                client.household.findGate()
+                val (last, progress) = music.findLast() ?: throw NoSuchElementException("Nothing was heard")
+                val item = createLastItem(last, progress) { id ->
+                    id
+                        .takeIf { AudioCovers.findStored(this@AudioLibraryService, it) != null }
+                        ?.let { AudioCovers.uriOf(this@AudioLibraryService, it) }
+                }
+                MediaSession.MediaItemsWithStartPosition(listOf(item), 0, C.TIME_UNSET)
             }
-            return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(listOf(item), 0, C.TIME_UNSET))
-        }
 
         override fun onGetLibraryRoot(
             session: MediaLibrarySession,
@@ -249,6 +251,10 @@ class AudioLibraryService : MediaLibraryService() {
             startPositionMs: Long,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> =
             futureOf {
+                findLock()?.let {
+                    mediaSession.sendError(it)
+                    throw IllegalStateException(it.message)
+                }
                 val item = mediaItems.first()
                 try {
                     open(item)
@@ -305,6 +311,7 @@ class AudioLibraryService : MediaLibraryService() {
                     val error = SessionError(SessionError.ERROR_SESSION_AUTHENTICATION_EXPIRED, "Sign in to AnyStream on your phone")
                     return@futureOf LibraryResult.ofError<T>(error)
                 }
+                findLock()?.let { return@futureOf LibraryResult.ofError<T>(it) }
                 try {
                     awaitServer()
                     block()
@@ -312,8 +319,16 @@ class AudioLibraryService : MediaLibraryService() {
                     throw e
                 } catch (e: Exception) {
                     println("[browse] failed to load: $e")
-                    LibraryResult.ofError<T>(SessionError(SessionError.ERROR_IO, "Couldn't reach your server"))
+                    LibraryResult.ofError<T>(SessionError(SessionError.ERROR_IO, UNREACHABLE))
                 }
+            }
+
+        /** Why nothing may be shown or played yet, null when it may. */
+        private suspend fun findLock(): SessionError? =
+            when (client.household.findGate()) {
+                StartGate.PIN -> SessionError(SessionError.ERROR_PERMISSION_DENIED, PIN_NEEDED)
+                StartGate.UNKNOWN -> SessionError(SessionError.ERROR_IO, UNREACHABLE)
+                else -> null
             }
 
         /** Its address is read in the background when the app starts, which a car can cause. */

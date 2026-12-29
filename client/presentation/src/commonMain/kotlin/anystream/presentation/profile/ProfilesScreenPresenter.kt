@@ -19,6 +19,7 @@ package anystream.presentation.profile
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -28,21 +29,37 @@ import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
 import anystream.client.api.SwitchProfileResult
 import anystream.models.api.Profile
+import anystream.presentation.app.SignOutModel
 import anystream.presentation.core.Presenter
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlin.time.Duration.Companion.seconds
 
 data class ProfilesScreenProps(
     /** Has to leave everything of the user before. */
     val onSwitched: () -> Unit,
     val onManageClicked: () -> Unit = {},
+    /** Null when the app is open already. */
+    val start: StartProps? = null,
 )
 
+class StartProps(
+    val signOut: SignOutModel,
+    /** Runs a switch to somebody else than the last user. */
+    val onSwitch: suspend (switch: suspend () -> SwitchProfileResult) -> SwitchProfileResult,
+)
+
+/** Then the last known profiles have to do. */
+private val START_TIMEOUT = 10.seconds
+
+private const val START_FAILURE = "Couldn't reach your server. It's needed once on this device to check for a PIN."
 private const val OWN_PIN_HINT = "You need it to switch back to yourself, and others can't open your profile without it."
 
 @SingleIn(AppScope::class)
@@ -55,7 +72,13 @@ class ProfilesScreenPresenter(
         val scope = rememberCoroutineScope()
         val currentUserId = remember { client.user.authedUser()?.id }
         var loads by remember { mutableIntStateOf(0) }
-        var profiles by remember { mutableStateOf<List<Profile>?>(null) }
+        val start = props.start
+        var loadedProfiles by remember { mutableStateOf<List<Profile>?>(null) }
+        val known by client.household.known.collectAsState()
+        val profiles = when {
+            start == null -> loadedProfiles
+            else -> known?.takeIf { it.userId == currentUserId }?.profiles?.ifEmpty { null }
+        }
         var failure by remember { mutableStateOf<String?>(null) }
         var message by remember { mutableStateOf<String?>(null) }
         var isSwitching by remember { mutableStateOf(false) }
@@ -68,12 +91,19 @@ class ProfilesScreenPresenter(
         LaunchedEffect(loads) {
             failure = null
             try {
-                profiles = client.household.getProfiles()
-                if (profiles == null) failure = "Update your server to use profiles."
+                if (start != null) {
+                    // It also opens the app when nothing has to be asked any more.
+                    withTimeout(START_TIMEOUT) { client.household.getProfiles() }
+                } else {
+                    loadedProfiles = client.household.getProfiles()
+                    if (loadedProfiles == null) failure = "Update your server to use profiles."
+                }
+            } catch (_: TimeoutCancellationException) {
+                failure = START_FAILURE
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
-                failure = "Couldn't load the profiles."
+                failure = if (start == null) "Couldn't load the profiles." else START_FAILURE
             }
         }
 
@@ -87,13 +117,23 @@ class ProfilesScreenPresenter(
             scope.launch {
                 try {
                     // This scope ends with the user, but the screens of the next one have to be opened.
-                    val result = withContext(NonCancellable) {
-                        client.household.switchProfile(profile.user.id, pin).also {
-                            if (it == SwitchProfileResult.Switched) props.onSwitched()
+                    val result = when {
+                        start != null && profile.user.id == currentUserId -> {
+                            if (pin == null) client.household.enter() else client.household.confirmPin(pin)
+                        }
+
+                        else -> {
+                            val switch = suspend {
+                                client.household.switchProfile(profile.user.id, pin).also {
+                                    if (it == SwitchProfileResult.Switched) props.onSwitched()
+                                }
+                            }
+                            withContext(NonCancellable) { if (start == null) switch() else start.onSwitch(switch) }
                         }
                     }
                     val error = result.failure(profile)
-                    val needsPin = result == SwitchProfileResult.WrongPin || result is SwitchProfileResult.TooManyAttempts
+                    val needsPin = result == SwitchProfileResult.WrongPin || result is SwitchProfileResult.TooManyAttempts ||
+                        (result == SwitchProfileResult.Unreachable && pin != null)
                     when {
                         // It was set after the profiles were loaded.
                         needsPin && pin == null -> {
@@ -130,6 +170,10 @@ class ProfilesScreenPresenter(
             }
         }
 
+        // Nobody else can be chosen.
+        val onlyProfile = profiles?.singleOrNull()?.takeIf { start != null && it.hasPin }
+        LaunchedEffect(onlyProfile != null) { onlyProfile?.let(::choose) }
+
         val loaded = profiles
         val owner = loaded?.find { it.user.id == currentUserId && !it.user.isManaged && it.addedTo == null }
 
@@ -142,8 +186,17 @@ class ProfilesScreenPresenter(
             ownPinError = null
             scope.launch {
                 val isSet = try {
-                    withContext(NonCancellable) { client.household.setPin(owner.user.id, pin) }
-                    true
+                    // It may have been set on another device since, and would be replaced.
+                    val latest = client.household.getProfiles().orEmpty()
+                    if (latest.any { it.user.id == owner.user.id && it.hasPin }) {
+                        loadedProfiles = latest
+                        onOwnPin = null
+                        message = "${owner.user.displayName} already has a PIN."
+                        false
+                    } else {
+                        withContext(NonCancellable) { client.household.setPin(owner.user.id, pin) }
+                        true
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Throwable) {
@@ -153,7 +206,7 @@ class ProfilesScreenPresenter(
                 isSwitching = false
                 if (isSet) {
                     onOwnPin = null
-                    profiles = profiles?.map { if (it.user.id == owner.user.id) Profile(owner.user, hasPin = true) else it }
+                    loadedProfiles = loadedProfiles?.map { if (it.user.id == owner.user.id) Profile(owner.user, hasPin = true) else it }
                     onSet()
                 }
             }
@@ -173,13 +226,13 @@ class ProfilesScreenPresenter(
                         onDismiss = { pinFor = null },
                     )
                 },
-                message = message ?: failure,
+                message = message ?: failure.takeIf { start == null },
                 onSelect = { profile ->
                     when {
                         isSwitching -> {}
 
                         profile.user.id == currentUserId -> {
-                            props.onSwitched()
+                            if (start == null) props.onSwitched() else choose(profile)
                         }
 
                         owner?.hasPin == false -> {
@@ -196,12 +249,15 @@ class ProfilesScreenPresenter(
                 ownPin = onOwnPin?.let { onConfirm ->
                     owner?.let { PinPrompt(it, ownPinError, OWN_PIN_HINT, onConfirm, onDismiss = { onOwnPin = null }) }
                 },
-                onManage = props.onManageClicked.takeIf { loaded.any { it.user.id == currentUserId && !it.user.isManaged } },
+                onManage = props.onManageClicked.takeIf {
+                    start == null && loaded.any { it.user.id == currentUserId && !it.user.isManaged }
+                },
+                signOut = start?.signOut,
             )
 
-            currentFailure != null -> ProfilesScreenModel.LoadingFailed(currentFailure, onRetry = { loads += 1 })
+            currentFailure != null -> ProfilesScreenModel.LoadingFailed(currentFailure, onRetry = { loads += 1 }, start?.signOut)
 
-            else -> ProfilesScreenModel.Loading
+            else -> ProfilesScreenModel.Loading(start?.signOut)
         }
     }
 }

@@ -58,12 +58,26 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import anystream.ui.theme.Space
+import anystream.ui.util.isOk
 
 internal const val PIN_MIN = 4
 internal const val PIN_MAX = 8
 
 private const val DELETE = "delete"
 private val PAD = listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("", "0", DELETE))
+
+private val NUMBER_PAD_KEYS = listOf(
+    Key.NumPad0,
+    Key.NumPad1,
+    Key.NumPad2,
+    Key.NumPad3,
+    Key.NumPad4,
+    Key.NumPad5,
+    Key.NumPad6,
+    Key.NumPad7,
+    Key.NumPad8,
+    Key.NumPad9,
+)
 
 /** Some remote controls have keys for digits. */
 private val DIGIT_KEYS = listOf(
@@ -79,7 +93,11 @@ private val DIGIT_KEYS = listOf(
     Key.Nine,
 )
 
-/** Enters a PIN with a remote control, whose keyboard would show it. */
+/**
+ * Enters a PIN with a remote control, whose keyboard would show it.
+ *
+ * @param onDone is called by OK after digits were typed with keys.
+ */
 @Composable
 internal fun PinPad(
     pin: String,
@@ -87,7 +105,10 @@ internal fun PinPad(
     name: String,
     maxLength: Int,
     modifier: Modifier = Modifier,
+    onDone: (() -> Unit)? = null,
 ) {
+    // OK then doesn't mean the digit that has the focus.
+    var usesKeys by remember { mutableStateOf(false) }
     // The model answers later than somebody can press the next digit.
     var entered by remember { mutableStateOf(pin) }
     val currentOnChange by rememberUpdatedState(onChange)
@@ -101,13 +122,20 @@ internal fun PinPad(
         modifier = modifier
             .fillMaxWidth()
             .onPreviewKeyEvent { event ->
-                val digit = DIGIT_KEYS.indexOf(event.key)
+                val digit = maxOf(DIGIT_KEYS.indexOf(event.key), NUMBER_PAD_KEYS.indexOf(event.key))
                 when {
+                    onDone != null && usesKeys && event.key.isOk -> {
+                        if (event.type == KeyEventType.KeyDown) onDone()
+                        true
+                    }
+
                     digit < 0 -> {
+                        if (event.type == KeyEventType.KeyDown) usesKeys = false
                         false
                     }
 
                     event.type == KeyEventType.KeyDown -> {
+                        usesKeys = true
                         change(entered + digit)
                         true
                     }

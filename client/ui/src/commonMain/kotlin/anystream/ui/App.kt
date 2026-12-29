@@ -213,7 +213,7 @@ fun App(
     ThemeMusicEffect(client, appUiModel.screen, hasMusic = music?.isRestored == false)
     val isWatching = appUiModel.screen is VideoPlayerModel
     // It goes on while a book is open, where the tabs are hidden.
-    val shownMusic = music.takeUnless { appUiModel.screen.fillsWindow }
+    val shownMusic = music.takeUnless { appUiModel.screen.fillsWindow || appUiModel.isAtStart }
     val musicSheet = rememberMusicSheetState(hasMusic = shownMusic != null)
     val hasMusicSheet = hasMusicSheet
     LaunchedEffect(isWatching) { if (isWatching) appGraph.musicPlayer.release() }
@@ -564,14 +564,17 @@ internal fun HandleBack(
     }
 }
 
-/** Keeps open screens up to date while the app is visible. The server only accepts connections of users. */
+/**
+ * Keeps open screens up to date while the app is visible. The server only accepts connections of users. Other devices can play
+ * something here through it, so it waits until the user has shown who they are.
+ */
 @Composable
 private fun ReceiveNotifications(client: AnyStreamClient) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(client, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            client.user.authenticated.collectLatest { isAuthenticated ->
-                if (!isAuthenticated) return@collectLatest
+            client.user.hasEntered.collectLatest { hasEntered ->
+                if (!hasEntered) return@collectLatest
                 client.notifications.start()
                 try {
                     client.together.stayConnected()

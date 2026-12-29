@@ -17,6 +17,9 @@
  */
 package anystream.client.api
 
+import anystream.client.KnownHousehold
+import anystream.client.PinCheck
+import anystream.client.StartGate
 import anystream.client.json
 import anystream.models.UserId
 import anystream.models.UserPublic
@@ -55,13 +58,17 @@ import io.ktor.http.HttpStatusCode.Companion.PreconditionFailed
 import io.ktor.http.HttpStatusCode.Companion.TooManyRequests
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
@@ -81,6 +88,9 @@ sealed class SwitchProfileResult {
     data class TooManyAttempts(
         val wait: Duration,
     ) : SwitchProfileResult()
+
+    /** The server can't be reached, and this device can't check the PIN itself. */
+    data object Unreachable : SwitchProfileResult()
 }
 
 sealed class AddProfileResult {
@@ -111,6 +121,11 @@ data class OwnJoinRequests(
 ) {
     val received: List<JoinRequest> get() = response?.received.orEmpty()
 }
+
+private val REFRESH_TIMEOUT = 5.seconds
+
+/** Somebody without a PIN waits for it. */
+private val ENTER_TIMEOUT = 2.seconds
 
 /** The people who share this device. */
 class HouseholdApiClient(
@@ -203,11 +218,115 @@ class HouseholdApiClient(
 
     /** Everyone who this device can switch to, or null when the server is too old to have some. */
     suspend fun getProfiles(): List<Profile>? {
+        val userId = core.sessionManager.fetchUser()?.id
         val response = core.http.get("/api/household/profiles")
-        if (response.isUnknown) return null
-        val profiles = response.bodyOrThrow<List<Profile>>()
-        profiles.forEach { core.sessionManager.updateUser(it.user) }
+        val profiles = if (response.isUnknown) null else response.bodyOrThrow<List<Profile>>()
+        if (profiles == null && userId != null) checkHasNoProfiles(userId)
+        profiles?.forEach { core.sessionManager.updateUser(it.user) }
+        if (userId != null) core.sessionManager.updateHousehold(userId, profiles.orEmpty())
         return profiles
+    }
+
+    /**
+     * Proxies answer like a server without profiles while the real one is restarted, and so do networks with a login page.
+     * That may not open the app or replace what this device knows.
+     */
+    private suspend fun checkHasNoProfiles(userId: UserId) {
+        val known = core.sessionManager.householdStore.of(userId)
+        val isServer = when {
+            known != null -> known.profiles.isEmpty()
+            core.sessionManager.fetchGate().isOpen -> true
+            else -> core.http.get("/api/library").let { it.status.isSuccess() && !it.isUnknown }
+        }
+        if (!isServer) error("This isn't the answer of the server")
+    }
+
+    /** Asks the server when this device doesn't know whether there is a PIN. For what can be started without a screen. */
+    suspend fun findGate(): StartGate {
+        if (core.sessionManager.fetchGate() == StartGate.UNKNOWN) refreshKnown(REFRESH_TIMEOUT)
+        return core.sessionManager.fetchGate()
+    }
+
+    /** What this device knows without the server, null until it has answered once. */
+    val known: StateFlow<KnownHousehold?> = core.sessionManager.householdStore.household
+
+    /** Keeps [known] up to date for whoever is signed in, until it is cancelled. Has to run when the first screen is shown. */
+    suspend fun keepKnown() {
+        core.sessionManager.onLaunched()
+        core.keepUpToDate(changes, onUser = {}, refresh = { core.refreshOwn(load = { getProfiles() }, replace = {}) })
+    }
+
+    /** Only for this device, and only matters as long as nobody else uses it. */
+    fun setAsksForPin(asks: Boolean) = core.sessionManager.householdStore.setAsksForPin(asks)
+
+    /** @return false when it takes too long or fails, which counts as no connection. */
+    private suspend fun refreshKnown(timeout: Duration): Boolean =
+        try {
+            withTimeoutOrNull(timeout) {
+                // It may still be read from the storage.
+                core.serverUrlFlow.filterNotNull().first()
+                getProfiles()
+                true
+            } ?: false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            false
+        }
+
+    /** Opens the app after its start for a user without a PIN. */
+    suspend fun enter(): SwitchProfileResult {
+        val userId = core.sessionManager.fetchUser()?.id ?: return SwitchProfileResult.NotFound
+        // A PIN may have been set on another device since.
+        val isConfirmed = refreshKnown(ENTER_TIMEOUT)
+        val known = core.sessionManager.householdStore.of(userId) ?: return SwitchProfileResult.Unreachable
+        if (known.own?.hasPin == true) return SwitchProfileResult.WrongPin
+        if (isConfirmed) core.sessionManager.pass(userId) else core.sessionManager.passUnconfirmed(userId)
+        return SwitchProfileResult.Switched
+    }
+
+    /** Checks the PIN of the current user, without the server if there is no connection to it. Also opens the app after its start. */
+    suspend fun confirmPin(pin: String): SwitchProfileResult {
+        val userId = core.sessionManager.fetchUser()?.id ?: return SwitchProfileResult.NotFound
+        var refused: SwitchProfileResult = SwitchProfileResult.Unreachable
+        if (refreshKnown(REFRESH_TIMEOUT)) {
+            if (core.sessionManager.householdStore
+                    .of(userId)
+                    ?.own
+                    ?.hasPin == false
+            ) {
+                core.sessionManager.pass(userId)
+                return SwitchProfileResult.Switched
+            }
+            try {
+                refused = switchProfile(userId, pin)
+                if (refused == SwitchProfileResult.WrongPin) core.sessionManager.householdStore.forget(userId, pin)
+                // Somebody else may have tried on another device.
+                if (refused !is SwitchProfileResult.TooManyAttempts) return refused
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // The connection is gone since.
+            }
+        }
+        return when (val check = core.sessionManager.householdStore.check(userId, pin)) {
+            PinCheck.Right -> {
+                core.sessionManager.pass(userId)
+                SwitchProfileResult.Switched
+            }
+
+            PinCheck.Wrong -> {
+                SwitchProfileResult.WrongPin
+            }
+
+            PinCheck.Unknown -> {
+                refused
+            }
+
+            is PinCheck.Wait -> {
+                SwitchProfileResult.TooManyAttempts(check.duration)
+            }
+        }
     }
 
     suspend fun createProfile(body: ProfileBody): AddProfileResult =
@@ -260,6 +379,10 @@ class HouseholdApiClient(
                 contentType(ContentType.Application.Json)
                 setBody(PinBody(pin))
             }.orThrow()
+        if (userId != core.sessionManager.fetchUser()?.id) return
+        // Whoever has just chosen it doesn't have to enter it.
+        if (core.sessionManager.fetchGate().isOpen) core.sessionManager.pass(userId)
+        if (refreshKnown(REFRESH_TIMEOUT) && pin != null) core.sessionManager.householdStore.remember(userId, pin)
     }
 
     suspend fun deleteProfile(userId: UserId) {
@@ -336,7 +459,9 @@ class HouseholdApiClient(
                 val next = response.bodyOrThrow<SwitchProfileResponse>()
                 // Someone who logged out meanwhile stays logged out.
                 if (core.sessionManager.fetchToken() == sentToken) {
+                    core.sessionManager.householdStore.moveTo(next.user.id)
                     core.sessionManager.replace(next.token, next.user, next.permissions)
+                    if (pin != null) core.sessionManager.householdStore.remember(next.user.id, pin)
                 }
                 SwitchProfileResult.Switched
             }

@@ -28,6 +28,7 @@ import anystream.components.Avatar
 import anystream.components.DialogError
 import anystream.components.DialogFrame
 import anystream.components.settings.FooterButton
+import anystream.components.settings.QuestionFrame
 import anystream.components.settings.SubmitButton
 import anystream.models.api.PIN_LENGTH_MAX
 import anystream.models.api.PIN_LENGTH_MIN
@@ -37,6 +38,11 @@ import anystream.presentation.profile.PinPrompt
 import anystream.presentation.profile.ProfilesScreenModel
 import anystream.presentation.profile.ProfilesScreenPresenter
 import anystream.presentation.profile.ProfilesScreenProps
+import anystream.presentation.profile.StartScreenPresenter
+import anystream.presentation.profile.StartScreenProps
+import anystream.screens.auth.AuthErrorBanner
+import anystream.screens.auth.AuthLayout
+import anystream.screens.auth.AuthLink
 import anystream.screens.settings.sections.LoadingText
 import app.softwork.routingcompose.Router
 import org.jetbrains.compose.web.attributes.InputType
@@ -80,7 +86,7 @@ internal fun ProfileSwitcher(onClose: () -> Unit) {
                 Div({ classes("as-form-header") }) { H2 { Text(TITLE) } }
                 Div({ classes("as-form-body") }) {
                     when (model) {
-                        ProfilesScreenModel.Loading -> LoadingText()
+                        is ProfilesScreenModel.Loading -> LoadingText()
                         is ProfilesScreenModel.LoadingFailed -> DialogError(model.message)
                         is ProfilesScreenModel.Loaded -> Profiles(model)
                     }
@@ -91,6 +97,58 @@ internal fun ProfileSwitcher(onClose: () -> Unit) {
                     FooterButton("Cancel", onClick = onClose)
                 }
             }
+        }
+    }
+}
+
+/** Before anything else, when the browser was closed since the last visit. */
+@Composable
+internal fun StartScreen(presenter: StartScreenPresenter) {
+    val model = presenter.model(StartScreenProps())
+    var isSigningOut by remember { mutableStateOf(false) }
+    val signOut = model.signOut
+    AuthLayout(
+        headline = TITLE,
+        subtext = null,
+        form = {
+            when (model) {
+                is ProfilesScreenModel.Loading -> {
+                    LoadingText()
+                }
+
+                is ProfilesScreenModel.LoadingFailed -> {
+                    AuthErrorBanner(model.message)
+                    Div({ classes("as-form-footer") }) { FooterButton("Try again", onClick = model.onRetry) }
+                }
+
+                is ProfilesScreenModel.Loaded -> {
+                    Profiles(model)
+                }
+            }
+            if (signOut != null) Div({ classes("as-auth-footer") }) { AuthLink("Sign out") { isSigningOut = true } }
+        },
+    )
+    val loaded = model as? ProfilesScreenModel.Loaded
+    val ownPin = loaded?.ownPin
+    val prompt = loaded?.pinPrompt
+    when {
+        isSigningOut && signOut != null -> QuestionFrame(
+            title = "Sign out?",
+            text = null,
+            confirm = "Sign out",
+            isBusy = signOut.isRunning,
+            onConfirm = {
+                LastPlace.clear()
+                signOut.onSignOut()
+            },
+            onDismiss = { isSigningOut = false },
+        )
+
+        ownPin != null -> PinDialog("Set a PIN for yourself", "Continue", ownPin, loaded.isSwitching, isNew = true)
+
+        prompt != null -> PinDialog("PIN for ${prompt.profile.user.displayName}", "Continue", prompt, loaded.isSwitching) {
+            // With others it is on the page behind.
+            if (loaded.profiles.size == 1) FooterButton("Sign out", isEnabled = !loaded.isSwitching) { isSigningOut = true }
         }
     }
 }
@@ -117,17 +175,18 @@ private fun ProfileButton(
     }) {
         Avatar(user.displayName, size = 64, color = user.avatarColor)
         Span { Text(user.displayName) }
-        if (profile.hasPin && !isCurrent) Span({ classes("as-setting-hint") }) { Text("Needs a PIN") }
+        if (profile.hasPin && (!isCurrent || model.signOut != null)) Span({ classes("as-setting-hint") }) { Text("Needs a PIN") }
     }
 }
 
 @Composable
-private fun PinDialog(
+internal fun PinDialog(
     title: String,
     action: String,
     prompt: PinPrompt,
     isBusy: Boolean,
     isNew: Boolean = false,
+    moreButtons: @Composable () -> Unit = {},
 ) {
     var pin by remember(title) { mutableStateOf("") }
     LaunchedEffect(prompt.error, isBusy) { if (prompt.error != null && !isBusy && !isNew) pin = "" }
@@ -157,6 +216,7 @@ private fun PinDialog(
                 prompt.error?.let { DialogError(it) }
             }
             Div({ classes("as-form-footer") }) {
+                moreButtons()
                 FooterButton("Cancel", isEnabled = !isBusy, onClick = prompt.onDismiss)
                 SubmitButton(action, isValidPin(pin) && !isBusy)
             }

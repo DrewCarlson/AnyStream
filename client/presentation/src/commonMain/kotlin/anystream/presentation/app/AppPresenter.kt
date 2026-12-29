@@ -18,35 +18,47 @@
 package anystream.presentation.app
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
-import anystream.models.Permission
-import anystream.models.UserPublic
+import anystream.client.SignedIn
 import anystream.presentation.core.Presenter
+import anystream.presentation.profile.StartScreenPresenter
+import anystream.presentation.profile.StartScreenProps
+import anystream.routing.Routes
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import kotlinx.coroutines.flow.map
+
+private const val START_KEY = "start"
 
 @SingleIn(AppScope::class)
 @Inject
 class AppPresenter(
     private val appUiPresenter: AppUiPresenter,
     private val client: AnyStreamClient,
+    private val startScreenPresenter: StartScreenPresenter,
 ) : Presenter<AppProps, AppModel> {
     @Composable
     override fun model(props: AppProps): AppModel {
-        val initialAuthState = remember {
-            userDetailsToAuthState(
-                user = client.user.authedUser(),
-                permissions = client.user.userPermissions(),
-            )
+        val signedIn by client.user.signedIn.collectAsState(client.user.signedIn())
+        val current = signedIn
+        val authState = if (current == null) AuthState.Unauthed else AuthState.Authed(current.user, current.permissions)
+        // The other screens may not have been there yet.
+        var hadUser by remember { mutableStateOf(false) }
+        if (current != null && !hadUser) hadUser = true
+        // The web client has pages outside of this presenter, and does both for all of them.
+        if (props.externalRouter == null) {
+            LaunchedEffect(Unit) { client.household.keepKnown() }
+            if (current != null && !current.gate.isOpen) {
+                return AppModel(startModel(current, props), authState)
+            }
         }
-        val authState by remember {
-            client.user.login.map { login -> userDetailsToAuthState(login?.first, login?.second) }
-        }.collectAsState(initialAuthState)
         val serverUrl by client.core.serverUrlFlow.collectAsState()
         val appUiModel = appUiPresenter.model(
             AppUiProps(
@@ -59,6 +71,7 @@ class AppPresenter(
                 onRequestSent = props.onRequestSent,
                 isVisible = props.isVisible,
                 coveringRoute = props.coveringRoute,
+                isSignedOut = hadUser && current == null,
             ),
         )
         return AppModel(
@@ -67,17 +80,22 @@ class AppPresenter(
         )
     }
 
-    private fun userDetailsToAuthState(
-        user: UserPublic?,
-        permissions: Set<Permission>?,
-    ): AuthState {
-        return if (user == null || permissions == null) {
-            AuthState.Unauthed
-        } else {
-            AuthState.Authed(
-                user = user,
-                permissions = permissions,
-            )
-        }
-    }
+    /** Without the presenter of all other screens, so that links and whatever else opens something wait. */
+    @Composable
+    private fun startModel(
+        signedIn: SignedIn,
+        props: AppProps,
+    ) = AppUiModel(
+        screen = key(signedIn.user.id) { startScreenPresenter.model(StartScreenProps()) },
+        showTabs = false,
+        selectedTab = Routes.Home,
+        screenKeys = listOf(START_KEY),
+        openScreenKeys = setOf(START_KEY),
+        onSelectTab = {},
+        navigate = {},
+        replace = {},
+        goBack = {},
+        saveScreens = { props.savedScreens },
+        isAtStart = true,
+    )
 }

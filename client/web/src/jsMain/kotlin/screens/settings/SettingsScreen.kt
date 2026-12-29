@@ -250,6 +250,7 @@ private fun DescribedPage(
             ThingDialog(list, onClose = ::close)
         }
     }
+    model.pinPrompt?.let { PinDialog("PIN for ${it.prompt.profile.user.displayName}", "Continue", it.prompt, it.isChecking) }
     val form = model.form
     HoldUnsavedChanges(form?.hasChanges == true, address, onDiscard = { form?.onDismiss?.invoke() })
 }

@@ -44,6 +44,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +52,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
@@ -65,12 +68,14 @@ import anystream.presentation.profile.PinPrompt
 import anystream.presentation.profile.ProfilesScreenModel
 import anystream.ui.components.Avatar
 import anystream.ui.components.ErrorState
+import anystream.ui.components.MenuAction
 import anystream.ui.components.MessageBar
 import anystream.ui.components.ScreenHeader
 import anystream.ui.components.StatusScreen
 import anystream.ui.forms.FieldEnd
 import anystream.ui.forms.FieldError
 import anystream.ui.forms.FieldHelp
+import anystream.ui.forms.FormAction
 import anystream.ui.forms.FormFrame
 import anystream.ui.forms.FormRowPlace
 import anystream.ui.forms.LocalFormFrame
@@ -80,6 +85,8 @@ import anystream.ui.forms.SecretField
 import anystream.ui.forms.startsInView
 import anystream.ui.login.OutlineTextField
 import anystream.ui.settings.SettingsMessage
+import anystream.ui.settings.pages.SignOutQuestion
+import anystream.ui.settings.pages.label
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.util.LocalKeyFocus
@@ -92,6 +99,7 @@ import anystream.ui.util.scrollsVertically
 import anystream.ui.util.takesFocus
 
 private const val PIN_FIELD = "pin"
+private const val TITLE = "Who's watching?"
 
 @Composable
 fun ProfilesScreen(
@@ -99,29 +107,58 @@ fun ProfilesScreen(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var isSigningOut by rememberSaveable { mutableStateOf(false) }
+    val signOut = model.signOut
+    val askToSignOut = signOut?.let { { if (!it.isRunning) isSigningOut = true } }
     Box(modifier.fillMaxSize()) {
         Column {
-            ScreenHeader(title = "Who's watching?", onBackClick = onBackClick, modifier = Modifier.listWidth())
+            // At the start of the app there is nothing to go back to.
+            if (signOut == null) {
+                ScreenHeader(title = TITLE, onBackClick = onBackClick, modifier = Modifier.listWidth())
+            }
             when (model) {
-                ProfilesScreenModel.Loading -> StatusScreen()
-                is ProfilesScreenModel.LoadingFailed -> ErrorState(model.message, model.onRetry)
-                is ProfilesScreenModel.Loaded -> ProfileList(model)
+                is ProfilesScreenModel.Loading -> {
+                    StatusScreen()
+                }
+
+                is ProfilesScreenModel.LoadingFailed -> {
+                    ErrorState(
+                        model.message,
+                        model.onRetry,
+                        other = askToSignOut?.let { MenuAction(signOut.label, onClick = it) },
+                    )
+                }
+
+                is ProfilesScreenModel.Loaded -> {
+                    ProfileList(model, askToSignOut)
+                }
             }
         }
         if (model is ProfilesScreenModel.Loaded) {
             MessageBar(model.message, model.onMessageShown, Modifier.align(Alignment.BottomCenter).bottomInset())
             model.pinPrompt?.let {
-                PinDialog(it, isLocked = model.isSwitching, title = "PIN for ${it.profile.user.displayName}", action = "Switch")
+                PinDialog(
+                    prompt = it,
+                    isLocked = model.isSwitching,
+                    title = "PIN for ${it.profile.user.displayName}",
+                    action = if (signOut == null) "Switch" else "Continue",
+                    // With others it is on the page behind.
+                    second = askToSignOut?.takeIf { model.profiles.size == 1 }?.let { ask -> FormAction(signOut.label, ask) },
+                )
             }
             model.ownPin?.let {
                 PinDialog(it, isLocked = model.isSwitching, title = "Set a PIN for yourself", action = "Continue", isNew = true)
             }
         }
+        if (isSigningOut && signOut != null) SignOutQuestion(signOut, onDismiss = { isSigningOut = false })
     }
 }
 
 @Composable
-private fun ProfileList(model: ProfilesScreenModel.Loaded) {
+private fun ProfileList(
+    model: ProfilesScreenModel.Loaded,
+    onSignOut: (() -> Unit)?,
+) {
     val firstId = model.currentUserId.takeIf { id -> model.profiles.any { it.user.id == id } }
         ?: model.profiles
             .firstOrNull()
@@ -134,9 +171,12 @@ private fun ProfileList(model: ProfilesScreenModel.Loaded) {
             .listWidth()
             .padding(horizontal = Space.m, vertical = Space.l)
             .bottomInset(),
-        verticalArrangement = Arrangement.spacedBy(Space.l),
+        verticalArrangement = Arrangement.spacedBy(Space.l, if (onSignOut == null) Alignment.Top else Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        if (onSignOut != null) {
+            Text(TITLE, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
+        }
         FlowRow(
             modifier = Modifier.fillMaxWidth().selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(Space.xs, Alignment.CenterHorizontally),
@@ -154,6 +194,9 @@ private fun ProfileList(model: ProfilesScreenModel.Loaded) {
             }
         }
         model.onManage?.let { TextButton(onClick = it, modifier = Modifier.keepsFocus()) { Text("Manage profiles") } }
+        if (onSignOut != null) {
+            TextButton(onClick = onSignOut, modifier = Modifier.keepsFocus()) { Text(model.signOut?.label.orEmpty()) }
+        }
     }
 }
 
@@ -196,6 +239,7 @@ internal fun PinDialog(
     title: String,
     action: String,
     isNew: Boolean = false,
+    second: FormAction? = null,
 ) {
     // Never in the saved state.
     var pin by remember { mutableStateOf("") }
@@ -223,6 +267,7 @@ internal fun PinDialog(
         hasChanges = false,
         isBusy = isLocked,
         isLow = true,
+        second = second,
     ) {
         val focus = LocalFormFrame.current?.focus
         // It is all that there is to do here.
@@ -238,7 +283,7 @@ internal fun PinDialog(
                     isTooShort = false
                 }
                 if (LocalKeyFocus.current.isTelevision) {
-                    PinPad(pin, onChange, "PIN", PIN_LENGTH_MAX)
+                    PinPad(pin, onChange, "PIN", PIN_LENGTH_MAX, onDone = ::confirm)
                 } else {
                     SecretField(
                         value = pin,

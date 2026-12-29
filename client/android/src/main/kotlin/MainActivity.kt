@@ -50,6 +50,7 @@ import anystream.ui.launcher.createResumeLink
 import anystream.ui.splash.SplashScreen
 import anystream.ui.util.isTelevision
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.seconds
 
@@ -243,6 +244,9 @@ open class MainActivity : AppCompatActivity() {
     /** Only the server knows what was watched last, without it the home screen stays. */
     private fun continueWatching() {
         lifecycleScope.launch {
+            // Somebody else may choose their profile first.
+            appGraph.client.user.hasEntered
+                .first { it }
             val newest = appGraph.client.findContinueWatching()?.firstOrNull() ?: return@launch
             appGraph.deepLinks.open(createResumeLink(newest.id, appGraph.client.core.serverUrl).toUrl(), canPlay = true)
         }

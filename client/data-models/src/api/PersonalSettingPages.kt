@@ -43,6 +43,7 @@ val YOUR_SETTINGS = SettingSection(
             help = "Kids, PINs, viewing time",
             words = listOf("age limit", "kids", "household"),
             screen("profiles", null),
+            screen("device.start", null, SettingScope.DEVICE),
         ),
         page(
             "home",

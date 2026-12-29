@@ -18,7 +18,9 @@
 package anystream
 
 import anystream.client.SessionDataStore
+import kotlinx.browser.document
 import kotlinx.browser.localStorage
+import kotlinx.browser.window
 
 internal class JsSessionDataStore : SessionDataStore {
     override fun write(
@@ -35,4 +37,21 @@ internal class JsSessionDataStore : SessionDataStore {
     override fun remove(key: String) {
         localStorage.removeItem(key)
     }
+
+    override val isBrowser: Boolean get() = true
+
+    /** Cookies without an end are shared by all tabs, and gone once the browser is closed. */
+    override var openedBy: String?
+        get() = document.cookie
+            .split("; ")
+            .firstOrNull { it.startsWith("$openedKey=") }
+            ?.substringAfter('=')
+        set(value) {
+            if (value == openedBy) return
+            val lifetime = if (value == null) "; Max-Age=0" else ""
+            document.cookie = "$openedKey=${value.orEmpty()}; Path=/; SameSite=Strict$lifetime"
+        }
+
+    /** Cookies are shared between the ports of an address. */
+    private val openedKey: String get() = "as-opened-${window.location.port}"
 }

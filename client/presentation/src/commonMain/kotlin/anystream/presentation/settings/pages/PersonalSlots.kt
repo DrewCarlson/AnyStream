@@ -50,6 +50,7 @@ import anystream.models.SubtitleMode
 import anystream.models.TrackPreferences
 import anystream.models.VideoQuality
 import anystream.models.api.CinemaMode
+import anystream.models.api.Profile
 import anystream.models.api.SettingCondition
 import anystream.models.api.SettingField
 import anystream.models.api.SettingFieldType
@@ -91,12 +92,14 @@ private val SubtitleMode.label: String
  * doesn't have. Clients draw the example above the rows of `device.subtitles`.
  *
  * @param downloads null where nothing can be saved on the device.
+ * @param onConfirm asks for the PIN of a profile, and throws when it isn't entered.
  */
 @Composable
 fun personalSlots(
     client: AnyStreamClient,
     platform: SettingsPlatform,
     downloads: Downloads? = null,
+    onConfirm: suspend (Profile) -> Unit = {},
 ): Map<String, SettingSlot?> {
     val preferences = client.playbackPreferences
     // They have no state of their own.
@@ -112,6 +115,7 @@ fun personalSlots(
     val music = rememberStored { client.music.getPreferences() }
     val hasMobileData = platform.hasMobileData
     return mapOf(
+        "device.start" to startRows(client, platform, onConfirm),
         "device.playback.video" to remember(changes, platform) { videoRows(preferences, platform, change) },
         "device.playback.watching" to remember(changes, platform) { watchingRows(preferences, platform, change) },
         "account.playback" to remember(tracks.state, cinema.state, follows.state) {
@@ -534,6 +538,35 @@ private fun styleRows(
             onSave = { save(preferences.style.copy(position = it)) },
         ),
     )
+}
+
+/** Null without a PIN, and with other profiles, as it is always asked then. */
+@Composable
+private fun startRows(
+    client: AnyStreamClient,
+    platform: SettingsPlatform,
+    onConfirm: suspend (Profile) -> Unit,
+): SettingSlot.Rows? {
+    val known by client.household.known.collectAsState()
+    val currentOnConfirm by rememberUpdatedState(onConfirm)
+    val household = known?.takeIf { it.canChoose && it.userId == client.user.authedUser()?.id }
+    return remember(household?.own, household?.asksForPin, platform) {
+        val profile = household?.own ?: return@remember null
+        rowsOf(
+            switch(
+                id = "device.ask-pin",
+                title = "Ask for PIN at start",
+                help = if (platform.isBrowser) "After you closed the browser" else "Not when you return to the open app",
+                isOn = household.asksForPin,
+                default = true,
+                words = listOf("lock", "launch", "security"),
+                onSave = { isOn ->
+                    if (!isOn) currentOnConfirm(profile)
+                    client.household.setAsksForPin(isOn)
+                },
+            ),
+        )
+    }
 }
 
 @Composable

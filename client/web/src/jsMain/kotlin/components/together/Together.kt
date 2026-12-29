@@ -61,7 +61,12 @@ private val WAITING_DELAY = 700.milliseconds
 internal fun ConnectDevices(client: AnyStreamClient) {
     val together = client.together
     val toaster = LocalToaster.current
-    val isAuthenticated by client.user.authenticated.collectAsState(client.user.isAuthenticated())
+    val isAuthenticated by client.user.hasEntered.collectAsState(
+        client.user
+            .signedIn()
+            ?.gate
+            ?.isOpen == true,
+    )
     LaunchedEffect(isAuthenticated) { if (isAuthenticated) together.stayConnected() }
     LaunchedEffect(together) {
         together.openRequest.filterNotNull().collect { request ->

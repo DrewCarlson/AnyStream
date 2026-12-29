@@ -19,6 +19,7 @@ package anystream.ui.music
 
 import androidx.compose.runtime.Stable
 import anystream.client.AnyStreamClient
+import anystream.client.StartGate
 import anystream.client.api.PlaybackFailure
 import anystream.client.downloads.AudioDownloadItem
 import anystream.client.downloads.Downloads
@@ -179,10 +180,19 @@ class MusicPlayer(
     private var preparedQueue: MusicQueue? = null
 
     init {
-        keeper.restore()?.let { (queue, position) ->
-            _state.value = MusicPlayerState(queue, isRestored = true)
-            _progress.value = MusicProgress(position, queue.current.duration)
+        if (isLocked) {
+            // Nothing of the user is known before they entered their PIN.
+            scope.launch {
+                client.user.startGate.first { !it.isLocked }
+                if (_state.value == null) restore()
+            }
+        } else {
+            restore()
         }
+        client.user.startGate
+            .filter { it.isLocked }
+            .onEach { release() }
+            .launchIn(scope)
         combine(_state, _progress) { state, progress ->
             keeper.update(
                 queue = state?.takeIf { it.book == null }?.queue,
@@ -205,6 +215,14 @@ class MusicPlayer(
                 applyLoudness()
                 prepareNext()
             }.launchIn(scope)
+    }
+
+    private val isLocked: Boolean get() = client.user.startGate().isLocked
+
+    private fun restore() {
+        val (queue, position) = keeper.restore() ?: return
+        _state.value = MusicPlayerState(queue, isRestored = true)
+        _progress.value = MusicProgress(position, queue.current.duration)
     }
 
     fun play(
@@ -312,6 +330,7 @@ class MusicPlayer(
         book: AudiobookResponse? = null,
         isAfterFailure: Boolean = false,
     ) {
+        if (isLocked) return
         openJob?.cancel()
         if (!isAfterFailure) {
             failedTracks = 0
@@ -605,13 +624,21 @@ class MusicPlayer(
     /** Whether there is a player, which can also be paused. */
     val isOpen: Boolean get() = player != null
 
-    /** What [continueLast] plays, also when it was heard before the app ended. Null when there is nothing. */
+    /**
+     * What [continueLast] plays, also when it was heard before the app ended. Null when there is nothing, and until the user has
+     * entered the PIN that is asked at the start.
+     */
     fun findLast(): Pair<MusicPlayerState, MusicProgress>? {
+        if (isLocked) return null
         _state.value?.let { return it to _progress.value }
         val (last, position) = keeper.findLast() ?: return null
         val duration = last.book?.book?.duration ?: last.queue.current.duration
         return MusicPlayerState(last.queue, last.book, isRestored = true) to MusicProgress(position, duration)
     }
+
+    /** Whether [continueLast] is worth a try. Only the server can tell whether there is a PIN when this device doesn't know it. */
+    val canContinue: Boolean
+        get() = isOpen || findLast() != null || (client.user.startGate() == StartGate.UNKNOWN && keeper.findLast() != null)
 
     /**
      * Plays what was heard last from where the user stopped, for the controls of the system.
@@ -620,6 +647,7 @@ class MusicPlayer(
      * @return once there is a player, false when there is nothing to play.
      */
     suspend fun continueLast(isAppClosed: () -> Boolean): Boolean {
+        client.household.findGate()
         val (last, progress) = findLast() ?: return false
         if (isOpen) {
             resume()

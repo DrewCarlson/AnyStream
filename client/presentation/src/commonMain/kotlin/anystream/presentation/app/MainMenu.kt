@@ -136,6 +136,22 @@ internal fun mainMenu(
     val allowed = permissions.orEmpty()
     val hasServer = OverviewPage.allowed(allowed).isNotEmpty()
     val attention by remember { client.attention }.collectAsState(null)
+    return MainMenuModel(
+        onServerClicked = if (hasServer) ({ openSettings(Routes.SettingsPage(OVERVIEW_PAGE)) }) else null,
+        attentionCount = attention?.count ?: 0,
+        activity = if (OverviewPage.ACTIVITY.isAllowed(allowed)) currentActivity(client) else null,
+        onActivityClicked = { openSettings(Routes.Overview(OverviewPage.ACTIVITY)) },
+        onDownloadsClicked = if (Permission.check(Permission.ManageTorrents, allowed)) ({ navigate(Routes.Downloads) }) else null,
+        onSwitchProfileClicked = { navigate(Routes.Profiles) },
+        signOut = signOutModel(signOut, downloads),
+    )
+}
+
+@Composable
+internal fun signOutModel(
+    signOut: SignOut,
+    downloads: Downloads?,
+): SignOutModel {
     val savedCount by remember {
         if (downloads == null) {
             flowOf(0)
@@ -146,15 +162,7 @@ internal fun mainMenu(
         }
     }.collectAsState(0)
     val isSigningOut by signOut.isRunning.collectAsState()
-    return MainMenuModel(
-        onServerClicked = if (hasServer) ({ openSettings(Routes.SettingsPage(OVERVIEW_PAGE)) }) else null,
-        attentionCount = attention?.count ?: 0,
-        activity = if (OverviewPage.ACTIVITY.isAllowed(allowed)) currentActivity(client) else null,
-        onActivityClicked = { openSettings(Routes.Overview(OverviewPage.ACTIVITY)) },
-        onDownloadsClicked = if (Permission.check(Permission.ManageTorrents, allowed)) ({ navigate(Routes.Downloads) }) else null,
-        onSwitchProfileClicked = { navigate(Routes.Profiles) },
-        signOut = SignOutModel(signOutText(savedCount), isSigningOut, signOut::start),
-    )
+    return SignOutModel(signOutText(savedCount), isSigningOut, signOut::start)
 }
 
 @Composable

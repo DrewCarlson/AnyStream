@@ -247,8 +247,10 @@ internal class FakeServer(
     lateinit var session: SessionManager
         private set
 
+    private var dataStore: SessionDataStore = InMemoryDataStore()
+
     fun client(): AnyStreamClient {
-        val dataStore = InMemoryDataStore()
+        dataStore = InMemoryDataStore()
         if (stored != null) dataStore.write("libraries", json.encodeToString(stored))
         val sessionManager = SessionManager(dataStore)
         session = sessionManager
@@ -256,6 +258,13 @@ internal class FakeServer(
             sessionManager.writeToken("test-token")
             sessionManager.writeUser(UserPublic(UserId("user"), "user", "User"))
         }
+        return create(sessionManager)
+    }
+
+    /** The app was closed, and is started again with what the last [client] has stored. */
+    fun restartedClient(): AnyStreamClient = create(SessionManager(dataStore).also { session = it })
+
+    private fun create(sessionManager: SessionManager): AnyStreamClient {
         val config = MockEngineConfig().apply { dispatcher = Dispatchers.Unconfined }
         config.addHandler { request ->
             requests += request

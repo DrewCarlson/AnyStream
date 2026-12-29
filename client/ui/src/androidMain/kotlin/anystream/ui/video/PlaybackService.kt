@@ -190,7 +190,7 @@ class PlaybackService : MediaSessionService() {
         fun canContinue(context: Context): Boolean {
             if (context.packageManager.isTelevision) return false
             val music = context.musicPlayer
-            return music.isOpen || (session == null && music.findLast() != null)
+            return music.isOpen || (session == null && music.canContinue)
         }
 
         /** Plays it, also while the app isn't visible when the system has asked for it. */

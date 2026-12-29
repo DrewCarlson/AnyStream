@@ -112,7 +112,8 @@ internal object NoStorage : SessionDataStore {
 }
 
 private class MemoryStorage : SessionDataStore {
-    private val values = mutableMapOf<String, String>()
+    /** A device that knows that there is no PIN. */
+    private val values = mutableMapOf("KNOWN_HOUSEHOLD" to """{"userId":"a"}""")
 
     override fun read(key: String): String? = values[key]
 
@@ -569,6 +570,30 @@ class MusicPlayerTest :
                 state shouldBe null
             }
             Fixture(data).state shouldBe null
+        }
+
+        test("nothing is shown or started before the PIN was entered") {
+            val data = MemoryStorage()
+            Fixture(data).run {
+                session.writeUser(UserPublic(UserId("a"), "a", "Name"))
+                player.play(tracks)
+            }
+            val profile = """{"user":{"id":"a","username":"a","displayName":"Name"},"hasPin":true}"""
+            data.write("KNOWN_HOUSEHOLD", """{"userId":"a","profiles":[$profile]}""")
+            Fixture(data).run {
+                state shouldBe null
+                player.findLast() shouldBe null
+                player.continueLast { false } shouldBe false
+                player.play(tracks)
+                player.togglePlaying()
+                handles.size shouldBe 0
+
+                // Like after the right PIN.
+                session.replace("token", session.fetchUser()!!, emptySet())
+                state?.queue?.current?.title shouldBe "a"
+                player.continueLast { false } shouldBe true
+                handles.size shouldBe 1
+            }
         }
 
         test("music that was paused is restored exactly there") {

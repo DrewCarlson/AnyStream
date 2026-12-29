@@ -221,6 +221,21 @@ to your name. Everyone in the household can do this.
 
 After switching, the app opens the home screen of the new profile. In the web client, all browser tabs switch too.
 
+**When you open the app**
+
+With several profiles, the app asks "Who's watching?" each time you open it after it was closed. Profiles with a PIN need
+it then. Without a PIN, one press is enough. Links you opened wait until then, and open if the profile can see the title.
+
+If you have a PIN but no other profiles, only your PIN is asked. To turn this off on a device, open **Settings > Profiles**
+and turn off **Ask for PIN at start**.
+
+- You aren't asked when you return to the app while it's still open, or right after you signed in. In the web client,
+  you're asked once after you opened the browser, not again for each tab. Browsers that restore your last session may not ask.
+- Until you enter your PIN, nothing can be played, including with headphones, in the car, or from another device.
+- Without a connection to your server, the PIN works on devices where you entered it before, so you can watch what you saved.
+  After five wrong PINs, you have to wait, and after 20 you need the connection. This doesn't work in the web client.
+- If you forgot your PIN, choose **Sign out** and sign in with your password. This also deletes what you saved on the device.
+
 **Managing profiles**
 
 Choose **Add profile** in **Settings > Profiles**, and then who it's for:
@@ -368,7 +383,8 @@ settings. The row and the channel are independent, so removing a title from one 
 ### Android Auto
 
 In your car, you'll find **AnyStream** with your other music apps. Sign in on your phone first. You can access your
-playlists, albums, artists, and audiobooks if you have libraries for them, and search by voice.
+playlists, albums, artists, and audiobooks if you have libraries for them, and search by voice. If the app asks for a PIN
+when you open it, enter it on your phone before you drive.
 
 - When you play a track, the rest of its album or playlist follows. Use **Shuffle** at the top of the list to shuffle it.
 - Books you've started are listed first and continue where you stopped. The buttons next to play skip 30 seconds.

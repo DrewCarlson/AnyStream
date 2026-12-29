@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.getOrNull
 import anystream.models.UserId
 import anystream.models.UserPublic
 import anystream.models.api.Profile
+import anystream.presentation.app.SignOutModel
 import anystream.presentation.profile.PinPrompt
 import anystream.presentation.profile.ProfilesScreenModel
 import anystream.ui.forms.Device
@@ -34,6 +35,7 @@ import anystream.ui.profile.ProfilesScreen
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
+import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldEndWith
@@ -59,6 +61,53 @@ class ProfilesScreenTest :
                 screen.node("Tom").config[SemanticsProperties.Text].map { it.text } shouldContain "Needs a PIN"
                 screen.node("Lea").config.getOrNull(SemanticsProperties.Selected) shouldBe true
                 screen.node("Tom").config.getOrNull(SemanticsProperties.Selected) shouldBe false
+            }
+        }
+
+        test("only an open app has a way back, also while the profiles are loaded") {
+            Device.entries.forEach { device ->
+                device.show { ProfilesScreen(ProfilesScreenModel.Loading(), {}) }.use { screen ->
+                    screen.names shouldContain "Who's watching?"
+                }
+                device.show { ProfilesScreen(ProfilesScreenModel.Loading(SignOutModel()), {}) }.use { screen ->
+                    screen.names shouldNotContain "Back"
+                }
+            }
+        }
+
+        test("at the start signing out is always possible, also beside the PIN of a single profile") {
+            Device.entries.forEach { device ->
+                var signOuts = 0
+                val signOut = SignOutModel(onSignOut = { signOuts++ })
+                val owner = profile("Owner", hasPin = true)
+                val single = ProfilesScreenModel.Loaded(listOf(owner), owner.user.id, pinPrompt = PinPrompt(owner), signOut = signOut)
+                val several = ProfilesScreenModel.Loaded(profiles, owner.user.id, signOut = signOut)
+                val offline = ProfilesScreenModel.LoadingFailed("Couldn't reach your server.", {}, signOut)
+                listOf(single, several, offline).forEach { model ->
+                    device.show { ProfilesScreen(model, {}) }.use { screen ->
+                        screen.names shouldNotContain "Back"
+                        screen.click("Sign out")
+                        screen.names shouldContain "Sign out?"
+                    }
+                }
+                signOuts shouldBe 0
+            }
+        }
+
+        test("a PIN is entered with the digits of a remote or a keyboard") {
+            val entered = mutableListOf<String>()
+            val prompt = PinPrompt(profiles.last(), onConfirm = { entered += it })
+            val model = ProfilesScreenModel.Loaded(profiles, UserId("Tom"), pinPrompt = prompt)
+            Device.TELEVISION.show { ProfilesScreen(model, {}) }.use { screen ->
+                listOf(Key.One, Key.NumPad2, Key.Three, Key.NumPad4).forEach { screen.press(it) }
+                screen.press(Key.DirectionCenter)
+                entered shouldBe listOf("1234")
+                // OK on the digit that has the focus still enters it.
+                screen.press(Key.DirectionRight)
+                screen.press(Key.DirectionCenter)
+                entered.size shouldBe 1
+                screen.click("Switch")
+                entered.last() shouldBe "12342"
             }
         }
 
