@@ -112,6 +112,7 @@ private class SettingsWindow(
     private var isOpen by mutableStateOf(false)
     private var page by mutableStateOf("account")
     private var hasThing by mutableStateOf(false)
+    var switches = 0
 
     /** What the search in the settings has found. */
     var results by mutableStateOf<List<SettingResult>?>(null)
@@ -182,6 +183,8 @@ private class SettingsWindow(
                             },
                             onLeave = menu.onLeaveSettings,
                             isActive = isActive,
+                            user = UserPublic(UserId("anna"), "anna", "Anna"),
+                            onSwitchProfile = { switches++ },
                         )
                     },
                 )
@@ -408,6 +411,18 @@ class RemoteControlTest :
                 screen.advance(600.milliseconds)
                 window.opened.size shouldBe 1
                 settingPages.toMap()[window.opened.single()] shouldBe screen.focused
+            }
+        }
+
+        test("who uses the app is above the settings, two presses from the first page") {
+            SettingsWindow().use { window ->
+                val screen = window.screen
+                window.openSettings()
+                screen.names shouldContain "Anna"
+                screen.press(Key.DirectionUp, times = 2)
+                screen.focused shouldBe "Switch"
+                screen.press(Key.DirectionCenter)
+                window.switches shouldBe 1
             }
         }
 

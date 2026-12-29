@@ -290,6 +290,8 @@ fun App(
                                         onLeave = menu.onLeaveSettings,
                                         isActive = isActive,
                                         signOut = menu.signOut,
+                                        user = user,
+                                        onSwitchProfile = menu.onSwitchProfileClicked,
                                     )
                                 }
                             },

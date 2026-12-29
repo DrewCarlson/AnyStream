@@ -78,10 +78,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import anystream.models.UserPublic
 import anystream.presentation.app.SignOutModel
 import anystream.presentation.settings.pages.SettingsModel
 import anystream.routing.Routes
 import anystream.ui.ignoresTouches
+import anystream.ui.settings.pages.PersonRow
 import anystream.ui.settings.pages.SettingsList
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Motion
@@ -200,6 +202,7 @@ private fun Modifier.leavesUnless(isOpen: Boolean): Modifier = if (isOpen) this 
  * @param leaveTitle where [onLeave] leads to.
  * @param onOpen gets a page of the list or what the search has found.
  * @param isActive false while the menu takes its place again.
+ * @param user is shown above the list, with [onSwitchProfile]. Null to leave both out.
  */
 @Composable
 internal fun SettingsNavigation(
@@ -211,6 +214,8 @@ internal fun SettingsNavigation(
     modifier: Modifier = Modifier,
     isActive: Boolean = true,
     signOut: SignOutModel? = null,
+    user: UserPublic? = null,
+    onSwitchProfile: () -> Unit = {},
 ) {
     val keyFocus = LocalKeyFocus.current
     val focusManager = LocalFocusManager.current
@@ -293,6 +298,21 @@ internal fun SettingsNavigation(
                     style = MaterialTheme.typography.headlineSmall,
                     modifier = Modifier.padding(horizontal = Space.s, vertical = Space.xs).semantics { heading() },
                 )
+                if (user != null) {
+                    PersonRow(
+                        user = user,
+                        onSwitch = {
+                            nextPage = null
+                            onSwitchProfile()
+                            // The page that opens takes it.
+                            if (keyFocus.isShown) focusManager.clearFocus()
+                        },
+                        modifier = Modifier.padding(horizontal = Space.s, vertical = Space.xs),
+                        isFirst = false,
+                        avatarSize = 36.dp,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     SettingsList(
                         model = settings,

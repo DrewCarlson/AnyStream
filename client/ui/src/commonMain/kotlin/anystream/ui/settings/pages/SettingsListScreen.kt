@@ -39,7 +39,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import anystream.models.UserPublic
 import anystream.presentation.app.MainMenuModel
@@ -88,7 +90,7 @@ internal fun SettingsListScreen(
             .padding(bottom = Space.l),
     ) {
         ScreenHeader("Settings", onBackClick = null, margin = Space.m)
-        PersonRow(user, menu.onSwitchProfileClicked)
+        PersonRow(user, menu.onSwitchProfileClicked, Modifier.padding(horizontal = Space.m, vertical = Space.xs))
         SettingsSearch(settings, Modifier.padding(horizontal = Space.m, vertical = Space.xs))
         val results = settings.search.results
         if (results == null) {
@@ -101,25 +103,30 @@ internal fun SettingsListScreen(
     }
 }
 
+/** Who uses the app, and the way to everyone else on this device. */
 @Composable
-private fun PersonRow(
+internal fun PersonRow(
     user: UserPublic?,
     onSwitch: () -> Unit,
+    modifier: Modifier = Modifier,
+    isFirst: Boolean = true,
+    avatarSize: Dp = 48.dp,
+    style: TextStyle = MaterialTheme.typography.titleLarge,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = Space.m, vertical = Space.xs),
+        modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(Space.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Avatar(user, size = 48.dp)
+        Avatar(user, size = avatarSize)
         Text(
             text = user?.displayName.orEmpty(),
-            style = MaterialTheme.typography.titleLarge,
+            style = style,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        FormButton("Switch", onSwitch, Modifier.keepsFocus(isFirst = true))
+        FormButton("Switch", onSwitch, Modifier.keepsFocus(isFirst = isFirst))
     }
 }
 
