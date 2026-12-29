@@ -22,14 +22,18 @@ import anystream.db.tables.references.USER_RATING
 import anystream.db.util.awaitFirstOrNullInto
 import anystream.db.util.fetchCountAsync
 import anystream.di.ServerScope
+import anystream.models.AverageRating
 import anystream.models.ContentAccess
 import anystream.models.MediaType
 import anystream.models.MetadataId
 import anystream.models.UserId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.reactive.awaitFirst
 import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
+import org.jooq.impl.DSL.avg
+import org.jooq.impl.DSL.count
 import kotlin.time.Clock
 
 private val RATED_TYPES = listOf(MediaType.MOVIE, MediaType.TV_SHOW, MediaType.BOOK, MediaType.AUDIOBOOK)
@@ -49,6 +53,16 @@ class UserRatingDao(
             .from(USER_RATING)
             .where(USER_RATING.USER_ID.eq(userId), USER_RATING.METADATA_ID.eq(metadataId))
             .awaitFirstOrNullInto()
+
+    /** Of all users, null when nobody has rated it. */
+    suspend fun findAverage(metadataId: MetadataId): AverageRating? {
+        val (average, count) = db
+            .select(avg(USER_RATING.RATING), count())
+            .from(USER_RATING)
+            .where(USER_RATING.METADATA_ID.eq(metadataId))
+            .awaitFirst()
+        return average?.let { AverageRating(it.toDouble(), count) }
+    }
 
     /**
      * @param rating null to forget it.

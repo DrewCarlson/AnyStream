@@ -17,6 +17,7 @@
  */
 package anystream.models.api
 
+import anystream.models.AverageRating
 import anystream.models.BonusFile
 import anystream.models.CastCredit
 import anystream.models.CrewCredit
@@ -72,6 +73,10 @@ class MovieResponse(
      * get the state and the date.
      */
     val wanted: WantedStatus? = null,
+    /** Whether there is a picture of its name. */
+    val hasLogo: Boolean = false,
+    /** Of all users, null without any rating and for older servers. */
+    val averageRating: AverageRating? = null,
 ) : MediaLookupResponse {
     override val title: String = movie.title
 }

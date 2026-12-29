@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
 import anystream.client.util.CommandFeedback
 import anystream.client.util.FeedbackLevel
+import anystream.models.AverageRating
 import anystream.models.MetadataId
 import anystream.models.PersonalRating
 import anystream.presentation.manage.ManagementModel
@@ -41,6 +42,8 @@ import kotlinx.coroutines.launch
 data class BookOptions(
     /** Null when it can't be rated. */
     val rating: PersonalRating? = null,
+    /** Of all users of the server, null when nobody has rated it. */
+    val averageRating: AverageRating? = null,
     /** Null takes the rating back. */
     val onRate: (Int?) -> Unit = {},
     val management: ManagementModel = ManagementModel(),
@@ -57,6 +60,7 @@ internal fun produceBookOptions(
     client: AnyStreamClient,
     bookId: MetadataId,
     rating: PersonalRating?,
+    averageRating: AverageRating?,
 ): BookOptions {
     val scope = rememberCoroutineScope()
     var problem by remember(bookId) { mutableStateOf<ProblemTarget?>(null) }
@@ -78,6 +82,7 @@ internal fun produceBookOptions(
 
     return BookOptions(
         rating = rating,
+        averageRating = averageRating,
         onRate = ::rate,
         management = management,
         onReportProblem = { problem = ProblemTarget(bookId) },

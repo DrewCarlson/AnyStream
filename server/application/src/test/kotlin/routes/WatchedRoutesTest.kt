@@ -36,6 +36,7 @@ import anystream.db.PlaylistDao
 import anystream.db.SearchableContentDao
 import anystream.db.TagsDao
 import anystream.db.TestLibrary
+import anystream.db.TitleLogoDao
 import anystream.db.UserAccessDao
 import anystream.db.WatchedMediaDao
 import anystream.db.bindForTest
@@ -132,6 +133,7 @@ class WatchedRoutesTest :
                         bookDao,
                         PinnedRows(homeLayoutDao, collections, PlaylistDao(db), metadataDao, queries, reader),
                         MetadataImageStore(FileSystems.getDefault().getPath("unused"), db),
+                        TitleLogoDao(db),
                     ),
                     MediaRoutes(
                         queries,

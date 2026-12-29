@@ -54,6 +54,7 @@ import kotlinx.browser.document
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
+import org.jetbrains.compose.web.dom.H2
 import org.jetbrains.compose.web.renderComposable
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.events.Event
@@ -90,6 +91,7 @@ class HomeScreenTest {
         currentlyWatching: CurrentlyWatching = CurrentlyWatching(emptyList(), emptyMap(), emptyMap(), emptyList()),
         recentShows: List<TvShow> = listOf(show("recent")),
         backdropIds: Set<MetadataId> = emptySet(),
+        logoIds: Set<MetadataId> = emptySet(),
         userStates: Map<MetadataId, UserMediaState> = emptyMap(),
         recentAudiobooks: List<Audiobook> = emptyList(),
     ) {
@@ -103,6 +105,7 @@ class HomeScreenTest {
                 DiscoveryRow(HomeRowType.BECAUSE_YOU_WATCHED.id, BECAUSE, listOf(WatchlistItem(tvShow = show("similar")))),
             ).filter { recentShows.isNotEmpty() },
             backdropIds = backdropIds,
+            logoIds = logoIds,
             userStates = userStates,
             recentAudiobooks = recentAudiobooks,
         )
@@ -243,6 +246,26 @@ class HomeScreenTest {
             assertEquals("Recently added", hero.querySelector(".as-home-hero-reason")?.textContent)
             assertEquals(emptyList(), hero.all("button"))
             assertEquals("Details", hero.all("a.as-btn-primary").single().textContent)
+        }
+
+    @Test
+    fun aLogoIsAboveTheTitle() =
+        runTest {
+            val ids = setOf(MetadataId("recent"))
+            openHome(backdropIds = ids)
+            val name = root.all(".as-home-hero h2").single().textContent
+            assertEquals(emptyList(), root.all(".as-title-logo"))
+            composition?.dispose()
+            openHome(backdropIds = ids, logoIds = ids)
+            val logo = root.all(".as-home-hero .as-title-logo").single()
+            assertEquals("true", logo.getAttribute("aria-hidden"))
+            val image = logo.all("img").single()
+            assertTrue(image.getAttribute("src").orEmpty().contains("/api/image/recent/logo.jpg"), image.getAttribute("src"))
+            val title = logo.nextElementSibling!!
+            assertEquals("H2" to name, title.tagName to title.textContent)
+            // Its room stays, so that nothing moves.
+            image.dispatchEvent(Event("error"))
+            assertEquals(logo, root.all(".as-home-hero .as-title-logo").single())
         }
 
     @Test

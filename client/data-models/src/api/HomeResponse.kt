@@ -50,6 +50,8 @@ class HomeResponse(
     val backdropIds: Set<MetadataId> = emptySet(),
     /** Newest first. Empty for older servers. */
     val recentAudiobooks: List<Audiobook> = emptyList(),
+    /** Which of the movies and shows in this response have a logo. Empty for older servers. */
+    val logoIds: Set<MetadataId> = emptySet(),
 )
 
 @Serializable

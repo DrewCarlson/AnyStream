@@ -19,6 +19,7 @@ package anystream.presentation.media
 
 import androidx.compose.runtime.Immutable
 import anystream.models.AudioTrack
+import anystream.models.AverageRating
 import anystream.models.BonusFile
 import anystream.models.CastCredit
 import anystream.models.CreditJob
@@ -71,6 +72,10 @@ data class MediaDetailsModel(
     val facts: List<String> = emptyList(),
     val genres: List<String> = emptyList(),
     val ratings: List<RatingModel> = emptyList(),
+    /** Of all users of the server. */
+    val averageRating: AverageRating? = null,
+    /** Whether there is a picture of the name, never for seasons and episodes. */
+    val hasLogo: Boolean = false,
     val trailerUrl: String? = null,
     /** Like "Directed by …". */
     val credits: List<String> = emptyList(),
@@ -168,6 +173,8 @@ fun MediaLookupResponse.toDetails(
                 ),
                 genres = genres.map { it.name },
                 ratings = extras.ratingModels(movie.tmdbRating),
+                averageRating = averageRating,
+                hasLogo = hasLogo,
                 trailerUrl = extras.trailerUrl(),
                 credits = listOfNotNull(crew.names("Directed by ", CreditJob.DIRECTOR)),
                 people = people(cast, crew),
@@ -206,6 +213,8 @@ fun MediaLookupResponse.toDetails(
                 ),
                 genres = genres.map { it.name },
                 ratings = extras.ratingModels(tvShow.tmdbRating),
+                averageRating = averageRating,
+                hasLogo = hasLogo,
                 trailerUrl = extras.trailerUrl(),
                 credits = listOfNotNull(crew.names("Created by ", CreditJob.CREATOR)),
                 people = people(cast, crew),

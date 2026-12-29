@@ -234,7 +234,7 @@ private fun NewTitlePage(
                     if (model.genres.isNotEmpty()) {
                         Div({ classes("as-media-genres") }) { model.genres.forEach { Span { Text(it) } } }
                     }
-                    if (details.ratings.isNotEmpty()) MediaRatings(details, personalRating = null)
+                    if (details.ratings.isNotEmpty()) MediaRatings(details)
                     MediaSummary(details)
                     TitleStatusLine(status, canPlay = false)
                     Div({ classes("as-media-actions") }) {

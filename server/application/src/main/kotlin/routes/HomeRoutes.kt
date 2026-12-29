@@ -25,6 +25,7 @@ import anystream.db.BookDao
 import anystream.db.HomeLayoutDao
 import anystream.db.MetadataDao
 import anystream.db.MusicDao
+import anystream.db.TitleLogoDao
 import anystream.db.UserAccessDao
 import anystream.di.ServerScope
 import anystream.library.LibraryReader
@@ -82,6 +83,7 @@ class HomeRoutes(
     private val bookDao: BookDao,
     private val pinnedRows: PinnedRows,
     private val imageStore: MetadataImageStore,
+    private val logoDao: TitleLogoDao,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/home") {
@@ -148,6 +150,8 @@ class HomeRoutes(
         val recentIds = recentlyAddedMovies.keys.map(Movie::id) + recentlyAddedTvShows.map(TvShow::id)
         val backdropIds = imageStore.findWithImage(recentIds, ImageType.BACKDROP)
 
+        val titleIds = (movies.map(Movie::id) + shows.map(TvShow::id)).distinct()
+
         respondTagged(
             HomeResponse(
                 currentlyWatching = currentlyWatching,
@@ -170,6 +174,7 @@ class HomeRoutes(
                 recentBooks = recentBooks,
                 backdropIds = backdropIds,
                 recentAudiobooks = recentAudiobooks,
+                logoIds = logoDao.findWithLogo(titleIds),
             ),
         )
     }

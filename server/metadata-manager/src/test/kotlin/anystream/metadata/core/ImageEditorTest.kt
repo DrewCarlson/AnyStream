@@ -116,15 +116,19 @@ class ImageEditorTest :
             val secondHash = MetadataImageStore.sha256Hex(second)
             val shownFirst = ImageOption(ImageType.POSTER, ImageOrigin.PROVIDER, id = firstHash, isShown = true)
             editor.findOptions(movie) shouldBe ImageOptionsResponse(
-                types = listOf(ImageType.POSTER, ImageType.BACKDROP),
-                options = listOf(shownFirst, ImageOption(ImageType.POSTER, ImageOrigin.PROVIDER, url = "https://x/2")),
+                types = listOf(ImageType.POSTER, ImageType.BACKDROP, ImageType.LOGO),
+                options = listOf(
+                    shownFirst,
+                    ImageOption(ImageType.POSTER, ImageOrigin.PROVIDER, url = "https://x/2"),
+                    ImageOption(ImageType.LOGO, ImageOrigin.PROVIDER, url = "https://x/3"),
+                ),
             )
 
             editor.choose(movie, ImageType.POSTER, ChooseImageBody(url = "https://x/2")) shouldBe true
             store.get(movie.id, ImageType.POSTER)?.mimeType shouldBe "image/jpeg"
             val second2 = ImageOption(ImageType.POSTER, ImageOrigin.PROVIDER, id = secondHash, width = 100, height = 150, isShown = true)
             editor.findOptions(movie).run {
-                options shouldBe listOf(shownFirst.copy(isShown = false), second2)
+                options.filter { it.type == ImageType.POSTER } shouldBe listOf(shownFirst.copy(isShown = false), second2)
                 chosenTypes shouldBe setOf(ImageType.POSTER)
             }
 
@@ -232,7 +236,7 @@ class ImageEditorTest :
             files.failure = IllegalStateException()
             editor.findOptions(movie).run {
                 isComplete shouldBe false
-                options.map { it.url } shouldBe listOf("https://x/1", "https://x/2")
+                options.map { it.url } shouldBe listOf("https://x/1", "https://x/2", "https://x/3")
             }
         }
 

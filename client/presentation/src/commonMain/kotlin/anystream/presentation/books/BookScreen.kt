@@ -97,10 +97,10 @@ class BookScreenPresenter(
         val state = loadDetails(client, props.bookId, props.lastLoaded, BookResponse::libraryId, revision) {
             client.books.getBook(props.bookId)
         }
-        val rating = (state as? MusicState.Loaded)?.content?.personalRating
+        val content = (state as? MusicState.Loaded)?.content
         return BookScreenModel(
             state = state,
-            options = produceBookOptions(client, props.bookId, rating),
+            options = produceBookOptions(client, props.bookId, content?.personalRating, content?.averageRating),
             onFinishedChange = { launch("Couldn't save your change. Try again.") { client.books.setFinished(props.bookId, it) } },
             onOpenFile = { mediaLinkId, open ->
                 launch("Couldn't open the book.") { open(client.books.open(props.bookId, mediaLinkId).fileUrl) }

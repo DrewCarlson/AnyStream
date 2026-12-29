@@ -44,6 +44,14 @@
   min-width: 0; max-width: 820px;
   h1 { font-size: clamp(28px, 3vw, 44px); font-weight: 700; line-height: 1.1; letter-spacing: -.02em; margin: 0 0 var(--as-space-8); overflow-wrap: anywhere; }
 }
+// All logos get the same room, so that nothing moves when one appears.
+.as-title-logo { width: min(400px, 100%); height: 116px; margin-bottom: var(--as-space-12);
+  img { display: block; width: 100%; height: 100%; object-fit: contain; object-position: left bottom; filter: drop-shadow(0 1px 6px rgba(0, 0, 0, .55)); transition: opacity .2s ease; &.is-loading { opacity: 0; transition: none; } }
+  @media (max-height: 800px) { height: 80px; }
+  @media (max-width: 767px) { width: 70%; height: 80px; }
+  @media (prefers-reduced-motion: reduce) { img { transition: none; } }
+}
+.as-media-heading .as-title-logo + h1 { font-size: clamp(24px, 2.2vw, 32px); }
 .as-media-parent { display: inline-block; margin-bottom: var(--as-space-4); color: var(--as-color-text-secondary) !important; font-size: 16px; font-weight: 600; &:hover { text-decoration: underline; } }
 .as-media-subtitle { color: var(--as-color-text-secondary); font-size: 16px; margin: 0 0 var(--as-space-8); a:hover { text-decoration: underline; } }
 .as-media-tagline { color: var(--as-color-text-secondary); font-style: italic; margin: 0 0 var(--as-space-8); }
@@ -195,13 +203,27 @@
 .as-dialog-content .as-dialog-status { position: sticky; top: calc(-1 * var(--as-space-24)); z-index: 1; margin: 0; padding: var(--as-space-8) 0; background: var(--as-surface-solid); }
 .as-dialog-error { margin: var(--as-space-16) 0 0; color: var(--as-color-danger); }
 .as-rating-stars { display: flex;
-  button { flex: 1; min-width: 0; height: 48px; padding: 0; border: 0; background: none; color: #ffffff38; font-size: 22px; border-radius: 6px; }
-  .filled { color: var(--as-color-text); }
-  // Shows the choice before it is made.
-  &:hover button { color: var(--as-color-text); }
-  button:hover ~ button { color: #ffffff38; }
-  button:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+ max-width: 320px; touch-action: pan-y;
+  span { position: relative; flex: 1; display: flex; justify-content: center; align-items: center; height: 56px; color: #ffffff52; font-size: 36px; }
+  .filled { color: var(--as-color-star); }
+  .bi { line-height: 1; pointer-events: none; }
+  // The left and the right half of a star.
+  button { position: absolute; inset: 0 50% 0 0; padding: 0; border: 0; background: none; border-radius: 6px;
+    + button { inset: 0 0 0 50%; }
+    &:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+  }
 }
+.as-dialog-content .as-rating-value { margin: 0 0 var(--as-space-8); }
+.as-user-ratings { display: flex; flex-wrap: wrap; align-items: center; gap: var(--as-space-4) var(--as-space-16); margin: var(--as-space-8) 0; padding: 0; border: 0; border-radius: var(--as-radius-small); background: none; color: var(--as-color-text); font-size: var(--as-text-item); text-align: start;
+  &:hover:not(:disabled) .as-media-muted { color: var(--as-color-text); }
+  &:focus-visible { outline: 2px solid #fff; outline-offset: 4px; }
+}
+.as-user-rating { display: inline-flex; align-items: center; gap: var(--as-space-8);
+  .bi { color: var(--as-color-star); font-size: 14px; line-height: 1; }
+  .as-user-rating-value { font-weight: 700; font-variant-numeric: tabular-nums; }
+  &.is-average { .bi { font-size: 20px; } .as-user-rating-value { font-size: 20px; line-height: 1.2; } }
+}
+.as-user-rating-rate { font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .as-dialog-field { display: grid; gap: var(--as-space-8); font-size: var(--as-text-item); + .as-dialog-field { margin-top: var(--as-space-16); } }
 .as-dialog-check ~ .as-dialog-field { margin-top: var(--as-space-16); }
 .as-dialog-check { display: flex; align-items: flex-start; gap: var(--as-space-12); margin-top: var(--as-space-16); font-size: var(--as-text-item); cursor: pointer;
@@ -222,7 +244,7 @@
 }
 .as-edit-field { margin-bottom: 18px; }
 .as-edit-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; color: var(--as-color-text-secondary); font-size: 13px; .as-btn-secondary { flex: none; } }
-.as-artwork { margin-bottom: 28px; h3 { font-size: 16px; margin: 0 0 12px; } }
+.as-artwork-section { margin-bottom: 28px; h3 { font-size: 16px; margin: 0 0 12px; } }
 .as-picture-credit { max-width: 60ch; font-size: var(--as-text-detail); overflow-wrap: anywhere; }
 .as-dialog.as-artwork-dialog { max-width: 820px; }
 .as-artwork-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 12px; max-height: 420px; padding: 4px; overflow: auto;
@@ -280,6 +302,8 @@
   .as-media-poster, .as-media-hero .as-media-tagline { display: none; }
   .as-media-genres a { display: inline-block; padding-block: 6px; }
   .as-media-actions {
+  // In front of the artwork, so that the page isn't longer than others.
+  .as-media-heading .as-title-logo { margin-top: calc(-80px - var(--as-space-12)); }
     .as-media-play { flex-basis: 100%; }
   }
   .as-media-resume progress { flex: 1 0 100%; }

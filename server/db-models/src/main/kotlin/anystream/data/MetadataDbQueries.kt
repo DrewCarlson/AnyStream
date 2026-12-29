@@ -51,6 +51,7 @@ class MetadataDbQueries(
     private val playlistDao = PlaylistDao(db)
     private val collectionDao = CollectionDao(db)
     private val ratingDao = UserRatingDao(db)
+    private val logoDao = TitleLogoDao(db)
     private val showOrderDao = ShowOrderDao(db)
 
     suspend fun findMovies(
@@ -151,6 +152,8 @@ class MetadataDbQueries(
             libraryId = mediaLinkDao.findLibraryId(movieId, access),
             inWatchlist = includePlaybackStateForUser?.let { watchlistDao.contains(it, movieId) },
             personalRating = includePlaybackStateForUser?.let { PersonalRating(ratingDao.find(it, movieId)) },
+            averageRating = ratingDao.findAverage(movieId),
+            hasLogo = movieId in logoDao.findWithLogo(listOf(movieId)),
             collections = collectionDao.findWithTitle(movieId, access),
             bonusFiles = if (includeLinks) findBonusFiles(mediaRecord, access) else emptyList(),
             filePositions = findFilePositions(mediaLinks, streamEncodings, includePlaybackStateForUser),
@@ -256,6 +259,8 @@ class MetadataDbQueries(
             libraryId = mediaLinkDao.findLibraryId(showId, access),
             inWatchlist = includePlaybackStateForUser?.let { watchlistDao.contains(it, showId) },
             personalRating = includePlaybackStateForUser?.let { PersonalRating(ratingDao.find(it, showId)) },
+            averageRating = ratingDao.findAverage(showId),
+            hasLogo = showId in logoDao.findWithLogo(listOf(showId)),
             collections = collectionDao.findWithTitle(showId, access),
             bonusFiles = if (includeLinks) findBonusFiles(show, access) else emptyList(),
             isFollowing = includePlaybackStateForUser?.let { newEpisodesDao.isFollowing(it, showId) },

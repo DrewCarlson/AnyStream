@@ -263,6 +263,7 @@ fun Application.module(serverGraph: ServerGraph) {
         launch { serverGraph.markerScheduler.run() }
         launch { serverGraph.previewScheduler.run() }
         launch { serverGraph.loudnessScheduler.run() }
+        launch { serverGraph.logoScheduler.run() }
         launch {
             // It would slow down the encoders while their speed is measured.
             encoderDetection.join()

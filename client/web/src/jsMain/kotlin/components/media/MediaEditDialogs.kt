@@ -218,7 +218,7 @@ private fun ArtworkOptions(
     }
     var input by remember { mutableStateOf<HTMLInputElement?>(null) }
     Section({
-        classes("as-artwork")
+        classes("as-artwork-section")
         attr("aria-label", name)
         attr("aria-busy", isBusy.toString())
     }) {

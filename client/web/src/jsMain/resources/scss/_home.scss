@@ -47,6 +47,7 @@
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
   }
+  .as-title-logo + h2 { font-size: clamp(22px, 2vw, 30px); }
 }
 
 .as-home-hero-reason {
@@ -120,7 +121,7 @@
     .as-poster-image { object-position: 60% top; }
     &::after { background: linear-gradient(to top, color-mix(in srgb, var(--bs-body-bg) 95%, transparent) 15%, transparent 75%); }
   }
-  .as-home-hero-content { padding: var(--as-space-16); text-align: center; h2 { font-size: 28px; } }
+  .as-home-hero-content { padding: var(--as-space-16); text-align: center; h2 { font-size: 28px; } .as-title-logo + h2 { font-size: 22px; } .as-title-logo { margin-inline: auto; img { object-position: center bottom; } } }
   .as-home-hero-progress { margin-inline: auto; }
   .as-home-hero-actions { margin-top: var(--as-space-16); > * { flex: 1; padding-inline: var(--as-space-12); } }
 }

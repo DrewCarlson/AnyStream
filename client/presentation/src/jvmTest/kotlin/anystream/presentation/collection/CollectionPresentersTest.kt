@@ -18,6 +18,7 @@
 package anystream.presentation.collection
 
 import anystream.client.json
+import anystream.models.AverageRating
 import anystream.models.CollectionId
 import anystream.models.CollectionType
 import anystream.models.LibraryId
@@ -305,6 +306,7 @@ class CollectionPresentersTest :
 
         fun FakeServer.titleIs(
             rating: Int?,
+            average: AverageRating? = null,
             vararg collections: MediaCollection,
         ) {
             bodies["/api/media/a"] = {
@@ -313,6 +315,7 @@ class CollectionPresentersTest :
                         tvShow = show("a"),
                         seasons = emptyList(),
                         personalRating = PersonalRating(rating),
+                        averageRating = average,
                         collections = collections.toList(),
                     ),
                 )
@@ -330,15 +333,28 @@ class CollectionPresentersTest :
                 val loaded = models.awaitModel<MediaScreenModel.Loaded>()
                 loaded.personalRating shouldBe PersonalRating()
                 loaded.onAddToCollection.shouldBeNull()
-                server.titleIs(rating = 8)
+                loaded.details.averageRating.shouldBeNull()
+                val average = AverageRating(6.5, count = 2)
+                server.titleIs(rating = 8, average)
                 loaded.onRate(8)
-                models.awaitModel<MediaScreenModel.Loaded> { it.personalRating == PersonalRating(8) }
+                // The average of everybody comes from the server.
+                models.awaitModel<MediaScreenModel.Loaded> {
+                    it.personalRating == PersonalRating(8) && it.details.averageRating == average
+                }
                 server.statuses["/api/media/a/rating"] = HttpStatusCode.InternalServerError
                 loaded.onRate(null)
                 models.awaitModel<MediaScreenModel.Loaded> { it.feedback?.title == "Couldn't save your rating" }.personalRating shouldBe
                     PersonalRating(8)
             }
             server.sentChanges() shouldBe listOf("""PUT /api/media/a/rating {"value":8}""", """PUT /api/media/a/rating {"value":null}""")
+        }
+
+        test("ratings are told in stars") {
+            (1..10).map(PersonalRating::starsText) shouldBe listOf("0.5", "1", "1.5", "2", "2.5", "3", "3.5", "4", "4.5", "5")
+            PersonalRating.describe(7) shouldBe "3.5 of 5 stars"
+            listOf(1.0, 8.4, 8.0, 7.333, 10.0).map { AverageRating(it, 3).starsText } shouldBe listOf("0.5", "4.2", "4.0", "3.7", "5.0")
+            AverageRating(8.0, 1).countText shouldBe "1 rating"
+            AverageRating(8.0, 12).countText shouldBe "12 ratings"
         }
 
         test("a title of an older server can't be rated or collected") {
@@ -351,6 +367,8 @@ class CollectionPresentersTest :
                 delay(50.milliseconds)
                 val loaded = models.awaitModel<MediaScreenModel.Loaded>()
                 loaded.personalRating.shouldBeNull()
+                loaded.details.averageRating.shouldBeNull()
+                loaded.details.hasLogo shouldBe false
                 loaded.onAddToCollection.shouldBeNull()
             }
         }
@@ -370,7 +388,7 @@ class CollectionPresentersTest :
                     .awaitModel<MediaScreenModel.Loaded> { it.collectionPicker?.collections != null }
                     .collectionPicker
                     .shouldNotBeNull()
-                server.titleIs(null, collection)
+                server.titleIs(null, average = null, collection)
                 picker.onSelect(collection)
                 val added = models.awaitModel<MediaScreenModel.Loaded> { it.collections == listOf(collection) && it.feedback != null }
                 added.collectionPicker.shouldBeNull()

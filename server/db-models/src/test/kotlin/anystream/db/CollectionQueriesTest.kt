@@ -20,6 +20,7 @@ package anystream.db
 import anystream.data.CollectionQueries
 import anystream.data.MetadataDbQueries
 import anystream.data.UserMediaStateQueries
+import anystream.models.AverageRating
 import anystream.models.CollectionId
 import anystream.models.CollectionType
 import anystream.models.ContentAccess
@@ -287,6 +288,20 @@ class CollectionQueriesTest :
             search("ring", "wolf").shouldBeEmpty()
             search("%") shouldBe listOf("100% Wolf")
             search().shouldBeEmpty()
+        }
+
+        test("the average counts every user until they are deleted") {
+            val film = library.addMovie("film")
+            val user = library.addUser("user")
+            val other = library.addUser("other")
+            ratingDao.findAverage(film) shouldBe null
+            ratingDao.set(user, film, 10, ContentAccess.All)
+            ratingDao.set(other, film, 7, ContentAccess.All)
+            ratingDao.findAverage(film) shouldBe AverageRating(8.5, 2)
+            ratingDao.set(other, film, 6, ContentAccess.All)
+            ratingDao.findAverage(film) shouldBe AverageRating(8.0, 2)
+            db.execute("DELETE FROM user WHERE id = ?", other.value)
+            ratingDao.findAverage(film) shouldBe AverageRating(10.0, 1)
         }
 
         test("ratings belong to one user and sort their library") {

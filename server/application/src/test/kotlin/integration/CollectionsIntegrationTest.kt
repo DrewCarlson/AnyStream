@@ -18,6 +18,7 @@
 package anystream.integration
 
 import anystream.db.TestLibrary
+import anystream.models.AverageRating
 import anystream.models.CollectionType
 import anystream.models.ContentAccess
 import anystream.models.MediaCollection
@@ -155,6 +156,32 @@ class CollectionsIntegrationTest :
                 sorted.movies.map { it.title } shouldBe listOf("good", "bad")
                 rate("good", """{"value":null}""") shouldBe HttpStatusCode.NoContent
                 read(viewer) shouldBe PersonalRating()
+            }
+        }
+
+        test("the details have the average of all users without telling who rated") {
+            integrationTest {
+                val admin = signupAdmin()
+                val viewer = signup("viewer", createInvite(admin, ContentAccess.All, Permission.ViewCollection))
+                val child = signup("child", createInvite(admin, ContentAccess(maxAge = 6), Permission.ViewCollection))
+                TestLibrary(db).addMovie("film", minAge = 16)
+
+                suspend fun rate(
+                    session: String,
+                    value: Int?,
+                ) = send(session, HttpMethod.Put, "/media/film/rating", """{"value":$value}""").status
+
+                suspend fun read(session: String) =
+                    (send(session, HttpMethod.Get, "/media/film").body<MediaLookupResponse>() as MovieResponse).averageRating
+                read(admin) shouldBe null
+                rate(admin, 9) shouldBe HttpStatusCode.NoContent
+                rate(viewer, 6) shouldBe HttpStatusCode.NoContent
+                read(viewer) shouldBe AverageRating(7.5, 2)
+                read(admin)?.starsText shouldBe "3.8"
+                rate(viewer, null)
+                read(viewer) shouldBe AverageRating(9.0, 1)
+                rate(child, 1) shouldBe HttpStatusCode.NotFound
+                send(child, HttpMethod.Get, "/media/film").status shouldBe HttpStatusCode.NotFound
             }
         }
     })

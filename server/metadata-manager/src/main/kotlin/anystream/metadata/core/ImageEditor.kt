@@ -63,7 +63,7 @@ class ImageEditor(
     /** What the title can have a picture for. */
     fun typesOf(title: Metadata): List<ImageType> =
         when (title.mediaType) {
-            MediaType.MOVIE, MediaType.TV_SHOW -> listOf(ImageType.POSTER, ImageType.BACKDROP)
+            MediaType.MOVIE, MediaType.TV_SHOW -> listOf(ImageType.POSTER, ImageType.BACKDROP, ImageType.LOGO)
 
             MediaType.TV_SEASON, MediaType.TV_EPISODE,
             MediaType.MUSIC_ARTIST, MediaType.MUSIC_ALBUM,

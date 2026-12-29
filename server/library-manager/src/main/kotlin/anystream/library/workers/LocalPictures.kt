@@ -76,6 +76,8 @@ private val BACKDROP_FOLDERS = setOf("extrafanart", "backdrops")
 private val POSTER_NAME = Regex("(?:^|.*[-_. ])(?:poster|folder|cover|movie|show)[-_. (]*\\d*\\)?", RegexOption.IGNORE_CASE)
 private val BACKDROP_NAME = Regex("(?:^|.*[-_. ])(?:fanart|backdrop|background)[-_. (]*\\d*\\)?", RegexOption.IGNORE_CASE)
 
+private val LOGO_NAME = Regex("(?:^|.*[-_. ])(?:clear)?logo[-_. (]*\\d*\\)?", RegexOption.IGNORE_CASE)
+
 /** Like `season01-poster` in the folder of the show. */
 private val SEASON_POSTER = Regex("season[-_. ]?(\\d+|specials).*[-_. ]poster", RegexOption.IGNORE_CASE)
 private val EPISODE_PICTURE = Regex("(?:[-_. ](?:thumb|poster|landscape))?", RegexOption.IGNORE_CASE)
@@ -278,6 +280,7 @@ class LocalPictures(
         when {
             BACKDROP_NAME.matches(nameWithoutExtension) -> Picture(this, ImageType.BACKDROP)
             POSTER_NAME.matches(nameWithoutExtension) -> Picture(this)
+            LOGO_NAME.matches(nameWithoutExtension) -> Picture(this, ImageType.LOGO)
             else -> null
         }
 }

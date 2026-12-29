@@ -218,6 +218,7 @@ class AudiobookDao(
             aboutAuthors = db.findBookAuthors(bookId),
             detailsUrl = db.findBookDetailsUrl(bookId),
             personalRating = PersonalRating(UserRatingDao(db).find(userId, bookId)),
+            averageRating = UserRatingDao(db).findAverage(bookId),
             publisher = details?.value2(),
             language = details?.value3(),
             isbn = details?.value4(),

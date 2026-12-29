@@ -47,6 +47,7 @@ import anystream.presentation.home.HomeSection
 import anystream.presentation.home.move
 import anystream.presentation.home.toFeatured
 import anystream.presentation.home.toSections
+import anystream.presentation.home.without
 import anystream.presentation.media.MediaCardAction
 import anystream.presentation.media.MediaCardAction.RemoveFromWatching
 import anystream.presentation.media.MediaCardAction.SetInWatchlist
@@ -89,6 +90,7 @@ private fun home(
     layout: List<HomeRow> = emptyList(),
     discovery: List<DiscoveryRow> = emptyList(),
     audiobooks: List<Audiobook> = emptyList(),
+    logoIds: Set<MetadataId> = emptySet(),
 ): HomeResponse {
     val state = watched(current, position = 10.minutes)
     return HomeResponse(
@@ -106,6 +108,7 @@ private fun home(
         layout = layout,
         discovery = discovery,
         audiobooks = audiobooks,
+        logoIds = logoIds,
     )
 }
 
@@ -204,13 +207,18 @@ class HomeScreenPresenterTest :
                     popular = Popular(emptyMap(), emptyList()),
                     audiobooks = listOf(started),
                     backdropIds = withBackdrop,
+                    logoIds = setOf(movie.id),
                 )
                 return home.toFeatured(home.toSections(emptyList(), emptyMap()), emptyMap())
             }
             featured(emptySet()).shouldBeNull()
-            featured(setOf(currentShow.id))?.metadataId shouldBe currentShow.id
+            featured(setOf(currentShow.id)).shouldNotBeNull().run {
+                metadataId shouldBe currentShow.id
+                hasLogo shouldBe false
+            }
             featured(setOf(currentShow.id, movie.id)).shouldNotBeNull().run {
                 metadataId shouldBe movie.id
+                hasLogo shouldBe true
                 play.shouldBeNull()
                 facts shouldContainExactly listOf("2008 · 1 hr 30 min · PG")
             }
@@ -249,6 +257,18 @@ class HomeScreenPresenterTest :
                 cards.first().isAudiobook shouldBe true
                 cards.first().state?.progress shouldBe 0.25f
             }
+        }
+
+        test("episodes have the logo of their show, also after a change") {
+            val server = FakeServer().apply { answerHome(home(logoIds = setOf(currentShow.id))) }
+            val presenter = HomeScreenPresenter(server.client())
+            present({ presenter.model(HomeScreenProps(server.changes())) }) { models ->
+                val loaded = models.awaitModel<HomeScreenModel.Loaded>()
+                loaded.cards("Continue watching").associate { it.metadataId to it.hasLogo } shouldBe
+                    mapOf(current.id to true, next.id to false)
+                loaded.featured?.hasLogo shouldBe true
+            }
+            home(logoIds = setOf(currentShow.id)).without(setOf(next.id), emptySet()).logoIds shouldBe setOf(currentShow.id)
         }
 
         test("removing a title from the watchlist changes nothing else") {

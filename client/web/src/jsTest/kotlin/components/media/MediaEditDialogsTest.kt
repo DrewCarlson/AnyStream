@@ -174,8 +174,8 @@ class MediaEditDialogsTest {
                 ),
             )
             showArtwork(MediaType.MOVIE)
-            waitUntil { root.all(".as-artwork").size == 2 }
-            val (poster, background) = root.all(".as-artwork")
+            waitUntil { root.all(".as-artwork-section").size == 2 }
+            val (poster, background) = root.all(".as-artwork-section")
             assertEquals(
                 listOf("Poster 1 of 2, Local file" to "true", "Poster 2 of 2, Provider" to "false"),
                 poster.all("[aria-pressed]").map { it.getAttribute("aria-label") to it.getAttribute("aria-pressed") },

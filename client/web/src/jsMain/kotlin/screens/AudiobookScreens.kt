@@ -390,9 +390,8 @@ private fun BookPage(
                     book.series?.let { SeriesLink(content, book.seriesLabel ?: it, it) }
                 }
                 if (book.narrators.isNotEmpty()) P { Text("Read by ${book.narrators.joinToString()}") }
-                P({ classes("as-media-muted") }) {
-                    Text(listOfNotNull(content.summary().ifEmpty { null }, model.options.ratingLabel).joinToString(" · "))
-                }
+                content.summary().ifEmpty { null }?.let { P({ classes("as-media-muted") }) { Text(it) } }
+                BookRatings(book.title, model.options)
                 ReadingProgressBar(book.playedShare, book.progressLabel)
                 Div({ classes("as-music-actions") }) {
                     if (content.parts.isNotEmpty()) {

@@ -38,6 +38,7 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import io.ktor.client.engine.mock.toByteArray
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
@@ -199,6 +200,24 @@ class ManagementTest :
                     .awaitModel<ManagementModel> { it.matching?.message != null }
                     .matching!!
                     .message shouldBe "No matches found. Check the spelling."
+            }
+        }
+
+        test("logos are listed as wide pictures") {
+            val server = FakeServer()
+            val logo = ImageOption(ImageType.LOGO, ImageOrigin.PROVIDER, id = "own", isShown = true)
+            server.bodies["/api/media/a/images"] = {
+                json.encodeToString(ImageOptionsResponse(listOf(ImageType.POSTER, ImageType.LOGO), listOf(logo), emptySet()))
+            }
+            manage(server) { models ->
+                models.open(ManagementAction.ARTWORK)
+                val section = models
+                    .awaitModel<ManagementModel> { it.artwork?.sections != null }
+                    .artwork!!
+                    .sections!!
+                    .last()
+                section.name to section.ratio shouldBe ("Logo" to 16f / 9)
+                section.options.single().url shouldContain "/logo.jpg?width=640&image=own"
             }
         }
 

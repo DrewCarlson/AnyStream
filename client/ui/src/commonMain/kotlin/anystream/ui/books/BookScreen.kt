@@ -43,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import anystream.models.LibraryId
@@ -194,6 +195,7 @@ private fun BookHeader(
             book.progressLabel,
         ).joinToString(" · ")
         Text(facts, color = SecondaryTextColor, style = MaterialTheme.typography.bodyMedium, textAlign = textAlign)
+        BookRatings(book.title, model.options, if (textAlign == TextAlign.Center) Alignment.CenterHorizontally else Alignment.Start)
         Row(
             modifier = Modifier.padding(top = Space.s),
             horizontalArrangement = Arrangement.spacedBy(Space.s),

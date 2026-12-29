@@ -100,6 +100,7 @@ internal fun MediaHero(
                 if (details.response is EpisodeResponse || details.response is SeasonResponse) {
                     LinkedText("/media/${details.rootId}", attrs = { classes("as-media-parent") }) { Text(details.item.contentTitle) }
                 }
+                if (model.details.hasLogo) TitleLogo(details.item.mediaId)
                 H1 { Text(details.title) }
                 (details.response as? EpisodeResponse)?.let { EpisodePlace(it) }
                 Div({ classes("as-media-meta") }) {
@@ -116,7 +117,8 @@ internal fun MediaHero(
                 if (details.item.genres.isNotEmpty()) {
                     Div({ classes("as-media-genres") }) { details.item.genres.forEach { GenreLink(it, details) } }
                 }
-                if (details.ratings.isNotEmpty() || personalRating?.value != null) MediaRatings(details, personalRating?.value)
+                UserRatings(model.details.averageRating, personalRating?.value, { isRating = true }.takeIf { personalRating != null })
+                if (details.ratings.isNotEmpty()) MediaRatings(details)
                 MediaSummary(details)
                 play?.let { ResumeLine(it) }
                 val acquisition = details.response.acquisition
@@ -168,7 +170,7 @@ internal fun MediaHero(
                         val value = personalRating.value
                         IconButton(
                             icon = if (value == null) "bi-star" else "bi-star-fill",
-                            label = if (value == null) "Rate" else "Change your rating, $value of ${PersonalRating.MAX}",
+                            label = personalRating.changeLabel,
                             isActive = value != null,
                         ) { isRating = true }
                     }
@@ -386,20 +388,11 @@ private fun GenreLink(
 }
 
 @Composable
-internal fun MediaRatings(
-    details: MediaDetails,
-    personalRating: Int?,
-) {
+internal fun MediaRatings(details: MediaDetails) {
     Ul({
         classes("as-media-ratings")
         attr("aria-label", "Ratings")
     }) {
-        if (personalRating != null) {
-            Li {
-                Span({ classes("as-media-muted") }) { Text("Your rating") }
-                B { Text("$personalRating/${PersonalRating.MAX}") }
-            }
-        }
         details.ratings.forEach { rating ->
             Li({ rating.votes?.let { title("$it votes") } }) {
                 val content = @Composable {

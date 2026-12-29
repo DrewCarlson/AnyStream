@@ -20,7 +20,11 @@ package anystream.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import anystream.models.AverageRating
 import anystream.models.CollectionId
 import anystream.models.CollectionType
 import anystream.models.LibraryFilters
@@ -45,6 +49,7 @@ import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldStartWith
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 private fun collection(
     name: String,
@@ -115,11 +120,11 @@ class CollectionScreensTest :
             ScreenFixture { MediaScreen(model, {}, {}, {}, {}) }.use { screen ->
                 screen.moveTo("More", Key.DirectionRight)
                 screen.press(Key.DirectionCenter)
-                screen.moveTo("Your rating: 7", Key.DirectionDown)
+                screen.moveTo("Your rating: 3.5", Key.DirectionDown)
                 screen.press(Key.DirectionCenter)
-                screen.focused shouldBe "7 of 10"
+                screen.focused shouldBe "3.5 of 5 stars"
                 screen.press(Key.DirectionRight, times = 2)
-                screen.focused shouldBe "9 of 10"
+                screen.focused shouldBe "4.5 of 5 stars"
                 screen.press(Key.DirectionCenter)
                 ratings shouldBe listOf(9)
                 screen.focused shouldBe "More"
@@ -128,6 +133,45 @@ class CollectionScreensTest :
                 it.click("More")
                 it.names shouldNotContain "Rate"
                 it.names shouldNotContain "Collections"
+            }
+        }
+
+        test("a finger chooses half a star and can move to another one") {
+            val ratings = mutableListOf<Int?>()
+            val model = movieModel.copy(personalRating = PersonalRating(7), onRate = { ratings += it })
+            listOf(0.24f to 0.24f, 0.31f to 0.31f, 0.1f to 0.95f).forEach { (from, to) ->
+                ScreenFixture(isTelevision = false) { MediaScreen(model, {}, {}, {}, {}) }.use { screen ->
+                    screen.click("Your rating 3.5 of 5 stars")
+                    screen.advance(1.seconds)
+                    val stars = screen.nodes
+                        .last {
+                            it.config.getOrNull(
+                                SemanticsProperties.ContentDescription,
+                            ) == listOf("3.5 of 5 stars")
+                        }.boundsInRoot
+                    val start = Offset(stars.left + stars.width * from, stars.center.y)
+                    screen.drag(start, stars.width * (to - from), holdFor = 100.milliseconds)
+                    screen.names shouldNotContain "Remove rating"
+                }
+            }
+            ratings shouldBe listOf(3, 4, 10)
+        }
+
+        test("the average of all users is shown in the details") {
+            val details = movieModel.details.copy(averageRating = AverageRating(8.4, 3))
+            val model = movieModel.copy(details = details, personalRating = PersonalRating(null))
+            listOf(true, false).forEach { isTelevision ->
+                ScreenFixture(isTelevision = isTelevision) { MediaScreen(model, {}, {}, {}, {}) }.use { screen ->
+                    screen.names shouldContain "Average rating 4.2 of 5 stars, 3 ratings"
+                    screen.names.none { it.startsWith("Your rating") } shouldBe true
+                    if (!isTelevision) {
+                        screen.click("Average rating 4.2 of 5 stars, 3 ratings")
+                        screen.names shouldContain "Not rated yet"
+                    }
+                }
+            }
+            ScreenFixture { MediaScreen(movieModel, {}, {}, {}, {}) }.use { screen ->
+                screen.names.none { it.startsWith("Average") } shouldBe true
             }
         }
 

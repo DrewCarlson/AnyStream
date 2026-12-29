@@ -36,6 +36,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import anystream.models.PersonalRating
 import anystream.models.UserMediaState
 import anystream.presentation.books.BookMarks
 import anystream.presentation.books.BookOptions
@@ -52,6 +53,7 @@ import anystream.ui.manage.ManagementSheets
 import anystream.ui.manage.menuGroup
 import anystream.ui.media.RatingSheet
 import anystream.ui.media.SecondaryTextColor
+import anystream.ui.media.UserRatings
 import anystream.ui.problem.ProblemDialog
 import anystream.ui.theme.Space
 import anystream.ui.util.navigationBarHeight
@@ -74,7 +76,7 @@ internal fun BookOptionsMenu(
     val rating = options.rating
     val rate = rating?.let {
         MenuAction(
-            label = it.value?.let { value -> "Your rating: $value" } ?: "Rate",
+            label = it.value?.let { value -> "Your rating: ${PersonalRating.starsText(value)}" } ?: "Rate",
             icon = if (it.value == null) Icons.Outlined.StarOutline else Icons.Rounded.Star,
             onClick = { isRating = true },
         )
@@ -92,6 +94,19 @@ internal fun BookOptionsMenu(
     if (rating != null && isRating) RatingSheet(title, rating, options.onRate, onDismiss = { isRating = false })
     ManagementSheets(options.management)
     options.problemForm?.let { ProblemDialog(it) }
+}
+
+/** What users think of a book or an audiobook. */
+@Composable
+internal fun BookRatings(
+    title: String,
+    options: BookOptions,
+    alignment: Alignment.Horizontal,
+) {
+    var isRating by rememberSaveable { mutableStateOf(false) }
+    val rating = options.rating ?: return
+    UserRatings(options.averageRating, rating.value, onClick = { isRating = true }, alignment = alignment)
+    if (isRating) RatingSheet(title, rating, options.onRate, onDismiss = { isRating = false })
 }
 
 /** The menu of a card. */

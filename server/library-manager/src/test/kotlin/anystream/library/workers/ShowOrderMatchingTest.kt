@@ -229,6 +229,7 @@ class ShowOrderMatchingTest :
                 nfoExporter = mockk(relaxed = true),
                 bookDetails = mockk(relaxed = true),
                 musicDetails = mockk(relaxed = true),
+                logos = mockk(relaxed = true),
             )
         })
 

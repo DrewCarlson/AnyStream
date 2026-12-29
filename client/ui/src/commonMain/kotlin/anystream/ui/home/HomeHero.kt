@@ -30,10 +30,12 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
@@ -69,7 +71,9 @@ import anystream.models.api.Book
 import anystream.models.api.MusicAlbum
 import anystream.presentation.media.MediaCardModel
 import anystream.ui.components.MediaImage
+import anystream.ui.components.PlainLogo
 import anystream.ui.components.RoundIconButton
+import anystream.ui.components.TitleLogo
 import anystream.ui.components.WatchedProgress
 import anystream.ui.components.onRightClick
 import anystream.ui.components.opensMenu
@@ -89,6 +93,9 @@ import kotlin.time.Duration.Companion.milliseconds
 
 /** Until the picture follows the focus, it doesn't load for cards that are only passed. */
 private val PICTURE_DELAY = 200.milliseconds
+
+private val TV_LOGO_WIDTH = 320.dp
+private val TV_LOGO_HEIGHT = 96.dp
 
 /** How much slower the picture at the top scrolls away than what is in front of it. */
 private const val PICTURE_LAG = 0.35f
@@ -135,7 +142,10 @@ internal fun HomeHero(
                 .padding(start = screenMargin, end = screenEndMargin, top = Space.l, bottom = Space.xs),
             verticalArrangement = Arrangement.spacedBy(Space.xs, Alignment.Bottom),
         ) {
-            HeroTitle(card.title, Modifier.semantics { heading() })
+            Column {
+                if (card.hasLogo) TitleLogo(card.titleId)
+                HeroTitle(card.title, Modifier.semantics { heading() }, isBelowLogo = card.hasLogo)
+            }
             HeroFacts(card.shortFacts)
             card.state?.progress?.let {
                 WatchedProgress(
@@ -182,10 +192,12 @@ private fun HeroButton(
 private fun HeroTitle(
     title: String,
     modifier: Modifier = Modifier,
+    isBelowLogo: Boolean = false,
+    maxLines: Int = 2,
 ) = Text(
     text = title,
-    style = MaterialTheme.typography.headlineLarge,
-    maxLines = 2,
+    style = MaterialTheme.typography.run { if (isBelowLogo) titleLarge else headlineLarge },
+    maxLines = maxLines,
     overflow = TextOverflow.Ellipsis,
     modifier = modifier,
 )
@@ -209,6 +221,8 @@ internal data class HeroContent(
     val facts: String?,
     /** The type and title of images, the first one that exists is used. */
     val pictures: List<Pair<String, MetadataId>> = emptyList(),
+    /** The title whose name also exists as a picture. */
+    val logoId: MetadataId? = null,
 )
 
 internal fun MediaCardModel.toHero() =
@@ -217,6 +231,7 @@ internal fun MediaCardModel.toHero() =
         facts = shortFacts,
         // Audiobooks only have a small cover.
         pictures = if (isAudiobook) emptyList() else listOf("backdrop" to titleId, "poster" to metadataId),
+        logoId = titleId.takeIf { hasLogo },
     )
 
 internal fun MusicAlbum.toHero() = HeroContent(title, facts(artist, year?.toString()))
@@ -232,6 +247,13 @@ internal fun TelevisionHero(
     modifier: Modifier = Modifier,
 ) {
     val content = shown() ?: return
+    val logoId = content.logoId
+    val shownLogoId by produceState(logoId, logoId) {
+        if (value == logoId) return@produceState
+        value = null
+        delay(PICTURE_DELAY)
+        value = logoId
+    }
     Column(
         // The card with the focus already tells most of it.
         modifier = modifier
@@ -239,7 +261,15 @@ internal fun TelevisionHero(
             .clearAndSetSemantics { contentDescription = "Selected: ${content.title}" },
         verticalArrangement = Arrangement.spacedBy(Space.xs, Alignment.Bottom),
     ) {
-        HeroTitle(content.title)
+        if (logoId == null) {
+            HeroTitle(content.title)
+        } else {
+            // Takes what the lines below leave free.
+            Box(Modifier.weight(1f, fill = false).height(TV_LOGO_HEIGHT).width(TV_LOGO_WIDTH)) {
+                shownLogoId?.takeIf { it == logoId }?.let { PlainLogo(it, Modifier.fillMaxSize()) }
+            }
+            HeroTitle(content.title, isBelowLogo = true, maxLines = 1)
+        }
         HeroFacts(content.facts)
     }
 }

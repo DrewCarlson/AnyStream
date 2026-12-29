@@ -44,6 +44,7 @@ import anystream.di.DATA_PATH
 import anystream.di.ServerScope
 import anystream.di.TRANSCODE_PATH
 import anystream.jobs.DownloadConversions
+import anystream.jobs.LogoScheduler
 import anystream.jobs.LoudnessScheduler
 import anystream.jobs.MarkerScheduler
 import anystream.jobs.PreparedVersionScheduler
@@ -149,6 +150,7 @@ interface ServerGraph {
     val previewScheduler: PreviewScheduler
     val markerScheduler: MarkerScheduler
     val loudnessScheduler: LoudnessScheduler
+    val logoScheduler: LogoScheduler
     val preparedVersionScheduler: PreparedVersionScheduler
     val downloadConversions: DownloadConversions
     val sessionStorage: SqlSessionStorage

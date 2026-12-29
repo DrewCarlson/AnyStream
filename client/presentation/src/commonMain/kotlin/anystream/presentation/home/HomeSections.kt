@@ -106,7 +106,11 @@ internal fun HomeResponse.toSections(
         .filterNot { it.rowId in hiddenIds }
         .sortedBy { places[it.rowId] ?: rows.size }
         .filter { it.items.isNotEmpty() }
+        .map { section -> section.copy(cards = section.cards.map { it.withLogo(logoIds) }) }
 }
+
+/** Audiobooks have ids of their own. */
+private fun MediaCardModel.withLogo(logoIds: Set<MetadataId>): MediaCardModel = if (titleId in logoIds) copy(hasLogo = true) else this
 
 /**
  * The newest of what is continued, otherwise the last added title with a backdrop. Rows that the user has hidden have none, and
@@ -126,7 +130,7 @@ internal fun HomeResponse.toFeatured(
         .filter { (movie, _) -> movie.id in backdropIds }
         .maxByOrNull { (movie, _) -> movie.createdAt }
     val show = recentlyAdded.tvShows.filter { it.id in backdropIds }.maxByOrNull { it.createdAt }
-    return when {
+    val card = when {
         movie != null && (show == null || movie.key.createdAt >= show.createdAt) -> {
             val (title, link) = movie
             cards.movie(title, link?.id, factsLine(title.releaseYear, title.runtime.asFriendlyString(), title.contentRating))
@@ -140,6 +144,7 @@ internal fun HomeResponse.toFeatured(
             null
         }
     }
+    return card?.withLogo(logoIds)
 }
 
 private fun factsLine(vararg facts: String?): String? = facts.filterNot { it.isNullOrBlank() }.joinToString(" · ").ifEmpty { null }
@@ -192,5 +197,6 @@ internal fun HomeResponse.without(
         recentBooks = recentBooks,
         backdropIds = backdropIds,
         recentAudiobooks = recentAudiobooks,
+        logoIds = logoIds,
     )
 }

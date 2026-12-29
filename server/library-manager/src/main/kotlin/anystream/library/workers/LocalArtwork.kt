@@ -30,6 +30,7 @@ import anystream.media.file.seasonBehindTitle
 import anystream.metadata.core.LOCAL_IMAGE
 import anystream.metadata.core.MetadataImageStore
 import anystream.metadata.core.StoredImage
+import anystream.metadata.core.TitleLogos
 import anystream.metadata.core.readPicture
 import anystream.models.Descriptor
 import anystream.models.ImageType
@@ -61,10 +62,18 @@ import kotlin.io.path.nameWithoutExtension
 import kotlin.io.path.notExists
 import kotlin.io.path.readBytes
 
-private val TYPES_BY_NAME = mapOf("poster" to ImageType.POSTER, "fanart" to ImageType.BACKDROP)
+private val TYPES_BY_NAME = mapOf(
+    "poster" to ImageType.POSTER,
+    "fanart" to ImageType.BACKDROP,
+    "clearlogo" to ImageType.LOGO,
+    "logo" to ImageType.LOGO,
+)
 private val EXTENSIONS = listOf("jpg", "jpeg", "png", "webp")
 
-/** Gives titles the `poster.jpg` and `fanart.jpg` next to their files. */
+/** Others have a background of their own, or can't be made smaller. */
+private const val LOGO_EXTENSION = "png"
+
+/** Gives titles the `poster.jpg`, `fanart.jpg` and `logo.png` next to their files. */
 @SingleIn(ServerScope::class)
 @Inject
 class LocalArtwork(
@@ -117,9 +126,12 @@ class LocalArtwork(
         // Files are read and linked at the same time.
         mutex.withLock {
             val owner = findOwner(folder)
+            // Seasons have the logo of their show.
+            val hasLogo = artwork.containsKey(ImageType.LOGO) && owner != null &&
+                metadataDao.find(owner)?.mediaType in TitleLogos.LOGO_TYPES
             artwork.forEach { (type, file) ->
                 imageStore.findLocal(file.toString()).filter { it.metadataId != owner }.forEach { remove(it) }
-                if (owner != null) save(owner, type, file)
+                if (owner != null && (type != ImageType.LOGO || hasLogo)) save(owner, type, file)
             }
         }
     }
@@ -132,9 +144,9 @@ class LocalArtwork(
             return emptyMap()
         }
         return files
-            .filter { it.nameWithoutExtension.lowercase() in TYPES_BY_NAME && it.extension.lowercase() in EXTENSIONS && it.isRegularFile() }
-            .sortedBy { EXTENSIONS.indexOf(it.extension.lowercase()) }
-            .groupBy { TYPES_BY_NAME.getValue(it.nameWithoutExtension.lowercase()) }
+            .filter { it.artworkType != null && it.isRegularFile() }
+            .sortedWith(compareBy({ EXTENSIONS.indexOf(it.extension.lowercase()) }, { it.name.lowercase() }))
+            .groupBy { it.artworkType!! }
             .mapValues { (_, files) -> files.first() }
     }
 
@@ -205,6 +217,13 @@ class LocalArtwork(
         id: MetadataId,
         type: ImageType,
     ) = notificationBus.emit(Notification.MediaImageChanged(id, type, System.currentTimeMillis()))
+
+    private val Path.artworkType: ImageType?
+        get() {
+            val type = TYPES_BY_NAME[nameWithoutExtension.lowercase()]
+            val extensions = if (type == ImageType.LOGO) listOf(LOGO_EXTENSION) else EXTENSIONS
+            return type.takeIf { extension.lowercase() in extensions }
+        }
 
     private val StoredImage.file: Path get() = fs.getPath(localPath.orEmpty())
 

@@ -37,3 +37,23 @@ fun testPicture(
     }
     return ByteArrayOutputStream().also { check(ImageIO.write(image, format, it)) }.toByteArray()
 }
+
+/**
+ * A transparent picture with letters of one color.
+ *
+ * @param share how much of it is covered by them.
+ */
+fun testLogo(
+    color: Int,
+    width: Int = 400,
+    height: Int = 120,
+    share: Double = 0.4,
+): ByteArray {
+    val image = BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB)
+    image.createGraphics().run {
+        this.color = Color(color)
+        fillRect(0, 0, (width * share).toInt(), height)
+        dispose()
+    }
+    return ByteArrayOutputStream().also { check(ImageIO.write(image, "png", it)) }.toByteArray()
+}

@@ -169,7 +169,7 @@ class MediaEditIntegrationTest :
                         }.status shouldBe HttpStatusCode.NotFound
                     }
                 }
-                send(HttpMethod.Delete, "media/memento/images/logo", admin).status shouldBe HttpStatusCode.NotFound
+                send(HttpMethod.Delete, "media/memento/images/banner", admin).status shouldBe HttpStatusCode.NotFound
             }
         }
 

@@ -53,6 +53,7 @@ import java.nio.file.FileSystem
 import java.nio.file.attribute.FileTime
 import kotlin.io.path.createDirectories
 import kotlin.io.path.deleteExisting
+import kotlin.io.path.exists
 import kotlin.io.path.moveTo
 import kotlin.io.path.setLastModifiedTime
 import kotlin.io.path.writeBytes
@@ -142,6 +143,29 @@ class LocalArtworkTest :
             shown(movie)?.width shouldBe 100
             shown(movie, ImageType.BACKDROP)?.hash shouldBe fanart
             shown(movie, ImageType.BACKDROP)?.mimeType shouldBe "image/png"
+        }
+
+        test("movies and shows get their logo, which only counts with transparency") {
+            val movies = addRoot(MediaKind.MOVIE)
+            val movie = titles.addMovie("Alien", hasFile = false)
+            addFile(movies, "/movies/Alien/Alien.mkv", movie)
+            draw("/movies/Alien/logo.jpg", 1)
+            scan(movies)
+            shown(movie, ImageType.LOGO) shouldBe null
+            draw("/movies/Alien/logo.png", 2)
+            val clear = draw("/movies/Alien/clearlogo.png", 3)
+            scan(movies)
+            shown(movie, ImageType.LOGO)?.hash shouldBe clear
+            fs.getPath("/movies/Alien/logo.png").exists() shouldBe true
+
+            val shows = addRoot(MediaKind.TV)
+            val show = titles.addShow("Show", mapOf(1 to 1, 2 to 1), hasFile = { _, _ -> false })
+            (1..2).forEach { addFile(shows, "/tv/Show/Season $it/Show S0${it}E01.mkv", MetadataId("Show-s${it}e1"), show) }
+            val logo = draw("/tv/Show/logo.png", 4)
+            draw("/tv/Show/Season 1/logo.png", 5)
+            scan(shows)
+            shown(show, ImageType.LOGO)?.hash shouldBe logo
+            shown(MetadataId("Show-s1"), ImageType.LOGO) shouldBe null
         }
 
         test("pictures are replaced and removed together with their files") {

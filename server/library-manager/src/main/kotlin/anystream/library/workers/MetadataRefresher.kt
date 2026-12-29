@@ -40,6 +40,7 @@ import anystream.library.jobs.encode
 import anystream.metadata.core.CoreMetadataService
 import anystream.metadata.core.MetadataImageStore
 import anystream.metadata.core.MetadataMutation
+import anystream.metadata.core.TitleLogos
 import anystream.models.ContentAccess
 import anystream.models.ImageType
 import anystream.models.ItemChangeKind
@@ -79,6 +80,7 @@ class MetadataRefresher(
     private val nfoExporter: NfoExporter,
     private val bookDetails: BookDetailsUpdater,
     private val musicDetails: MusicDetailsUpdater,
+    private val logos: TitleLogos,
 ) : Worker {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
@@ -139,6 +141,7 @@ class MetadataRefresher(
                     JobScope(job.row.libraryId, job.row.directoryId),
                     job.row.trigger,
                 )
+                logos.request(mutation.metadataId, replaces = payload?.refetchImages == true)
                 if (mutation is MetadataMutation.TvShow && !mutation.inserted) {
                     if (mutation.newEpisodeIds.isNotEmpty()) retryMissingEpisodes(mutation.metadataId, job)
                     metadataDao.deleteUnusedEpisodesOfFiles(mutation.metadataId)

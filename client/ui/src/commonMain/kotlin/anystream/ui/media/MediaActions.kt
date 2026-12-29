@@ -93,6 +93,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import anystream.models.MediaLinkId
 import anystream.models.MediaType
+import anystream.models.PersonalRating
 import anystream.models.asFriendlyString
 import anystream.presentation.downloads.DownloadActionModel
 import anystream.presentation.downloads.KeepEpisodesModel
@@ -476,7 +477,7 @@ private fun moreActions(
             model.onMarkPreviousWatched?.let { MenuAction("Mark earlier episodes as watched", Icons.Rounded.DoneAll, onClick = it) },
             model.personalRating?.let { rating ->
                 MenuAction(
-                    label = rating.value?.let { "Your rating: $it" } ?: "Rate",
+                    label = rating.value?.let { "Your rating: ${PersonalRating.starsText(it)}" } ?: "Rate",
                     icon = if (rating.value == null) Icons.Outlined.StarOutline else Icons.Rounded.Star,
                     onClick = onRateClick,
                 )

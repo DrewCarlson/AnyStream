@@ -60,6 +60,7 @@ import anystream.presentation.audiobook.summary
 import anystream.presentation.manage.ManagedTitle
 import anystream.ui.books.BookMessage
 import anystream.ui.books.BookOptionsMenu
+import anystream.ui.books.BookRatings
 import anystream.ui.books.aboutAuthors
 import anystream.ui.books.bookFacts
 import anystream.ui.books.message
@@ -194,6 +195,7 @@ private fun BookHeader(
         }
         val facts = listOfNotNull(content.summary().ifEmpty { null }, book.progressLabel).joinToString(" · ")
         Text(facts, color = SecondaryTextColor, style = MaterialTheme.typography.bodyMedium, textAlign = textAlign)
+        BookRatings(book.title, model.options, alignment)
         Row(
             modifier = Modifier.padding(top = Space.s),
             horizontalArrangement = Arrangement.spacedBy(Space.s),

@@ -62,6 +62,8 @@ data class MediaCardModel(
     val isAudiobook: Boolean = false,
     /** Like "S1 E2", what is left of [subtitle] when there is little room. */
     val episodeLabel: String? = null,
+    /** Whether there is a logo for [titleId], only known on the home screen. */
+    val hasLogo: Boolean = false,
 ) {
     /** The page to open for more about it, whose backdrop and logo also belong to an episode. */
     val titleId: MetadataId get() = showId ?: metadataId
@@ -136,7 +138,7 @@ sealed interface MediaCardAction {
         override val metadataId: MetadataId,
         val rating: Int?,
     ) : Change {
-        override val label: String = if (rating == null) "Remove rating" else "Rate $rating out of ${PersonalRating.MAX}"
+        override val label: String = if (rating == null) "Remove rating" else "Rate ${PersonalRating.describe(rating)}"
     }
 
     /** For episodes [metadataId] is the show. */

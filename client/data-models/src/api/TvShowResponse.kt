@@ -17,6 +17,7 @@
  */
 package anystream.models.api
 
+import anystream.models.AverageRating
 import anystream.models.BonusFile
 import anystream.models.CastCredit
 import anystream.models.CrewCredit
@@ -74,6 +75,10 @@ class TvShowResponse(
     val acquisition: TitleAcquisition? = null,
     /** Null when it isn't wanted, and for older servers. */
     val wanted: ShowWanted? = null,
+    /** Whether there is a picture of its name. */
+    val hasLogo: Boolean = false,
+    /** Of all users, null without any rating and for older servers. */
+    val averageRating: AverageRating? = null,
 ) : MediaLookupResponse {
     override val title: String = tvShow.name
 }

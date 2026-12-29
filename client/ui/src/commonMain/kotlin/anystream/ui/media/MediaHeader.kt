@@ -61,7 +61,6 @@ import androidx.compose.ui.unit.dp
 import anystream.models.MediaLinkId
 import anystream.models.MediaType
 import anystream.models.MetadataId
-import anystream.models.PersonalRating
 import anystream.presentation.media.MediaDetailsModel
 import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.media.RatingModel
@@ -71,7 +70,9 @@ import anystream.ui.components.Skeleton
 import anystream.ui.components.SkeletonBox
 import anystream.ui.components.SkeletonRow
 import anystream.ui.components.SkeletonText
+import anystream.ui.components.TitleLogo
 import anystream.ui.components.TitlePicture
+import anystream.ui.components.logoRoom
 import anystream.ui.generated.resources.Res
 import anystream.ui.generated.resources.tmdb_small
 import anystream.ui.theme.Corners
@@ -122,6 +123,7 @@ internal fun MediaHeader(
     val details = model.details
     val file = details.files.find { it.id == model.play?.mediaLinkId }
     val images = LocalImageProvider.current
+    var isRating by rememberSaveable { mutableStateOf(false) }
     // The poster of an episode is a still image, the one of its show fits here.
     val posterId = details.showId?.takeIf { details.mediaType == MediaType.TV_EPISODE } ?: details.mediaId
     TitleHeader(
@@ -133,8 +135,10 @@ internal fun MediaHeader(
         onMetadataClick = onMetadataClick,
         badges = file?.badges.orEmpty(),
         personalRating = model.personalRating?.value,
+        onRatingClick = { isRating = true }.takeIf { model.personalRating != null },
         scrollOffset = scrollOffset,
     ) { MediaActions(model, isWide, onPlayClick, onTrailerClick, share, onShowDevices, onRequestsClick, onPlayWhenReady) }
+    model.personalRating?.takeIf { isRating }?.let { RatingSheet(details.name, it, model.onRate, onDismiss = { isRating = false }) }
 }
 
 /**
@@ -152,16 +156,22 @@ internal fun TitleHeader(
     earlierPictures: TitlePictures? = null,
     badges: List<String> = emptyList(),
     personalRating: Int? = null,
+    onRatingClick: (() -> Unit)? = null,
     scrollOffset: () -> Int = { 0 },
     actions: @Composable () -> Unit,
 ) {
     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        // The back button would be in its way in short windows that aren't wide.
+        val hasLogo = details.hasLogo && (isWide || !isShortWindow)
+        // It's in front of the backdrop, so that a page with a logo isn't longer than others. Short windows show little of it.
+        val logoTop = if (hasLogo && !isShortWindow) logoRoom else 0.dp
+        val top = if (hasLogo && LocalKeyFocus.current.isTelevision && isShortWindow) Space.xl else headerTop
         Backdrop(backdropUrl, earlierPictures?.wideUrl(isWide), isWide, scrollOffset)
         Row(
             modifier = Modifier
                 .contentWidth()
                 .padding(WindowInsets.statusBars.asPaddingValues())
-                .padding(start = screenMargin, top = headerTop, end = screenEndMargin),
+                .padding(start = screenMargin, top = top - logoTop, end = screenEndMargin),
             horizontalArrangement = Arrangement.spacedBy(Space.l),
         ) {
             if (isWide) {
@@ -169,6 +179,7 @@ internal fun TitleHeader(
                     url = posterUrl,
                     earlierUrl = earlierPictures?.posterUrl,
                     modifier = Modifier
+                        .padding(top = logoTop)
                         .width(headerPosterWidth)
                         .aspectRatio(POSTER_ASPECT_RATIO)
                         .clip(Corners.small)
@@ -176,7 +187,7 @@ internal fun TitleHeader(
                 )
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.m)) {
-                MediaMetadata(details, badges, personalRating, isWide, onMetadataClick)
+                MediaMetadata(details, hasLogo, badges, personalRating, onRatingClick, isWide, onMetadataClick)
                 val hasSummary = isWide && details.hasSummary
                 // It would move the play button out of sight on phones.
                 val isSummaryLast = isShortWindow && !LocalKeyFocus.current.isTelevision
@@ -238,20 +249,31 @@ private const val BACKDROP_LAG = 0.3f
 @Composable
 private fun MediaMetadata(
     details: MediaDetailsModel,
+    hasLogo: Boolean,
     badges: List<String>,
     personalRating: Int?,
+    onRatingClick: (() -> Unit)?,
     isWide: Boolean,
     onMetadataClick: (metadataId: MetadataId) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
         details.showId?.let { showId -> Parents(details, showId, onMetadataClick) }
-        Text(
-            text = details.name,
-            style = MaterialTheme.typography.run { if (isWide) headlineLarge else headlineMedium },
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.semantics { heading() },
-        )
+        Column {
+            if (hasLogo) TitleLogo(details.mediaId)
+            Text(
+                text = details.name,
+                style = MaterialTheme.typography.run {
+                    when {
+                        hasLogo -> headlineSmall
+                        isWide -> headlineLarge
+                        else -> headlineMedium
+                    }
+                },
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.semantics { heading() },
+            )
+        }
         listOf(details.facts, details.genres).filter { it.isNotEmpty() }.forEach { facts ->
             Text(
                 text = facts.joinToString(" · "),
@@ -261,8 +283,8 @@ private fun MediaMetadata(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        val ownRating = personalRating?.let { RatingModel("Your rating", "$it/${PersonalRating.MAX}") }
-        val ratings = details.ratings + listOfNotNull(ownRating)
+        UserRatings(details.averageRating, personalRating, Modifier.padding(top = Space.xxs), onRatingClick)
+        val ratings = details.ratings
         if (ratings.isNotEmpty() || badges.isNotEmpty()) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(Space.m),

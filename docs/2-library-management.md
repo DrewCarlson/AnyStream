@@ -442,11 +442,18 @@ Images next to a title's files replace the ones from the metadata provider, unle
       /../Movies/Primer (2004)/poster.jpg
       /../Movies/Primer (2004)/fanart.jpg
       /../TV/Noir (2001)/poster.jpg
+      /../TV/Noir (2001)/clearlogo.png
       /../TV/Noir (2001)/Season 01/poster.jpg
 
-`poster` is the poster and `fanart` is the background. Both can be `.jpg`, `.jpeg`, `.png`, or `.webp` files. The folder
+`poster` is the poster and `fanart` is the background. Both can be `.jpg`, `.jpeg`, `.png`, or `.webp` files. `clearlogo.png` or
+`logo.png` is the logo of a movie or show, which has to be a `.png` file with a transparent background. The folder
 must belong to only one movie, show, or season. AnyStream copies these images when it scans the folder. It removes its
 copy if you delete the file or move the movie or show to another folder.
+
+### Logos
+
+Many movies and shows have a logo, which AnyStream shows above the title on their pages and at the top of the home screen.
+Logos for titles that are already in your library are downloaded little by little in the background. Choose another logo with **More > Change artwork**.
 
 ### Music
 
@@ -696,8 +703,9 @@ their episodes except specials. Only the first 500 titles of a collection are pl
 
 ## Personal Ratings
 
-Select "Rate" (the star) on a movie's or show's page to give it 1 to 10 stars, which appear next to the public ratings.
-Only you can see your ratings. Sort a library by "My rating" to find your favorites.
+Select "Rate" (the star) on the page of a movie, show, book, or audiobook to give it up to five stars. Half stars are possible:
+select the left half of a star, or use the left and right buttons of a remote control. The page shows the average rating of all
+users and how many have rated the title, but not who gave which rating. Sort a library by "My rating" to find your favorites.
 
 ## New Episodes
 

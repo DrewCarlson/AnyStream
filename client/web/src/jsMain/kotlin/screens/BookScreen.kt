@@ -92,9 +92,8 @@ private fun BookPage(
                     }
                 }
                 SeriesLink(content)
-                P({ classes("as-media-muted") }) {
-                    Text(listOfNotNull(content.summary().ifEmpty { null }, model.options.ratingLabel).joinToString(" · "))
-                }
+                content.summary().ifEmpty { null }?.let { P({ classes("as-media-muted") }) { Text(it) } }
+                BookRatings(book.title, model.options)
                 ReadingProgressBar(book.mediaState?.progress, book.progressLabel)
                 BookActions(content, model)
             }

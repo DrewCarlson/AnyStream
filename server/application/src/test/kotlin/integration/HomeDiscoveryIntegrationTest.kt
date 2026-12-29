@@ -26,6 +26,8 @@ import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.METADATA_RATING
 import anystream.metadata.core.LOCAL_IMAGE
 import anystream.metadata.core.MetadataImageStore
+import anystream.metadata.core.USER_IMAGE
+import anystream.metadata.core.api.ProviderId
 import anystream.metadata.core.api.ProviderImageBytes
 import anystream.models.ContentAccess
 import anystream.models.ImageType
@@ -39,8 +41,11 @@ import anystream.models.api.HomeLayout
 import anystream.models.api.HomeResponse
 import anystream.models.api.HomeRow
 import anystream.models.api.HomeRowType
+import anystream.models.api.MediaLookupResponse
+import anystream.models.api.MovieResponse
 import anystream.models.api.PinnedRowId
 import anystream.models.api.RandomTitle
+import anystream.models.api.TvShowResponse
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -116,6 +121,30 @@ class HomeDiscoveryIntegrationTest :
                     images.save(MetadataId(id), type, ProviderImageBytes(id.toByteArray(), "image/jpeg"), LOCAL_IMAGE, "/$id.jpg")
                 }
                 home(session).backdropIds shouldBe setOf(MetadataId("backdrop"), MetadataId("show"))
+            }
+        }
+
+        test("titles with a logo are told apart on the home screen and in their details") {
+            integrationTest {
+                val session = signupAdmin()
+                val library = TestLibrary(db)
+                listOf("plain", "logo", "old").forEach { library.addMovie(it) }
+                library.addShow("show", mapOf(1 to 1))
+                home(session).logoIds.shouldBeEmpty()
+
+                val images = MetadataImageStore(getPath("/anystream"), db)
+                mapOf("logo" to ProviderId("wire"), "show" to LOCAL_IMAGE, "old" to USER_IMAGE).forEach { (id, source) ->
+                    images.save(MetadataId(id), ImageType.LOGO, ProviderImageBytes(id.toByteArray(), "image/png"), source, "/$id.png")
+                }
+                // Nobody chose the last one.
+                home(session).logoIds shouldBe setOf(MetadataId("logo"), MetadataId("show"))
+
+                suspend fun find(id: String) = client.get("/api/media/$id") { withSession(session) }.body<MediaLookupResponse>()
+                (find("logo") as MovieResponse).hasLogo shouldBe true
+                (find("old") as MovieResponse).hasLogo shouldBe false
+                (find("show") as TvShowResponse).hasLogo shouldBe true
+                val picture = client.get("/api/image/logo/logo.jpg?width=640") { withSession(session) }
+                picture.contentType() shouldBe ContentType.Image.PNG
             }
         }
 

@@ -156,7 +156,7 @@ class AudiobookScreenPresenter(
         val content = (state as? MusicState.Loaded)?.content
         return AudiobookScreenModel(
             state = state,
-            options = produceBookOptions(client, props.bookId, content?.personalRating),
+            options = produceBookOptions(client, props.bookId, content?.personalRating, content?.averageRating),
             download = produceAudioDownload(downloads, content?.toAudioDownload(), props.onDownloadsClicked),
             onFinishedChange = { isFinished ->
                 scope.launch {

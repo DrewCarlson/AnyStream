@@ -30,6 +30,7 @@ import anystream.components.IconButton
 import anystream.components.PosterImage
 import anystream.components.TextSkeleton
 import anystream.components.activity.BiIcon
+import anystream.components.media.TitleLogo
 import anystream.models.ImageType
 import anystream.playerMediaLinkId
 import anystream.presentation.media.MediaCardModel
@@ -71,6 +72,7 @@ internal fun HomeHero(
                     },
                 )
             }
+            if (card.hasLogo) TitleLogo(card.titleId)
             H2({ id(TITLE_ID) }) { Text(card.title) }
             if (card.facts.isNotEmpty()) P({ classes("as-home-hero-facts") }) { Text(card.facts.joinToString(" · ")) }
             card.state?.progress?.let { progress ->

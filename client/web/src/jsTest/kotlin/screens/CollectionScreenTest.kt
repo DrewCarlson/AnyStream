@@ -28,6 +28,8 @@ import anystream.all
 import anystream.client.json
 import anystream.components.LibraryControls
 import anystream.components.media.RatingDialog
+import anystream.components.media.UserRatings
+import anystream.models.AverageRating
 import anystream.models.CollectionId
 import anystream.models.CollectionType
 import anystream.models.LibraryFilters
@@ -62,7 +64,10 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
 import org.jetbrains.compose.web.renderComposable
 import org.w3c.dom.EventInit
+import org.w3c.dom.HTMLElement
 import org.w3c.dom.events.Event
+import org.w3c.dom.events.KeyboardEvent
+import org.w3c.dom.events.KeyboardEventInit
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -169,18 +174,61 @@ class CollectionScreenTest {
             var isOpen by mutableStateOf(true)
             composition = renderComposable(root) {
                 FakeApp(server.client, FakeRouter()) {
-                    if (isOpen) RatingDialog("Film", PersonalRating(4), onRate = { ratings += it }, onClose = { isOpen = false })
+                    if (isOpen) RatingDialog("Film", PersonalRating(7), onRate = { ratings += it }, onClose = { isOpen = false })
                 }
             }
             waitUntil { root.all("dialog").isNotEmpty() }
-            assertEquals("4 of 10", root.all("[aria-pressed=true]").single().getAttribute("aria-label"))
-            root.all("[aria-label='4 of 10']").single().click()
+            assertEquals("3.5 of 5 stars", root.all("[aria-pressed=true]").single().getAttribute("aria-label"))
+            assertEquals(10, root.all(".as-rating-stars button").size)
+            assertEquals(1, root.all(".bi-star-half").size)
+            root.all("[aria-label='3.5 of 5 stars']").single().click()
             waitUntil { root.all("dialog").isEmpty() }
             assertEquals(emptyList(), ratings)
             isOpen = true
             waitUntil { root.all("dialog").isNotEmpty() }
             root.all("button").first { it.textContent == "Remove rating" }.click()
             assertEquals(listOf<Int?>(null), ratings)
+        }
+
+    @Test
+    fun theArrowKeysChangeARatingByHalfAStar() =
+        runTest {
+            val ratings = mutableListOf<Int?>()
+            composition = renderComposable(root) {
+                FakeApp(server.client, FakeRouter()) { RatingDialog("Film", PersonalRating(7), onRate = { ratings += it }, onClose = {}) }
+            }
+            waitUntil { root.all("dialog").isNotEmpty() }
+            val current = root.all("[aria-pressed=true]").single() as HTMLElement
+            current.focus()
+            current.dispatchEvent(KeyboardEvent("keydown", KeyboardEventInit(key = "ArrowRight", bubbles = true)))
+            waitUntil { root.all(".as-rating-stars .bi-star-fill").size == 4 }
+            assertEquals("4 of 5 stars", document.activeElement?.getAttribute("aria-label"))
+            assertEquals(emptyList(), ratings)
+            (document.activeElement as HTMLElement).click()
+            assertEquals(listOf<Int?>(8), ratings)
+        }
+
+    @Test
+    fun theAverageOfAllUsersIsShownWithTheOwnRating() =
+        runTest {
+            var clicks = 0
+            var average by mutableStateOf<AverageRating?>(AverageRating(8.4, 3))
+            var own by mutableStateOf<Int?>(7)
+            composition = renderComposable(root) {
+                FakeApp(server.client, FakeRouter()) { UserRatings(average, own, onRate = { clicks++ }) }
+            }
+            val button = root.all("button").single()
+            assertEquals(
+                "Average rating 4.2 of 5 stars, 3 ratings. Your rating 3.5 of 5 stars. Rate",
+                button.getAttribute("aria-label"),
+            )
+            assertEquals("4.23 ratingsYour rating3.5", button.textContent)
+            button.click()
+            assertEquals(1, clicks)
+            own = null
+            waitUntil { root.all("button").single().textContent == "4.23 ratingsRate" }
+            average = null
+            waitUntil { root.all("button").isEmpty() }
         }
 
     @Test

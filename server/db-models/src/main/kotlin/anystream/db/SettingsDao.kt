@@ -38,8 +38,16 @@ const val PAUSED_UNTIL_SETTING = "background.paused_until"
 /** Whether the download client of the configuration was saved, see [SettingsDao.saveConfigurationTakenOver]. */
 const val CONFIGURATION_TAKEN_OVER_SETTING = "downloads.configuration_taken_over"
 
+/** Which titles were already asked for their logo, see [SettingsDao.saveLogoProgress]. */
+const val LOGO_PROGRESS_SETTING = "artwork.logo_progress"
+
 /** They aren't shown with the others. */
-val INTERNAL_SETTINGS = setOf(MATCHING_VERSION_SETTING, PAUSED_UNTIL_SETTING, CONFIGURATION_TAKEN_OVER_SETTING)
+val INTERNAL_SETTINGS = setOf(
+    MATCHING_VERSION_SETTING,
+    PAUSED_UNTIL_SETTING,
+    CONFIGURATION_TAKEN_OVER_SETTING,
+    LOGO_PROGRESS_SETTING,
+)
 
 /** Reads the values that administrators can change, the default is used for missing and invalid ones. */
 @SingleIn(ServerScope::class)
@@ -155,6 +163,17 @@ class SettingsDao(
             title = "Configuration taken over",
             description = "Whether the download client of the configuration was added to the settings.",
             default = "false",
+        )
+
+    suspend fun saveLogoProgress(value: String) =
+        saveInternal(
+            key = LOGO_PROGRESS_SETTING,
+            value = value,
+            type = "string",
+            category = "artwork",
+            title = "Logo progress",
+            description = "Which titles were already asked for their logo.",
+            default = "",
         )
 
     private suspend fun saveInternal(

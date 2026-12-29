@@ -33,9 +33,10 @@ import anystream.components.SectionHeader
 import anystream.components.activity.BiIcon
 import anystream.components.media.ManagementDialogs
 import anystream.components.media.RatingDialog
+import anystream.components.media.UserRatings
+import anystream.components.media.changeLabel
 import anystream.components.media.menuItems
 import anystream.components.show
-import anystream.models.PersonalRating
 import anystream.presentation.books.BookOptions
 import anystream.presentation.manage.ManagedTitle
 import org.jetbrains.compose.web.dom.Div
@@ -63,7 +64,7 @@ internal fun BookOptionButtons(
         val value = rating.value
         IconButton(
             icon = if (value == null) "bi-star" else "bi-star-fill",
-            label = if (value == null) "Rate" else "Change your rating, $value of ${PersonalRating.MAX}",
+            label = rating.changeLabel,
             isActive = value != null,
         ) { isRating = true }
         if (isRating) RatingDialog(title, rating, options.onRate, onClose = { isRating = false })
@@ -101,5 +102,14 @@ internal fun BookFacts(facts: List<Pair<String, String>>) {
     }
 }
 
-/** Like "Your rating: 8/10", null without one. */
-internal val BookOptions.ratingLabel: String? get() = rating?.value?.let { "Your rating: $it/${PersonalRating.MAX}" }
+/** What users think of a book or an audiobook. */
+@Composable
+internal fun BookRatings(
+    title: String,
+    options: BookOptions,
+) {
+    var isRating by remember { mutableStateOf(false) }
+    val rating = options.rating ?: return
+    UserRatings(options.averageRating, rating.value, onRate = { isRating = true })
+    if (isRating) RatingDialog(title, rating, options.onRate, onClose = { isRating = false })
+}

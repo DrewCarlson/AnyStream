@@ -17,6 +17,7 @@
  */
 package anystream.models.api
 
+import anystream.models.AverageRating
 import anystream.models.Genre
 import anystream.models.LibraryId
 import anystream.models.MediaLinkId
@@ -137,6 +138,8 @@ data class BookResponse(
     val detailsUrl: String? = null,
     /** Null for servers that don't know ratings of books. */
     val personalRating: PersonalRating? = null,
+    /** Of all users, null without any rating and for older servers. */
+    val averageRating: AverageRating? = null,
     val publisher: String? = null,
     /** An ISO 639-2/T code. */
     val language: String? = null,

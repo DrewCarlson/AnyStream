@@ -82,6 +82,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import anystream.models.ImageType
 import anystream.models.api.MediaField
 import anystream.presentation.manage.ArtworkModel
 import anystream.presentation.manage.ArtworkSection
@@ -386,7 +387,11 @@ private fun ColumnScope.ArtworkRow(
             ) {
                 Box {
                     val border = if (option.isShown) MaterialTheme.colorScheme.primary else Color.Transparent
-                    Picture(option.url, Modifier.fillMaxWidth().height(pictureHeight).border(3.dp, border, Corners.small))
+                    Picture(
+                        url = option.url,
+                        modifier = Modifier.fillMaxWidth().height(pictureHeight).border(3.dp, border, Corners.small),
+                        isLogo = section.type == ImageType.LOGO,
+                    )
                     if (option.isShown) {
                         Icon(
                             imageVector = Icons.Rounded.Check,
@@ -420,12 +425,17 @@ private val pictureHeight = 168.dp
 private fun Picture(
     url: String?,
     modifier: Modifier = Modifier,
+    isLogo: Boolean = false,
 ) {
     AsyncImage(
         model = url,
         contentDescription = null,
-        contentScale = ContentScale.Crop,
-        modifier = Modifier.clip(Corners.small).background(colors.surfaceContainerHighest).then(modifier),
+        contentScale = if (isLogo) ContentScale.Fit else ContentScale.Crop,
+        modifier = Modifier
+            .clip(Corners.small)
+            .background(colors.surfaceContainerHighest)
+            .then(modifier)
+            .then(if (isLogo) Modifier.padding(Space.m) else Modifier),
     )
 }
 

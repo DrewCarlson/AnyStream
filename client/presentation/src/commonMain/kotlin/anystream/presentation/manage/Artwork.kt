@@ -169,6 +169,8 @@ fun produceArtwork(
     )
 }
 
+private val WIDE_TYPES = setOf(ImageType.BACKDROP, ImageType.LOGO)
+
 private const val TOO_LARGE = "This file is too large. Choose an image up to 20 MB."
 
 private fun artworkName(
@@ -177,6 +179,7 @@ private fun artworkName(
 ): String =
     when {
         type == ImageType.BACKDROP -> "Background"
+        type == ImageType.LOGO -> "Logo"
         mediaType == MediaType.TV_EPISODE -> "Image"
         mediaType == MediaType.MUSIC_ARTIST -> "Photo"
         mediaType in listOf(MediaType.MUSIC_ALBUM, MediaType.BOOK, MediaType.AUDIOBOOK) -> "Cover"
@@ -188,7 +191,7 @@ private fun artworkRatio(
     mediaType: MediaType,
 ): Float =
     when {
-        type == ImageType.BACKDROP || mediaType == MediaType.TV_EPISODE -> 16f / 9
+        type in WIDE_TYPES || mediaType == MediaType.TV_EPISODE -> 16f / 9
         mediaType in listOf(MediaType.MUSIC_ALBUM, MediaType.MUSIC_ARTIST, MediaType.AUDIOBOOK) -> 1f
         else -> 2f / 3
     }
@@ -207,7 +210,7 @@ private fun ImagesApiClient.thumbnailUrl(
     titleId: MetadataId,
     option: ImageOption,
 ): String {
-    val onServer = buildImageUrl(option.type.name.lowercase(), titleId, if (option.type == ImageType.BACKDROP) 640 else 300)
+    val onServer = buildImageUrl(option.type.name.lowercase(), titleId, if (option.type in WIDE_TYPES) 640 else 300)
     val url = option.url.orEmpty()
     return when {
         option.id != null -> "$onServer&image=${option.id}"
