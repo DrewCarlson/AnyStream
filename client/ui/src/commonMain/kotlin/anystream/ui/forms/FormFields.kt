@@ -104,6 +104,7 @@ internal fun FormSheet(
         modifier = modifier,
         isLow = form.isLow,
         second = form.onSaveAnyway?.let { FormAction("Save anyway", it) },
+        answer = form.answer,
     ) {
         FormFields(form, hasLabel = form.rows.singleOrNull()?.title != form.title, onChoose = form.onSave.takeIf { savesAtOnce })
     }
@@ -139,7 +140,6 @@ internal fun FormFields(
     }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(fieldSpace)) {
         form.help?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant) }
-        form.error?.let { key(it) { FormProblem(it, Modifier.startsInView()) } }
         val lastTyped = form.rows.indexOfLast { it.isEnabled && it.isTyped }
         form.rows.forEachIndexed { index, row ->
             key(row.id) {
@@ -155,7 +155,7 @@ internal fun FormFields(
                 }
             }
         }
-        if (form.onTest != null || form.testResult != null) TestButton(form)
+        form.onTest?.let { FormButton("Test", it, Modifier.takesFormFocus(), isEnabled = !form.isBusy) }
     }
 }
 
@@ -502,13 +502,17 @@ private fun LinkButton(
     }
 }
 
-@Composable
-private fun TestButton(form: SettingFormModel) {
-    Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-        form.onTest?.let { FormButton("Test", it, Modifier.takesFormFocus(), isEnabled = !form.isBusy) }
-        form.testResult?.let { ResultText(it) }
+/** What the last try to save or to test said, for a [FormFrame]. */
+internal val SettingFormModel.answer: (@Composable () -> Unit)?
+    get() {
+        if (error == null && testResult == null) return null
+        return {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                error?.let { FormProblem(it) }
+                testResult?.let { ResultText(it) }
+            }
+        }
     }
-}
 
 /** What an action or test did. */
 @Composable

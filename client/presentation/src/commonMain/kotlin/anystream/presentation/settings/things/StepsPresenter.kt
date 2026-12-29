@@ -27,8 +27,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import anystream.client.api.SettingsAnswer
 import anystream.client.findNumberStyle
 import anystream.models.api.NumberStyle
+import anystream.models.api.SettingActionResult
 import anystream.models.api.SettingChange
 import anystream.models.api.SettingFieldType
 import anystream.models.api.SettingValue
@@ -66,6 +68,8 @@ data class StepsProps(
     /** After it was done or left. */
     val onClose: () -> Unit,
     val isOneForm: Boolean = false,
+    /** Tries what was entered without making it, for a form with all fields. In steps [FormStep.onNext] does that. */
+    val onTest: (suspend (List<SettingChange>) -> SettingsAnswer<SettingActionResult>)? = null,
     /** Gets why it failed when the user has closed the steps meanwhile. */
     val onLateProblem: (String) -> Unit = {},
     val numbers: NumberStyle = findNumberStyle(),
@@ -154,9 +158,9 @@ private class OpenSteps(
                 isBusy = form.isBusy,
                 hasChanges = form.hasChanges(present.known, props.numbers),
                 error = form.error,
-                testResult = null,
+                testResult = form.testResult,
                 onSave = ::goOn,
-                onTest = null,
+                onTest = props.onTest?.takeIf { props.isOneForm }?.let { { test(settings, present.known, it) } },
                 onDismiss = ::close,
                 errorCount = form.errorCount,
                 mainText = mainText,
@@ -171,6 +175,14 @@ private class OpenSteps(
             canClose = !isFinishing,
             end = end,
         )
+    }
+
+    private fun test(
+        settings: List<KnownSetting>,
+        known: KnownSettings,
+        onTest: suspend (List<SettingChange>) -> SettingsAnswer<SettingActionResult>,
+    ) {
+        if (end == null) form.test(settings, known, props.numbers, onTest)
     }
 
     private fun PresentSteps.shownIn(step: FormStep): List<KnownSetting> = form.findShown(step.fields.map(FormField::field), known)

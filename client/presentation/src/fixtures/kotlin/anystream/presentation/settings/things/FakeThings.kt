@@ -248,6 +248,7 @@ object FakeThings {
         rows: List<SettingRow>,
         onSave: () -> Unit = {},
         onDismiss: () -> Unit = {},
+        testResult: SettingActionResult? = null,
     ) = SettingFormModel(
         id = "lights",
         title = title,
@@ -256,7 +257,7 @@ object FakeThings {
         isBusy = false,
         hasChanges = true,
         error = null,
-        testResult = null,
+        testResult = testResult,
         onSave = onSave,
         onTest = {},
         onDismiss = onDismiss,

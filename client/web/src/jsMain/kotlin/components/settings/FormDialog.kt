@@ -37,7 +37,6 @@ import anystream.presentation.settings.pages.SettingInput
 import anystream.presentation.settings.pages.SettingRow
 import anystream.presentation.settings.things.ThingAction
 import anystream.presentation.settings.things.ThingQuestion
-import js.objects.unsafeJso
 import kotlinx.browser.window
 import org.jetbrains.compose.web.attributes.disabled
 import org.jetbrains.compose.web.dom.Button
@@ -89,15 +88,6 @@ internal fun FormDialog(
     var openRow by remember { mutableStateOf<String?>(null) }
     var lastOpenRow by remember { mutableStateOf<String?>(null) }
     val row = form.rows.find { it.id == openRow }
-    var answers by remember { mutableStateOf<HTMLElement?>(null) }
-    // They can be below what is visible of a long form.
-    LaunchedEffect(form.isBusy, form.error, form.testResult) {
-        if (!form.isBusy &&
-            answers?.hasChildNodes() == true
-        ) {
-            answers.asDynamic().scrollIntoView(unsafeJso<dynamic> { this.block = "nearest" })
-        }
-    }
 
     fun close() {
         if (!canClose) return
@@ -140,6 +130,7 @@ internal fun FormDialog(
             onSubmit = form.onSave,
             errorCount = form.errorCount,
             firstError = form.firstError,
+            answers = { FormAnswers(form, problem) },
             footer = { FormButtons(form, mainText, actions, canClose, ::close) },
         ) {
             if (warning != null) Alert(warning)
@@ -151,12 +142,6 @@ internal fun FormDialog(
                 },
             )
             content()
-            Div({
-                ref {
-                    answers = it
-                    onDispose { answers = null }
-                }
-            }) { FormAnswers(form, problem) }
         }
         if (row != null) ValueEditor(row, isInForm = true, onClose = { openRow = null })
         if (isAsking) {
@@ -381,6 +366,7 @@ internal fun SubmitButton(
  * The inside of a dialog with fields: the title and the [footer] stay, what is between them scrolls. Enter in a field does
  * what the main button does.
  *
+ * @param answers what the last try to save or to test answered. Stays visible above the buttons.
  * @param returnTo the row that gets the focus when this isn't hidden any more.
  * @param errorCount moves the focus to the row [firstError] each time that it grows.
  */
@@ -394,6 +380,7 @@ internal fun FormPart(
     errorCount: Int = 0,
     firstError: String? = null,
     onSubmit: () -> Unit,
+    answers: @Composable () -> Unit = {},
     footer: @Composable () -> Unit,
     content: @Composable () -> Unit,
 ) {
@@ -437,6 +424,7 @@ internal fun FormPart(
         }) {
             Fieldset({ if (isBusy) attr("disabled", "") }) { content() }
         }
+        Div({ classes("as-form-answers") }) { answers() }
         Div({ classes("as-form-footer") }) { footer() }
     }
 }

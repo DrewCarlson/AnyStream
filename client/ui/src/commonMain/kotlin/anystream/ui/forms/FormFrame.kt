@@ -128,6 +128,9 @@ private val STEP_DISTANCE = 24.dp
 /** Between the field with the focus and the keyboard. */
 private val FIELD_MARGIN = 24.dp
 
+/** Of the height of the window. */
+private const val ANSWER_SHARE = 0.35f
+
 /** A sheet that is pulled down this far closes. */
 private val CLOSING_DISTANCE = 96.dp
 
@@ -174,6 +177,7 @@ private val UNSAVED = ClosingQuestion("Discard your changes?", stay = "Keep edit
  * @param isLow a sheet that is as high as its content on phones.
  * @param second next to the main button, like "Save anyway".
  * @param question what is asked instead of discarding the changes.
+ * @param answer what the last try to save or to test said. Doesn't scroll with the fields.
  */
 @Composable
 internal fun FormFrame(
@@ -191,6 +195,7 @@ internal fun FormFrame(
     question: ClosingQuestion? = null,
     canSend: Boolean = true,
     page: Int = progress?.first ?: 0,
+    answer: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val frame = remember { FormFrameState() }
@@ -262,6 +267,9 @@ internal fun FormFrame(
                         )
                     }
                 }
+                // It belongs to the button, which is above the fields as well.
+                val shownAnswer = answer.takeIf { part == null }
+                if (isFlat && shownAnswer != null) FrameAnswer(shownAnswer)
                 FrameContent(
                     frame = frame,
                     page = "$page ${part?.id}",
@@ -270,6 +278,11 @@ internal fun FormFrame(
                     top = if (progress != null && part == null) 20.dp else Space.s,
                     content = content,
                 )
+                val hasAnswer = !isFlat && shownAnswer != null
+                if (hasAnswer) {
+                    HorizontalDivider(color = colors.outlineVariant)
+                    FrameAnswer(shownAnswer)
+                }
                 when {
                     isFlat -> Unit
 
@@ -292,6 +305,7 @@ internal fun FormFrame(
                         second = second,
                         focus = frame.focus,
                         canSend = canSend,
+                        hasDivider = !hasAnswer,
                     )
                 }
             }
@@ -645,6 +659,25 @@ private class FieldInView(
     }
 }
 
+/** A long one scrolls by itself, so that the fields stay in sight. */
+@Composable
+private fun FrameAnswer(content: @Composable () -> Unit) {
+    val window = with(LocalDensity.current) {
+        LocalWindowInfo.current.containerSize.height
+            .toDp()
+    }
+    val scroll = rememberScrollState()
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(max = window * ANSWER_SHARE)
+            .fadesAtEnds(scroll, colors.surfaceContainer)
+            .scrollsVertically(scroll)
+            .padding(horizontal = fieldSpace)
+            .padding(top = Space.s, bottom = Space.xs),
+    ) { content() }
+}
+
 @Composable
 private fun ColumnScope.FrameButtons(
     place: FramePlace,
@@ -655,10 +688,11 @@ private fun ColumnScope.FrameButtons(
     second: FormAction?,
     focus: FormFocus,
     canSend: Boolean = true,
+    hasDivider: Boolean = true,
 ) {
     val focusManager = LocalFocusManager.current
     val main = rememberMainFocus(focus)
-    if (place != FramePlace.SHEET) HorizontalDivider(color = colors.outlineVariant)
+    if (place != FramePlace.SHEET && hasDivider) HorizontalDivider(color = colors.outlineVariant)
     // Those of a dialog are as wide as their text.
     val isWide = place != FramePlace.DIALOG
     ButtonRow(

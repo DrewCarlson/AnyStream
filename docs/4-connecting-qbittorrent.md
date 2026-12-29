@@ -39,17 +39,17 @@ This requires the **Configure the server** permission.
 2. Choose **qBittorrent** and enter the address of its Web UI, such as `http://localhost:9090`. If both run in Docker, use
    the name of the container, like `http://qbittorrent:9090`.
 3. Enter the username and password of the Web UI. With qBittorrent 5.2 or later, you can use an API key instead.
-4. Choose how long torrents [keep seeding](#seeding), then choose **Add download client**. AnyStream checks the
-   connection first.
+4. Choose how long torrents [keep seeding](#seeding). Everything else has a default that usually fits.
+5. Choose **Add download client**. AnyStream checks the connection first.
 
-To change something later, open the client in **Settings > Downloads**. **Test connection** checks it again. These settings are
-under **Advanced**:
+To change something later, open the client in **Settings > Downloads**. **Test** checks the connection again. These settings are
+only needed for some setups:
 
 | Setting         | Description                                                                                    |
 |-----------------|------------------------------------------------------------------------------------------------|
 | Category        | Torrents you add in AnyStream get this category in qBittorrent. The default is `anystream`.    |
 | Download folder | Where these torrents are saved, as a path in qBittorrent. Leave it empty to use the category's folder. |
-| Time limits     | How long AnyStream waits for the file details, the start, and progress before it gives up on a download. |
+| Time limits     | How long AnyStream waits for the file details, the start, and progress before it gives up on a download, from 30 seconds to 30 days. |
 | Path mapping    | Where AnyStream finds a folder of qBittorrent. See [Folders](#folders).                        |
 
 ### Seeding

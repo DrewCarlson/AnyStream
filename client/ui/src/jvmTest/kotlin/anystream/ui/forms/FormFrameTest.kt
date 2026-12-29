@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
+import anystream.models.api.SettingActionResult
 import anystream.presentation.settings.pages.SettingControl
 import anystream.presentation.settings.pages.SettingRow
 import anystream.presentation.settings.things.FakeThings
@@ -92,6 +93,23 @@ class FormFrameTest :
                     screen.click("Save")
                 }
                 events shouldBe listOf("main")
+            }
+        }
+
+        Device.entries.forEach { device ->
+            test("what a test found stays in sight above the button on a ${device.name.lowercase()}") {
+                val long = List(40) { "The server can't find folder $it." }.joinToString("\n")
+                listOf("It works.", long).forEach { text ->
+                    listOf(true, false).forEach { isSuccessful ->
+                        val form = FakeThings.form("Webhook", FakeThings.rows, testResult = SettingActionResult(isSuccessful, text))
+                        device.show { FormSheet(form) }.use { screen ->
+                            val result = screen.boundsOf(text)
+                            result.top shouldBeGreaterThan device.height * 0.3f
+                            result.bottom shouldBeLessThanOrEqual screen.boundsOf("Save").top
+                            screen.boundsOf("Save").bottom shouldBeLessThanOrEqual device.height.toFloat()
+                        }
+                    }
+                }
             }
         }
 

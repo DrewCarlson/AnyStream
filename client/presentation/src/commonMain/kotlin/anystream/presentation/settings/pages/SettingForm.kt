@@ -123,7 +123,8 @@ internal class SettingForm(
     private val onClose: () -> Unit,
 ) {
     private val drafts = mutableStateMapOf<String, SettingDraft>()
-    private var testResult: SettingActionResult? by mutableStateOf(null)
+    var testResult: SettingActionResult? by mutableStateOf(null)
+        private set
 
     /** Whether something was wrong that isn't checked by the client. */
     private var hasObjection by mutableStateOf(false)
@@ -324,7 +325,7 @@ internal class SettingForm(
         }
     }
 
-    private fun test(
+    fun test(
         settings: List<KnownSetting>,
         known: KnownSettings,
         numbers: NumberStyle,

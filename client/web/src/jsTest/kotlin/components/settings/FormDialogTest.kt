@@ -258,6 +258,8 @@ class FormDialogTest {
                     .orEmpty(),
                 "Answered after 0.2 seconds",
             )
+            // Wherever the fields are scrolled to.
+            assertEquals(0, root.all(".as-form-body .as-form-answer").size)
         }
 
     @Test
@@ -273,6 +275,7 @@ class FormDialogTest {
                     .orEmpty(),
                 "There was no answer.",
             )
+            assertEquals(0, root.all(".as-form-body [role=alert]").size)
             button("Save anyway").click()
             assertEquals(listOf("anyway"), calls)
         }

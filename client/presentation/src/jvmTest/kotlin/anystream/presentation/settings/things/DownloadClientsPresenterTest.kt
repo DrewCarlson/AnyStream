@@ -31,6 +31,7 @@ import anystream.models.api.PathMapping
 import anystream.models.api.SettingUnit
 import anystream.presentation.FakeServer
 import anystream.presentation.settings.pages.SettingAmount
+import anystream.presentation.settings.pages.SettingControl
 import anystream.presentation.settings.pages.SettingFormPresenter
 import anystream.presentation.settings.pages.SettingInput
 import io.kotest.core.spec.style.FunSpec
@@ -49,6 +50,8 @@ import kotlinx.coroutines.CompletableDeferred
 private const val CLIENTS = "/api/download-clients"
 private const val CHECK = "$CLIENTS/check"
 private const val QB = "$CLIENTS/qb"
+
+private val LIMITS = listOf("limit.metadata", "limit.start", "limit.stalled")
 
 class DownloadClientsPresenterTest :
     FunSpec({
@@ -236,6 +239,7 @@ class DownloadClientsPresenterTest :
                 val topics = awaitPage().topics
                 topics shouldNotContain "seeding"
                 topics shouldNotContain "folder"
+                topics shouldNotContain "limits"
                 topics shouldContain "category"
             }
         }
@@ -249,7 +253,7 @@ class DownloadClientsPresenterTest :
             server.bodies[CLIENTS] = { if (server.requests.last().method == HttpMethod.Post) created() else list() }
             showThings(server.presenter(), openId = NEW_THING) {
                 await { it.items != null }
-                awaitSteps { it.count == 4 }.form.onSave()
+                awaitSteps { it.count == 5 }.form.onSave()
                 answer("url", "http://nas.test:8080")
                 fill("username", "admin")
                 answer("secret.password", "secret")
@@ -263,6 +267,11 @@ class DownloadClientsPresenterTest :
                 server.answer(CHECK, DownloadClientCheck(isWorking = true, warnings = listOf(warning)))
                 awaitSteps { it.index == 2 }.form.onSave()
                 awaitSteps { it.index == 3 }.form.onSave()
+                val last = awaitSteps { it.index == 4 }
+                last.mainText shouldBe "Add download client"
+                last.form.rows.map { it.id } shouldContainExactly
+                    listOf("on", "name", "category", "folder") + LIMITS + listOf("mapping-0.client", "mapping-0.server")
+                last.form.onSave()
                 val end = awaitSteps { it.end != null }.end.shouldNotBeNull()
                 end.text shouldContain "add a path mapping under Advanced"
             }
@@ -272,16 +281,84 @@ class DownloadClientsPresenterTest :
             body.settings.username shouldBe "admin"
         }
 
+        test("everything can be set before a new one is added") {
+            val server = server(info())
+            showThings(server.presenter(), openId = NEW_THING, isOneForm = true) {
+                await { it.items != null }
+                val form = awaitSteps { steps -> steps.form.rows.any { it.id == "on" } }.form
+                form.rows.map { it.id } shouldContainExactly
+                    listOf("type", "on", "url", "login", "username", "secret.password", "seeds", "ratio", "seed-days", "removes") +
+                    listOf("name", "category", "folder") + LIMITS + listOf("mapping-0.client", "mapping-0.server")
+                form.row("on").help shouldBe "Adding it turns off qBittorrent, as only one client for torrents can be on."
+                form.sections.map { it.title to it.isAdvanced } shouldContainExactly
+                    listOf("Finished downloads" to false, "Advanced" to true, "Time limits" to true, "Path mapping" to true)
+                fill("on", "false")
+                fill("url", "http://nas.test:8080")
+                fill("username", "admin")
+                fill("secret.password", "secret")
+                fill("category", "tv")
+                fill("limit.metadata", "30")
+                fill("mapping-0.client", "/downloads")
+                fill("mapping-0.server", "/mnt/downloads")
+                awaitSteps().form.rows.map { it.id } shouldContain "mapping-1.client"
+
+                awaitSteps()
+                    .form.onTest
+                    .shouldNotBeNull()
+                    .invoke()
+                awaitSteps { it.form.testResult != null && !it.form.isBusy }.form.testResult?.isSuccessful shouldBe true
+                server.count(HttpMethod.Post, CLIENTS) shouldBe 0
+                server
+                    .sent<DownloadClientBody>(HttpMethod.Post, CHECK)
+                    .single()
+                    .settings.category shouldBe "tv"
+
+                val list = server.bodies.getValue(CLIENTS)
+                server.answer(CLIENTS, info(id = "new"))
+                val created = server.bodies.getValue(CLIENTS)
+                server.bodies[CLIENTS] = { if (server.requests.last().method == HttpMethod.Post) created() else list() }
+                awaitSteps().form.onSave()
+                await { server.count(HttpMethod.Post, CLIENTS) == 1 }
+            }
+            server.sent<DownloadClientBody>(HttpMethod.Post, CLIENTS).single().settings.run {
+                isEnabled shouldBe false
+                category shouldBe "tv"
+                metadataLimitSeconds shouldBe 30
+                // For older servers.
+                metadataLimitMinutes shouldBe 1
+                pathMappings shouldBe listOf(PathMapping("/downloads", "/mnt/downloads"))
+            }
+        }
+
+        test("limits of older servers are read, and seconds can be chosen") {
+            val old = info()
+            old.settings.metadataLimitSeconds.shouldBeNull()
+            val server = server(old)
+            showThings(server.presenter(), openId = "qb") {
+                awaitPage().topic("limits").onOpen()
+                val form = awaitForm()
+                form.row("limit.start").text shouldBe "6 hours"
+                (form.row("limit.start").control as SettingControl.Number).choices.first().title shouldBe "30 seconds"
+                enter("limit.stalled", "90")
+                awaitForm().onSave()
+                awaitPage { it.form == null }
+            }
+            server.sent<DownloadClientBody>(HttpMethod.Put, QB).single().settings.run {
+                stalledLimitSeconds shouldBe 90
+                stalledLimitMinutes shouldBe 2
+                startLimitSeconds shouldBe 6 * 60 * 60
+            }
+        }
+
         test("one for Usenet only needs an address and a key") {
             val server = server()
             showThings(server.presenter(), openId = NEW_THING) {
                 await { it.items != null }
                 fill("type", "SABNZBD")
-                awaitSteps { it.count == 3 }.form.onSave()
+                awaitSteps { it.count == 5 }.form.onSave()
                 answer("url", "http://nas.test:8085")
                 val login = awaitSteps { it.index == 2 }
                 login.form.rows.map { it.id } shouldContainExactly listOf("secret.key")
-                login.mainText shouldBe "Add download client"
                 login.form.onSave()
                 awaitSteps { it.form.errorCount == 1 }.form.row("secret.key").error shouldBe "Enter the API key."
             }

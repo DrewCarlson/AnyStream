@@ -227,6 +227,19 @@ button.as-setting-row, a.as-setting-row, label.as-setting-row { flex-wrap: nowra
 
 .as-thing-group + .as-thing-group { border-top: 1px solid var(--as-border); }
 
+// Long answers scroll by themselves, so that the fields stay visible.
+.as-form-answers {
+  flex: none;
+  max-height: 30%;
+  padding: var(--as-space-4) var(--as-space-24);
+  overflow: hidden auto;
+  border-top: 1px solid var(--as-border);
+  scrollbar-width: thin;
+  &:empty { display: none; }
+  + .as-form-footer { border-top-color: transparent; }
+  &:empty + .as-form-footer { border-top-color: var(--as-border); }
+}
+
 .as-form-footer {
   display: flex;
   flex: none;

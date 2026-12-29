@@ -62,6 +62,21 @@ class StepsScreenTest :
             }
         }
 
+        test("a remote control gets to the ways out of a problem and to the main button") {
+            Device.TELEVISION.show { StepsScreen(steps) }.use { screen ->
+                val passed = List(6) {
+                    screen.press(Key.DirectionDown)
+                    screen.focused
+                }
+                passed shouldContain "Change address"
+                passed.last() shouldBe "Next"
+                screen.press(Key.DirectionUp)
+                screen.press(Key.DirectionRight)
+                screen.press(Key.Enter)
+            }
+            events shouldBe listOf("skip")
+        }
+
         test("Back leads to the step before, without a question") {
             Device.PHONE.show { StepsScreen(steps) }.use { it.click("Back") }
             Device.TELEVISION.show { StepsScreen(steps) }.use { it.goBack() }

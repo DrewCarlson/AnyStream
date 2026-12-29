@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -92,6 +93,7 @@ internal fun StepsScreen(
         progress = (model.index + 1 to model.count).takeIf { model.count > 1 && end == null },
         question = SHOWN_AGAIN.takeIf { end != null },
         page = if (end == null) model.index else Int.MAX_VALUE,
+        answer = if (end == null) model.answer else null,
     ) {
         if (end == null) {
             key(model.index) { Step(model, goesOn) }
@@ -116,20 +118,30 @@ private fun Step(
             modifier = Modifier.semantics { heading() },
         )
     }
-    if (isWhole) model.problem?.let { Problem(it, model.onSolve, model.onSkip) }
     FormFields(model.form, onChoose = model.form.onSave.takeIf { goesOn })
 }
+
+private val StepsModel.answer: (@Composable () -> Unit)?
+    get() {
+        val problem = problem ?: return form.answer
+        return { Problem(problem, onSolve, onSkip) }
+    }
 
 @Composable
 private fun Problem(
     problem: StepProblem,
     onSolve: (() -> Unit)?,
     onSkip: (() -> Unit)?,
-) = FormProblem(problem.text, Modifier.startsInView()) {
+) = FormProblem(problem.text) {
     val backText = problem.backText
     val skipText = problem.skipText
-    if (backText != null && onSolve != null) FormButton(backText, onSolve, Modifier.takesFormFocus())
-    if (skipText != null && onSkip != null) FormButton(skipText, onSkip, Modifier.takesFormFocus())
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(Space.xs),
+        verticalArrangement = Arrangement.spacedBy(Space.xs),
+    ) {
+        if (backText != null && onSolve != null) FormButton(backText, onSolve, Modifier.takesFormFocus())
+        if (skipText != null && onSkip != null) FormButton(skipText, onSkip, Modifier.takesFormFocus())
+    }
 }
 
 /** Something that is only shown now, like a key. It never is in logs or in what is saved of the screen. */

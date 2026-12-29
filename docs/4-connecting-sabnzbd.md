@@ -22,8 +22,8 @@ This requires the **Configure the server** permission.
 4. Choose **Add download client**. AnyStream checks the connection first.
 
 Downloads you add in AnyStream get the category `anystream`, which AnyStream creates in SABnzbd if it's missing. To
-choose another one, open the client in **Settings > Downloads** and change it under **Advanced**. The category also
-decides where SABnzbd saves the files.
+choose another one, change it when you add the client, or later in **Settings > Downloads**. The category also decides where
+SABnzbd saves the files.
 
 AnyStream stores the API key encrypted and never shows it again. If you restore a [backup](7-maintenance.md) on another server, enter
 the key again.

@@ -53,6 +53,7 @@ import anystream.ui.forms.FormFields
 import anystream.ui.forms.FormFrame
 import anystream.ui.forms.FormProblem
 import anystream.ui.forms.TextInput
+import anystream.ui.forms.answer
 import anystream.ui.settings.RetryMessage
 import anystream.ui.settings.pages.OpenRow
 import anystream.ui.settings.pages.REQUIRED
@@ -173,6 +174,7 @@ private fun TwoStepPassword(
         hasChanges = false,
         isBusy = model.isBusy,
         second = if (on == null) null else FormAction("Turn off") { run(model.onDisable) },
+        answer = form.answer,
     ) { FormFields(form, hasLabel = true) }
 }
 

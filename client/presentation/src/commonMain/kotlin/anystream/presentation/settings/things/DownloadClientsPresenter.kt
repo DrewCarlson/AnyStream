@@ -32,6 +32,7 @@ import anystream.models.DownloadClientType
 import anystream.models.DownloadProtocol
 import anystream.models.api.ClientDownloadsProblem
 import anystream.models.api.DOWNLOAD_CLIENT_CATEGORY_DEFAULT
+import anystream.models.api.DOWNLOAD_CLIENT_LIMIT_MIN
 import anystream.models.api.DownloadClientBody
 import anystream.models.api.DownloadClientCheck
 import anystream.models.api.DownloadClientInfo
@@ -47,6 +48,7 @@ import anystream.models.api.SettingRejection
 import anystream.models.api.SettingUnit
 import anystream.models.api.SettingValue
 import anystream.models.api.formatSettingNumber
+import anystream.models.api.roundUpToMinutes
 import anystream.models.api.textOf
 import anystream.presentation.downloads.formatBytes
 import anystream.presentation.server.AcquisitionGroup
@@ -73,6 +75,11 @@ import dev.zacsweers.metro.SingleIn
 import io.ktor.http.parseUrl
 import kotlinx.coroutines.CancellationException
 import kotlin.math.roundToInt
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 private const val GONE = "This download client no longer exists."
 
@@ -103,6 +110,7 @@ private const val LIMITS = "limits"
 private const val MAPPINGS = "mappings"
 private const val TEST = "test"
 private const val DELETE = "delete"
+private const val MORE = "more"
 
 private const val CONNECTION_TEXT = "The address you open its web page with."
 private const val SECRET_AGAIN = "Enter it again for this address"
@@ -111,8 +119,8 @@ private const val MAPPINGS_TEXT = "Only needed if it runs on another computer or
 private const val LIMITS_TEXT = "Another release is tried after this time."
 private const val GOALS_TEXT = "Whichever is reached first. If both are No limit, a ratio of 1 or 7 days."
 
-private const val SECONDS_PER_MINUTE = 60
 private const val MINUTES_PER_DAY = 24 * 60
+private const val LIMIT_DAYS_MAX = 30
 
 /** How many path mappings can be added at once. */
 private const val NEW_MAPPINGS = 5
@@ -231,18 +239,26 @@ private val categoryField = FormField(
         help = "Downloads added here get this category.",
         example = DOWNLOAD_CLIENT_CATEGORY_DEFAULT,
     ),
-)
+) { value, _ -> if (value.any { it in "/\\," }) "Enter it without slashes and commas." else null }
 private val folderField = FormField(
     SettingField(FOLDER, SettingFieldType.TEXT, "Download folder", "Leave it empty for the folder set in qBittorrent."),
     kind = FieldKind.PATH,
 )
 
+/** Only for torrents. Usenet clients find out themselves what can't be complete, and tell it at once. */
 private fun limitFields(type: DownloadClientType): List<FormField> =
-    listOfNotNull(
-        limitField(METADATA_LIMIT, "Wait for file details").takeIf { type.isForTorrents },
-        limitField(START_LIMIT, "Wait for the start"),
-        limitField(STALLED_LIMIT, "Wait without progress", LIMITS_TEXT),
-    )
+    if (type.isForTorrents) {
+        listOf(
+            limitField(METADATA_LIMIT, "Wait for file details"),
+            limitField(START_LIMIT, "Wait for the start"),
+            limitField(STALLED_LIMIT, "Wait without progress", LIMITS_TEXT),
+        )
+    } else {
+        emptyList()
+    }
+
+private val LIMIT_PRESETS =
+    listOf(30.seconds, 1.minutes, 5.minutes, 15.minutes, 30.minutes, 1.hours, 6.hours, 12.hours, 1.days, 3.days, 7.days)
 
 private fun limitField(
     id: String,
@@ -254,9 +270,10 @@ private fun limitField(
         type = SettingFieldType.DURATION,
         title = title,
         help = help,
-        min = "${5 * SECONDS_PER_MINUTE}",
-        max = "${30 * MINUTES_PER_DAY * SECONDS_PER_MINUTE}",
-        units = listOf(SettingUnit.MINUTES.name, SettingUnit.HOURS.name, SettingUnit.DAYS.name),
+        min = "${DOWNLOAD_CLIENT_LIMIT_MIN.inWholeSeconds}",
+        max = "${LIMIT_DAYS_MAX.days.inWholeSeconds}",
+        presets = LIMIT_PRESETS.map { "${it.inWholeSeconds}" },
+        units = listOf(SettingUnit.SECONDS.name, SettingUnit.MINUTES.name, SettingUnit.HOURS.name, SettingUnit.DAYS.name),
     ),
 )
 
@@ -397,7 +414,7 @@ class DownloadClientsPresenter(
         val on = ThingRow.Switch(
             id = ON,
             title = "On",
-            help = if (type.isForTorrents) "Used for all torrents." else "Used for everything from Usenet.",
+            help = usedForText(type),
             isOn = settings.isEnabled,
             isSaving = isBusy(ON),
             error = findProblem(ON),
@@ -434,7 +451,7 @@ class DownloadClientsPresenter(
                     topicRow(CATEGORY, "Category", settings.category),
                     topicRow(FOLDER, "Download folder", settings.folder ?: "As set in ${type.label}")
                         .takeIf { type == DownloadClientType.QBITTORRENT },
-                    topicRow(LIMITS, "Time limits", limits),
+                    topicRow(LIMITS, "Time limits", limits).takeIf { limits.isNotEmpty() },
                     topicRow(MAPPINGS, "Path mapping", mappings.ifEmpty { "None" }, MAPPINGS_TEXT),
                 ),
             ),
@@ -556,16 +573,12 @@ class DownloadClientsPresenter(
             .findOther(type, info.id)
         val onHelp = when {
             other != null && !settings.isEnabled -> "Saving ${otherText(other, type)}"
-            type.isForTorrents -> "Used for all torrents."
-            else -> "Used for everything from Usenet."
+            else -> usedForText(type)
         }
         val (title, help, fields) = when (topic) {
             "all" -> {
-                val seeding = if (type.isForTorrents) seedingFields else emptyList()
-                val folder = listOfNotNull(folderField.takeIf { type == DownloadClientType.QBITTORRENT })
-                val all =
-                    listOf(switchField(ON, "On", onHelp)) + connection + seeding + removesField(type) + name + categoryField + folder +
-                        limits + mappings
+                val all = listOf(switchField(ON, "On", onHelp)) + connection + finishedFields(type) + name + categoryField +
+                    folderFields(type) + limits + mappings
                 Triple(settings.name, null, all)
             }
 
@@ -636,15 +649,22 @@ class DownloadClientsPresenter(
                 onTest = if (isConnection) ({ changes -> test(info, type, FormValues(fields, values, changes)) }) else null,
                 onSaveAnyway = if (isConnection) ({ changes -> save(changes, isTested = false) }) else null,
             ) { changes -> save(changes, isTested = true) }
-            .copy(sections = if (topic == "all") sections(limits + mappings) else emptyList())
+            .copy(sections = if (topic == "all") sections(type, mappingsCount) else emptyList())
         return form.without(form.unusedMappings(mappingsCount))
     }
 
-    private fun sections(others: List<FormField>) =
-        listOf(
-            FormSection("Finished downloads", listOf(SEEDS, UNSEEDED_PRIVATE, RATIO, SEED_DAYS, REMOVES)),
-            FormSection("Advanced", listOf(NAME, CATEGORY, FOLDER) + others.map { it.field.id }, isAdvanced = true),
+    private fun sections(
+        type: DownloadClientType,
+        mappingsCount: Int,
+    ): List<FormSection> {
+        fun List<FormField>.ids() = map { it.field.id }
+        return listOf(
+            FormSection("Finished downloads", finishedFields(type).ids()),
+            FormSection("Advanced", listOf(NAME, CATEGORY, FOLDER), isAdvanced = true),
+            FormSection("Time limits", limitFields(type).ids(), isAdvanced = true),
+            FormSection("Path mapping", mappingFields(type, mappingsCount).ids(), help = MAPPINGS_TEXT, isAdvanced = true),
         )
+    }
 
     private suspend fun test(
         info: DownloadClientInfo,
@@ -653,14 +673,16 @@ class DownloadClientsPresenter(
     ): SettingsAnswer<SettingActionResult> =
         when (val result = entered.toBody(info, type)) {
             is Entered.Wrong -> SettingsAnswer.Refused(result.rejection)
+            is Entered.Body -> test(result.body)
+        }
 
-            is Entered.Body -> try {
-                SettingsAnswer.Done(check(result.body).toResult(result.body.settings))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                SettingsAnswer.Refused(refused("", e.explanation ?: throw e))
-            }
+    private suspend fun test(body: DownloadClientBody): SettingsAnswer<SettingActionResult> =
+        try {
+            SettingsAnswer.Done(check(body).toResult(body.settings))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            SettingsAnswer.Refused(refused("", e.explanation ?: throw e))
         }
 
     /** One empty mapping is enough at a time. */
@@ -693,11 +715,18 @@ class DownloadClientsPresenter(
                 },
                 onClose = props.onClose,
                 isOneForm = props.isOneForm,
+                onTest = { changes ->
+                    val body = FormValues(fieldsOf(changes.type), NEW_VALUES, changes).toNewBody(changes.type)
+                    test(body)
+                },
                 onLateProblem = state::tellProblem,
                 numbers = props.numbers,
             ),
         )
-        return if (props.isOneForm) model.copy(form = model.form.copy(sections = sections(emptyList()))) else model
+        val type = model.form.present(TYPE)?.let(::findType) ?: DownloadClientType.QBITTORRENT
+        val sections = if (props.isOneForm) sections(type, NEW_MAPPINGS) else emptyList()
+        val form = model.form.copy(sections = sections)
+        return model.copy(form = form.without(form.unusedMappings(NEW_MAPPINGS)))
     }
 
     private fun stepsOf(
@@ -706,15 +735,18 @@ class DownloadClientsPresenter(
         props: ThingsProps,
         onChecked: (DownloadClientCheck?) -> Unit,
     ): List<FormStep> {
-        val type = DownloadClientType.entries.find { it.name == present.text(TYPE) } ?: DownloadClientType.QBITTORRENT
+        val type = findType(present.text(TYPE))
         val other = clients.findOther(type, id = null)
-        return listOfNotNull(
-            FormStep(TYPE, "Which client?", fields = listOf(typeField)),
+        val onHelp = other?.let { "Adding it ${otherText(it, type)}" } ?: usedForText(type)
+        val on = switchField(ON, "On", onHelp)
+        val more = listOf(nameField(type), categoryField) + folderFields(type) + limitFields(type) + mappingFields(type, NEW_MAPPINGS)
+        return listOf(
+            // Without steps it's where the form for changes has it.
+            FormStep(TYPE, "Which client?", fields = listOfNotNull(typeField, on.takeIf { props.isOneForm })),
             FormStep(URL, "Where does it run?", fields = listOf(urlField(type))),
             FormStep(
                 id = LOGIN,
                 title = "Sign in to ${type.label}",
-                help = other?.let { "Adding it ${otherText(it, type)}" },
                 fields = loginFields(type),
                 next = "Connect",
                 onNext = { changes ->
@@ -722,7 +754,8 @@ class DownloadClientsPresenter(
                     connect(body, type, props.isOneForm, onChecked)
                 },
             ),
-            FormStep(SEEDING, "After the download", fields = seedingFields + removesField(type)).takeIf { type.isForTorrents },
+            FormStep(SEEDING, "After the download", fields = finishedFields(type)),
+            FormStep(MORE, "More settings", fields = listOfNotNull(on.takeIf { !props.isOneForm }) + more),
         )
     }
 
@@ -757,7 +790,7 @@ class DownloadClientsPresenter(
             },
             backTo = URL.takeIf { isAddress && !isOneForm },
             backText = "Change address".takeIf { isAddress && !isOneForm },
-            skipText = if (isOneForm || !type.isForTorrents) "Save anyway" else "Continue anyway",
+            skipText = if (isOneForm) "Save anyway" else "Continue anyway",
         )
     }
 
@@ -772,7 +805,8 @@ class DownloadClientsPresenter(
         } catch (e: ServerDownloadsException) {
             return StepsResult.Failed(StepProblem(e.downloadsExplanation(body.settings.name)))
         } catch (e: Throwable) {
-            return StepsResult.Refused(refused(URL, e.explanation ?: throw e))
+            // The address was tested, so it's about something else.
+            return StepsResult.Refused(refused("", e.explanation ?: throw e))
         }
         val warnings = check?.takeIf { it.isWorking }?.warnings(saved.settings).orEmpty()
         if (warnings.isEmpty()) return StepsResult.Done()
@@ -780,17 +814,28 @@ class DownloadClientsPresenter(
     }
 
     private fun fieldsOf(type: DownloadClientType) =
-        listOf(typeField, urlField(type)) + loginFields(type) + seedingFields + removesField(type)
+        listOf(typeField, switchField(ON, "On"), urlField(type)) + loginFields(type) + finishedFields(type) + nameField(type) +
+            categoryField + folderFields(type) + limitFields(type) + mappingFields(type, NEW_MAPPINGS)
 
-    private val List<SettingChange>.type: DownloadClientType
-        get() = DownloadClientType.entries.find { type -> type.name == find { it.id == TYPE }?.value } ?: DownloadClientType.QBITTORRENT
+    private val List<SettingChange>.type: DownloadClientType get() = findType(find { it.id == TYPE }?.value)
 }
+
+private fun findType(name: String?): DownloadClientType =
+    DownloadClientType.entries.find { it.name == name } ?: DownloadClientType.QBITTORRENT
+
+private fun usedForText(type: DownloadClientType) = if (type.isForTorrents) "Used for all torrents." else "Used for everything from Usenet."
+
+private fun finishedFields(type: DownloadClientType): List<FormField> =
+    if (type.isForTorrents) seedingFields + removesField(type) else listOf(removesField(type))
+
+private fun folderFields(type: DownloadClientType): List<FormField> =
+    listOfNotNull(folderField.takeIf { type == DownloadClientType.QBITTORRENT })
 
 private val NEW_VALUES = DownloadClientSettings(DownloadClientType.QBITTORRENT, name = "", url = "", username = "").toValues() + mapOf(
     TYPE to valueOf(DownloadClientType.QBITTORRENT.name),
     PASSWORD to secretValue(isSaved = false),
     API_KEY to secretValue(isSaved = false),
-)
+) + mappingFields(DownloadClientType.QBITTORRENT, NEW_MAPPINGS).associate { it.field.id to valueOf("") }
 
 private fun DownloadClientSettings.toValues(): Map<String, SettingValue> =
     mapOf(
@@ -806,9 +851,9 @@ private fun DownloadClientSettings.toValues(): Map<String, SettingValue> =
         NAME to valueOf(name),
         CATEGORY to valueOf(category),
         FOLDER to valueOf(folder.orEmpty()),
-        METADATA_LIMIT to valueOf("${metadataLimitMinutes * SECONDS_PER_MINUTE}"),
-        START_LIMIT to valueOf("${startLimitMinutes * SECONDS_PER_MINUTE}"),
-        STALLED_LIMIT to valueOf("${stalledLimitMinutes * SECONDS_PER_MINUTE}"),
+        METADATA_LIMIT to valueOf("${metadataLimit.inWholeSeconds}"),
+        START_LIMIT to valueOf("${startLimit.inWholeSeconds}"),
+        STALLED_LIMIT to valueOf("${stalledLimit.inWholeSeconds}"),
     ) + pathMappings.flatMapIndexed { index, mapping ->
         listOf(clientPath(index) to valueOf(mapping.client), serverPath(index) to valueOf(mapping.server))
     }
@@ -865,10 +910,10 @@ private fun FormValues.toSettings(
     base: DownloadClientSettings,
     type: DownloadClientType,
 ): DownloadClientSettings {
-    fun minutes(
+    fun limit(
         id: String,
-        saved: Int,
-    ) = if (isChanged(id)) number(id)?.let { (it / SECONDS_PER_MINUTE).roundToInt() } ?: saved else saved
+        saved: Duration,
+    ) = if (isChanged(id)) number(id)?.seconds ?: saved else saved
     val mappingIds = generateSequence(0) { it + 1 }.takeWhile { isKnown(clientPath(it)) }.toList()
     return base.with(
         name = if (isChanged(NAME)) text(NAME).trim().ifEmpty { type.label } else base.name,
@@ -894,9 +939,9 @@ private fun FormValues.toSettings(
         },
         seeds = if (isChanged(SEEDS)) isOn(SEEDS) else base.seeds,
         seedsPrivate = if (isChanged(UNSEEDED_PRIVATE)) !isOn(UNSEEDED_PRIVATE) else base.seedsPrivate,
-        metadataLimitMinutes = minutes(METADATA_LIMIT, base.metadataLimitMinutes),
-        startLimitMinutes = minutes(START_LIMIT, base.startLimitMinutes),
-        stalledLimitMinutes = minutes(STALLED_LIMIT, base.stalledLimitMinutes),
+        metadataLimit = limit(METADATA_LIMIT, base.metadataLimit),
+        startLimit = limit(START_LIMIT, base.startLimit),
+        stalledLimit = limit(STALLED_LIMIT, base.stalledLimit),
         removesFinished = if (isChanged(REMOVES)) isOn(REMOVES) else base.removesFinished,
     )
 }
@@ -914,9 +959,9 @@ private fun DownloadClientSettings.with(
     pathMappings: List<PathMapping> = this.pathMappings,
     ratioGoal: Double? = this.ratioGoal,
     seedMinutesGoal: Int? = this.seedMinutesGoal,
-    metadataLimitMinutes: Int = this.metadataLimitMinutes,
-    startLimitMinutes: Int = this.startLimitMinutes,
-    stalledLimitMinutes: Int = this.stalledLimitMinutes,
+    metadataLimit: Duration = this.metadataLimit,
+    startLimit: Duration = this.startLimit,
+    stalledLimit: Duration = this.stalledLimit,
     removesFinished: Boolean = this.removesFinished,
     seeds: Boolean = this.seeds,
     seedsPrivate: Boolean = this.seedsPrivate,
@@ -931,9 +976,12 @@ private fun DownloadClientSettings.with(
     pathMappings = pathMappings,
     ratioGoal = ratioGoal,
     seedMinutesGoal = seedMinutesGoal,
-    metadataLimitMinutes = metadataLimitMinutes,
-    startLimitMinutes = startLimitMinutes,
-    stalledLimitMinutes = stalledLimitMinutes,
+    metadataLimitMinutes = metadataLimit.roundUpToMinutes(),
+    startLimitMinutes = startLimit.roundUpToMinutes(),
+    stalledLimitMinutes = stalledLimit.roundUpToMinutes(),
+    metadataLimitSeconds = metadataLimit.inWholeSeconds.toInt(),
+    startLimitSeconds = startLimit.inWholeSeconds.toInt(),
+    stalledLimitSeconds = stalledLimit.inWholeSeconds.toInt(),
     removesFinished = removesFinished,
     seeds = seeds,
     seedsPrivate = seedsPrivate,
@@ -958,7 +1006,7 @@ private fun DownloadClientCheck.failureText(settings: DownloadClientSettings): S
     listOfNotNull("${problem.title(settings.name)}.", problem?.advice(settings.type, AdviceReader.SETTINGS)).joinToString(" ")
 
 private fun DownloadClientCheck.warnings(settings: DownloadClientSettings): List<String> =
-    warnings.mapNotNull { it.text(settings.name, settings.category) } + folderProblems
+    warnings.mapNotNull { it.text(settings.name, settings.category) } + folderProblems.distinct()
 
 private fun DownloadClientCheck.toResult(settings: DownloadClientSettings): SettingActionResult {
     if (!isWorking) return failed(failureText(settings))
