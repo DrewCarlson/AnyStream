@@ -59,6 +59,9 @@ private const val STATUS_INTERVAL = 50L
 /** How long the position may advance without picture or sound. */
 private val CONFIRMATION_TIMEOUT = 5.seconds
 
+/** How long sound may not advance, although the player says that it plays. */
+private val STUCK_TIMEOUT = 5.seconds
+
 /**
  * @param isMusic then there is no screen for it, so it always continues without one.
  * @param isBook which is also played like music.
@@ -248,6 +251,12 @@ class AvPlayerHandle(
                 `object` = item,
                 queue = NSOperationQueue.mainQueue,
             ) {
+                if (!source.hasVideo && pendingSeek == null && hasEndedAtStart(progressFlow.value, durationFlow.value)) {
+                    println("[player] nothing in the file can be played")
+                    updateStateJob?.cancel()
+                    fail(isUnplayable = true)
+                    return@addObserverForName
+                }
                 val isQueued = nextItem != null && nextPlayer == null
                 if (isQueued && pendingSeek == null) startQueuedItem() else end.onEnd(isSeeking = pendingSeek != null)
                 requestUpdate()
@@ -454,11 +463,15 @@ class AvPlayerHandle(
         try {
             var lastPosition = CMTimeGetSeconds(item.currentTime())
             var playedTime = ZERO
-            while (playedTime < CONFIRMATION_TIMEOUT) {
+            var stuckTime = ZERO
+            while (playedTime < CONFIRMATION_TIMEOUT && stuckTime < STUCK_TIMEOUT) {
                 playWhenReadyFlow.first { it }
                 delay(PLAYER_STATE_UPDATE_INTERVAL)
                 val position = CMTimeGetSeconds(item.currentTime())
-                val isPlaying = player.timeControlStatus == AVPlayerTimeControlStatusPlaying && position > lastPosition
+                val claimsToPlay = player.timeControlStatus == AVPlayerTimeControlStatusPlaying
+                val isPlaying = claimsToPlay && position > lastPosition
+                val isStuck = claimsToPlay && !isPlaying && !source.hasVideo && pendingSeek == null && !player.externalPlaybackActive
+                stuckTime = if (isStuck) stuckTime + PLAYER_STATE_UPDATE_INTERVAL.milliseconds else ZERO
                 lastPosition = position
                 if (!isPlaying) continue
                 playedTime += PLAYER_STATE_UPDATE_INTERVAL.milliseconds

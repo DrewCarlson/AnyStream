@@ -218,4 +218,12 @@ class AvPlayerSupportTest {
         code: Long,
         cause: NSError? = null,
     ) = NSError(AVFoundationErrorDomain, code, cause?.let { mapOf<Any?, Any?>(NSUnderlyingErrorKey to it) })
+
+    @Test
+    fun damagedSoundEndsAtItsStart() {
+        assertTrue(hasEndedAtStart(ZERO, 60.seconds))
+        assertFalse(hasEndedAtStart(59.seconds, 60.seconds))
+        assertFalse(hasEndedAtStart(ZERO, 1.seconds))
+        assertFalse(hasEndedAtStart(ZERO, ZERO))
+    }
 }

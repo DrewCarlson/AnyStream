@@ -220,6 +220,22 @@ class TranscodeSessionManagerTest :
             }()
         }
 
+        test("starting fails when nothing in the file can be decoded") {
+            withManager {
+                coroutineScope {
+                    launch {
+                        eventually(5.seconds) {
+                            it.runs.single().run {
+                                job.outputDir.resolve("link-0.ts").writeText("")
+                                finish()
+                            }
+                        }
+                    }
+                    shouldThrow<StreamStartException> { start() }
+                }
+            }()
+        }
+
         test("a cancelled start does not leave ffmpeg running") {
             withManager { encoder ->
                 coroutineScope {

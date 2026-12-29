@@ -109,6 +109,12 @@ internal fun isNear(
     time: CValue<CMTime>,
 ): Boolean = abs(CMTimeGetSeconds(time) - position.toDouble(SECONDS)) <= START_TOLERANCE_SECONDS
 
+/** Damaged sound is skipped without an error. The position is reported often enough to know it for all but very short files. */
+internal fun hasEndedAtStart(
+    position: Duration,
+    duration: Duration,
+): Boolean = position < 0.5.seconds && duration > 5.seconds
+
 /** The position isn't enough to know the end, the player can be paused shortly before it, too. */
 internal class EndDetector {
     /** Stays true until the position changes, also when the player is paused there. */

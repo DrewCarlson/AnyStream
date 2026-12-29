@@ -713,6 +713,14 @@ class TranscodeSessionManager(
             }.sortedBy { it.first }
             .dropLast(if (isDone) 0 else 1)
         if (segments.isEmpty()) return
+        val isFirst = session.state.value.transcodedSegments
+            .isEmpty()
+        // Players would wait for the rest of a stream that is empty.
+        if (isDone && isFirst &&
+            segments.all { (_, file) -> file.fileSize() == 0L }
+        ) {
+            throw IOException("The file has nothing that can be decoded")
+        }
 
         val header = runDir.resolve("${session.name}-init.$extension")
         if (session.plan.isHeaderInSegment) segments.forEach { (_, file) -> file.splitHeader(header) }
