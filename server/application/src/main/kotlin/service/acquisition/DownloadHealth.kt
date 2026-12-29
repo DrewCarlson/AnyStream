@@ -34,12 +34,29 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 
 internal const val DOWNLOAD_CLIENT_CHECK = "Download client"
+private const val DOWNLOAD_FOLDER_CHECK = "Download folder"
 
 private val ATTENTION_TIME = 1.days
 
-/** What the health of the server tells about the client with this [name]. */
-internal fun DownloadClientCheck.toHealthChecks(name: String): List<HealthCheck> {
-    if (!isWorking) return listOf(HealthCheck(DOWNLOAD_CLIENT_CHECK, HealthStatus.ERROR, describe(problem, name)))
+/**
+ * What the health of the server tells about clients, by their names. Several of them often have the same folders, whose
+ * problems are only told once.
+ *
+ * @param unusableFolders those of libraries for which something else tells already why nothing gets into them.
+ */
+internal fun checkDownloadClients(
+    clients: List<Pair<String, DownloadClientCheck>>,
+    unusableFolders: Set<String> = emptySet(),
+): List<HealthCheck> {
+    val working = clients.filter { (_, check) -> check.isWorking }
+    val libraryFolders = working.flatMap { (_, check) -> check.checkLibraryFolders() }.filter { it.path !in unusableFolders }
+    return clients.map { (name, check) -> check.checkClient(name) } +
+        checkDownloadFolders(working) +
+        libraryFolders.withoutRepeats()
+}
+
+private fun DownloadClientCheck.checkClient(name: String): HealthCheck {
+    if (!isWorking) return HealthCheck(DOWNLOAD_CLIENT_CHECK, HealthStatus.ERROR, describe(problem, name))
     val notes = warnings.mapNotNull {
         when (it.kind) {
             DownloadClientWarningKind.PAUSED -> "All of its downloads are paused."
@@ -49,12 +66,11 @@ internal fun DownloadClientCheck.toHealthChecks(name: String): List<HealthCheck>
             else -> null
         }
     }
-    val client = if (notes.isEmpty()) {
+    return if (notes.isEmpty()) {
         HealthCheck(DOWNLOAD_CLIENT_CHECK, HealthStatus.OK, "$name is working")
     } else {
         HealthCheck(DOWNLOAD_CLIENT_CHECK, HealthStatus.WARNING, "$name: ${notes.joinToString(" ")}")
     }
-    return listOf(client, checkFolder(name)) + checkLibraryFolders()
 }
 
 /** What has waited for somebody for a while. Empty when there is nothing. */
@@ -141,39 +157,59 @@ internal fun checkAutomation(
     return problems.map { HealthCheck("Automatic downloads", HealthStatus.WARNING, it) }
 }
 
-private fun DownloadClientCheck.checkFolder(name: String): HealthCheck {
-    val notes = warnings.mapNotNull {
-        when (it.kind) {
-            DownloadClientWarningKind.FOLDER_NOT_FOUND -> {
-                if (it.path == null) {
-                    "$name doesn't tell where it saves downloads."
-                } else {
-                    "The server can't find ${it.path} of $name. Mount it at the same path, or add a path mapping."
-                }
-            }
+private val FOLDER_WARNINGS = setOf(
+    DownloadClientWarningKind.FOLDER_NOT_FOUND,
+    DownloadClientWarningKind.FOLDER_NOT_READABLE,
+    DownloadClientWarningKind.FOLDER_IN_LIBRARY,
+    DownloadClientWarningKind.LOW_SPACE,
+)
 
-            DownloadClientWarningKind.FOLDER_NOT_READABLE -> {
-                "The server can't read ${it.path} of $name. Check the folder's permissions."
-            }
-
-            DownloadClientWarningKind.FOLDER_IN_LIBRARY -> {
-                "Downloads of $name and the library ${it.path} must not be in the same folder, or unfinished files appear in the library."
-            }
-
-            DownloadClientWarningKind.LOW_SPACE -> {
-                "$name has little space left for downloads."
-            }
-
-            else -> {
-                null
-            }
-        }
-    }
-    val status = if (notes.isEmpty()) HealthStatus.OK else HealthStatus.WARNING
-    return HealthCheck("Download folder", status, notes.joinToString(" ").ifEmpty { serverFolder.orEmpty() })
+/** Where the clients save. */
+private fun checkDownloadFolders(clients: List<Pair<String, DownloadClientCheck>>): List<HealthCheck> {
+    val problems = clients
+        .flatMap { (name, check) -> check.warnings.filter { it.kind in FOLDER_WARNINGS }.map { (it.kind to it.path) to name } }
+        .groupBy({ it.first }, { it.second })
+        .map { (problem, names) -> HealthCheck(DOWNLOAD_FOLDER_CHECK, HealthStatus.WARNING, problem.describe(names.distinct())) }
+    val fine = clients
+        .filter { (_, check) -> check.warnings.none { it.kind in FOLDER_WARNINGS } }
+        .map { (_, check) -> HealthCheck(DOWNLOAD_FOLDER_CHECK, HealthStatus.OK, check.serverFolder.orEmpty()) }
+    return problems + fine.distinct()
 }
 
-private fun DownloadClientCheck.checkLibraryFolders(): List<HealthCheck> {
+private fun Pair<DownloadClientWarningKind?, String?>.describe(names: List<String>): String {
+    val (kind, path) = this
+    val clients = names.joinToString(" and ")
+    val isOne = names.size == 1
+    return when (kind) {
+        DownloadClientWarningKind.FOLDER_NOT_FOUND -> {
+            if (path == null) {
+                "$clients ${if (isOne) "doesn't" else "don't"} tell where ${if (isOne) "it saves" else "they save"} downloads."
+            } else {
+                "The server can't find $path of $clients. Mount it at the same path, or add a path mapping."
+            }
+        }
+
+        DownloadClientWarningKind.FOLDER_NOT_READABLE -> {
+            "The server can't read $path of $clients. Check the folder's permissions."
+        }
+
+        DownloadClientWarningKind.FOLDER_IN_LIBRARY -> {
+            "Downloads of $clients and the library $path must not be in the same folder, or unfinished files appear in the library."
+        }
+
+        else -> {
+            "$clients ${if (isOne) "has" else "have"} little space left for downloads."
+        }
+    }
+}
+
+private class LibraryFolderHealth(
+    val path: String,
+    val status: HealthStatus,
+    val message: String,
+)
+
+private fun DownloadClientCheck.checkLibraryFolders(): List<LibraryFolderHealth> {
     val copied = warnings.filter { it.kind == DownloadClientWarningKind.CANNOT_LINK }.map { it.path }
     return libraryFolders.map { folder ->
         val problem = folder.problem.orEmpty()
@@ -182,9 +218,16 @@ private fun DownloadClientCheck.checkLibraryFolders(): List<HealthCheck> {
             folder.transfer == null && folder.problem != null -> HealthStatus.ERROR to "Downloads can't get into ${folder.path}. $problem"
             else -> HealthStatus.OK to folder.path
         }
-        HealthCheck("Downloads into the library", status, message.trim())
+        LibraryFolderHealth(folder.path, status, message.trim())
     }
 }
+
+/** A folder is only fine when it is for all clients. */
+private fun List<LibraryFolderHealth>.withoutRepeats(): List<HealthCheck> =
+    groupBy { it.path }.values.flatMap { folders ->
+        val problems = folders.filter { it.status != HealthStatus.OK }
+        problems.ifEmpty { folders }.map { HealthCheck("Downloads into the library", it.status, it.message) }.distinct()
+    }
 
 private fun describe(
     problem: ClientDownloadsProblem?,

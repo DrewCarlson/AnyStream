@@ -390,7 +390,11 @@ class DownloadClientsIntegrationTest :
                 checks().map { it.status } shouldBe listOf(HealthStatus.OK, HealthStatus.OK)
                 createDownloadClient(admin, DownloadClientType.SABNZBD)
                 programs.sabnzbd.problem = DownloadClientProblem.UNREACHABLE
-                checks().map { it.status } shouldBe listOf(HealthStatus.OK, HealthStatus.OK, HealthStatus.ERROR)
+                checks().map { it.name to it.status } shouldBe listOf(
+                    "Download client" to HealthStatus.OK,
+                    "Download client" to HealthStatus.ERROR,
+                    "Download folder" to HealthStatus.OK,
+                )
             }
         }
 

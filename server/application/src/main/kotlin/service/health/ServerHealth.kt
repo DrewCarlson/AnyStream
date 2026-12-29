@@ -27,14 +27,15 @@ import anystream.db.LibraryDao
 import anystream.db.SettingsDao
 import anystream.di.ServerScope
 import anystream.models.ContentAccess
+import anystream.models.api.DownloadClientCheck
 import anystream.models.api.HealthCheck
 import anystream.models.api.HealthStatus
 import anystream.service.acquisition.DOWNLOAD_CLIENT_CHECK
 import anystream.service.acquisition.ProviderSettings
 import anystream.service.acquisition.checkAutomation
+import anystream.service.acquisition.checkDownloadClients
 import anystream.service.acquisition.checkReleaseProviders
 import anystream.service.acquisition.checkWaitingDownloads
-import anystream.service.acquisition.toHealthChecks
 import anystream.service.backup.DatabaseBackups
 import anystream.service.settings.SettingsService
 import anystream.service.stream.preview.PreviewGenerator
@@ -120,8 +121,12 @@ class ServerHealth(
             listOf(database.await()) + checks.awaitAll() + stored
         }
 
-    private suspend fun findStoredChecks(): List<HealthCheck> =
-        checkLibraries() + checkDownloadClients() + checkDownloads() + checkReleases() + checkRestart()
+    private suspend fun findStoredChecks(): List<HealthCheck> {
+        val libraries = checkLibraries()
+        // Nothing gets into a folder that is missing, which is told already.
+        val unusable = libraries.filterValues { it.status == HealthStatus.ERROR }.keys
+        return libraries.values + checkClients(unusable) + checkDownloads() + checkReleases() + checkRestart()
+    }
 
     private suspend fun checkReleases(): List<HealthCheck> {
         val sites = providers.findAll()
@@ -173,13 +178,15 @@ class ServerHealth(
             }
         }
 
-    private suspend fun checkLibraries(): List<HealthCheck> =
+    /** By the path of the folder, which several libraries can have. */
+    private suspend fun checkLibraries(): Map<String, HealthCheck> =
         coroutineScope {
             libraryDao
                 .fetchLibraryRootDirectories()
+                .distinctBy { it.filePath }
                 .map { root ->
                     async {
-                        check("Library folder", "library ${root.id.value}") {
+                        root.filePath to check("Library folder", "library ${root.id.value}") {
                             val path = fs.getPath(root.filePath)
                             when {
                                 !path.isDirectory() -> {
@@ -202,28 +209,30 @@ class ServerHealth(
                         }
                     }
                 }.awaitAll()
+                .toMap()
         }
 
-    private suspend fun checkDownloadClients(): List<HealthCheck> =
+    private suspend fun checkClients(unusableFolders: Set<String>): List<HealthCheck> =
         coroutineScope {
-            downloadClients
+            val results = downloadClients
                 .findEnabled()
-                .map { async { checkDownloadClient(it) } }
+                .map { async { it.settings.name to ask(it) } }
                 .awaitAll()
-                .flatten()
+            val failed = results.mapNotNull { (name, result) ->
+                when {
+                    result == null -> "$name didn't answer after ${TIMEOUT.inWholeSeconds} seconds"
+                    result.isFailure -> "$name couldn't be checked"
+                    else -> null
+                }
+            }
+            val answers = results.mapNotNull { (name, result) -> result?.getOrNull()?.let { name to it } }
+            failed.map { HealthCheck(DOWNLOAD_CLIENT_CHECK, HealthStatus.ERROR, it) } + checkDownloadClients(answers, unusableFolders)
         }
 
-    private suspend fun checkDownloadClient(client: ConnectedDownloadClient): List<HealthCheck> {
-        val name = client.settings.name
+    /** Null when it takes too long. */
+    private suspend fun ask(client: ConnectedDownloadClient): Result<DownloadClientCheck>? {
         val id = "download client ${client.settings.id.value}"
-        val result = runner.run(id) { downloadClients.check(client) }
-            ?: return listOf(
-                HealthCheck(DOWNLOAD_CLIENT_CHECK, HealthStatus.ERROR, "$name didn't answer after ${TIMEOUT.inWholeSeconds} seconds"),
-            )
-        return result.map { it.toHealthChecks(name) }.getOrElse {
-            logger.warn("The check '{}' failed", id, it)
-            listOf(HealthCheck(DOWNLOAD_CLIENT_CHECK, HealthStatus.ERROR, "$name couldn't be checked"))
-        }
+        return runner.run(id) { downloadClients.check(client) }?.onFailure { logger.warn("The check '{}' failed", id, it) }
     }
 
     private suspend fun checkBackups(): Pair<HealthStatus, String> {

@@ -141,7 +141,7 @@ class DownloadHealthTest :
 
         test("nothing else is checked when the client can't be asked") {
             ClientDownloadsProblem.entries.forEach { problem ->
-                val check = DownloadClientCheck(isWorking = false, problem = problem).toHealthChecks("Home").single()
+                val check = checkDownloadClients(listOf("Home" to DownloadClientCheck(isWorking = false, problem = problem))).single()
                 check.status shouldBe HealthStatus.ERROR
                 check.message shouldContain "Home"
             }
@@ -149,8 +149,8 @@ class DownloadHealthTest :
 
         test("a client without problems is fine") {
             val folders = listOf(folder("/movies", FileTransfer.LINK), folder("/shows", transfer = null))
-            DownloadClientCheck(isWorking = true, serverFolder = "/downloads", libraryFolders = folders)
-                .toHealthChecks("Home")
+            val check = DownloadClientCheck(isWorking = true, serverFolder = "/downloads", libraryFolders = folders)
+            checkDownloadClients(listOf("Home" to check))
                 .map { it.status to it.message } shouldBe
                 listOf(
                     HealthStatus.OK to "Home is working",
@@ -170,12 +170,13 @@ class DownloadHealthTest :
                 folder("/movies", FileTransfer.COPY, "Another disk."),
                 folder("/shows", transfer = null, problem = "Not writable."),
             )
-            val (client, downloads, movies, shows) = DownloadClientCheck(
+            val check = DownloadClientCheck(
                 isWorking = true,
                 serverFolder = "/movies/downloads",
                 warnings = warnings,
                 libraryFolders = folders,
-            ).toHealthChecks("Home")
+            )
+            val (client, downloads, movies, shows) = checkDownloadClients(listOf("Home" to check))
             client.status shouldBe HealthStatus.WARNING
             client.message shouldContain "removes"
             downloads.status shouldBe HealthStatus.WARNING
@@ -184,5 +185,33 @@ class DownloadHealthTest :
             movies.message shouldContain "Another disk."
             shows.status shouldBe HealthStatus.ERROR
             shows.message shouldContain "Not writable."
+        }
+
+        test("a problem with a folder is told once for all clients and libraries that have it") {
+            val notWritable = "The server can't write to this folder."
+            val lost = DownloadClientWarning(DownloadClientWarningKind.FOLDER_NOT_FOUND, path = "/downloads")
+            val movies = folder("/data/movies", transfer = null, problem = notWritable)
+            // Another library with the same folder.
+            val sameFolder = LibraryFolderCheck(LibraryId("other"), DirectoryId("other"), "/data/movies", problem = notWritable)
+            val torrents = DownloadClientCheck(
+                isWorking = true,
+                warnings = listOf(lost, DownloadClientWarning(DownloadClientWarningKind.CANNOT_LINK, path = "/data/shows")),
+                libraryFolders = listOf(movies, sameFolder, folder("/data/shows", FileTransfer.COPY, "Another disk.")),
+            )
+            val usenet = DownloadClientCheck(
+                isWorking = true,
+                warnings = listOf(lost),
+                libraryFolders = listOf(movies, sameFolder, folder("/data/shows", FileTransfer.MOVE)),
+            )
+            val clients = listOf("Torrents" to torrents, "Usenet" to usenet)
+            checkDownloadClients(clients).map { it.message } shouldBe listOf(
+                "Torrents is working",
+                "Usenet is working",
+                "The server can't find /downloads of Torrents and Usenet. Mount it at the same path, or add a path mapping.",
+                "Downloads can't get into /data/movies. $notWritable",
+                "Downloads are copied to /data/shows and use their space twice. Another disk.",
+            )
+            // What is wrong with the folder itself is told for the library.
+            checkDownloadClients(clients, unusableFolders = setOf("/data/movies")).none { "/data/movies" in it.message } shouldBe true
         }
     })
