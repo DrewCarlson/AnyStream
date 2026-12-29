@@ -26,24 +26,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import anystream.models.MetadataId
-import anystream.models.api.UpcomingEpisode
-import anystream.presentation.newepisodes.details
+import anystream.presentation.calendar.CalendarDay
+import anystream.ui.calendar.CalendarRow
 import anystream.ui.settings.SettingsHeading
 import anystream.ui.theme.Space
 import anystream.ui.util.listWidth
 
 /** What airs next, below the episodes that have arrived. */
 internal fun LazyListScope.upcomingEpisodes(
-    days: Map<String, List<UpcomingEpisode>>,
+    days: List<CalendarDay>,
     onMediaClick: (metadataId: MetadataId) -> Unit,
 ) {
     if (days.isEmpty()) return
     // The keys are different from those of the new episodes, which can have the same days.
     item(key = "upcoming", contentType = "day") { SettingsHeading("Upcoming", Modifier.listWidth().padding(top = Space.m)) }
-    days.forEach { (day, episodes) ->
-        item(key = "upcoming-$day", contentType = "upcoming-day") {
+    days.forEach { day ->
+        item(key = "upcoming-${day.date}", contentType = "upcoming-day") {
             Text(
-                text = day,
+                text = day.label,
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
@@ -52,8 +52,8 @@ internal fun LazyListScope.upcomingEpisodes(
                     .semantics { heading() },
             )
         }
-        items(episodes, key = { "upcoming-${it.metadataId.value}" }, contentType = { "upcoming" }) { episode ->
-            ShowEpisodeRow(episode.showId, episode.showTitle, episode.details, onClick = { onMediaClick(episode.metadataId) })
+        items(day.items, key = { "upcoming-${it.key}" }, contentType = { "upcoming" }) { item ->
+            CalendarRow(item, onClick = { onMediaClick(item.opens) }, modifier = Modifier.listWidth().padding(horizontal = Space.xs))
         }
     }
 }

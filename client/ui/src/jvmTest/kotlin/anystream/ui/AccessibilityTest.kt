@@ -337,7 +337,7 @@ private val screens = mapOf<String, @Composable () -> Unit>(
     "new episodes" to {
         val episode = NewEpisode(MetadataId("1"), "Pilot", MetadataId("show"), "Show", 1, 1, epoch, isNew = true)
         val upcoming = UpcomingEpisode(MetadataId("2"), "Next", MetadataId("show"), "Show", 1, 2, LocalDate(2026, 1, 1))
-        NewEpisodesScreen(NewEpisodesScreenModel(listOf(episode), listOf(upcoming)), {}, {})
+        NewEpisodesScreen(NewEpisodesScreenModel(listOf(episode), listOf(upcoming)), upcoming.airDate, {}, {})
     },
     "calendar agenda" to { CalendarScreen(CalendarOnScreen(CalendarView.AGENDA, listOf(newEpisode(1))).model, {}, {}) },
     "calendar week" to { CalendarScreen(CalendarOnScreen(CalendarView.WEEK).model, {}, {}) },

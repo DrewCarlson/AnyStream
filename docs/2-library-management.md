@@ -716,7 +716,7 @@ off with **Follow shows you watch** in **Settings > Playback**, and stop followi
 the shows you watched before updating to this version.
 
 The list contains unwatched episodes from the last 30 days that you can play. Open it with **Calendar > New episodes** in
-the web client or **Library > New episodes** in the apps. A number shows how many episodes have arrived since you last
+the web client or **Library > Calendar > New episodes** in the apps. A number shows how many episodes have arrived since you last
 checked. The Android app also checks the server about every four hours and shows a notification for each show if you
 allow it. No other service is involved. On TVs and iPhones, new episodes only appear in the app.
 
@@ -728,7 +728,7 @@ The calendar shows when movies and episodes come out: everything in your librari
 you've requested. Movies have an entry for cinemas, digital, and disc, as far as the dates are known. If only the year is
 known, a movie isn't in the calendar. Specials are left out.
 
-In the web client, choose **Calendar** in the menu. **Agenda** lists the days with releases from today on, **Week** shows
+Choose **Calendar** in the web client's menu, or **Library > Calendar** in the apps. **Agenda** lists the days with releases from today on, **Week** shows
 the posters of seven days, and **Month** has a grid. Select a day in it to see all of its titles. The page opens with the
 view you used last on this device. If new episodes have arrived, they're at the top.
 

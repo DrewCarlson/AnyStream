@@ -233,13 +233,7 @@ internal fun WeekdayNames(
                 overflow = TextOverflow.Clip,
                 modifier = Modifier.weight(1f).padding(
                     vertical = Space.xxs,
-                    horizontal = if (textAlign ==
-                        TextAlign.Start
-                    ) {
-                        Space.xs
-                    } else {
-                        0.dp
-                    },
+                    horizontal = if (textAlign == TextAlign.Start) Space.xs else 0.dp,
                 ),
             )
         }

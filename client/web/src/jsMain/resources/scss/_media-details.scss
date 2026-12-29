@@ -202,8 +202,7 @@
 // Stays in sight above content that scrolls.
 .as-dialog-content .as-dialog-status { position: sticky; top: calc(-1 * var(--as-space-24)); z-index: 1; margin: 0; padding: var(--as-space-8) 0; background: var(--as-surface-solid); }
 .as-dialog-error { margin: var(--as-space-16) 0 0; color: var(--as-color-danger); }
-.as-rating-stars { display: flex;
- max-width: 320px; touch-action: pan-y;
+.as-rating-stars { display: flex; max-width: 320px; touch-action: pan-y;
   span { position: relative; flex: 1; display: flex; justify-content: center; align-items: center; height: 56px; color: #ffffff52; font-size: 36px; }
   .filled { color: var(--as-color-star); }
   .bi { line-height: 1; pointer-events: none; }

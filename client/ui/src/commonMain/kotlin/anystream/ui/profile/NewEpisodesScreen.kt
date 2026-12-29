@@ -30,9 +30,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import anystream.models.MetadataId
 import anystream.models.api.NewEpisode
+import anystream.presentation.calendar.toCalendarDays
 import anystream.presentation.newepisodes.NewEpisodesScreenModel
 import anystream.presentation.newepisodes.details
-import anystream.presentation.newepisodes.groupByAirDate
 import anystream.presentation.newepisodes.groupByDay
 import anystream.ui.components.EmptyState
 import anystream.ui.components.ErrorState
@@ -46,6 +46,7 @@ import anystream.ui.theme.Space
 import anystream.ui.util.listWidth
 import anystream.ui.util.navigationBarHeight
 import anystream.ui.util.scrollsToEnds
+import kotlinx.datetime.LocalDate
 import kotlin.time.Clock
 
 private const val FOLLOW_LABEL = "Follow shows you watch"
@@ -53,6 +54,7 @@ private const val FOLLOW_LABEL = "Follow shows you watch"
 @Composable
 internal fun NewEpisodesScreen(
     model: NewEpisodesScreenModel,
+    today: LocalDate,
     onMediaClick: (metadataId: MetadataId) -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -61,7 +63,7 @@ internal fun NewEpisodesScreen(
         ScreenHeader(title = "New episodes", onBackClick = onBackClick, modifier = Modifier.listWidth()) {
             OverflowMenu(listOf(MenuGroup(model.followAction)), isFilled = false)
         }
-        NewEpisodesList(model, onMediaClick)
+        NewEpisodesList(model, today, onMediaClick)
     }
 }
 
@@ -80,6 +82,7 @@ internal val NewEpisodesScreenModel.followAction: MenuAction?
 @Composable
 internal fun NewEpisodesList(
     model: NewEpisodesScreenModel,
+    today: LocalDate,
     onMediaClick: (metadataId: MetadataId) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -90,7 +93,7 @@ internal fun NewEpisodesList(
             episodes != null -> {
                 if (failure != null) SettingsMessage(failure, Modifier.listWidth(), isError = true)
                 if (model.hasFailedToChange) SettingsMessage("Couldn't save your choice.", Modifier.listWidth(), isError = true)
-                EpisodeList(model, episodes, onMediaClick)
+                EpisodeList(model, episodes, today, onMediaClick)
             }
 
             failure != null -> {
@@ -108,10 +111,11 @@ internal fun NewEpisodesList(
 private fun EpisodeList(
     model: NewEpisodesScreenModel,
     episodes: List<NewEpisode>,
+    today: LocalDate,
     onMediaClick: (metadataId: MetadataId) -> Unit,
 ) {
     val days = remember(episodes) { episodes.groupByDay(Clock.System.now()) }
-    val upcomingDays = remember(model.upcoming) { model.upcoming.groupByAirDate(Clock.System.now()) }
+    val upcomingDays = remember(model.upcoming, today) { model.upcoming.toCalendarDays(today) }
     val state = rememberLazyListState()
     LazyColumn(
         state = state,

@@ -111,7 +111,6 @@ internal fun CalendarRow(
     modifier: Modifier = Modifier,
     isFirst: Boolean = false,
 ) {
-    val isTelevision = LocalKeyFocus.current.isTelevision
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -122,7 +121,7 @@ internal fun CalendarRow(
         horizontalArrangement = Arrangement.spacedBy(Space.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ItemPoster(item.posterId, Modifier.size(width = if (isTelevision) 56.dp else 48.dp, height = if (isTelevision) 84.dp else 72.dp))
+        RowPoster(item.posterId)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
             Text(item.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Row(horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalAlignment = Alignment.CenterVertically) {
@@ -139,6 +138,13 @@ internal fun CalendarRow(
         }
         if (item.isNew) Text("New", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
     }
+}
+
+/** For the start of a row in a list. */
+@Composable
+internal fun RowPoster(posterId: MetadataId) {
+    val isTelevision = LocalKeyFocus.current.isTelevision
+    ItemPoster(posterId, Modifier.size(width = if (isTelevision) 56.dp else 48.dp, height = if (isTelevision) 84.dp else 72.dp))
 }
 
 @Composable

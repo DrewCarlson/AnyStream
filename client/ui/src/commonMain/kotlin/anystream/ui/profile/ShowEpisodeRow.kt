@@ -22,22 +22,17 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import anystream.models.MetadataId
-import anystream.ui.components.MediaImage
+import anystream.ui.calendar.RowPoster
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
-import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.focusShape
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.listWidth
@@ -63,12 +58,7 @@ internal fun ShowEpisodeRow(
         horizontalArrangement = Arrangement.spacedBy(Space.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val images = LocalImageProvider.current
-        MediaImage(
-            urls = remember(showId) { listOf(images.url("poster", showId, 300)) },
-            title = "",
-            modifier = Modifier.size(width = 48.dp, height = 72.dp).clip(Corners.small),
-        )
+        RowPoster(showId)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
             Text(showTitle, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(

@@ -17,35 +17,8 @@
  */
 package anystream.presentation.newepisodes
 
-import anystream.models.api.UpcomingEpisode
 import anystream.presentation.history.toDayLabel
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.TimeZoneContext
-import kotlinx.datetime.toLocalDateTime
-import kotlin.time.Instant
-
-/** Like "S1 · E1 · Pilot · Season premiere". */
-val UpcomingEpisode.details: String
-    get() = listOfNotNull(
-        season?.let { "S$it" },
-        episode?.let { "E$it" },
-        title.ifEmpty { null },
-        when {
-            isSeasonStart -> "Season premiere"
-            isSeasonEnd -> "Season finale"
-            else -> null
-        },
-    ).joinToString(" · ")
-
-/** By the day they air, like "Tomorrow" or "Jan 5, 2024". What today is depends on the [zone]. */
-fun List<UpcomingEpisode>.groupByAirDate(
-    now: Instant,
-    zone: TimeZone = TimeZoneContext.System.currentTimeZone(),
-): Map<String, List<UpcomingEpisode>> {
-    val today = now.toLocalDateTime(zone).date
-    return groupBy { it.airDate.toDayLabel(today) }
-}
 
 /** Like "Next episode tomorrow", null when it aired before [today]. */
 internal fun LocalDate.toNextEpisodeLabel(today: LocalDate): String? {

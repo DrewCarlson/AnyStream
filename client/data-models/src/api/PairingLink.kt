@@ -75,9 +75,8 @@ data class PairingLink(
 
         private fun isOwnDevice(server: String): Boolean {
             val host = server
-                .substringAfter(
-                    "://",
-                ).let { if (it.startsWith('[')) it.substringBefore(']') + "]" else it.substringBefore(':') }
+                .substringAfter("://")
+                .let { if (it.startsWith('[')) it.substringBefore(']') + "]" else it.substringBefore(':') }
             return host == "localhost" || host.endsWith(".localhost") || host.startsWith("127.") || host == "0.0.0.0" || host == "[::1]"
         }
     }

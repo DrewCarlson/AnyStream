@@ -108,9 +108,9 @@ internal fun WeekView(
                 week.forEach { day ->
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.m)) {
                         model.days[day].orEmpty().forEachIndexed { index, item ->
-                            key(
-                                item.key,
-                            ) { WeekCard(item, onClick = { onMediaClick(item.opens) }, isFirst = day == firstDay && index == 0) }
+                            key(item.key) {
+                                WeekCard(item, onClick = { onMediaClick(item.opens) }, isFirst = day == firstDay && index == 0)
+                            }
                         }
                     }
                 }

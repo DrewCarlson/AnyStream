@@ -342,10 +342,7 @@ class StreamService(
             if (failed != null && failed !in previousSessions) throw StreamStartException("The stream was stopped", isRefused = true)
             // Preparing this one can have taken longer than a later request of the same player.
             if (previousSessions.any { it.startNumber > startNumber }) {
-                throw StreamStartException(
-                    "Playback was restarted",
-                    isRefused = true,
-                )
+                throw StreamStartException("Playback was restarted", isRefused = true)
             }
             // Another device can have started in the meantime.
             val followed = if (isMusic) findFollowedSession(userId, request) else null

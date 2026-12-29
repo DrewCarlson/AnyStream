@@ -24,6 +24,9 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
+import kotlinx.datetime.LocalDate
+
+private val today = LocalDate(2026, 1, 1)
 
 private fun phone(content: @Composable () -> Unit) =
     ScreenFixture(390, 1200, isTelevision = false, hasTabs = false, screens = mapOf("screen" to content))
@@ -33,9 +36,9 @@ class NewEpisodesScreenTest :
         test("without new episodes the shows that are watched can be followed") {
             val changes = mutableListOf<Boolean>()
             val model = NewEpisodesScreenModel(emptyList(), followsWatched = false, onSetFollowsWatched = { changes += it })
-            phone { NewEpisodesScreen(model, {}, {}) }.use { it.click("Follow shows you watch") }
+            phone { NewEpisodesScreen(model, today, {}, {}) }.use { it.click("Follow shows you watch") }
             changes shouldBe listOf(true)
-            phone { NewEpisodesScreen(model.copy(followsWatched = true), {}, {}) }.use { screen ->
+            phone { NewEpisodesScreen(model.copy(followsWatched = true), today, {}, {}) }.use { screen ->
                 screen.names shouldNotContain "Follow shows you watch"
                 screen.click("More")
                 screen.names shouldContain "Follow shows you watch"

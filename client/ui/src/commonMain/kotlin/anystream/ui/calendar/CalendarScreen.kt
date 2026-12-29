@@ -78,7 +78,7 @@ internal fun CalendarScreen(
     modifier: Modifier = Modifier,
 ) {
     if (!model.isSupported) {
-        NewEpisodesScreen(model.newEpisodes, onMediaClick, onBackClick, modifier)
+        NewEpisodesScreen(model.newEpisodes, model.today, onMediaClick, onBackClick, modifier)
         return
     }
     val size = windowSize
@@ -86,13 +86,11 @@ internal fun CalendarScreen(
     Column(modifier.fillMaxSize()) {
         CalendarHeader(model, view, onBackClick)
         when (view) {
-            CalendarView.NEW_EPISODES -> NewEpisodesList(model.newEpisodes, onMediaClick)
+            CalendarView.NEW_EPISODES -> NewEpisodesList(model.newEpisodes, model.today, onMediaClick)
 
             CalendarView.AGENDA -> AgendaView(model, onMediaClick)
 
-            CalendarView.WEEK -> if (size >=
-                WindowSize.TELEVISION
-            ) {
+            CalendarView.WEEK -> if (size >= WindowSize.TELEVISION) {
                 WeekView(model, onMediaClick)
             } else {
                 StackedView(model, view, onMediaClick)

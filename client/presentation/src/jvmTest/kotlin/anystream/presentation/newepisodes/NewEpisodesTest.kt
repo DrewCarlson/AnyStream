@@ -49,7 +49,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.TimeZoneContext
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
@@ -115,29 +114,6 @@ class NewEpisodesTest :
             present({ presenter.model(NewEpisodesScreenProps(lastLoaded)) }) { models ->
                 models.awaitModel<NewEpisodesScreenModel>().upcoming shouldBe listOf(upcoming(10))
             }
-        }
-
-        test("what airs today depends on where the user is") {
-            fun days(
-                now: String,
-                zone: String,
-            ) = (8..11)
-                .map(::upcoming)
-                .groupByAirDate(Instant.parse(now), TimeZoneContext.System.get(zone))
-                .mapValues { (_, episodes) -> episodes.single().airDate.day }
-
-            val onTenth = mapOf("Jan 8, 2026" to 8, "Yesterday" to 9, "Today" to 10, "Tomorrow" to 11)
-            val onNinth = mapOf("Yesterday" to 8, "Today" to 9, "Tomorrow" to 10, "Jan 11, 2026" to 11)
-            days("2026-01-09T23:59:59Z", "UTC") shouldBe onNinth
-            days("2026-01-10T00:00:00Z", "UTC") shouldBe onTenth
-            days("2026-01-10T03:00:00Z", "UTC-5") shouldBe onNinth
-            days("2026-01-09T23:30:00Z", "UTC+1") shouldBe onTenth
-        }
-
-        test("an upcoming episode tells where the season starts and ends") {
-            upcoming(10).details shouldBe "S1 · E2 · Pilot"
-            upcoming(10).copy(episode = 1, isSeasonStart = true).details shouldBe "S1 · E1 · Pilot · Season premiere"
-            upcoming(10).copy(title = "", isSeasonEnd = true).details shouldBe "S1 · E2 · Season finale"
         }
 
         test("nothing is marked when nothing is new") {

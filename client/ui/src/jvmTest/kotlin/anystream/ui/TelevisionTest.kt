@@ -1038,7 +1038,8 @@ class TelevisionTest :
             }
             ScreenFixture(
                 screens = mapOf(
-                    "episodes" to { NewEpisodesScreen(NewEpisodesScreenModel(episodes, listOf(upcoming)), { opened += it }, {}) },
+                    "episodes" to
+                        { NewEpisodesScreen(NewEpisodesScreenModel(episodes, listOf(upcoming)), upcoming.airDate, { opened += it }, {}) },
                     "reports" to { ProblemReportsScreen(ProblemReportsScreenModel(reports), { opened += it }, {}) },
                 ),
             ).use { screen ->

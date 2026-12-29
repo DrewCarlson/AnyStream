@@ -120,9 +120,7 @@ internal fun StackedView(
                     DayGrid(
                         model = model,
                         weeks = if (isWeek) {
-                            listOf(
-                                week,
-                            )
+                            listOf(week)
                         } else {
                             remember(model.month, model.firstDayOfWeek) { model.month.weeks(model.firstDayOfWeek) }
                         },
