@@ -188,7 +188,10 @@ private fun PlayingHeader(
             PlayingBar(session, position)
             Div({ classes("as-playing-times") }) {
                 Span { Text(session.positionLabel(position)) }
-                if (!session.isPaused) session.timeLeft(position)?.let { Span { Text("Ends at ${(Clock.System.now() + it).toClock()}") } }
+                session.timeLeft(position)?.let {
+                    // Keeps its place while it is paused, otherwise everything around it would move.
+                    Span({ if (session.isPaused) classes("invisible") }) { Text("Ends at ${(Clock.System.now() + it).toClock()}") }
+                }
             }
             Div({ classes("as-playing-actions") }) {
                 if (session.canControl) {
@@ -416,44 +419,12 @@ private fun GraphPanel(
     graph: PlayingGraph,
     isSpeed: Boolean,
 ) {
-    var isTable by remember { mutableStateOf(false) }
     Panel(
         title = title,
-        actions = {
-            graph.latest?.let { Span({ classes("as-playing-latest") }) { Text(it) } }
-            Button({
-                classes("as-playing-link")
-                type(ButtonType.Button)
-                attr("aria-label", if (isTable) "Show $title as chart" else "Show $title as table")
-                onClick { isTable = !isTable }
-            }) { Text(if (isTable) "Show as chart" else "Show as table") }
-        },
+        actions = { graph.latest?.let { Span({ classes("as-playing-latest") }) { Text(it) } } },
     ) {
         if (graph.isTooSlow) P({ classes("as-text-warning", "as-playing-slow") }) { Text(PlayingText.TOO_SLOW) }
-        if (isTable) GraphTable(graph, if (isSpeed) "Speed" else PlayingText.BANDWIDTH) else GraphPlot(title, graph, isSpeed)
-    }
-}
-
-@Composable
-private fun GraphTable(
-    graph: PlayingGraph,
-    valueTitle: String,
-) {
-    Table({ classes("as-playing-table") }) {
-        Thead {
-            Tr {
-                Th({ attr("scope", "col") }) { Text("Time") }
-                Th({ attr("scope", "col") }) { Text(valueTitle) }
-            }
-        }
-        Tbody {
-            graph.rows.forEach { (time, value) ->
-                Tr {
-                    Td { Text(time) }
-                    Td { Text(value) }
-                }
-            }
-        }
+        GraphPlot(title, graph, isSpeed)
     }
 }
 

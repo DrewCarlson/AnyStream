@@ -34,8 +34,10 @@ import anystream.ui.ScreenFixture
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
+import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -118,9 +120,39 @@ class PlayingDetailsScreenTest :
                 screen.names shouldContain "4 Mbps · 5 sec ago"
                 screen.focused shouldBe "Bandwidth"
                 screen.press(Key.DirectionDown)
-                screen.focused shouldBe "Show Bandwidth as table"
+                screen.focused shouldNotBe "Bandwidth"
                 screen.names shouldNotContain "4 Mbps · 5 sec ago"
+                screen.names.none { "table" in it } shouldBe true
             }
+        }
+
+        test("nothing moves when a stream is paused or goes on") {
+            var model by mutableStateOf(PlayingDetailsModel(session.copy(position = 65.minutes, runtime = 142.minutes)))
+            val content = @Composable { PlayingDetailsScreen(model) }
+
+            fun check(
+                width: Int,
+                height: Int,
+                isTelevision: Boolean = false,
+            ) = ScreenFixture(
+                width = width,
+                height = height,
+                isTelevision = isTelevision,
+                hasTabs = false,
+                screens = mapOf("screen" to content),
+            ).use { screen ->
+                val places = listOf(true, false, true).map { isPaused ->
+                    model = model.copy(session = model.session?.copy(isPaused = isPaused))
+                    screen.advance(500.milliseconds)
+                    screen.names.any { it.startsWith("Ends at") } shouldBe !isPaused
+                    listOf("Show", "Lea", if (isPaused) "Resume" else "Pause", "Stop", "Technical details").map { screen.boundsOf(it).top }
+                }
+                places.toSet() shouldHaveSize 1
+            }
+            check(360, 800)
+            check(390, 844)
+            check(1024, 768)
+            check(960, 540, isTelevision = true)
         }
 
         test("a phone shows everything about a stream") {

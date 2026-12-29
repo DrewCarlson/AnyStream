@@ -123,7 +123,6 @@ class PlayingTextTest :
             graph.latest shouldBe "8 Mbps"
             graph.point(12) shouldBe GraphPoint(1f, .8f)
             graph.lines.single() shouldHaveSize 13
-            graph.rows shouldBe listOf("Now" to "8 Mbps", "1 min ago" to "4 Mbps")
             graph.timeLabel(11) shouldBe "5 sec ago"
             graph.indexAt(1f) shouldBe 12
             graph.indexAt(0f) shouldBe 0

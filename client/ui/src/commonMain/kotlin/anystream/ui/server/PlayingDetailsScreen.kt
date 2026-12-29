@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -61,6 +60,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -225,7 +225,7 @@ private fun Header(session: PlayingSession) {
     val position = rememberPosition(session)
     val width = if (windowSize == WindowSize.COMPACT) SMALL_POSTER_WIDTH else POSTER_WIDTH
     Row(horizontalArrangement = Arrangement.spacedBy(Space.m), verticalAlignment = Alignment.CenterVertically) {
-        PlayingArtwork(session, Modifier.size(width, if (session.isCover) width else width * POSTER_RATIO))
+        PlayingArtwork(session, Modifier.align(Alignment.Top).size(width, if (session.isCover) width else width * POSTER_RATIO))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(session.title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
@@ -238,7 +238,10 @@ private fun Header(session: PlayingSession) {
             PlayingBar(session, position)
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 QuietText(session.positionLabel(position), Modifier.padding(end = Space.s))
-                if (!session.isPaused) session.timeLeft(position)?.let { QuietText(endTimeLabel(it)) }
+                session.timeLeft(position)?.let {
+                    // Keeps its place while it is paused, otherwise everything around it would move.
+                    QuietText(endTimeLabel(it), if (session.isPaused) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier)
+                }
             }
         }
     }
@@ -255,14 +258,14 @@ private fun Controls(
         horizontalArrangement = Arrangement.spacedBy(Space.xs),
         verticalArrangement = Arrangement.spacedBy(Space.xs),
     ) {
-        // Three with icons don't fit next to each other on phones.
+        // Three with icons don't fit next to each other on phones, the last one would jump between two rows.
         val hasIcons = windowSize != WindowSize.COMPACT
         if (session.canControl) {
             FormButton(
                 text = if (session.isPaused) PlayingText.RESUME else PlayingText.PAUSE,
                 onClick = if (session.isPaused) model.onResume else model.onPause,
                 modifier = Modifier.keepsFocus(isFirst = true),
-                icon = if (session.isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                icon = (if (session.isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause).takeIf { hasIcons },
             )
             FormButton(
                 text = PlayingText.MESSAGE,
@@ -403,30 +406,15 @@ private fun GraphPanel(
     color: Color,
     modifier: Modifier = Modifier,
 ) {
-    var isTable by rememberSaveable { mutableStateOf(false) }
     var chosen by remember { mutableStateOf<Int?>(null) }
-    val index = chosen?.takeIf { it < graph.size && !isTable }
+    val index = chosen?.takeIf { it < graph.size }
     Panel(title, modifier) {
         Text(
             text = index?.let { "${graph.valueLabel(it)} · ${graph.timeLabel(it)}" } ?: graph.latest.orEmpty(),
             style = MaterialTheme.typography.bodyMedium,
         )
         if (graph.isTooSlow) Text(PlayingText.TOO_SLOW, style = MaterialTheme.typography.bodySmall, color = WarningColor)
-        if (isTable) {
-            graph.rows.forEach { (time, value) ->
-                TableRow {
-                    QuietText(time, Modifier.weight(1f))
-                    Text(value, style = MaterialTheme.typography.bodySmall)
-                }
-            }
-        } else {
-            GraphPlot(title, graph, color, index, onChoose = { chosen = it })
-        }
-        val other = if (isTable) "chart" else "table"
-        TextButton(
-            onClick = { isTable = !isTable },
-            modifier = Modifier.offset(x = -Space.s).keepsFocus().semantics { contentDescription = "Show $title as $other" },
-        ) { Text("Show as $other") }
+        GraphPlot(title, graph, color, index, onChoose = { chosen = it })
     }
 }
 

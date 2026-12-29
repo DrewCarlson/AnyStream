@@ -169,6 +169,15 @@ class PlayingDetailsTest {
         }
 
     @Test
+    fun theEndKeepsItsPlaceWhilePaused() =
+        check {
+            fun end() = root.all(".as-playing-times span").single { it.textContent.orEmpty().startsWith("Ends at") }
+            assertTrue(end().classList.contains("invisible"))
+            button("Resume").click()
+            waitUntil { !end().classList.contains("invisible") }
+        }
+
+    @Test
     fun aStoppedStreamStaysOnThePage() =
         check {
             button("Stop").click()
@@ -193,7 +202,7 @@ class PlayingDetailsTest {
         }
 
     @Test
-    fun aGraphIsReadWithTheKeyboardOrAsATable() =
+    fun aGraphIsReadWithTheKeyboard() =
         check {
             val graph = root.all("[role=slider][aria-label=Bandwidth]").single()
 
@@ -214,10 +223,6 @@ class PlayingDetailsTest {
                     .orEmpty(),
                 "4 Mbps",
             )
-
-            button("Show Bandwidth as table").click()
-            waitUntil { root.all(".as-playing-plot").size == 1 }
-            assertFalse(root.all("[role=slider]").any { it.getAttribute("aria-label") == "Bandwidth" })
-            button("Show Bandwidth as chart")
+            assertFalse(root.all("button").any { "table" in it.textContent.orEmpty() })
         }
 }

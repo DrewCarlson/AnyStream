@@ -311,13 +311,6 @@ class PlayingGraph private constructor(
                 "in the last ${if (minutes == 1L) "minute" else "$minutes minutes"}"
         }
 
-    /** One row for each minute with its time and value, the newest is first. */
-    val rows: List<Pair<String, String>>
-        get() {
-            val step = maxOf(1, (1.minutes / interval).roundToInt())
-            return (values.lastIndex downTo 0 step step).map { timeLabel(it) to valueLabel(it) }
-        }
-
     private fun label(value: Double): String =
         if (isSpeed) {
             val tenths = (value * 10).roundToInt()

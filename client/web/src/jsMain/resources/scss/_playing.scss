@@ -225,6 +225,8 @@ $playing-transcoding: #8b78ea;
   flex-wrap: wrap;
   gap: var(--as-space-8);
   margin-top: var(--as-space-16);
+  // As wide for both of its texts, so the next buttons don't move.
+  .as-btn-primary { min-width: 7.25rem; }
   // Red is only for what finishes a form or a question.
   .as-btn-primary, .as-btn-primary:hover:not(:disabled) { background: #fff; color: #000; }
   .as-btn-primary:hover:not(:disabled) { background: #dcdcdc; }
@@ -266,7 +268,6 @@ $playing-transcoding: #8b78ea;
   gap: var(--as-space-12);
   margin-bottom: var(--as-space-12);
   h3 { margin: 0; font-size: 15px; font-weight: 600; }
-  .as-playing-link { margin-left: auto; color: var(--as-color-text-secondary); font-weight: 500; }
 }
 .as-playing-latest { font-size: var(--as-text-detail); font-variant-numeric: tabular-nums; }
 .as-playing-slow { margin: 0 0 var(--as-space-8); font-size: var(--as-text-detail); }
