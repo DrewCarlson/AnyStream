@@ -24,6 +24,11 @@ import kotlinx.serialization.Serializable
 enum class RefusalReason(
     /** Whether a person can download it anyway. */
     val canBeIgnored: Boolean = true,
+    /**
+     * Whether it only keeps the server from doing something by itself, mostly from replacing a file. It says nothing against
+     * a release that a person picks.
+     */
+    val isNotice: Boolean = false,
 ) {
     // What it is
     NAME_NOT_UNDERSTOOD,
@@ -64,12 +69,12 @@ enum class RefusalReason(
     SIZE_UNKNOWN,
 
     // The file that is there
-    FILE_AS_GOOD,
-    TARGET_REACHED,
-    UPGRADES_OFF,
-    FILE_SOURCE_UNKNOWN,
-    FILE_NOT_BOUND,
-    FILE_HAS_OTHER_EDITION,
+    FILE_AS_GOOD(isNotice = true),
+    TARGET_REACHED(isNotice = true),
+    UPGRADES_OFF(isNotice = true),
+    FILE_SOURCE_UNKNOWN(isNotice = true),
+    FILE_NOT_BOUND(isNotice = true),
+    FILE_HAS_OTHER_EDITION(isNotice = true),
 
     /** The present file has episodes that would be lost. Keeping both files is possible. */
     FILE_HAS_MORE_EPISODES(canBeIgnored = false),
@@ -85,7 +90,7 @@ enum class RefusalReason(
 
     // Other downloads
     ALREADY_DOWNLOADING,
-    CORRECTION_OF_OTHER_GROUP,
+    CORRECTION_OF_OTHER_GROUP(isNotice = true),
     ALREADY_IMPORTED,
 
     /** This very release was downloaded before. */
@@ -118,7 +123,7 @@ enum class RefusalReason(
     NOT_MONITORED,
 
     /** Another program still takes care of the title. */
-    MANAGED_ELSEWHERE,
+    MANAGED_ELSEWHERE(isNotice = true),
     AUTOMATIC_DOWNLOADS_OFF,
     WAITING_FOR_BETTER,
     WAITING_FOR_PROTOCOL,
@@ -136,4 +141,6 @@ class Refusal(
     val actual: String? = null,
     /** What it should have. */
     val expected: String? = null,
-)
+) {
+    val isNotice: Boolean get() = reason?.isNotice == true
+}

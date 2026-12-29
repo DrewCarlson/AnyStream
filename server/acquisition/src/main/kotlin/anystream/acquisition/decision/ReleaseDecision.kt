@@ -131,6 +131,8 @@ data class PresentFile(
     /** Null when too little is known about the file, then only the tiers are compared. */
     val points: Int?,
     val importedAt: Instant? = null,
+    /** Of the file itself, for people. */
+    val name: String = "",
 )
 
 data class ActiveDownload(
@@ -162,6 +164,8 @@ data class DecisionState(
     val reservedBytes: Long = 0,
     /** When the first acceptable release was found, for waiting times. */
     val firstFoundAt: Instant? = null,
+    /** The files that a person wants to have replaced by the release, whatever the server would do. */
+    val agreedFiles: Set<MediaLinkId> = emptySet(),
 )
 
 /** The result for one release. It's accepted when nothing speaks against it. */
@@ -183,6 +187,9 @@ data class ReleaseDecision(
     val isPack: Boolean = false,
 ) {
     val isAccepted: Boolean get() = refusals.isEmpty()
+
+    /** For a person who picks it. */
+    val isSuitable: Boolean get() = refusals.all { it.isNotice }
 }
 
 /** What can be solved without another release, so one with only these is kept for later. */

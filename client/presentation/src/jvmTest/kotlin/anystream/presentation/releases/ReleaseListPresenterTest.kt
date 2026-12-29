@@ -18,6 +18,7 @@
 package anystream.presentation.releases
 
 import anystream.models.DownloadProtocol
+import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.ProviderProblem
 import anystream.models.Refusal
@@ -27,6 +28,8 @@ import anystream.models.api.AcquisitionInfo
 import anystream.models.api.AcquisitionProblem
 import anystream.models.api.AcquisitionTarget
 import anystream.models.api.DownloadReleaseBody
+import anystream.models.api.PresentFileInfo
+import anystream.models.api.RefusedRelease
 import anystream.models.api.SearchReleasesBody
 import anystream.models.api.SearchedProviderState
 import anystream.presentation.FakeServer
@@ -36,11 +39,13 @@ import anystream.presentation.settings.things.answer
 import anystream.presentation.settings.things.count
 import anystream.presentation.settings.things.sent
 import anystream.presentation.settings.things.toDayAndTime
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.delay
@@ -77,7 +82,7 @@ class ReleaseListPresenterTest :
             server.show { models ->
                 val list = models.awaitModel<ReleaseListModel> { it.best != null }
                 list.best?.id shouldBe "best"
-                list.others.map { it.id } shouldContainExactly listOf("second")
+                list.suitable.map { it.id } shouldContainExactly listOf("best", "second")
                 list.unsuitable.map { it.id } shouldContainExactly listOf("small", "other")
                 list.empty.shouldBeNull()
                 list.status.text shouldBe "1 site searched"
@@ -206,11 +211,11 @@ class ReleaseListPresenterTest :
             server.answer("$SEARCHES/s/download", startedDownload)
             server.show(onAdded = { added += it }) { models ->
                 val list = models.awaitModel<ReleaseListModel> { it.best != null }
-                list.onDownload(checkNotNull(list.best), null)
+                list.onDownload(checkNotNull(list.best), null, false)
                 models.awaitModel<ReleaseListModel> { it.best?.isAdded == true }
                 val small = list.unsuitable.single()
                 small.action shouldBe ReleaseAction.DOWNLOAD_ANYWAY
-                list.onDownload(small, null)
+                list.onDownload(small, null, false)
                 models.awaitModel<ReleaseListModel> { it.unsuitable.single().isAdded }
             }
             added.size shouldBe 2
@@ -220,6 +225,145 @@ class ReleaseListPresenterTest :
             second.target?.keepsOthers shouldBe true
         }
 
+        context("files that somebody added") {
+            val files =
+                listOf(PresentFileInfo(MediaLinkId("f"), "mine.mkv", isOwn = true), PresentFileInfo(MediaLinkId("g"), "two.mkv", true))
+            val notBound = Refusal(RefusalReason.FILE_NOT_BOUND)
+            val download = "$SEARCHES/s/download"
+
+            test("are mentioned once and don't make a release unsuitable") {
+                val server = FakeServer()
+                server.answer(
+                    SEARCHES,
+                    search(
+                        release(
+                            "a",
+                            notBound,
+                            Refusal(RefusalReason.FILE_SOURCE_UNKNOWN),
+                            filesToConfirm = listOf("f"),
+                            replacesFiles = true,
+                        ),
+                        release("b", notBound, Refusal(RefusalReason.FILE_AS_GOOD, "720p", "1080p"), filesToConfirm = listOf("f")),
+                        release("c", notBound, Refusal(RefusalReason.TOO_SMALL), filesToConfirm = listOf("f")),
+                        files = files,
+                    ),
+                )
+                server.answer(download, startedDownload)
+                server.show { models ->
+                    val list = models.awaitModel<ReleaseListModel> { it.best != null }
+                    list.notices shouldContainExactly
+                        listOf("This title has a file that you added yourself. It's only replaced if you confirm it.")
+                    list.suitable.map { it.id } shouldContainExactly listOf("a", "b")
+                    list.suitable.map { it.action } shouldContainExactly listOf(ReleaseAction.REPLACE, ReleaseAction.REPLACE)
+                    list.suitable.map { it.hints } shouldContainExactly
+                        listOf(emptyList(), listOf("Your file is as good or better (1080p)"))
+                    list.suitable.first().replacedFiles shouldContainExactly listOf("mine.mkv")
+                    list.unsuitable.single().run {
+                        reasons shouldContainExactly listOf("It's too small for its quality")
+                        action shouldBe ReleaseAction.DOWNLOAD_ANYWAY
+                    }
+                    list.onDownload(list.suitable.first(), null, false)
+                    models.awaitModel<ReleaseListModel> { it.best?.isAdded == true }
+                }
+                server.sent<DownloadReleaseBody>(HttpMethod.Post, download).single() shouldBe
+                    DownloadReleaseBody("a", replacedFiles = setOf(MediaLinkId("f")))
+            }
+
+            test("stay when a season has more, unless the person wants otherwise") {
+                val server = FakeServer()
+                server.answer(
+                    SEARCHES,
+                    search(release("a", keptFiles = listOf("f", "g")), release("b", keptFiles = listOf("f")), files = files),
+                )
+                server.answer(download, startedDownload)
+                server.show { models ->
+                    val list = models.awaitModel<ReleaseListModel> { it.best != null }
+                    list.notices.single() shouldContain "files that you added yourself"
+                    list.best?.action shouldBe ReleaseAction.DOWNLOAD
+                    list.best?.keptFiles shouldBe listOf("mine.mkv", "two.mkv")
+                    list.onDownload(list.suitable[0], null, false)
+                    models.awaitModel<ReleaseListModel> { it.suitable[0].isAdded }
+                    list.onDownload(list.suitable[1], null, true)
+                    models.awaitModel<ReleaseListModel> { it.suitable[1].isAdded }
+                }
+                server.sent<DownloadReleaseBody>(HttpMethod.Post, download).map { it.replacedFiles } shouldContainExactly
+                    listOf(emptySet(), setOf(MediaLinkId("f")))
+            }
+
+            test("that have come since the search are shown before anything is replaced") {
+                val server = FakeServer()
+                server.answer(SEARCHES, search(release("a"), files = emptyList()))
+                val refused = RefusedRelease(release("a", notBound, filesToConfirm = listOf("f")), files.take(1))
+                server.answer(download, AcquisitionError(AcquisitionProblem.RELEASE_REFUSED, refused = refused))
+                server.statuses[download] = HttpStatusCode.Conflict
+                server.show { models ->
+                    val list = models.awaitModel<ReleaseListModel> { it.suitable.isNotEmpty() }
+                    list.suitable.single().action shouldBe ReleaseAction.DOWNLOAD
+                    list.onDownload(list.suitable.single(), null, false)
+                    val asked = models.awaitModel<ReleaseListModel> { it.error != null }
+                    asked.suitable.single().action shouldBe ReleaseAction.REPLACE
+                    asked.suitable.single().replacedFiles shouldBe listOf("mine.mkv")
+                }
+            }
+
+            test("are also asked about with an older server") {
+                val server = FakeServer()
+                server.answer(SEARCHES, search(release("a", notBound), release("b")))
+                server.answer(download, startedDownload)
+                server.show { models ->
+                    val list = models.awaitModel<ReleaseListModel> { it.best != null }
+                    list.notices.size shouldBe 1
+                    list.suitable.map { it.action } shouldContainExactly listOf(ReleaseAction.REPLACE, ReleaseAction.DOWNLOAD)
+                    list.onDownload(list.suitable.first(), null, false)
+                    models.awaitModel<ReleaseListModel> { it.suitable.first().isAdded }
+                }
+                server.sent<DownloadReleaseBody>(HttpMethod.Post, download).single() shouldBe
+                    DownloadReleaseBody("a", ignoresRefusals = true)
+            }
+        }
+
+        test("releases can be sorted, and those that say nothing about it are last") {
+            val now = Clock.System.now()
+            val server = FakeServer()
+            val usenet = DownloadProtocol.USENET
+            server.answer(
+                SEARCHES,
+                search(
+                    release("a", quality = "1080p WEB-DL", seeders = 5, sizeBytes = 3, publishedAt = now - 2.days, title = "b"),
+                    release("b", quality = "1080p Blu-ray Remux", seeders = 9, sizeBytes = null, publishedAt = now - 1.days, title = "D"),
+                    release("c", quality = "2160p WEBRip", seeders = null, grabs = 4, protocol = usenet, sizeBytes = 9, title = "a"),
+                    release("d", quality = null, seeders = null, grabs = 70, protocol = usenet, sizeBytes = 5, title = "C"),
+                ),
+            )
+            server.show { models ->
+                val sorting = checkNotNull(models.awaitModel<ReleaseListModel> { it.best != null }.sorting)
+                sorting.options.map { it.second } shouldContainExactly listOf("Best match", "Quality", "Size", "Age", "Seeders", "Name")
+
+                suspend fun sorted(order: ReleaseOrder): String {
+                    sorting.onChange(order)
+                    return models.awaitModel<ReleaseListModel> { it.sorting?.order == order }.suitable.joinToString("") { it.id }
+                }
+                for ((sort, first, reversed) in listOf(
+                    Triple(ReleaseSort.QUALITY, "cbad", "abcd"),
+                    Triple(ReleaseSort.SIZE, "cdab", "adcb"),
+                    Triple(ReleaseSort.AGE, "bacd", "abcd"),
+                    Triple(ReleaseSort.SEEDERS, "badc", "abcd"),
+                    Triple(ReleaseSort.NAME, "cadb", "bdac"),
+                )) {
+                    withClue(sort) {
+                        sorted(ReleaseOrder(sort)) shouldBe first
+                        sorted(ReleaseOrder(sort).reversed) shouldBe reversed
+                    }
+                }
+                models.awaitModel<ReleaseListModel>().best.shouldBeNull()
+                sorted(ReleaseOrder(ReleaseSort.BEST)) shouldBe "abcd"
+            }
+        }
+
+        test("the name of a release can end a line after each of its words") {
+            releaseNameWords("Quiet.River 2024_WEB-DL") shouldContainExactly listOf("Quiet.", "River ", "2024_", "WEB-DL")
+        }
+
         test("a site that doesn't give the release is named as the reason") {
             val server = FakeServer()
             server.answer(SEARCHES, search(release("1")))
@@ -227,7 +371,7 @@ class ReleaseListPresenterTest :
             server.statuses["$SEARCHES/s/download"] = HttpStatusCode.BadGateway
             server.show { models ->
                 val list = models.awaitModel<ReleaseListModel> { it.best != null }
-                list.onDownload(checkNotNull(list.best), null)
+                list.onDownload(checkNotNull(list.best), null, false)
                 val failed = models.awaitModel<ReleaseListModel> { it.error != null }
                 failed.error shouldBe "The site doesn't have the release anymore. Try another release."
                 failed.best?.isAdded shouldBe false
@@ -266,6 +410,8 @@ class ReleaseListPresenterTest :
 
         test("a language is named before the others that a release has") {
             fun details(vararg codes: String) = release("1", languages = codes.toList()).toModel().details[2]
+            details("eng") shouldBe "English"
+            details() shouldBe "Language unknown"
             details("MULTI") shouldBe "Several languages"
             details("deu", "MULTI") shouldBe "German and others"
         }
@@ -275,8 +421,9 @@ class ReleaseListPresenterTest :
 
             fun usenet(days: Int) =
                 release("1", protocol = DownloadProtocol.USENET, seeders = null, publishedAt = now - days.days).toModel(now = now).details
-            release("1", publishedAt = now).toModel(now = now).details shouldContainExactly listOf("4.0 GB", "12 seeders", "A")
-            usenet(3) shouldContainExactly listOf("4.0 GB", "3 days ago", "A")
+            release("1", publishedAt = now).toModel(now = now).details shouldContainExactly
+                listOf("4.0 GB", "12 seeders", "Language unknown", "A")
+            usenet(3) shouldContainExactly listOf("4.0 GB", "3 days ago", "Language unknown", "A")
             usenet(90)[1] shouldBe "3 months ago"
             usenet(800)[1] shouldBe "2 years ago"
         }

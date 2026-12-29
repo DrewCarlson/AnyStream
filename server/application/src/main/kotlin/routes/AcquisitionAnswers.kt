@@ -64,7 +64,7 @@ internal suspend inline fun <reified T : Any> RoutingContext.answerAcquisition(
     val result = try {
         request()
     } catch (e: AcquisitionException) {
-        return call.respond(e.problem.status, AcquisitionError(e.problem, providerProblem = e.providerProblem, refusal = e.refusal))
+        return call.respond(e.problem.status, e.toError())
     } catch (e: DownloadClientException) {
         return call.respond(BadGateway, AcquisitionError(AcquisitionProblem.CLIENT, e.problem.toModel()))
     } catch (e: ClientDownloadsException) {
@@ -80,6 +80,9 @@ internal suspend inline fun <reified T : Any> RoutingContext.answerAcquisition(
     }
     if (status == null) call.respond(result) else call.respond(status, result)
 }
+
+internal fun AcquisitionException.toError() =
+    AcquisitionError(problem, providerProblem = providerProblem, refusal = refusal, refused = refused)
 
 /** Null when it can't be read, which was answered then. */
 internal suspend inline fun <reified T : Any> RoutingContext.receiveAcquisitionBody(): T? {

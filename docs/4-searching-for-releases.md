@@ -62,12 +62,18 @@ On the page of a title, choose **Show releases**. If there's something to play a
 the season or episode, or search for the whole show.
 
 The best release that suits is at the top. A release that doesn't state a language counts as one in the original language,
-but for titles that aren't in English, one that states it comes first. Select a release to see its full name, language, age, and its
-page on the site. The results of fast sites appear while slow ones are still being searched. If a site fails, the reason is shown.
+but for titles that aren't in English, one that states it comes first. You can also sort by quality, size, age, seeders, or name.
+Select a release to see more about it, and its page on the site. The results of fast sites appear while slow ones are still being searched. If a site fails, the reason is shown.
 
 **Not suitable** lists the others with the most important reason, for example that the quality isn't wanted or that it's another title.
 In the details, **Download anyway** ignores these reasons. This isn't possible for releases with programs or scripts in them, or if no
 download client can load them.
+
+### Replace a File
+
+AnyStream never replaces files that you added yourself without asking. When you choose a release for a title that has one, its details
+name the file, and **Download and replace** confirms it. The old file is only replaced once the new one is complete, and stays in the
+recycle bin for 7 days. A season keeps the files of the episodes that you added yourself, unless you choose to replace them, too.
 
 ### Several Versions
 
@@ -84,7 +90,7 @@ or removes it. Users with limits on what they can see don't have this page.
 ## When a Release Fails
 
 If the download of a release that suits fails, for example because parts are missing or it contains a program, AnyStream removes it,
-blocks the release, and downloads the next suitable one of the same search. This doesn't happen after **Download anyway**.
+blocks the release, and downloads the next suitable one of the same search. This doesn't happen after **Download anyway** or **Download and replace**.
 
 Until another release is downloaded, the page of the title and **Failed** in the queue show what comes next:
 

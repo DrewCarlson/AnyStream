@@ -44,11 +44,13 @@ class ReleaseRanking(
     private val profile: QualityProfile,
     private val wanted: WantedRelease,
     private val now: Instant,
+    /** What only keeps the server from replacing a file doesn't count then. */
+    private val isOfPerson: Boolean = false,
 ) : Comparator<ReleaseDecision> {
     private val runtimes: Map<MetadataId, Duration?> = wanted.items.associate { it.id to it.runtime }
 
     private val order: Comparator<ReleaseDecision> =
-        compareByDescending<ReleaseDecision> { it.isAccepted }
+        compareByDescending<ReleaseDecision> { if (isOfPerson) it.isSuitable else it.isAccepted }
             .thenBy { it.tier ?: Int.MAX_VALUE }
             .thenByDescending { it.candidate.isReliable() }
             .thenByDescending {

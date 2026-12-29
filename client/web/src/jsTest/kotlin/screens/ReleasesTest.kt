@@ -33,6 +33,7 @@ import anystream.models.DownloadClientType
 import anystream.models.DownloadProtocol
 import anystream.models.LibraryId
 import anystream.models.MediaKind
+import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.MonitoringRule
 import anystream.models.Movie
@@ -66,6 +67,7 @@ import anystream.models.api.FoundRelease
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MonitoringPreview
 import anystream.models.api.MovieResponse
+import anystream.models.api.PresentFileInfo
 import anystream.models.api.QualityProfileInfo
 import anystream.models.api.QualityProfilesResponse
 import anystream.models.api.ReleaseLocation
@@ -193,12 +195,16 @@ class ReleasesTest {
         id: String,
         vararg reasons: RefusalReason,
         canDownload: Boolean = true,
+        sizeBytes: Long = 4_000_000_000,
+        filesToConfirm: List<MediaLinkId> = emptyList(),
     ) = FoundRelease(
         id = id,
         title = "Varnholm.2020.1080p-$id",
         protocol = DownloadProtocol.TORRENT,
         locations = listOf(ReleaseLocation(ReleaseProviderId("a"), "Site a")),
-        sizeBytes = 4_000_000_000,
+        sizeBytes = sizeBytes,
+        filesToConfirm = filesToConfirm,
+        languages = listOf("eng"),
         seeders = 12,
         quality = "1080p $id",
         refusals = reasons.map { Refusal(it) },
@@ -210,6 +216,7 @@ class ReleasesTest {
         a: SearchedProviderState = SearchedProviderState.DONE,
         b: SearchedProviderState = SearchedProviderState.DONE,
         problem: ProviderProblem? = null,
+        files: List<PresentFileInfo>? = null,
     ) = json.encodeToString(
         ReleaseSearchInfo(
             id = ReleaseSearchId("s"),
@@ -222,6 +229,7 @@ class ReleasesTest {
                 SearchedProvider(ReleaseProviderId("b"), "Site b", b, problem = problem),
             ),
             releases = releases.toList(),
+            files = files,
         ),
     )
 
@@ -338,6 +346,66 @@ class ReleasesTest {
             waitUntil { "Try another release." in text() }
             assertContains(text(), "The site doesn't have the release anymore. Try another release.")
             assertTrue(json.decodeFromString<DownloadReleaseBody>(server.changes.last()).ignoresRefusals)
+        }
+
+    @Test
+    fun aFileIsNamedBeforeItIsReplaced() =
+        runTest {
+            answer()
+            val file = PresentFileInfo(MediaLinkId("f"), "my recording.mkv", isOwn = true)
+            server.results[SEARCHES] =
+                search(release("a", RefusalReason.FILE_NOT_BOUND, filesToConfirm = listOf(file.id)), files = listOf(file))
+            openReleases()
+            waitUntil { root.all(".as-release.is-primary").isNotEmpty() }
+            assertContains(text(), "This title has a file that you added yourself.")
+            assertFalse("Not suitable" in text())
+            root.all(".as-release.is-primary .as-btn-primary").single().click()
+            waitUntil { root.all("dialog").size == 2 }
+            assertContains(text(), "my recording.mkv")
+            assertTrue(server.changes.none { "releaseId" in it })
+            server.results["$SEARCHES/s/download"] = json.encodeToString(acquisition("new"))
+            button("Download and replace").click()
+            waitUntil { root.all("dialog").isEmpty() }
+            val body = json.decodeFromString<DownloadReleaseBody>(server.changes.last { "releaseId" in it })
+            assertEquals(DownloadReleaseBody("a", replacedFiles = setOf(file.id)), body)
+        }
+
+    @Test
+    fun theFullNameAndLanguagesOfAReleaseAreShown() =
+        runTest {
+            answer()
+            server.results[SEARCHES] = search(release("a"))
+            openReleases()
+            waitUntil { root.all(".as-release").isNotEmpty() }
+            assertEquals<String?>("Varnholm.2020.1080p-a", root.all(".as-release-name").single().textContent)
+            assertContains(
+                root
+                    .all(".as-release-main")
+                    .single()
+                    .textContent
+                    .orEmpty(),
+                "English",
+            )
+        }
+
+    @Test
+    fun releasesAreSortedAtOnce() =
+        runTest {
+            answer()
+            server.results[SEARCHES] = search(release("a", sizeBytes = 1), release("b", sizeBytes = 3), release("c", sizeBytes = 2))
+            openReleases()
+            waitUntil { shownReleases().size == 3 }
+            // It only waits for new ones.
+            root.all(".as-release-list").first().dispatchEvent(MouseEvent("mousemove", MouseEventInit(bubbles = true)))
+            val select = root.all("[aria-label='Sort by']").single()
+            select.asDynamic().selectedIndex = 2
+            select.dispatchEvent(Event("change", EventInit(bubbles = true)))
+            settle(100)
+            assertEquals(listOf<String?>("b", "c", "a"), shownReleases())
+            assertTrue(root.all(".as-release.is-primary").isEmpty())
+            button("Smallest first").click()
+            settle(100)
+            assertEquals(listOf<String?>("a", "c", "b"), shownReleases())
         }
 
     @Test

@@ -36,6 +36,7 @@ import anystream.models.api.AcquisitionTarget
 import anystream.models.api.DownloadReleaseBody
 import anystream.models.api.FoundRelease
 import anystream.models.api.RELEASE_SEARCH_LENGTH_MAX
+import anystream.models.api.RefusedRelease
 import anystream.models.api.SearchReleasesBody
 import anystream.models.api.SearchableProvider
 import anystream.presentation.core.Presenter
@@ -44,17 +45,6 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
 import kotlin.time.Clock
-import kotlin.time.Instant
-
-enum class ReleaseSort(
-    val label: String,
-) {
-    SEEDERS("Most seeders"),
-    NEWEST("Newest"),
-    LARGEST("Largest"),
-    SMALLEST("Smallest"),
-    NAME("Name"),
-}
 
 /** What is left of the results. Null shows everything. */
 data class ReleaseFilter(
@@ -75,7 +65,9 @@ class ManualSearchSession {
     /** Those that aren't searched, so that new ones are. */
     internal var excluded by mutableStateOf(emptySet<ReleaseProviderId>())
     internal var filter by mutableStateOf(ReleaseFilter())
-    internal var sort by mutableStateOf(ReleaseSort.SEEDERS)
+
+    /** Null for the usual one. */
+    internal var order by mutableStateOf<ReleaseOrder?>(null)
 
     /** The releases that were downloaded from here. */
     internal var added by mutableStateOf(emptySet<String>())
@@ -102,13 +94,34 @@ class ManualSearchModel(
     /** Null before the first search. */
     val results: ManualSearchResults?,
     /**
-     * Fails with an [AcquisitionsException] that has [AcquisitionProblem.RELEASE_REFUSED] when the release doesn't suit its target,
-     * until a person ignores that.
+     * Fails with an [AcquisitionsException] that has [AcquisitionProblem.RELEASE_REFUSED] when something speaks against the release
+     * for its target, or when it would replace a file that the server keeps by itself.
      *
      * @param target what the release is for, null for a download without a title.
+     * @param confirmed that failure, once the person has seen it and wants the release anyway.
      */
-    val download: suspend (ReleaseModel, target: AcquisitionTarget?, ignoresRefusals: Boolean) -> AcquisitionInfo,
+    val download: suspend (ReleaseModel, target: AcquisitionTarget?, confirmed: RefusedModel?) -> AcquisitionInfo,
 )
+
+/** Why the server doesn't download a release for a title without a question. */
+class RefusedModel internal constructor(
+    private val refused: RefusedRelease?,
+) {
+    /** Null for older servers. */
+    val release: ReleaseModel? = refused?.release?.toModel(files = refused.files)
+    val action: ReleaseAction? = if (release == null) ReleaseAction.DOWNLOAD_ANYWAY else release.action
+
+    internal fun toBody(
+        releaseId: String,
+        target: AcquisitionTarget?,
+    ): DownloadReleaseBody {
+        val body = refused?.release?.toBody(refused.files, target) ?: DownloadReleaseBody(releaseId, ignoresRefusals = true)
+        return DownloadReleaseBody(releaseId, body.target ?: target, body.ignoresRefusals, replacedFiles = body.replacedFiles)
+    }
+}
+
+/** Null when it has failed for another reason. */
+fun AcquisitionsException.toRefusedModel(): RefusedModel? = RefusedModel(refused).takeIf { problem == AcquisitionProblem.RELEASE_REFUSED }
 
 class ManualSearchSite(
     val id: ReleaseProviderId,
@@ -127,8 +140,7 @@ class ManualSearchResults(
     val releases: List<ReleaseModel>,
     val totalCount: Int,
     val empty: EmptyReleases?,
-    val sort: ReleaseSort,
-    val onSortChange: (ReleaseSort) -> Unit,
+    val sorting: ReleaseSorting,
     val filter: ReleaseFilter,
     val onFilterChange: (ReleaseFilter) -> Unit,
     /** To choose from, empty when there is no choice. */
@@ -194,9 +206,10 @@ class ManualSearchPresenter(
                 }
             },
             results = search.request?.let { results(session, it.body.text.orEmpty()) },
-            download = { release, target, ignoresRefusals ->
+            download = { release, target, confirmed ->
                 val id = search.info?.id ?: throw AcquisitionsException(AcquisitionProblem.SEARCH_NOT_FOUND)
-                val acquisition = client.acquisitions.downloadRelease(id, DownloadReleaseBody(release.id, target, ignoresRefusals))
+                val body = confirmed?.toBody(release.id, target) ?: DownloadReleaseBody(release.id, target, replacedFiles = emptySet())
+                val acquisition = client.acquisitions.downloadRelease(id, body)
                 session.added += release.id
                 acquisition
             },
@@ -210,7 +223,9 @@ class ManualSearchPresenter(
         val search = session.search
         val releases = search.info?.releases.orEmpty()
         val filter = session.filter
-        val shown = releases.filter { it.matches(filter) }.sortedWith(session.sort.comparator)
+        // Nobody knows the best one without a title.
+        val order = session.order ?: ReleaseOrder(if (releases.hasPopularity) ReleaseSort.SEEDERS else ReleaseSort.AGE)
+        val shown = releases.filter { it.matches(filter) }.sortedBy(order)
         val locations = releases.flatMap { it.locations }.distinctBy { it.providerId }
         return ManualSearchResults(
             text = text,
@@ -218,8 +233,7 @@ class ManualSearchPresenter(
             releases = shown.map { it.toModel(isAdded = it.id in session.added) },
             totalCount = releases.size,
             empty = search.toEmpty().takeIf { releases.isEmpty() },
-            sort = session.sort,
-            onSortChange = { session.sort = it },
+            sorting = sortingOf(releases, order, hasBest = false) { session.order = it },
             filter = filter,
             onFilterChange = { session.filter = it },
             qualities = releases
@@ -251,15 +265,3 @@ private fun FoundRelease.matches(filter: ReleaseFilter): Boolean {
         (filter.siteId == null || locations.any { it.providerId == filter.siteId }) &&
         (filter.protocol == null || protocol == filter.protocol)
 }
-
-private val ReleaseSort.comparator: Comparator<FoundRelease>
-    get() {
-        val newest = compareByDescending<FoundRelease> { it.publishedAt ?: Instant.DISTANT_PAST }
-        return when (this) {
-            ReleaseSort.SEEDERS -> compareByDescending<FoundRelease> { it.seeders ?: -1 }.then(newest)
-            ReleaseSort.NEWEST -> newest
-            ReleaseSort.LARGEST -> compareByDescending { it.sizeBytes ?: -1 }
-            ReleaseSort.SMALLEST -> compareBy { it.sizeBytes ?: Long.MAX_VALUE }
-            ReleaseSort.NAME -> compareBy { it.title.lowercase() }
-        }
-    }

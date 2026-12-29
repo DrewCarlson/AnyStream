@@ -18,8 +18,13 @@
 package anystream.presentation.releases
 
 import anystream.models.DownloadProtocol
+import anystream.models.Refusal
+import anystream.models.RefusalReason
+import anystream.models.api.AcquisitionTarget
 import anystream.models.api.DEFAULT_EPISODE_ORDER
+import anystream.models.api.DownloadReleaseBody
 import anystream.models.api.FoundRelease
+import anystream.models.api.PresentFileInfo
 import anystream.models.api.ReleaseSearchInfo
 import anystream.models.api.SearchedProvider
 import anystream.models.api.SearchedProviderState
@@ -34,11 +39,16 @@ import kotlin.time.Duration
 import kotlin.time.Instant
 
 /** What can be done with a release. */
-enum class ReleaseAction {
-    DOWNLOAD,
+enum class ReleaseAction(
+    val label: String,
+) {
+    DOWNLOAD("Download"),
+
+    /** It takes the place of a file that the server wouldn't replace, so the person has to see that first. */
+    REPLACE("Download and replace"),
 
     /** Although something speaks against it. */
-    DOWNLOAD_ANYWAY,
+    DOWNLOAD_ANYWAY("Download anyway"),
 }
 
 /** One found release. */
@@ -50,14 +60,20 @@ class ReleaseModel(
     val quality: String,
     /** Like "Season 1" or "S1 E2", null for a movie. */
     val part: String?,
-    /** Size, seeders or age, languages and sites. */
+    /** Size, seeders or age, languages and sites. The languages are always there. */
     val details: List<String>,
     /** All of them, the first one is the most important. Empty for a release that suits. */
     val reasons: List<String>,
+    /** What is good to know about the present files, although it doesn't speak against the release. */
+    val hints: List<String> = emptyList(),
     /** Null when nobody can download it. */
     val action: ReleaseAction?,
     /** What happens to the files of the library. */
     val note: String?,
+    /** The names of the files that are only replaced since the person wants it. */
+    val replacedFiles: List<String> = emptyList(),
+    /** Those that stay unless the person wants otherwise. */
+    val keptFiles: List<String> = emptyList(),
     /** Like "Also brings back 2 deleted episodes", null when it doesn't. */
     val warning: String?,
     /** When it isn't clear which episodes its numbers mean. */
@@ -71,6 +87,14 @@ class ReleaseModel(
 ) {
     val isSuitable: Boolean get() = reasons.isEmpty()
 }
+
+/** What the person can do with the files of [ReleaseModel.keptFiles], and whether that replaces them. */
+val KEPT_FILE_CHOICES = listOf("Keep" to false, "Replace, and keep in the recycle bin for 7 days" to true)
+
+/** So that a line of a [ReleaseModel.name] can end after each of its words. */
+fun releaseNameWords(name: String): List<String> = NAME_WORD.findAll(name).map { it.value }.toList()
+
+private val NAME_WORD = Regex("[^._ ]*[._ ]+|[^._ ]+$")
 
 class ReleaseLink(
     val siteName: String,
@@ -128,17 +152,23 @@ internal fun FoundRelease.toModel(
     isAdding: Boolean = false,
     isAdded: Boolean = false,
     orderNames: Map<String, String> = emptyMap(),
+    /** See [ReleaseSearchInfo.files]. */
+    files: List<PresentFileInfo>? = null,
     now: Instant = Clock.System.now(),
 ): ReleaseModel {
     // Reasons that nobody can ignore say why there is no button, so they come first.
-    val sorted = refusals.sortedBy { it.reason?.canBeIgnored != false }
-    val languages = languagesText(languages)
+    val sorted = refusals.filterNot { it.isNotice }.sortedBy { it.reason?.canBeIgnored != false }
+    val languages = languagesText(languages).ifEmpty { "Language unknown" }
     val age = publishedAt?.let { ageText(now - it) }
     val seeding = seeders?.let { count(it.toLong(), "seeder") }
     val size = sizeBytes?.takeIf { it > 0 }?.let(::formatBytes)
     val sites = locations.map { it.providerName }.distinct()
     val episodes = items.size.takeIf { it > 1 }?.let { "$it episodes" }
-    val hasSeveral = items.size > 1
+    val fileNames = files.orEmpty().associate { it.id to it.name }
+    val replacedFiles = filesToConfirm.mapNotNull { fileNames[it] }
+    val hasSeveral = items.size > 1 || replacedFiles.size > 1
+    // Older servers don't name the files.
+    val isQuestion = filesToConfirm.isNotEmpty() || (files == null && !needsToKeepOthers && refusals.any { it.isAboutFile })
     return ReleaseModel(
         id = id,
         name = title,
@@ -148,14 +178,16 @@ internal fun FoundRelease.toModel(
             episodes,
             size,
             if (protocol == DownloadProtocol.USENET) age else seeding ?: age,
-            languages.ifEmpty { null },
+            languages,
             sites.joinToString().ifEmpty { null },
         ),
         reasons = sorted.map { it.text },
+        hints = refusals.filter { it.reason in COMPARISONS }.map { it.text },
         action = when {
             !canDownload -> null
-            isAccepted -> ReleaseAction.DOWNLOAD
-            else -> ReleaseAction.DOWNLOAD_ANYWAY
+            sorted.isNotEmpty() -> ReleaseAction.DOWNLOAD_ANYWAY
+            isQuestion -> ReleaseAction.REPLACE
+            else -> ReleaseAction.DOWNLOAD
         },
         note = when {
             !canDownload -> null
@@ -164,6 +196,8 @@ internal fun FoundRelease.toModel(
             replacesFiles -> "It replaces your present file, which stays in the recycle bin for 7 days."
             else -> null
         },
+        replacedFiles = replacedFiles.takeIf { canDownload }.orEmpty(),
+        keptFiles = keptFiles.mapNotNull { fileNames[it] }.takeIf { canDownload }.orEmpty(),
         warning = deletedEpisodeCount.takeIf { canDownload && it > 0 }?.let {
             "Also brings back ${count(it.toLong(), "deleted episode")}"
         },
@@ -177,7 +211,7 @@ internal fun FoundRelease.toModel(
             seeders?.let { "Seeders" to listOfNotNull("$it", leechers?.let { "$it leechers" }).joinToString(" · ") },
             age?.let { "Published" to it.replaceFirstChar(Char::titlecaseChar) },
             grabs?.let { "Downloads" to "$it" },
-            languages.takeIf { it.isNotEmpty() }?.let { "Language" to it },
+            "Language" to languages,
             (if (sites.size == 1) "Site" else "Sites").let { it to sites.joinToString() }.takeIf { sites.isNotEmpty() },
         ),
         links = locations
@@ -190,6 +224,51 @@ internal fun FoundRelease.toModel(
         release = this,
     )
 }
+
+/** They say how a release compares to the present file, and differ between the releases. */
+private val COMPARISONS =
+    setOf(RefusalReason.FILE_AS_GOOD, RefusalReason.FILE_HAS_OTHER_EDITION, RefusalReason.CORRECTION_OF_OTHER_GROUP)
+
+private val Refusal.isAboutFile: Boolean get() = isNotice && reason != RefusalReason.MANAGED_ELSEWHERE
+
+/** What counts for all releases of a search, so that it's only said once. */
+internal fun ReleaseSearchInfo.findNotices(): List<String> {
+    val suitable = releases.filter { it.isSuitable }
+    val reasons = suitable.flatMap { release -> release.refusals.mapNotNull { it.reason } }
+    val asked = suitable.flatMap { it.filesToConfirm + it.keptFiles }.toSet()
+    val ownCount = files?.count { it.isOwn && it.id in asked } ?: if (RefusalReason.FILE_NOT_BOUND in reasons) 1 else 0
+    return listOfNotNull(
+        when (ownCount) {
+            0 -> null
+            1 -> "This title has a file that you added yourself. It's only replaced if you confirm it."
+            else -> "This title has files that you added yourself. They're only replaced if you confirm it."
+        },
+        "Another program manages this title.".takeIf { RefusalReason.MANAGED_ELSEWHERE in reasons },
+    )
+}
+
+/**
+ * What the person has seen and wants.
+ *
+ * @param replacesKept see [ReleaseModel.keptFiles].
+ * @param files see [ReleaseSearchInfo.files].
+ */
+internal fun FoundRelease.toBody(
+    files: List<PresentFileInfo>?,
+    target: AcquisitionTarget? = null,
+    episodeOrder: String? = null,
+    requestIds: Set<Int> = emptySet(),
+    replacesKept: Boolean = false,
+) = DownloadReleaseBody(
+    releaseId = id,
+    target = target?.takeIf { needsToKeepOthers }?.keepingOthers(),
+    ignoresRefusals = if (files == null) !isAccepted else !isSuitable,
+    episodeOrder = episodeOrder,
+    requestIds = requestIds,
+    replacedFiles = if (files == null) null else (filesToConfirm + if (replacesKept) keptFiles else emptyList()).toSet(),
+)
+
+internal fun AcquisitionTarget.keepingOthers() = AcquisitionTarget(metadataId, episodeIds, libraryId, versionId, keepsOthers = true)
 
 internal fun ReleaseSearch.toStatus(): SearchStatus {
     val sites = info?.providers.orEmpty()

@@ -34,6 +34,7 @@ import anystream.models.WantedFileState
 import anystream.models.WantedVersionRow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -100,6 +101,64 @@ class ChosenFilesImportTest :
         fun ImportFixture.imported(): List<String> = filesIn("/tv").map { markOf(it) }.sorted()
 
         suspend fun ImportFixture.recycledMarks(): List<String> = recycledFiles().map { markOf(it.path) }.sorted()
+
+        context("a file that somebody added and that a person has agreed to replace") {
+            val path = "/movies/River/my recording.mkv"
+            val failures = mapOf<String, ImportFixture.() -> Unit>(
+                "a full disk" to { operations.isFullWhileCopying = true },
+                "a damaged copy" to { operations.damagedCopies = 100 },
+                "a disk without write access" to { operations.isReadOnly = true },
+                "a new file that can't be played" to { library.analyzedState = LifecycleState.FAILED },
+            )
+
+            suspend fun ImportFixture.addChosen(
+                vararg agreed: MediaLink,
+                video: ByteArray = createVideo(mark = "new"),
+            ): AcquisitionId =
+                addMovieDownload(video) { it.copy(chosenBy = ChosenBy.PERSON, presentFiles = agreed.map { file -> file.id }) }
+
+            test("goes to the recycle bin, and another one stays") {
+                with(create()) {
+                    val old = addPresent(path, ids("movie"))
+                    addPresent("/movies/River/other.mkv", ids("movie"), createVideo(megabytes = 1.0, mark = "other"))
+                    run(addChosen(old)) shouldBe ImportProgress.FINISHED
+                    filesIn("/movies").map { markOf(it) }.sorted() shouldBe listOf("new", "other")
+                    recycledMarks() shouldBe listOf("old")
+                }
+            }
+
+            test("stays when it has come after the choice") {
+                with(create()) {
+                    addPresent(path, ids("movie"))
+                    run(addChosen()) shouldBe ImportProgress.FINISHED
+                    filesIn("/movies").map { markOf(it) } shouldContain "old"
+                    recycledFiles().shouldBeEmpty()
+                }
+            }
+
+            test("stays when the new one is broken") {
+                with(create()) {
+                    val old = addPresent(path, ids("movie"))
+                    run(addChosen(old, video = ByteArray(1_500_000)))
+                    filesIn("/movies").map { markOf(it) } shouldContainExactly listOf("old")
+                    recycledFiles().shouldBeEmpty()
+                }
+            }
+
+            for ((name, fail) in failures) {
+                test("stays after $name") {
+                    with(create()) {
+                        val old = addPresent(path, ids("movie"))
+                        operations.canLink = false
+                        fail()
+                        run(addChosen(old))
+                        filesIn("/movies").map { markOf(it) } shouldContain "old"
+                        links.findById(old.id).shouldNotBeNull()
+                        recycledFiles().shouldBeEmpty()
+                    }
+                }
+            }
+        }
 
         for (isKept in listOf(true, false)) {
             val name = if (isKept) "one that a person keeps" else "one that nobody has imported"

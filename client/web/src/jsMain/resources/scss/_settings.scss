@@ -106,9 +106,10 @@ a.as-setting-row {
   > div { height: 100%; background: var(--as-color-accent); transition: width .3s ease; }
 }
 
-// The poster and the actions stay next to the first lines, however long the name of the release is.
 // What was added elsewhere stands back.
 .as-downloads .as-disclosure .as-download-progress > div { background: var(--as-color-text-secondary); }
+
+// The poster and the actions stay next to the first lines, however long the name of the release is.
 .as-setting-row.as-download.is-title { align-items: flex-start; }
 
 .as-download-poster {
@@ -322,13 +323,13 @@ button.as-thing-main {
   &.is-primary { margin-bottom: var(--as-space-8); padding: 0 var(--as-space-16); border-radius: var(--as-radius-medium); background: var(--as-surface-hover); + .as-release { border-top: 0; } }
   > .as-btn-primary, > .as-iconbtn { flex: none; }
 }
+.as-release-text { flex: 1; min-width: 0; padding-bottom: 10px; > .as-release-name { margin: 2px 0 0; font-size: 12px; } }
 .as-release-main {
   display: grid;
-  flex: 1;
-  min-width: 0;
-  min-height: 56px;
+  width: 100%;
+  min-height: 44px;
   align-content: center;
-  padding: 10px 0;
+  padding: 10px 0 0;
   border: 0;
   background: none;
   color: inherit;
@@ -341,6 +342,10 @@ button.as-thing-main {
 .as-release-reasons { margin: 0 0 var(--as-space-16); padding-left: var(--as-space-24); font-size: var(--as-text-item); line-height: 1.5; }
 .as-release-added { display: flex; flex: none; align-items: center; gap: var(--as-space-4); color: var(--as-color-text-secondary); font-size: var(--as-text-detail); }
 .as-release-name { margin-top: var(--as-space-4); color: var(--as-color-text-secondary); font-size: var(--as-text-detail); overflow-wrap: anywhere; }
+.as-release-effects { margin-bottom: var(--as-space-16); &:empty { display: none; } p { margin: 0 0 var(--as-space-4); } .as-release-files { margin: 0; } }
+.as-form-body > .as-release-notice { margin: 0 0 var(--as-space-12); }
+.as-release-files { margin: var(--as-space-8) 0 0; padding: 0; color: var(--as-color-text-secondary); font-size: var(--as-text-detail); list-style: none; overflow-wrap: anywhere; li + li { margin-top: var(--as-space-4); } }
+.as-release-sort { display: flex; align-items: center; gap: var(--as-space-4); .as-dialog-field { flex: 1; min-width: 130px; margin: 0; } .as-iconbtn { flex: none; } }
 .as-release-error { flex: none; margin: 0; padding: var(--as-space-12) var(--as-space-24); }
 .as-release-list .as-btn-primary[aria-disabled="true"], .as-form-footer [aria-disabled="true"] { opacity: .5; cursor: default; }
 .as-release-none { padding: var(--as-space-8) 0; font-size: var(--as-text-item); }
@@ -373,6 +378,8 @@ button.as-thing-main {
   .as-dialog-field + .as-dialog-field { margin-top: 0; }
 }
 @media (max-width: 575px) {
+  .as-release-status { flex-wrap: wrap; justify-content: space-between; .as-setting-text { flex-basis: 100%; } }
+  .as-release-sort .form-select { min-height: 44px; }
   .as-manual-search-results > .as-btn-secondary { display: flex; }
   .as-manual-search-filters:not(.is-open) { display: none; }
   .as-manual-search, .as-manual-search-filters { .form-control, .form-select { min-height: 44px; } }

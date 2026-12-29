@@ -19,11 +19,18 @@ package anystream.presentation.releases
 
 import anystream.client.api.AcquisitionsException
 import anystream.models.DownloadProtocol
+import anystream.models.MediaLinkId
+import anystream.models.MetadataId
+import anystream.models.Refusal
+import anystream.models.RefusalReason
 import anystream.models.ReleaseProviderId
 import anystream.models.SearchCategory
 import anystream.models.api.AcquisitionError
 import anystream.models.api.AcquisitionProblem
+import anystream.models.api.AcquisitionTarget
 import anystream.models.api.DownloadReleaseBody
+import anystream.models.api.PresentFileInfo
+import anystream.models.api.RefusedRelease
 import anystream.models.api.SearchReleasesBody
 import anystream.models.api.SearchableProvider
 import anystream.models.api.SearchableProvidersResponse
@@ -37,6 +44,7 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
@@ -134,9 +142,11 @@ class ManualSearchPresenterTest :
                 results.sites.map { it.second } shouldContainExactly listOf("A", "B")
                 results.protocols shouldContainExactly listOf(DownloadProtocol.TORRENT, DownloadProtocol.USENET)
 
-                results.onSortChange(ReleaseSort.LARGEST)
+                val largest = ReleaseOrder(ReleaseSort.SIZE)
+                results.sorting.options.none { it.first == ReleaseSort.BEST } shouldBe true
+                results.sorting.onChange(largest)
                 models
-                    .awaitModel<ManualSearchModel> { it.results?.sort == ReleaseSort.LARGEST }
+                    .awaitModel<ManualSearchModel> { it.results?.sorting?.order == largest }
                     .results
                     ?.releases
                     ?.map { it.id } shouldBe
@@ -177,11 +187,10 @@ class ManualSearchPresenterTest :
             server.show { models ->
                 val model = models.search("varnholm")
                 val release = checkNotNull(model.results).releases.single()
-                shouldThrow<AcquisitionsException> { model.download(release, null, false) }.problem shouldBe
-                    AcquisitionProblem.RELEASE_REFUSED
+                val refused = shouldThrow<AcquisitionsException> { model.download(release, null, null) }.toRefusedModel().shouldNotBeNull()
                 server.statuses -= path
                 server.answer(path, startedDownload)
-                model.download(release, null, true)
+                model.download(release, null, refused)
                 models.awaitModel<ManualSearchModel> {
                     it.results
                         ?.releases
@@ -190,6 +199,38 @@ class ManualSearchPresenterTest :
                 }
             }
             server.sent<DownloadReleaseBody>(HttpMethod.Post, path).map { it.ignoresRefusals } shouldBe listOf(false, true)
+        }
+
+        test("the file that would be replaced is named before") {
+            val server = server()
+            val path = "$SEARCHES/s/download"
+            val target = AcquisitionTarget(MetadataId("m"))
+            val file = PresentFileInfo(MediaLinkId("f"), "mine.mkv", isOwn = true)
+            val refusal = Refusal(RefusalReason.FILE_NOT_BOUND)
+            val refused = RefusedRelease(release("1", refusal, filesToConfirm = listOf("f")), listOf(file))
+            server.answer(SEARCHES, search(release("1")))
+            server.answer(path, AcquisitionError(AcquisitionProblem.RELEASE_REFUSED, refused = refused))
+            server.statuses[path] = HttpStatusCode.Conflict
+            server.show { models ->
+                val model = models.search("varnholm")
+                val release = checkNotNull(model.results).releases.single()
+                val question = shouldThrow<AcquisitionsException> {
+                    model.download(
+                        release,
+                        target,
+                        null,
+                    )
+                }.toRefusedModel().shouldNotBeNull()
+                question.action shouldBe ReleaseAction.REPLACE
+                question.release?.replacedFiles shouldBe listOf("mine.mkv")
+                server.statuses -= path
+                server.answer(path, startedDownload)
+                model.download(release, target, question)
+            }
+            server.sent<DownloadReleaseBody>(HttpMethod.Post, path) shouldContainExactly listOf(
+                DownloadReleaseBody("1", target, replacedFiles = emptySet()),
+                DownloadReleaseBody("1", target, replacedFiles = setOf(file.id)),
+            )
         }
 
         test("sites that couldn't be loaded can be tried again") {

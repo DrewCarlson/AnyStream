@@ -20,6 +20,7 @@ package anystream.acquisition
 import anystream.models.ProviderProblem
 import anystream.models.Refusal
 import anystream.models.api.AcquisitionProblem
+import anystream.models.api.RefusedRelease
 
 /** Something that a person asked for wasn't done. Problems of a client are a [anystream.acquisition.download.DownloadClientException]. */
 class AcquisitionException(
@@ -28,5 +29,7 @@ class AcquisitionException(
     val providerProblem: ProviderProblem? = null,
     /** What speaks most against a release that was suggested. */
     val refusal: Refusal? = null,
+    /** What speaks against a release that was chosen from a search. */
+    val refused: RefusedRelease? = null,
     cause: Throwable? = null,
 ) : Exception("Download: $problem", cause)

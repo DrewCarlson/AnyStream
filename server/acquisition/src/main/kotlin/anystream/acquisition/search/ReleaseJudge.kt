@@ -25,8 +25,11 @@ import anystream.acquisition.decision.ReleaseCandidate
 import anystream.acquisition.decision.ReleaseDecision
 import anystream.acquisition.decision.ReleaseRanking
 import anystream.acquisition.decision.ReleaseRules
+import anystream.acquisition.decision.Replacement
 import anystream.acquisition.decision.WantedRelease
 import anystream.acquisition.decision.areAllPassing
+import anystream.acquisition.decision.isCoveredBy
+import anystream.acquisition.decision.refusalsFor
 import anystream.acquisition.importing.ImportTitle
 import anystream.acquisition.provider.ReleaseMatch
 import anystream.acquisition.release.EpisodeChoice
@@ -35,6 +38,7 @@ import anystream.acquisition.release.EpisodeNumbers
 import anystream.acquisition.release.ReleaseIdentity
 import anystream.acquisition.release.ReleaseName
 import anystream.acquisition.release.ReleaseParser
+import anystream.acquisition.release.ReleasePart
 import anystream.acquisition.release.TitleMatch
 import anystream.acquisition.release.TitleMatcher
 import anystream.acquisition.release.isNameOfProgram
@@ -53,6 +57,7 @@ import anystream.models.Refusal
 import anystream.models.RefusalReason
 import anystream.models.ReleaseNumbering
 import anystream.models.ReleaseProviderId
+import anystream.models.api.FoundRelease
 
 /** A result of one site. */
 class LocatedRelease(
@@ -61,6 +66,17 @@ class LocatedRelease(
     val protocol: DownloadProtocol,
     val rules: ProviderRules,
     val match: ReleaseMatch,
+)
+
+/** A file of the library that the server wouldn't replace by a release, so that a person has to decide about it. */
+class QuestionedFile(
+    val file: PresentFile,
+    /** Why it wouldn't. */
+    val notices: List<Refusal>,
+    /** Whether it stays anyway, as the episodes of it are left out. */
+    val isKept: Boolean,
+    /** Whether the person has decided to replace it. */
+    val isAgreed: Boolean,
 )
 
 /** Results with the same hash are one release. */
@@ -81,8 +97,29 @@ class SearchedRelease(
     val broughtItems: Set<MetadataId> = emptySet(),
     /** Whether that would move files into the recycle bin. */
     val replacesFiles: Boolean = false,
+    /** See [anystream.models.api.FoundRelease.languages]. */
+    val languages: List<String> = emptyList(),
+    /** Only for a person who picks it. */
+    val questionedFiles: List<QuestionedFile> = emptyList(),
 ) {
     val isAccepted: Boolean get() = refusals.isEmpty()
+
+    /** Those that it replaces although the server wouldn't. */
+    val replacedByChoice: List<QuestionedFile> get() = questionedFiles.filterNot { it.isKept }
+
+    fun withRefusals(refusals: List<Refusal>): SearchedRelease =
+        SearchedRelease(
+            key = key,
+            locations = locations,
+            name = name,
+            refusals = refusals,
+            decision = decision,
+            episodeChoices = episodeChoices,
+            broughtItems = broughtItems,
+            replacesFiles = replacesFiles,
+            languages = languages,
+            questionedFiles = questionedFiles,
+        )
 
     /** Whether it's wanted, although something else can have to happen first. */
     val isGood: Boolean get() = refusals.areAllPassing()
@@ -182,7 +219,7 @@ internal class ReleaseJudge(
     /** The order that a person has just chosen for the episodes. */
     private val chosenOrder: String? = null,
 ) {
-    private val ranking = subject?.let { ReleaseRanking(it.profile, it.wanted, state.now) }
+    private val ranking = subject?.let { ReleaseRanking(it.profile, it.wanted, state.now, isOfPerson = isOfPerson) }
 
     /** Whether results of the search have a country behind the title of the show, so that others can be of the other country. */
     private var hasCountries = false
@@ -248,7 +285,7 @@ internal class ReleaseJudge(
                 blocking?.let { Refusal(if (it.isDangerous) RefusalReason.DANGEROUS_FILE else RefusalReason.BLOCKED) },
                 Refusal(RefusalReason.NO_CLIENT, expected = first.protocol.name).takeIf { first.protocol !in state.protocols },
             )
-            return SearchedRelease(first.key, sorted, name, refusals)
+            return SearchedRelease(first.key, sorted, name, refusals, languages = name?.findLanguages(null).orEmpty())
         }
         val episodes = name?.let { subject.findEpisodes(it) }
         val isShow = subject.wanted.isShow
@@ -286,16 +323,42 @@ internal class ReleaseJudge(
             state.copy(freeDownloadBytes = freeBytes[first.protocol]),
         )
         val brought = (decision.items - decision.skippedItems).takeIf { items -> items.any { it in searched } } ?: searched
+        val questions = if (isOfPerson) subject.findQuestions(decision, brought) else emptyList()
+        // A pack doesn't have those reasons, and there can be a second file next to that of the version.
+        val notices = questions.filterNot { it.isKept || it.isAgreed }.flatMap { it.notices }
         return SearchedRelease(
             key = first.key,
             locations = sorted,
             name = name,
-            refusals = decision.refusals,
+            refusals = (decision.refusals + notices).distinctBy { if (it.isNotice) it.reason else it },
             decision = decision,
             episodeChoices = (episodes as? EpisodeMatch.Uncertain)?.possible.orEmpty(),
             broughtItems = brought,
             replacesFiles = subject.replacesFiles(brought),
+            languages = name?.findLanguages(subject.wanted.originalLanguage).orEmpty(),
+            questionedFiles = questions,
         )
+    }
+
+    /** All files that the release could replace and that the server would keep. */
+    private fun SearchedTitle.findQuestions(
+        decision: ReleaseDecision,
+        brought: Set<MetadataId>,
+    ): List<QuestionedFile> {
+        if (keepsOthers) return emptyList()
+        val name = decision.candidate.name
+        val offered = decision.items + brought
+        val replacement = name?.let { Replacement(it, decision.tier, decision.points, offered) }
+        return files.filter { it.isCoveredBy(offered) }.mapNotNull { file ->
+            val notices = when {
+                replacement != null -> file.refusalsFor(replacement, profile, state.now).filter { it.isNotice }
+                file.isBound -> emptyList()
+                else -> listOf(Refusal(RefusalReason.FILE_NOT_BOUND))
+            }
+            // Nobody can compare a release without a readable name.
+            if (notices.isEmpty() && replacement != null) return@mapNotNull null
+            QuestionedFile(file, notices, isKept = !file.isCoveredBy(brought), isAgreed = file.id in state.agreedFiles)
+        }
     }
 
     /** The best one first. Without a title, the one with the most seeders or the newest. */
@@ -321,6 +384,13 @@ internal class ReleaseJudge(
     }
 
     private val BlockedReleaseRow.isDangerous: Boolean get() = reason == AcquisitionReason.DANGEROUS_FILE
+}
+
+/** Like the rules, a name that says nothing stands for the [original] language. */
+private fun ReleaseName.findLanguages(original: String?): List<String> {
+    val isOriginal = languages.hasOriginal || (!languages.isStated && ReleasePart.LANGUAGES !in unclear)
+    val stated = languages.audio.sorted() + listOfNotNull(FoundRelease.MANY_LANGUAGES.takeIf { languages.hasSeveral })
+    return (listOfNotNull(original.takeIf { isOriginal }) + stated).distinct()
 }
 
 /** Whether it was the same release. Other sites can have it with another hash. */

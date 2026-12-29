@@ -20,6 +20,7 @@ package anystream.presentation.releases
 import anystream.models.AcquisitionId
 import anystream.models.AcquisitionState
 import anystream.models.DownloadProtocol
+import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.ProviderProblem
 import anystream.models.Refusal
@@ -27,6 +28,7 @@ import anystream.models.ReleaseProviderId
 import anystream.models.ReleaseSearchId
 import anystream.models.api.AcquisitionInfo
 import anystream.models.api.FoundRelease
+import anystream.models.api.PresentFileInfo
 import anystream.models.api.ReleaseLocation
 import anystream.models.api.ReleaseSearchInfo
 import anystream.models.api.SearchedProvider
@@ -59,6 +61,9 @@ internal fun release(
     replacesFiles: Boolean = false,
     languages: List<String> = emptyList(),
     items: List<String> = emptyList(),
+    grabs: Int? = null,
+    filesToConfirm: List<String> = emptyList(),
+    keptFiles: List<String> = emptyList(),
 ) = FoundRelease(
     id = id,
     title = title,
@@ -74,12 +79,16 @@ internal fun release(
     replacesFiles = replacesFiles,
     languages = languages,
     items = items.map(::MetadataId),
+    grabs = grabs,
+    filesToConfirm = filesToConfirm.map(::MediaLinkId),
+    keptFiles = keptFiles.map(::MediaLinkId),
 )
 
 internal fun search(
     vararg releases: FoundRelease,
     isRunning: Boolean = false,
     sites: List<SearchedProvider> = listOf(site("a")),
+    files: List<PresentFileInfo>? = null,
 ): ReleaseSearchInfo {
     val now = Clock.System.now()
     return ReleaseSearchInfo(
@@ -89,6 +98,7 @@ internal fun search(
         expiresAt = now + 1.hours,
         providers = sites,
         releases = releases.toList(),
+        files = files,
     )
 }
 

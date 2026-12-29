@@ -37,6 +37,8 @@ import anystream.models.api.AcquisitionProblem
 import anystream.models.api.AcquisitionTarget
 import anystream.models.api.DownloadReleaseBody
 import anystream.models.api.FoundRelease
+import anystream.models.api.PresentFileInfo
+import anystream.models.api.RefusedRelease
 import anystream.models.api.SearchReleasesBody
 import anystream.presentation.core.Presenter
 import anystream.presentation.requests.ALREADY_DECIDED
@@ -60,9 +62,11 @@ data class ReleaseListProps(
 
 class ReleaseListModel(
     val status: SearchStatus,
-    /** The best one that suits. */
-    val best: ReleaseModel?,
-    val others: List<ReleaseModel>,
+    /** What counts for all of them. */
+    val notices: List<String>,
+    /** Null when there is nothing to sort. */
+    val sorting: ReleaseSorting?,
+    val suitable: List<ReleaseModel>,
     val unsuitable: List<ReleaseModel>,
     /** In place of releases, once the search is over. */
     val empty: EmptyReleases?,
@@ -71,10 +75,16 @@ class ReleaseListModel(
     /** The server has to know the library first. */
     val needsLibrary: Boolean,
     val onSearchAgain: () -> Unit,
-    /** @param episodeOrder of [ReleaseModel.episodeChoices], when there are any. */
-    val onDownload: (ReleaseModel, episodeOrder: String?) -> Unit,
+    /**
+     * @param episodeOrder of [ReleaseModel.episodeChoices], when there are any.
+     * @param replacesKept see [ReleaseModel.keptFiles].
+     */
+    val onDownload: (ReleaseModel, episodeOrder: String?, replacesKept: Boolean) -> Unit,
 ) {
-    fun find(id: String): ReleaseModel? = (listOfNotNull(best) + others + unsuitable).find { it.id == id }
+    /** The first one that suits, as long as they are sorted by that. */
+    val best: ReleaseModel? = suitable.firstOrNull().takeIf { sorting == null || sorting.order.sort == ReleaseSort.BEST }
+
+    fun find(id: String): ReleaseModel? = (suitable + unsuitable).find { it.id == id }
 }
 
 class EmptyReleases(
@@ -97,44 +107,38 @@ class ReleaseListPresenter(
         val downloads = rememberReleaseDownloads(client, props.onAdded, props.onAlreadyDecided)
         LaunchedEffect(props.target) {
             downloads.error = null
+            downloads.forgetRefused()
             props.target?.let { search.start(SearchReleasesBody(target = it)) }
         }
         search.Run(client)
+        var order by remember { mutableStateOf(ReleaseOrder(ReleaseSort.BEST)) }
         val info = search.info
         val hasChoices = info?.releases.orEmpty().any { it.episodeChoices.isNotEmpty() }
         val showId = info?.target?.metadataId.takeIf { hasChoices }
         val orderNames by produceState(emptyMap<String, String>(), showId) {
             if (showId != null) value = client.findOrderNames(showId)
         }
-        val releases = info?.releases.orEmpty().map { downloads.toModel(it, orderNames) }
-        val suitable = releases.filter { it.isSuitable }
+        val found = info?.releases.orEmpty()
+        val releases = found.sortedBy(order).map { downloads.toModel(it, orderNames, info?.files) }
         val problem = (search.failure as? AcquisitionsException)?.problem
         return ReleaseListModel(
             status = search.toStatus(),
-            best = suitable.firstOrNull(),
-            others = suitable.drop(1),
+            notices = info?.findNotices().orEmpty(),
+            sorting = sortingOf(found, order, hasBest = true) { order = it }.takeIf { found.size > 1 },
+            suitable = releases.filter { it.isSuitable },
             unsuitable = releases.filterNot { it.isSuitable }.sortedBy { it.distance },
             empty = search.toEmpty().takeIf { releases.isEmpty() },
             error = downloads.error,
             needsLibrary = problem == AcquisitionProblem.LIBRARY_REQUIRED,
             onSearchAgain = {
                 downloads.error = null
+                downloads.forgetRefused()
                 search.repeat()
             },
-            onDownload = { model, order ->
-                val target = info?.target ?: props.target
-                val isKept = model.release.needsToKeepOthers
+            onDownload = { model, episodeOrder, replacesKept ->
                 if (info != null) {
-                    downloads.add(
-                        searchId = info.id,
-                        body = DownloadReleaseBody(
-                            releaseId = model.id,
-                            target = target?.takeIf { isKept }?.keepingOthers(),
-                            ignoresRefusals = !model.isSuitable,
-                            episodeOrder = order,
-                            requestIds = props.requestIds,
-                        ),
-                    )
+                    val target = info.target ?: props.target
+                    downloads.add(info.id, model.release.toBody(info.files, target, episodeOrder, props.requestIds, replacesKept))
                 }
             },
         )
@@ -161,8 +165,6 @@ private suspend fun AnyStreamClient.findOrderNames(id: MetadataId): Map<String, 
     } catch (_: Throwable) {
         emptyMap()
     }
-
-private fun AcquisitionTarget.keepingOthers() = AcquisitionTarget(metadataId, episodeIds, libraryId, versionId, keepsOthers = true)
 
 /** Null while there is still hope. */
 internal fun ReleaseSearch.toEmpty(): EmptyReleases? {
@@ -200,12 +202,25 @@ internal class ReleaseDownloads(
 ) {
     private var adding by mutableStateOf<String?>(null)
     private var added by mutableStateOf(emptySet<String>())
+
+    /** Something has changed since the search, or only counts for the chosen episodes. The person has to see it. */
+    private var refused by mutableStateOf(emptyMap<String, RefusedRelease>())
     var error by mutableStateOf<String?>(null)
 
     fun toModel(
         release: FoundRelease,
         orderNames: Map<String, String>,
-    ): ReleaseModel = release.toModel(isAdding = release.id == adding, isAdded = release.id in added, orderNames)
+        files: List<PresentFileInfo>?,
+    ): ReleaseModel {
+        val change = refused[release.id]
+        val isAdding = release.id == adding
+        return (change?.release ?: release).toModel(isAdding, release.id in added, orderNames, change?.files ?: files)
+    }
+
+    /** Of a new search. */
+    fun forgetRefused() {
+        refused = emptyMap()
+    }
 
     fun add(
         searchId: ReleaseSearchId,
@@ -222,7 +237,13 @@ internal class ReleaseDownloads(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                error = if (e is RequestsException) ALREADY_DECIDED else e.releaseExplanation()
+                val change = (e as? AcquisitionsException)?.refused
+                if (change != null) refused += body.releaseId to change
+                error = when {
+                    change?.release?.canDownload == true -> "Something has changed since the search. Check the details of the release."
+                    e is RequestsException -> ALREADY_DECIDED
+                    else -> e.releaseExplanation()
+                }
                 if (e is RequestsException) onAlreadyDecided()
             } finally {
                 adding = null

@@ -43,6 +43,7 @@ import anystream.models.api.AcquisitionTarget
 import anystream.presentation.releases.DownloadTargetState
 import anystream.presentation.releases.DownloadTitle
 import anystream.presentation.releases.EmptyReleases
+import anystream.presentation.releases.ReleaseAction
 import anystream.presentation.releases.ReleaseListModel
 import anystream.presentation.releases.ReleaseListPresenter
 import anystream.presentation.releases.ReleaseListProps
@@ -59,6 +60,7 @@ import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.H2
 import org.jetbrains.compose.web.dom.H3
+import org.jetbrains.compose.web.dom.P
 import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
 import org.jetbrains.compose.web.dom.Ul
@@ -211,7 +213,7 @@ private fun ReleasesFrame(
                     attr("autofocus", "")
                 }) { Text(heading) }
                 choices()
-                model?.let { ReleaseSearchStatus(it.status, it.onSearchAgain) }
+                model?.let { ReleaseSearchStatus(it.status, it.sorting, it.onSearchAgain) }
             }
             Div({ classes("as-form-body") }) { content { openId = it.id } }
             (error ?: model?.error?.takeIf { openId == null })?.let { ReleaseError(it) }
@@ -221,7 +223,7 @@ private fun ReleasesFrame(
             ReleaseDetailsDialog(
                 release = release,
                 error = model?.error,
-                onDownload = { order -> model?.onDownload(release, order) },
+                onDownload = { order, replacesKept -> model?.onDownload(release, order, replacesKept) },
                 onClose = { openId = null },
             )
         }
@@ -251,21 +253,26 @@ private fun Releases(
     model: ReleaseListModel,
     onOpen: (ReleaseModel) -> Unit,
 ) {
-    val suitable = listOfNotNull(model.best) + model.others
+    model.notices.forEach { P({ classes("as-setting-hint", "as-release-notice") }) { Text(it) } }
+    val suitable = model.suitable
+    val order = model.sorting?.order
     if (suitable.isNotEmpty()) {
-        ReleaseItems(suitable) { release, isFirst ->
+        ReleaseItems(suitable, order) { release, isFirst ->
             ReleaseRow(
                 release = release,
-                isPrimary = isFirst,
+                isPrimary = isFirst && model.best != null,
                 onOpen = { onOpen(release) },
-                onDownload = { model.onDownload(release, null) }.takeIf { release.action != null },
+                onDownload = {
+                    // The details name the files that it replaces.
+                    if (release.action == ReleaseAction.REPLACE) onOpen(release) else model.onDownload(release, null, false)
+                }.takeIf { release.action != null },
             )
         }
     }
     val unsuitable = model.unsuitable
     if (unsuitable.isEmpty()) return
     val rows = @Composable {
-        ReleaseItems(unsuitable) { release, _ -> ReleaseRow(release, onOpen = { onOpen(release) }, onDownload = null) }
+        ReleaseItems(unsuitable, order) { release, _ -> ReleaseRow(release, onOpen = { onOpen(release) }, onDownload = null) }
     }
     val label = "Not suitable (${unsuitable.size})"
     when {
@@ -300,9 +307,11 @@ private class ListUse {
 private fun rememberCalmly(
     releases: List<ReleaseModel>,
     use: ListUse,
+    arrangement: Any?,
 ): List<ReleaseModel> {
     val ids = releases.map { it.id }
-    var order by remember { mutableStateOf(ids) }
+    // Another order that somebody has chosen is there at once.
+    var order by remember(arrangement) { mutableStateOf(ids) }
     LaunchedEffect(ids) {
         while (use.isRecent) delay(CALM_CHECK)
         order = ids
@@ -311,15 +320,19 @@ private fun rememberCalmly(
     return releases.sortedBy { release -> order.indexOf(release.id).takeIf { it >= 0 } ?: order.size }
 }
 
-/** @param row gets whether it's the first one. */
+/**
+ * @param arrangement how somebody has chosen to sort and filter them.
+ * @param row gets whether it's the first one.
+ */
 @Composable
 internal fun ReleaseItems(
     releases: List<ReleaseModel>,
+    arrangement: Any?,
     row: @Composable (ReleaseModel, isFirst: Boolean) -> Unit,
 ) {
     var shown by remember { mutableStateOf(RELEASES_SHOWN) }
     val use = remember { ListUse() }
-    val calm = rememberCalmly(releases, use)
+    val calm = rememberCalmly(releases, use, arrangement)
     Ul({
         classes("as-release-list")
         onMouseMove { use.note() }

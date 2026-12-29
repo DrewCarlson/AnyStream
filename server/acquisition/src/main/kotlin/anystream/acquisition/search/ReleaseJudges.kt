@@ -197,6 +197,7 @@ class ReleaseJudges(
      * @param round null to load everything for this title.
      * @param firstFoundAt when its first good release was found. Null for what is stored with the title.
      * @param excludedItems episodes that may not be downloaded now, whatever a release has.
+     * @param agreedFiles see [DecisionState.agreedFiles].
      */
     internal suspend fun load(
         target: AcquisitionTarget?,
@@ -206,6 +207,7 @@ class ReleaseJudges(
         round: JudgingRound? = null,
         firstFoundAt: Instant? = null,
         excludedItems: Set<MetadataId> = emptySet(),
+        agreedFiles: Set<MediaLinkId> = emptySet(),
     ): ReleaseJudge {
         val now = clock.now()
         val found = target?.let { targets.find(it, access) }
@@ -226,6 +228,7 @@ class ReleaseJudges(
             reservedBytes = if (isOfPerson) FREE_BYTES_KEPT else maxOf(present.space.keptBytes, FREE_BYTES_KEPT),
             // One in the future comes from a wrong clock.
             firstFoundAt = foundAt?.coerceAtMost(now),
+            agreedFiles = agreedFiles,
         )
         return ReleaseJudge(
             subject = found?.let { loadTitle(it, target.keepsOthers, chosenOrder, state, items, present, excludedItems) },

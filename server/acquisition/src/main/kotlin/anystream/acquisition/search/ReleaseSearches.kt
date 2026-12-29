@@ -42,6 +42,7 @@ import anystream.models.api.AcquisitionInfo
 import anystream.models.api.AcquisitionProblem
 import anystream.models.api.AcquisitionTarget
 import anystream.models.api.DownloadReleaseBody
+import anystream.models.api.RefusedRelease
 import anystream.models.api.ReleaseSearchInfo
 import anystream.models.api.SearchReleasesBody
 import anystream.models.api.SearchableProvider
@@ -291,6 +292,7 @@ class ReleaseSearches(
                 seeds = body.seeds,
                 episodeOrder = order,
                 ignoresRefusals = body.ignoresRefusals,
+                agreedFiles = body.replacedFiles,
                 confirm = versionId?.let { id -> { items -> requested.choose(requestIds, id, items, requester.userId) } },
             ),
         )
@@ -305,7 +307,7 @@ class ReleaseSearches(
             is StartResult.Refused -> {
                 result.release.checkClient()
                 val isLoading = result.release.refusals.any { it.reason == RefusalReason.ALREADY_DOWNLOADING }
-                throw if (isLoading) AcquisitionException(AcquisitionProblem.ALREADY_DOWNLOADING) else refused()
+                throw if (isLoading) AcquisitionException(AcquisitionProblem.ALREADY_DOWNLOADING) else refused(result.release, requester)
             }
 
             is StartResult.NotWanted -> {
@@ -332,19 +334,28 @@ class ReleaseSearches(
 
     private fun refused() = AcquisitionException(AcquisitionProblem.RELEASE_REFUSED)
 
+    private fun refused(
+        release: SearchedRelease,
+        requester: Requester,
+    ): AcquisitionException {
+        val refused = RefusedRelease(release.toModel(), listOf(release).findQuestionedFiles())
+        return AcquisitionException(AcquisitionProblem.RELEASE_REFUSED, refused = refused.takeIf { requester.maySee(release) })
+    }
+
+    private fun Requester.maySee(release: SearchedRelease): Boolean =
+        !access.isLimited || release.refusals.none { it.reason in FOREIGN_TITLES }
+
     /** Without a title, others see names that they may not see. */
     private fun Requester.checkAccess(target: AcquisitionTarget?) {
         if (target == null && access.isLimited) throw AcquisitionException(AcquisitionProblem.LIBRARY_NOT_ALLOWED)
     }
 
     /** Sites also find other titles, which some users may not know about. */
-    private fun Search.findReleases(requester: Requester): List<SearchedRelease> =
-        state.releases.filterNot { release ->
-            requester.access.isLimited && release.refusals.any { it.reason in FOREIGN_TITLES }
-        }
+    private fun Search.findReleases(requester: Requester): List<SearchedRelease> = state.releases.filter { requester.maySee(it) }
 
     private fun Search.toModel(requester: Requester): ReleaseSearchInfo {
         val state = state
+        val releases = findReleases(requester)
         return ReleaseSearchInfo(
             id = id,
             target = target,
@@ -353,7 +364,8 @@ class ReleaseSearches(
             startedAt = startedAt,
             expiresAt = expiresAt,
             providers = state.providers,
-            releases = findReleases(requester).map { it.toModel() },
+            releases = releases.map { it.toModel() },
+            files = releases.findQuestionedFiles(),
         )
     }
 }

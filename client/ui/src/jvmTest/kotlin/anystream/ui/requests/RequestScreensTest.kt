@@ -32,6 +32,9 @@ import anystream.presentation.app.MainMenuModel
 import anystream.presentation.downloads.ServerDownloadsScreenModel
 import anystream.presentation.releases.EmptyReleases
 import anystream.presentation.releases.EpisodeChoiceModel
+import anystream.presentation.releases.KEPT_FILE_CHOICES
+import anystream.presentation.releases.ReleaseOrder
+import anystream.presentation.releases.ReleaseSort
 import anystream.presentation.requests.ApproveAllModel
 import anystream.presentation.requests.NewTitleScreenModel
 import anystream.presentation.requests.RequestAction
@@ -319,7 +322,7 @@ class RequestScreensTest :
 
         test("the best release has a button, and the others are read before they are downloaded") {
             val downloads = mutableListOf<Pair<String, String?>>()
-            val list = releaseList { release, order -> downloads += release.id to order }
+            val list = releaseList { release, order, _ -> downloads += release.id to order }
             phone { ReleaseListScreen(releases.copy(releases = list)) }.use { screen ->
                 screen.names.count { it.startsWith("Download ") } shouldBe 1
                 screen.click("Download The.Bear.S05.a.1080p.WEB-DL.H264-GROUP")
@@ -332,10 +335,43 @@ class RequestScreensTest :
             }
         }
 
+        test("the files that a release replaces are named before it is downloaded") {
+            val downloads = mutableListOf<Pair<String, Boolean>>()
+            val own = release("a", replacedFiles = listOf("my recording.mkv"))
+            val season = release("b", quality = "720p WEB-DL", keptFiles = listOf("mine.mkv"))
+            val list = releaseList(own, listOf(season)) { release, _, replacesKept -> downloads += release.id to replacesKept }
+            phone { ReleaseListScreen(releases.copy(releases = list)) }.use { screen ->
+                screen.click("Download ${own.name}")
+                downloads shouldBe emptyList()
+                screen.names shouldContain "my recording.mkv"
+                screen.click("Download and replace")
+                downloads shouldBe listOf("a" to false)
+            }
+            phone { ReleaseListScreen(releases.copy(releases = list)) }.use { screen ->
+                screen.click(screen.names.first { it.startsWith("720p WEB-DL") })
+                screen.names shouldContain "mine.mkv"
+                screen.click(KEPT_FILE_CHOICES.last().first)
+                screen.click("Download and replace")
+                downloads.last() shouldBe ("b" to true)
+            }
+        }
+
+        test("releases can be sorted") {
+            val orders = mutableListOf<ReleaseOrder>()
+            val list = releaseList(order = ReleaseOrder(ReleaseSort.SIZE), onSort = { orders += it })
+            phone { ReleaseListScreen(releases.copy(releases = list)) }.use { screen ->
+                screen.click("Sort")
+                screen.click("Smallest first")
+                screen.click("Sort")
+                screen.click("Quality")
+                orders shouldBe listOf(ReleaseOrder(ReleaseSort.SIZE).reversed, ReleaseOrder(ReleaseSort.QUALITY))
+            }
+        }
+
         test("a release whose numbers aren't clear needs an answer first") {
             val downloads = mutableListOf<Pair<String, String?>>()
             val unclear = release("a", choices = listOf(EpisodeChoiceModel("dvd", "DVD order"), EpisodeChoiceModel("aired", "Aired order")))
-            val list = releaseList(best = null, others = emptyList(), unsuitable = listOf(unclear)) { release, order ->
+            val list = releaseList(best = null, others = emptyList(), unsuitable = listOf(unclear)) { release, order, _ ->
                 downloads += release.id to order
             }
             phone { ReleaseListScreen(releases.copy(releases = list)) }.use { screen ->

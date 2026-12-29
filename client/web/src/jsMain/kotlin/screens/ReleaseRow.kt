@@ -26,9 +26,13 @@ import anystream.components.DialogFrame
 import anystream.components.IconButton
 import anystream.components.activity.BiIcon
 import anystream.components.settings.findWith
+import anystream.presentation.releases.KEPT_FILE_CHOICES
 import anystream.presentation.releases.ReleaseAction
 import anystream.presentation.releases.ReleaseModel
+import anystream.presentation.releases.ReleaseOrder
+import anystream.presentation.releases.ReleaseSorting
 import anystream.presentation.releases.SearchStatus
+import anystream.presentation.releases.releaseNameWords
 import anystream.screens.settings.sections.SettingsButton
 import org.jetbrains.compose.web.attributes.ButtonType
 import org.jetbrains.compose.web.attributes.disabled
@@ -41,6 +45,7 @@ import org.jetbrains.compose.web.dom.H3
 import org.jetbrains.compose.web.dom.Li
 import org.jetbrains.compose.web.dom.P
 import org.jetbrains.compose.web.dom.Span
+import org.jetbrains.compose.web.dom.TagElement
 import org.jetbrains.compose.web.dom.Text
 import org.jetbrains.compose.web.dom.Ul
 import org.w3c.dom.Element
@@ -64,21 +69,25 @@ internal fun ReleaseRow(
         if (isPrimary) classes("is-primary")
         attr(RELEASE_ID, release.id)
     }) {
-        Button({
-            classes("as-release-main")
-            type(ButtonType.Button)
-            attr("aria-haspopup", "dialog")
-            onClick { onOpen() }
-        }) {
-            Span({ classes("as-setting-label") }) { Text(if (isNamed) release.name else release.quality) }
-            Span({ classes("as-setting-hint") }) {
-                val quality = release.quality.takeIf { isNamed && release.release.quality != null }
-                val part = release.part.takeIf { !isNamed }
-                Text((listOfNotNull(quality, part) + release.details).joinToString(" · "))
+        Div({ classes("as-release-text") }) {
+            Button({
+                classes("as-release-main")
+                type(ButtonType.Button)
+                attr("aria-haspopup", "dialog")
+                onClick { onOpen() }
+            }) {
+                Span({ classes("as-setting-label") }) { if (isNamed) ReleaseName(release.name) else Text(release.quality) }
+                Span({ classes("as-setting-hint") }) {
+                    val quality = release.quality.takeIf { isNamed && release.release.quality != null }
+                    val part = release.part.takeIf { !isNamed }
+                    Text((listOfNotNull(quality, part) + release.details).joinToString(" · "))
+                }
+                release.reasons.firstOrNull()?.let { Span({ classes("as-release-reason") }) { Text(it) } }
+                (release.hints + listOfNotNull(release.warning)).forEach { Span({ classes("as-setting-hint") }) { Text(it) } }
+                if (isPrimary) release.note?.let { Span({ classes("as-setting-hint") }) { Text(it) } }
             }
-            release.reasons.firstOrNull()?.let { Span({ classes("as-release-reason") }) { Text(it) } }
-            release.warning?.let { Span({ classes("as-setting-hint") }) { Text(it) } }
-            if (isPrimary) release.note?.let { Span({ classes("as-setting-hint") }) { Text(it) } }
+            // Text in a button can't be selected.
+            if (!isNamed) P({ classes("as-release-name") }) { ReleaseName(release.name) }
         }
         when {
             release.isAdded -> Span({ classes("as-release-added") }) {
@@ -108,6 +117,15 @@ internal fun ReleaseRow(
     }
 }
 
+/** In lines that end after a dot or a space. Nothing is added to the text for that, so that it can be copied. */
+@Composable
+internal fun ReleaseName(name: String) {
+    releaseNameWords(name).forEach { word ->
+        Text(word)
+        TagElement<HTMLElement>("wbr", null, null)
+    }
+}
+
 private const val RELEASE_ID = "data-release"
 
 /** The button that opens the details of a release in a list. */
@@ -128,6 +146,7 @@ internal fun releaseIdAt(element: Element?): String? = element?.closest("[$RELEA
 @Composable
 internal fun ReleaseSearchStatus(
     status: SearchStatus,
+    sorting: ReleaseSorting? = null,
     onSearchAgain: (() -> Unit)? = null,
 ) {
     Div({ classes("as-release-status") }) {
@@ -141,8 +160,26 @@ internal fun ReleaseSearchStatus(
             }
             status.failures.forEach { Div({ classes("as-setting-hint") }) { Text(it) } }
         }
+        sorting?.let { ReleaseSortFields(it) }
         if (!status.isSearching && onSearchAgain != null) SettingsButton("Search again", onClick = onSearchAgain)
     }
+}
+
+@Composable
+internal fun ReleaseSortFields(sorting: ReleaseSorting) {
+    val order = sorting.order
+    Div({ classes("as-release-sort") }) {
+        DialogSelect("Sort by", sorting.options, order.sort, isLabelShown = false) { sorting.onChange(ReleaseOrder(it)) }
+        order.reversed.directionLabel?.let { label ->
+            IconButton(if (order.isDescending) "bi-sort-down" else "bi-sort-up", label) { sorting.onChange(order.reversed) }
+        }
+    }
+}
+
+/** The names of files, each in its own line. */
+@Composable
+internal fun FileNames(names: List<String>) {
+    if (names.isNotEmpty()) Ul({ classes("as-release-files") }) { names.forEach { Li { ReleaseName(it) } } }
 }
 
 /** @param downloadLabel of the button, null when it isn't possible. */
@@ -150,16 +187,14 @@ internal fun ReleaseSearchStatus(
 internal fun ReleaseDetailsDialog(
     release: ReleaseModel,
     error: String?,
-    downloadLabel: String? = when (release.action) {
-        ReleaseAction.DOWNLOAD -> "Download"
-        ReleaseAction.DOWNLOAD_ANYWAY -> "Download anyway"
-        null -> null
-    },
-    onDownload: (episodeOrder: String?) -> Unit,
+    downloadLabel: String? = release.action?.label,
+    onDownload: (episodeOrder: String?, replacesKept: Boolean) -> Unit,
     onClose: () -> Unit,
 ) {
     var order by remember(release.id) { mutableStateOf<String?>(null) }
+    var replacesKept by remember(release.id) { mutableStateOf(false) }
     val choices = release.episodeChoices
+    val label = if (replacesKept && release.action == ReleaseAction.DOWNLOAD) ReleaseAction.REPLACE.label else downloadLabel
     DialogFrame("Release", onClose, attrs = { classes("as-form-dialog") }) {
         Div({ classes("as-form") }) {
             Div({ classes("as-form-header") }) {
@@ -167,12 +202,25 @@ internal fun ReleaseDetailsDialog(
                     tabIndex(-1)
                     attr("autofocus", "")
                 }) { Text(release.quality) }
-                P({ classes("as-release-name") }) { Text(release.name) }
+                P({ classes("as-release-name") }) { ReleaseName(release.name) }
             }
             Div({ classes("as-form-body") }) {
                 if (release.reasons.isNotEmpty()) {
                     H3 { Text("Not suitable") }
                     Ul({ classes("as-release-reasons") }) { release.reasons.forEach { reason -> Li { Text(reason) } } }
+                }
+                Div({ classes("as-release-effects") }) {
+                    if (release.keptFiles.isNotEmpty() && downloadLabel != null) {
+                        Div({ classes("as-dialog-part") }) {
+                            DialogSelect("Files in your library", KEPT_FILE_CHOICES.map { it.second to it.first }, replacesKept) {
+                                replacesKept = it
+                            }
+                            FileNames(release.keptFiles)
+                        }
+                    }
+                    (release.hints + listOfNotNull(release.warning)).forEach { P({ classes("as-setting-hint") }) { Text(it) } }
+                    if (downloadLabel != null) release.note?.let { P({ classes("as-setting-hint") }) { Text(it) } }
+                    FileNames(release.replacedFiles)
                 }
                 release.facts.forEach { (name, value) ->
                     Div({ classes("as-setting-row") }) {
@@ -201,8 +249,6 @@ internal fun ReleaseDetailsDialog(
                         ) { order = it }
                     }
                 }
-                release.warning?.let { P({ classes("as-setting-hint", "mt-3") }) { Text(it) } }
-                if (downloadLabel != null) release.note?.let { P({ classes("as-setting-hint", "mt-3") }) { Text(it) } }
             }
             error?.let { ReleaseError(it) }
             Div({ classes("as-form-footer") }) {
@@ -217,8 +263,8 @@ internal fun ReleaseDetailsDialog(
                         type(ButtonType.Button)
                         if (choices.isNotEmpty() && order == null) disabled()
                         if (release.isAdding) attr("aria-disabled", "true")
-                        onClick { if (!release.isAdding) onDownload(order) }
-                    }) { Text(if (release.isAdding) "Adding…" else downloadLabel) }
+                        onClick { if (!release.isAdding) onDownload(order, replacesKept) }
+                    }) { Text(if (release.isAdding) "Adding…" else label.orEmpty()) }
                 }
             }
         }

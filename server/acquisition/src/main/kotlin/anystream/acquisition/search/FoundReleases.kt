@@ -41,6 +41,7 @@ import anystream.models.ReleaseSearchId
 import anystream.models.RequestPurpose
 import anystream.models.api.AcquisitionProblem
 import anystream.models.api.FoundRelease
+import anystream.models.api.PresentFileInfo
 import anystream.models.api.ReleaseEpisodeChoice
 import anystream.models.api.ReleaseLocation
 import kotlinx.coroutines.currentCoroutineContext
@@ -192,6 +193,7 @@ internal fun SearchedRelease.toModel(): FoundRelease {
         leechers = locations.mapNotNull { it.match.leechers }.maxOrNull(),
         grabs = locations.mapNotNull { it.match.grabs }.maxOrNull(),
         quality = name?.quality?.toText(),
+        languages = languages,
         points = decision?.points,
         items = decision?.items.orEmpty().toList(),
         episodeChoices = episodeChoices.map { ReleaseEpisodeChoice(it.orderId, it.episodes) },
@@ -199,5 +201,14 @@ internal fun SearchedRelease.toModel(): FoundRelease {
         canDownload = finalRefusals.isEmpty() || needsToKeepOthers,
         needsToKeepOthers = needsToKeepOthers,
         replacesFiles = !needsToKeepOthers && replacesFiles,
+        filesToConfirm = if (needsToKeepOthers) emptyList() else replacedByChoice.map { it.file.id },
+        keptFiles = if (needsToKeepOthers) emptyList() else questionedFiles.filter { it.isKept }.map { it.file.id },
     )
 }
+
+/** What a person is asked about, each file once. */
+internal fun Collection<SearchedRelease>.findQuestionedFiles(): List<PresentFileInfo> =
+    flatMap { release -> release.questionedFiles.map { it.file } }
+        .distinctBy { it.id }
+        .map { PresentFileInfo(it.id, it.name, isOwn = !it.isBound) }
+        .sortedBy { it.name }

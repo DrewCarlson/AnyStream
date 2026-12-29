@@ -475,6 +475,8 @@ class AcquisitionError(
     val providerProblem: ProviderProblem? = null,
     /** What speaks most against the release that was suggested. */
     val refusal: Refusal? = null,
+    /** What speaks against a release that was chosen from a search. */
+    val refused: RefusedRelease? = null,
 )
 
 /** Those of a season that are in downloads. */

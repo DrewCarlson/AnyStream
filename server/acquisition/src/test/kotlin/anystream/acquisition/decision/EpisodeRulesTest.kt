@@ -68,6 +68,23 @@ class EpisodeRulesTest :
             }
         }
 
+        test("a person can choose episodes that have files, which stay until the person agrees") {
+            val own = { number: Int -> episodeFile(number).copy(isBound = false) }
+            val show = wantedShow(episode(1), episode(2, own(2)), episode(3, own(3)), episode(4, own(4)))
+            decide(seasonPack(1..4), show).reasons shouldContain RefusalReason.TOO_MANY_EPISODES
+            decide(seasonPack(1..4), show, state = byHand).run {
+                isAccepted shouldBe true
+                skippedItems shouldBe setOf(episodeId(2), episodeId(3), episodeId(4))
+            }
+            decide(seasonPack(1..4), show, state = byHand.copy(agreedFiles = setOf(own(3).id))).run {
+                isAccepted shouldBe true
+                skippedItems shouldBe setOf(episodeId(2), episodeId(4))
+            }
+            // The server itself never gets it that way.
+            decide(episodeRelease(3), show, state = searchNow.copy(agreedFiles = setOf(own(3).id))).reasons shouldContain
+                RefusalReason.FILE_NOT_BOUND
+        }
+
         test("a file that is as good and a release that had it before count for each episode") {
             val show = wantedShow(episode(1), episode(2), episode(3, episodeFile(3, quality = web1080)), episode(4))
             val pack = seasonPack(1..4).copy(importedItems = setOf(episodeId(3)), downloadedItems = setOf(episodeId(4)))

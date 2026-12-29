@@ -37,6 +37,9 @@ import anystream.presentation.releases.ReleaseAction
 import anystream.presentation.releases.ReleaseLink
 import anystream.presentation.releases.ReleaseListModel
 import anystream.presentation.releases.ReleaseModel
+import anystream.presentation.releases.ReleaseOrder
+import anystream.presentation.releases.ReleaseSort
+import anystream.presentation.releases.ReleaseSorting
 import anystream.presentation.releases.SearchStatus
 import anystream.presentation.releases.VersionChoice
 import anystream.presentation.requests.ApproveAllModel
@@ -153,14 +156,22 @@ internal fun release(
     quality: String = "1080p WEB-DL",
     reasons: List<String> = emptyList(),
     choices: List<EpisodeChoiceModel> = emptyList(),
+    replacedFiles: List<String> = emptyList(),
+    keptFiles: List<String> = emptyList(),
 ) = ReleaseModel(
     id = id,
     name = "The.Bear.S05.$id.1080p.WEB-DL.H264-GROUP",
     quality = quality,
     part = "Season 5",
+    keptFiles = keptFiles,
+    replacedFiles = replacedFiles,
     details = listOf("12.4 GB", "87 seeders", "English", "Example"),
     reasons = reasons,
-    action = if (reasons.isEmpty()) ReleaseAction.DOWNLOAD else ReleaseAction.DOWNLOAD_ANYWAY,
+    action = when {
+        reasons.isNotEmpty() -> ReleaseAction.DOWNLOAD_ANYWAY
+        replacedFiles.isNotEmpty() -> ReleaseAction.REPLACE
+        else -> ReleaseAction.DOWNLOAD
+    },
     note = "Replaces 2 files",
     warning = null,
     episodeChoices = choices,
@@ -174,11 +185,19 @@ internal fun releaseList(
     others: List<ReleaseModel> = listOf(release("b"), release("c", "720p HDTV")),
     unsuitable: List<ReleaseModel> = listOf(release("d", "480p DVD", listOf("The quality isn't wanted", "Too few seeders"))),
     empty: EmptyReleases? = null,
-    onDownload: (ReleaseModel, String?) -> Unit = { _, _ -> },
+    notices: List<String> = emptyList(),
+    order: ReleaseOrder = ReleaseOrder(ReleaseSort.BEST),
+    onSort: (ReleaseOrder) -> Unit = {},
+    onDownload: (ReleaseModel, String?, Boolean) -> Unit = { _, _, _ -> },
 ) = ReleaseListModel(
     status = SearchStatus(false, "3 of 4 sites finished", listOf("Other: The site can't be reached")),
-    best = best,
-    others = others,
+    notices = notices,
+    sorting = ReleaseSorting(
+        order = order,
+        options = listOf(ReleaseSort.BEST to "Best match", ReleaseSort.QUALITY to "Quality", ReleaseSort.SIZE to "Size"),
+        onChange = onSort,
+    ),
+    suitable = listOfNotNull(best) + others,
     unsuitable = unsuitable,
     empty = empty,
     error = null,

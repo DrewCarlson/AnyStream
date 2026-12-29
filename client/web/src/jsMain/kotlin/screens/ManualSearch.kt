@@ -32,17 +32,18 @@ import anystream.components.ErrorBar
 import anystream.components.settings.focusInPlace
 import anystream.models.DownloadProtocol
 import anystream.models.api.AcquisitionInfo
-import anystream.models.api.AcquisitionProblem
 import anystream.presentation.releases.DownloadTargetState
 import anystream.presentation.releases.ManualSearchModel
 import anystream.presentation.releases.ManualSearchPresenter
 import anystream.presentation.releases.ManualSearchProps
 import anystream.presentation.releases.ManualSearchResults
 import anystream.presentation.releases.ManualSearchSession
+import anystream.presentation.releases.RefusedModel
+import anystream.presentation.releases.ReleaseAction
 import anystream.presentation.releases.ReleaseFilter
 import anystream.presentation.releases.ReleaseModel
-import anystream.presentation.releases.ReleaseSort
 import anystream.presentation.releases.releaseExplanation
+import anystream.presentation.releases.toRefusedModel
 import anystream.presentation.server.label
 import anystream.screens.settings.sections.LoadingText
 import kotlinx.browser.document
@@ -56,9 +57,11 @@ import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.Form
 import org.jetbrains.compose.web.dom.H2
 import org.jetbrains.compose.web.dom.Input
+import org.jetbrains.compose.web.dom.Li
 import org.jetbrains.compose.web.dom.P
 import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
+import org.jetbrains.compose.web.dom.Ul
 import org.w3c.dom.HTMLInputElement
 
 /** Searches the sites for anything. What is found can be downloaded for a title, or without one. */
@@ -108,7 +111,7 @@ internal fun ManualSearch(
             release = release,
             error = null,
             downloadLabel = "Download",
-            onDownload = {
+            onDownload = { _, _ ->
                 openId = null
                 chosen = release
             },
@@ -223,7 +226,7 @@ private fun Results(
         }) { Text("Clear filters") }
         return
     }
-    ReleaseItems(results.releases) { release, _ ->
+    ReleaseItems(results.releases, results.filter to results.sorting.order) { release, _ ->
         ReleaseRow(release, isNamed = true, onOpen = { onOpen(release) }, onDownload = { onDownload(release) })
     }
 }
@@ -259,13 +262,7 @@ private fun FilterFields(
             val options = listOf(null to "All types") + results.protocols.map { it to it.pluralLabel }
             DialogSelect("Type", options, filter.protocol, isLabelShown = false) { results.onFilterChange(filter.copy(protocol = it)) }
         }
-        DialogSelect(
-            "Sort by",
-            ReleaseSort.entries.map { it to it.label },
-            results.sort,
-            isLabelShown = false,
-            onSelect = results.onSortChange,
-        )
+        ReleaseSortFields(results.sorting)
     }
 }
 
@@ -283,35 +280,45 @@ private fun FoundReleaseDialog(
     val client = LocalAnyStreamClient.current
     val target = remember { DownloadTargetState(null) }
     var added by remember { mutableStateOf<AcquisitionInfo?>(null) }
-    var isRefused by remember { mutableStateOf(false) }
+    var refused by remember { mutableStateOf<RefusedModel?>(null) }
     DownloadDialog(
         heading = "Download release",
-        confirmLabel = if (isRefused) "Download anyway" else "Download",
+        confirmLabel = (refused?.let { it.action ?: ReleaseAction.DOWNLOAD_ANYWAY } ?: ReleaseAction.DOWNLOAD).label,
         target = target,
-        canConfirm = true,
+        canConfirm = refused?.action != null || refused == null,
         onConfirm = {
             try {
-                added = model.download(release, target.toTarget(client), isRefused)
+                added = model.download(release, target.toTarget(client), refused)
             } catch (e: AcquisitionsException) {
-                // The second time, nobody can change it.
-                isRefused = !isRefused && target.title != null && e.problem == AcquisitionProblem.RELEASE_REFUSED
+                // Without a reason, nobody can change it the second time.
+                val isNew = refused == null || e.refused != null
+                refused = e.toRefusedModel()?.takeIf { isNew && target.title != null }
                 throw e
             }
         },
         onDone = { added?.let(onAdded) },
         onClose = onClose,
         explain = { error ->
-            if (isRefused) {
-                "This release doesn't suit ${target.title?.name}, for example by its name or quality."
-            } else {
-                error.releaseExplanation()
+            val question = refused
+            when {
+                question == null -> error.releaseExplanation()
+                question.release == null -> "This release doesn't suit ${target.title?.name}, for example by its name or quality."
+                question.release?.isSuitable == true -> "This release would replace a file in your library."
+                else -> "This release doesn't suit ${target.title?.name}."
             }
         },
     ) { isEnabled, onChange ->
-        P({ classes("as-download-release", "mb-3") }) { Text(release.name) }
+        P({ classes("as-download-release", "mb-3") }) { ReleaseName(release.name) }
         DownloadTargetFields(target, isFixed = false, isEnabled, canConfigure) {
-            isRefused = false
+            refused = null
             onChange()
+        }
+        refused?.release?.let { question ->
+            if (question.reasons.isNotEmpty()) {
+                Ul({ classes("as-release-reasons", "mt-3") }) { question.reasons.forEach { reason -> Li { Text(reason) } } }
+            }
+            if (question.action != null) question.note?.let { P({ classes("as-setting-hint", "mt-3") }) { Text(it) } }
+            FileNames(question.replacedFiles)
         }
         if (target.title == null) {
             P({ classes("as-setting-hint", "mt-3", "mb-0") }) {

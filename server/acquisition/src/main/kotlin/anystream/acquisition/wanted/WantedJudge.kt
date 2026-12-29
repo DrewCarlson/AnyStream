@@ -128,16 +128,7 @@ internal fun ReleaseJudge.judgeAll(
 
 private fun SearchedRelease.ignoreMissingDate(undated: Set<MetadataId>): SearchedRelease {
     if (brings.isEmpty() || !undated.containsAll(brings)) return this
-    return SearchedRelease(
-        key = key,
-        locations = locations,
-        name = name,
-        refusals = refusals.filter { it.reason != RefusalReason.NOT_AVAILABLE_YET },
-        decision = decision,
-        episodeChoices = episodeChoices,
-        broughtItems = broughtItems,
-        replacesFiles = replacesFiles,
-    )
+    return withRefusals(refusals.filter { it.reason != RefusalReason.NOT_AVAILABLE_YET })
 }
 
 internal fun SearchedRelease.has(reason: RefusalReason): Boolean = refusals.any { it.reason == reason }

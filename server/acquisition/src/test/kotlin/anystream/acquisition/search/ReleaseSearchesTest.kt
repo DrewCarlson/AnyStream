@@ -449,6 +449,124 @@ class ReleaseSearchesTest :
             }
         }
 
+        context("files that somebody added") {
+            val episodes = SearchReleasesBody(targetOf("show-s1e1"))
+            val season = "Dark.Harbor.S01.1080p.WEB-DL.x264-GROUP"
+
+            test("say nothing against a release, but are only replaced when the person agrees") {
+                setUp().run {
+                    addMovie()
+                    val file = tracking.library.addFile(MetadataId("movie"))
+                    sites.add(FakeSite("site")).has(match(MOVIE, 1))
+                    val found = findAll(movie)
+                    found.files.shouldNotBeNull().single().run {
+                        id shouldBe file
+                        name shouldBe file.value
+                        isOwn.shouldBeTrue()
+                    }
+                    found.releases.single().run {
+                        refusals.map { it.reason } shouldContain RefusalReason.FILE_NOT_BOUND
+                        isSuitable.shouldBeTrue()
+                        filesToConfirm shouldBe listOf(file)
+                    }
+                    for (body in listOf(DownloadReleaseBody(hash(1)), DownloadReleaseBody(hash(1), replacedFiles = emptySet()))) {
+                        failureOf { searches.download(found.id, body, tracking.everybody) }.run {
+                            problem shouldBe AcquisitionProblem.RELEASE_REFUSED
+                            refused.shouldNotBeNull().files.map { it.id } shouldBe listOf(file)
+                            refused?.release?.filesToConfirm shouldBe listOf(file)
+                        }
+                    }
+                    val row = tracking.row(
+                        searches.download(found.id, DownloadReleaseBody(hash(1), replacedFiles = setOf(file)), tracking.everybody).id,
+                    )
+                    row.presentFiles shouldBe listOf(file)
+                    // Nothing else takes its place when it fails, as the person has only agreed to this one.
+                    row.startedBy shouldBe AcquisitionStart.USER
+                }
+            }
+
+            test("a file that has come since the question isn't replaced") {
+                setUp().run {
+                    addMovie()
+                    val file = tracking.library.addFile(MetadataId("movie"))
+                    sites.add(FakeSite("site")).has(match(MOVIE, 1))
+                    val found = findAll(movie)
+                    val other = tracking.library.addFile(MetadataId("movie"))
+                    for (ignores in listOf(false, true)) {
+                        val body = DownloadReleaseBody(hash(1), ignoresRefusals = ignores, replacedFiles = setOf(file))
+                        failureOf { searches.download(found.id, body, tracking.everybody) }
+                            .refused
+                            .shouldNotBeNull()
+                            .files
+                            .map { it.id } shouldContainExactlyInAnyOrder listOf(file, other)
+                    }
+                    tracking.dao.findEntries(ContentAccess.All).shouldBeEmpty()
+                }
+            }
+
+            test("the file of the searched episode isn't replaced by a season without a question") {
+                setUp().run {
+                    addShow()
+                    val file = tracking.library.addFile(MetadataId("show-s1e1"), MetadataId("show"))
+                    sites.add(FakeSite("site")).has(match(season, 1))
+                    val found = findAll(episodes)
+                    found.releases.single().run {
+                        isSuitable.shouldBeTrue()
+                        filesToConfirm shouldBe listOf(file)
+                    }
+                    failureOf { searches.download(found.id, DownloadReleaseBody(hash(1)), tracking.everybody) }.problem shouldBe
+                        AcquisitionProblem.RELEASE_REFUSED
+                }
+            }
+
+            for (replaces in listOf(false, true)) {
+                test(if (replaces) "a season replaces only those that the person has named" else "a season leaves them") {
+                    setUp().run {
+                        addShow(episodes = 4)
+                        val files = listOf("show-s1e2", "show-s1e3").map { tracking.library.addFile(MetadataId(it), MetadataId("show")) }
+                        sites.add(FakeSite("site")).has(match(season, 1))
+                        val found = findAll(SearchReleasesBody(targetOf("show-s1")))
+                        found.releases.single().run {
+                            refusals.shouldBeEmpty()
+                            filesToConfirm.shouldBeEmpty()
+                            keptFiles shouldContainExactlyInAnyOrder files
+                        }
+                        val agreed = files.take(if (replaces) 1 else 0)
+                        val body = DownloadReleaseBody(hash(1), replacedFiles = agreed.toSet())
+                        val row = tracking.row(searches.download(found.id, body, tracking.everybody).id)
+                        row.presentFiles shouldBe agreed
+                        tracking.dao.findItems(row.id) shouldHaveSize 2 + agreed.size
+                    }
+                }
+            }
+
+            test("older clients can still replace them by ignoring everything") {
+                setUp().run {
+                    addMovie()
+                    val file = tracking.library.addFile(MetadataId("movie"))
+                    sites.add(FakeSite("site")).has(match(MOVIE, 1))
+                    val found = findAll(movie)
+                    val body = DownloadReleaseBody(hash(1), ignoresRefusals = true)
+                    tracking.row(searches.download(found.id, body, tracking.everybody).id).presentFiles shouldBe listOf(file)
+                }
+            }
+        }
+
+        test("the languages are always known when the title is") {
+            setUp().run {
+                addMovie()
+                addNames("movie", language = "eng")
+                sites.add(FakeSite("site")).has(match(MOVIE, 1), match(MOVIE.replace("1080p", "GERMAN.1080p"), 2))
+                findAll(movie).releases.associate { it.id to it.languages } shouldBe
+                    mapOf(hash(1) to listOf("eng"), hash(2) to listOf("deu"))
+                findAll(SearchReleasesBody(text = "river"))
+                    .releases
+                    .first { it.id == hash(1) }
+                    .languages
+                    .shouldBeEmpty()
+            }
+        }
+
         test("a user who has lost the access doesn't get more of a search") {
             setUp().run {
                 addMovie()

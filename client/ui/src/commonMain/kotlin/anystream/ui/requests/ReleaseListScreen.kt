@@ -36,9 +36,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -63,6 +65,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalUriHandler
@@ -75,15 +78,22 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import anystream.presentation.releases.KEPT_FILE_CHOICES
 import anystream.presentation.releases.ReleaseAction
 import anystream.presentation.releases.ReleaseListModel
 import anystream.presentation.releases.ReleaseModel
+import anystream.presentation.releases.ReleaseOrder
+import anystream.presentation.releases.ReleaseSorting
 import anystream.presentation.releases.SearchStatus
+import anystream.presentation.releases.releaseNameWords
 import anystream.presentation.requests.RequestReleasesModel
 import anystream.presentation.requests.RequestedSeasonModel
 import anystream.ui.components.ChoiceChip
 import anystream.ui.components.EmptyState
 import anystream.ui.components.ErrorState
+import anystream.ui.components.MenuAction
+import anystream.ui.components.MenuGroup
+import anystream.ui.components.OverflowMenu
 import anystream.ui.components.PageActionButton
 import anystream.ui.components.ScreenHeader
 import anystream.ui.components.StatusScreen
@@ -105,6 +115,7 @@ import anystream.ui.server.WarningColor
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.theme.colors
+import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.WindowSize
 import anystream.ui.util.fadesAtEnds
 import anystream.ui.util.focusShape
@@ -130,6 +141,7 @@ internal fun ReleaseListScreen(model: RequestReleasesModel) {
         CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
             FrameSurface(FramePlace.SCREEN, model.heading, canPull = false, onOutside = {}) {
                 ScreenHeader(model.heading, onBackClick = model.onClose) {
+                    releases?.sorting?.let { SortReleasesButton(it) }
                     if (releases != null && !releases.status.isSearching) SearchAgainButton(releases.onSearchAgain)
                 }
                 val failure = model.failure
@@ -155,7 +167,7 @@ internal fun ReleaseListScreen(model: RequestReleasesModel) {
         ReleaseDetails(
             release = release,
             error = model.error ?: releases.error,
-            onDownload = { order -> releases.onDownload(release, order) },
+            onDownload = { order, replacesKept -> releases.onDownload(release, order, replacesKept) },
             onClose = { openId = null },
         )
     }
@@ -169,6 +181,24 @@ private fun SearchAgainButton(onClick: () -> Unit) {
     } else {
         PageActionButton(Icons.Rounded.Refresh, SEARCH_AGAIN, onClick)
     }
+}
+
+@Composable
+private fun SortReleasesButton(sorting: ReleaseSorting) {
+    val order = sorting.order
+    val sorts = sorting.options.map { (sort, label) ->
+        MenuAction(label, isSelected = sort == order.sort) { if (sort != order.sort) sorting.onChange(ReleaseOrder(sort)) }
+    }
+    val directions = listOf(ReleaseOrder(order.sort), ReleaseOrder(order.sort).reversed).mapNotNull { choice ->
+        choice.directionLabel?.let { label -> MenuAction(label, isSelected = choice == order) { sorting.onChange(choice) } }
+    }
+    OverflowMenu(
+        groups = listOfNotNull(MenuGroup(sorts, "Sort by"), MenuGroup(directions, "Order").takeIf { directions.isNotEmpty() }),
+        label = "Sort",
+        isFilled = false,
+        icon = Icons.AutoMirrored.Rounded.Sort,
+        state = listOfNotNull(sorting.options.find { it.first == order.sort }?.second, order.directionLabel).joinToString(),
+    )
 }
 
 private const val SEARCH_AGAIN = "Search again"
@@ -229,8 +259,9 @@ private fun ReleaseList(
 ) {
     val state = rememberLazyListState()
     val use = remember { ListUse() }
-    val suitable = rememberCalmly(listOfNotNull(model.best) + model.others, use)
-    val unsuitable = rememberCalmly(model.unsuitable, use)
+    val order = model.sorting?.order
+    val suitable = rememberCalmly(model.suitable, use, order)
+    val unsuitable = rememberCalmly(model.unsuitable, use, order)
     var showsUnsuitable by rememberSaveable { mutableStateOf(false) }
     // Nothing else is there to choose from.
     val hasOnlyUnsuitable = suitable.isEmpty() && unsuitable.isNotEmpty() && !model.status.isSearching
@@ -252,7 +283,11 @@ private fun ReleaseList(
                 )
             }
         }
-        releaseItems(suitable, onOpen, onDownload = { model.onDownload(it, null) })
+        items(model.notices) { SecondaryText(it, Modifier.listWidth().padding(horizontal = Space.m, vertical = Space.xs)) }
+        // The details name the files that it replaces.
+        releaseItems(suitable, hasBest = model.best != null, onOpen) {
+            if (it.action == ReleaseAction.REPLACE) onOpen(it) else model.onDownload(it, null, false)
+        }
         if (hasOnlyUnsuitable) {
             item(key = "none") {
                 Text("No suitable releases", Modifier.listWidth().padding(Space.m), style = MaterialTheme.typography.bodyLarge)
@@ -263,7 +298,7 @@ private fun ReleaseList(
             item(key = "unsuitable") {
                 UnsuitableHeading(unsuitable.size, isOpen, onToggle = { showsUnsuitable = !isOpen }.takeUnless { hasOnlyUnsuitable })
             }
-            if (isOpen) releaseItems(unsuitable, onOpen, onDownload = null)
+            if (isOpen) releaseItems(unsuitable, hasBest = false, onOpen) {}
         }
     }
 }
@@ -271,21 +306,13 @@ private fun ReleaseList(
 /** Only the first one has a button. The names of the others are read before one is downloaded. */
 private fun LazyListScope.releaseItems(
     releases: List<ReleaseModel>,
+    hasBest: Boolean,
     onOpen: (ReleaseModel) -> Unit,
-    onDownload: ((ReleaseModel) -> Unit)?,
+    onDownload: (ReleaseModel) -> Unit,
 ) = items(releases, key = { it.id }, contentType = { "release" }) { release ->
-    ReleaseRow(
-        release = release,
-        isBest = onDownload != null && release === releases.first(),
-        onOpen = { onOpen(release) },
-        onDownload = onDownload?.takeIf { release === releases.first() && release.action == ReleaseAction.DOWNLOAD }?.let {
-            {
-                it(
-                    release,
-                )
-            }
-        },
-    )
+    val isBest = hasBest && release === releases.first()
+    val hasButton = isBest && (release.action == ReleaseAction.DOWNLOAD || release.action == ReleaseAction.REPLACE)
+    ReleaseRow(release, isBest, onOpen = { onOpen(release) }, onDownload = { onDownload(release) }.takeIf { hasButton })
 }
 
 @Composable
@@ -364,8 +391,14 @@ private fun ReleaseRow(
             release.reasons.firstOrNull()?.let {
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = WarningColor)
             }
-            release.warning?.let { SecondaryText(it) }
+            (release.hints + listOfNotNull(release.warning)).forEach { SecondaryText(it) }
             if (isBest) release.note?.let { SecondaryText(it) }
+            Text(
+                // Its lines only end after a dot or a space this way.
+                text = remember(release.name) { releaseNameWords(release.name).joinToString(LINE_END) },
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+            )
         }
         when {
             release.isAdded -> Row(
@@ -391,35 +424,41 @@ private fun ReleaseRow(
     }
 }
 
+/** A space without a width. */
+private const val LINE_END = "\u200B"
+
+@Composable
+private fun FileNames(names: List<String>) = names.forEach { SecondaryText(it) }
+
 @Composable
 private fun ReleaseDetails(
     release: ReleaseModel,
     error: String?,
-    onDownload: (episodeOrder: String?) -> Unit,
+    onDownload: (episodeOrder: String?, replacesKept: Boolean) -> Unit,
     onClose: () -> Unit,
 ) {
     val uriHandler = LocalUriHandler.current
+    val isTelevision = LocalKeyFocus.current.isTelevision
     val choices = release.episodeChoices
     var order by rememberSaveable(release.id) { mutableStateOf<String?>(null) }
+    var replacesKept by rememberSaveable(release.id) { mutableStateOf(false) }
     val wasAdded = remember(release.id) { release.isAdded }
     val currentOnClose by rememberUpdatedState(onClose)
     LaunchedEffect(release.isAdded) { if (release.isAdded && !wasAdded) currentOnClose() }
-    val label = when (release.action.takeUnless { release.isAdded }) {
-        ReleaseAction.DOWNLOAD -> "Download"
-        ReleaseAction.DOWNLOAD_ANYWAY -> "Download anyway"
-        null -> null
-    }
+    val action = release.action.takeUnless { release.isAdded }
+    val label = (if (replacesKept && action == ReleaseAction.DOWNLOAD) ReleaseAction.REPLACE else action)?.label
     FormFrame(
         title = release.quality,
         mainText = label,
-        onMain = { onDownload(order) },
+        onMain = { onDownload(order, replacesKept) },
         onClose = onClose,
         hasChanges = false,
         isBusy = release.isAdding,
         isLow = true,
         canSend = choices.isEmpty() || order != null,
     ) {
-        SecondaryText(release.name)
+        // Nothing can be selected with a remote control, which would only stop here.
+        if (isTelevision) SecondaryText(release.name) else SelectionContainer { SecondaryText(release.name) }
         if (release.reasons.isNotEmpty()) {
             FieldLabel("Not suitable", Modifier.padding(top = Space.m))
             release.reasons.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = WarningColor) }
@@ -432,9 +471,19 @@ private fun ReleaseDetails(
                 }
             }
         }
+        if (release.keptFiles.isNotEmpty() && label != null) {
+            FieldLabel("Files in your library", Modifier.padding(top = Space.m))
+            Column(Modifier.selectableGroup(), Arrangement.spacedBy(Space.xs)) {
+                KEPT_FILE_CHOICES.forEach { (text, replaces) ->
+                    key(replaces) { OptionRow(text, isChosen = replacesKept == replaces, onChoose = { replacesKept = replaces }) }
+                }
+                FileNames(release.keptFiles)
+            }
+        }
         Column(Modifier.padding(top = Space.m), Arrangement.spacedBy(Space.xs)) {
-            release.warning?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            (release.hints + listOfNotNull(release.warning)).forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
             if (label != null) release.note?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            FileNames(release.replacedFiles)
             release.facts.forEach { (name, value) ->
                 Row(
                     modifier = Modifier.semantics(mergeDescendants = true) {},
@@ -475,7 +524,10 @@ private class ListUse {
 }
 
 private fun Modifier.notesUse(use: ListUse): Modifier =
-    pointerInput(use) {
+    onPreviewKeyEvent {
+        use.note()
+        false
+    }.pointerInput(use) {
         awaitPointerEventScope {
             while (true) {
                 awaitPointerEvent(PointerEventPass.Initial)
@@ -489,9 +541,11 @@ private fun Modifier.notesUse(use: ListUse): Modifier =
 private fun rememberCalmly(
     releases: List<ReleaseModel>,
     use: ListUse,
+    arrangement: ReleaseOrder?,
 ): List<ReleaseModel> {
     val ids = releases.map { it.id }
-    var order by remember { mutableStateOf(ids) }
+    // Another order that somebody has chosen is there at once.
+    var order by remember(arrangement) { mutableStateOf(ids) }
     LaunchedEffect(ids) {
         while (use.isRecent) delay(CALM_CHECK)
         order = ids

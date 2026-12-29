@@ -118,7 +118,7 @@ internal fun hasAired(
     now: Instant,
 ): Boolean = availableAt != null && availableAt - FIRST_TIME_ZONE <= now
 
-private val DecisionState.isOfPerson: Boolean get() = chosenBy == ChosenBy.PERSON
+internal val DecisionState.isOfPerson: Boolean get() = chosenBy == ChosenBy.PERSON
 private val DecisionState.isOfServer: Boolean get() = chosenBy == ChosenBy.SERVER
 
 /** The movie or episodes in a release. */
@@ -353,7 +353,10 @@ private fun checkFiles(
     val refusalsByFile = contents.items
         .mapNotNull { it.file }
         .distinctBy { it.id }
-        .associate { it.id to it.refusalsFor(replacement, profile, state.now) }
+        .associate { file ->
+            val isAgreed = state.isOfPerson && file.id in state.agreedFiles
+            file.id to file.refusalsFor(replacement, profile, state.now).filterNot { isAgreed && it.isNotice }
+        }
 
     fun WantedItemState.findRefusals(): List<Refusal> =
         findReasonsToLeaveOut(candidate, wanted, contents, state) +
@@ -365,13 +368,15 @@ private fun checkFiles(
     // When one episode of a file is left out, the file has to stay, and so the others in it aren't needed either.
     val useful = wantedItems.filter { it.file?.isCoveredBy(wantedIds) != false }
     val isWholeLoaded = wanted.isShow && !state.isOfPerson && candidate.protocol == DownloadProtocol.USENET
+    // For a person, an episode with a file can be meant as well.
+    val usefulCount = if (state.isOfPerson) contents.items.count { item -> refusals.getValue(item.id).all { it.isNotice } } else useful.size
     val hasEnough = contents.ids.isEmpty() ||
         if (contents.isPack && isWholeLoaded) {
-            useful.size * USENET_PARTS >= contents.ids.size * USENET_PARTS_NEEDED
+            usefulCount * USENET_PARTS >= contents.ids.size * USENET_PARTS_NEEDED
         } else {
-            useful.size * 2 >= contents.ids.size
+            usefulCount * 2 >= contents.ids.size
         }
-    val tooMany = Refusal(RefusalReason.TOO_MANY_EPISODES, contents.ids.size.toString(), useful.size.toString())
+    val tooMany = Refusal(RefusalReason.TOO_MANY_EPISODES, contents.ids.size.toString(), usefulCount.toString())
     if (!contents.isPack) {
         val files = contents.items.mapNotNull { it.file }
         return FileCheck(

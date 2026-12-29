@@ -144,7 +144,7 @@ val Refusal.text: String
         }
 
         RefusalReason.FILE_NOT_BOUND -> {
-            "Files that you added yourself aren't replaced"
+            "The server doesn't replace files that you added yourself"
         }
 
         RefusalReason.FILE_HAS_OTHER_EDITION -> {

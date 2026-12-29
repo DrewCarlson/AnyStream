@@ -34,6 +34,7 @@ import anystream.models.AcquisitionId
 import anystream.models.AcquisitionStart
 import anystream.models.ChosenBy
 import anystream.models.ContentAccess
+import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.ProviderProblem
 import anystream.models.Refusal
@@ -75,6 +76,8 @@ class StartRequest(
     val episodeOrder: String? = null,
     /** Whether a person wants it against the advice of the server. */
     val ignoresRefusals: Boolean = false,
+    /** The files that a person has agreed to replace. Null when nobody was asked, which only [ignoresRefusals] allows then. */
+    val agreedFiles: Set<MediaLinkId>? = null,
     /**
      * Asked for the last time what the release brings, right before its download is added. Nothing else
      * is decided about the title until then. Returns the requests that wait for it, and nothing is added without any.
@@ -198,13 +201,20 @@ class ReleaseStarter(
             chosenBy = request.chosenBy,
             chosenOrder = request.episodeOrder,
             excludedItems = excludedItems,
+            agreedFiles = request.agreedFiles.orEmpty(),
         )
         judge.compare((request.others + request.release).flatMap { it.locations })
         return judge to judge.judge(request.release.locations)
     }
 
-    private fun StartRequest.allows(release: SearchedRelease): Boolean =
-        release.isAccepted || (ignoresRefusals && chosenBy == ChosenBy.PERSON && release.finalRefusals.isEmpty())
+    private fun StartRequest.allows(release: SearchedRelease): Boolean {
+        if (release.isAccepted) return true
+        if (chosenBy != ChosenBy.PERSON || release.finalRefusals.isNotEmpty()) return false
+        if (agreedFiles == null) return ignoresRefusals
+        // Nobody has agreed to lose a file that has come since.
+        if (release.replacedByChoice.any { !it.isAgreed }) return false
+        return ignoresRefusals || release.refusals.all { it.isNotice }
+    }
 
     /** For the movie or each episode that the [release] brings, without those that nothing stops. */
     private suspend fun findObstacles(
@@ -250,6 +260,8 @@ class ReleaseStarter(
             .sort(request.others.filter { it.key != release.key }.map { judge.judge(it.locations) })
             .filter { if (request.chosenBy == ChosenBy.PERSON) it.isAccepted else it.isGood }
             .filter { it.broughtItems.containsAll(needed) }
+            // The person has only agreed to lose the file for this release.
+            .filter { it.replacedByChoice.isEmpty() }
         val requester = Requester(request.userId, request.access)
         val version = targets.addVersion(subject.found, requester)
         val stored = request.storedSearchId?.let { searchDao.find(it) }
@@ -272,14 +284,14 @@ class ReleaseStarter(
         val chosen = release.choose(
             location = location,
             site = opened.site,
-            // Only a person can have one that something speaks against.
-            start = if (release.isAccepted) request.start else AcquisitionStart.USER,
+            // Only a person can have one that something speaks against, or that replaces such a file.
+            start = if (release.isAccepted && release.replacedByChoice.isEmpty()) request.start else AcquisitionStart.USER,
             chosenBy = request.chosenBy,
             seeds = request.seeds,
             searchId = search.id,
             presentFiles = subject.findPresent(release.broughtItems),
             episodeOrder = request.episodeOrder,
-            ignoresBlocking = !release.isAccepted,
+            ignoresBlocking = request.ignoresRefusals && !release.isAccepted,
         )
         // From here on it isn't started again from what was stored, also when the server stops before the download is added.
         searchDao.save(search, others.toRows(search.id, secrets), replaced = stored?.id)
@@ -307,20 +319,7 @@ class ReleaseStarter(
 }
 
 private fun SearchedRelease.refusedFor(reason: RefusalReason): SearchedRelease =
-    if (refusals.any { it.reason == reason }) {
-        this
-    } else {
-        SearchedRelease(
-            key,
-            locations,
-            name,
-            refusals + Refusal(reason),
-            decision,
-            episodeChoices,
-            broughtItems,
-            replacesFiles,
-        )
-    }
+    if (refusals.any { it.reason == reason }) this else withRefusals(refusals + Refusal(reason))
 
 /** @param items what the release brings. */
 private fun SearchedTitle.createTarget(

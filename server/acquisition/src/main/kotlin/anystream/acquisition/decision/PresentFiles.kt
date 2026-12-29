@@ -55,6 +55,10 @@ internal fun ReplaceableFile.toPresentFile(
             ?.takeIf { stored != null && release?.origin != ReleaseOrigin.FILE_NAME }
             ?.let { profile.countPoints(it, link.sizeBytes, originalLanguage) },
         importedAt = release?.importedAt,
+        name = link.filePath
+            .orEmpty()
+            .replace('\\', '/')
+            .substringAfterLast('/'),
     )
 }
 

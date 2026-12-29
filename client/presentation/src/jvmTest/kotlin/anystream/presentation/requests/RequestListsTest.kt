@@ -410,7 +410,7 @@ class RequestListsTest :
                 first.onFindRest.shouldBeNull()
                 first.hasAdded shouldBe false
                 requests.targets(RequestedSeason(1, loadingCount = 8), RequestedSeason(2, missingCount = 10))
-                first.releases?.run { onDownload(best.shouldNotBeNull(), null) }
+                first.releases?.run { onDownload(best.shouldNotBeNull(), null, false) }
                 val next = models.awaitModel<RequestReleasesModel> { model -> model.hasAdded && model.seasons.first().text == "added" }
                 next.seasons.first().isSelected shouldBe true
                 finished.shouldBeEmpty()
@@ -434,7 +434,7 @@ class RequestListsTest :
             val finished = mutableListOf<String?>()
             requests.chooseRelease({ finished += it }) { models ->
                 val list = models.awaitModel<RequestReleasesModel> { it.releases?.best != null }.releases.shouldNotBeNull()
-                list.onDownload(list.best.shouldNotBeNull(), null)
+                list.onDownload(list.best.shouldNotBeNull(), null, false)
                 models
                     .awaitModel<RequestReleasesModel> { it.releases?.error != null }
                     .releases
@@ -442,7 +442,7 @@ class RequestListsTest :
                 finished.shouldBeEmpty()
                 requests.server.statuses -= "$SEARCHES/s/download"
                 requests.server.answer("$SEARCHES/s/download", startedDownload)
-                list.onDownload(list.best, null)
+                list.onDownload(list.best, null, false)
                 models.awaitModel<RequestReleasesModel> { finished.isNotEmpty() }
             }
             finished shouldBe listOf("Download added. The request is approved as soon as it starts.")
@@ -586,7 +586,7 @@ class RequestListsTest :
             requests.chooseRelease({}) { models ->
                 val first = models.awaitModel<RequestReleasesModel> { it.releases?.best != null }
                 requests.targets(RequestedSeason(1, loadingCount = 8), RequestedSeason(2, missingCount = 10))
-                first.releases?.run { onDownload(best.shouldNotBeNull(), null) }
+                first.releases?.run { onDownload(best.shouldNotBeNull(), null, false) }
                 val added = models.awaitModel<RequestReleasesModel> { it.hasAdded && it.seasons.first().text == "added" }
                 added.releases.shouldNotBeNull()
                 requests.server.statuses["$REQUESTS/target"] = HttpStatusCode.BadGateway
@@ -610,10 +610,7 @@ class RequestListsTest :
             val finished = mutableListOf<String?>()
             requests.chooseRelease({ finished += it }) { models ->
                 models.awaitModel<RequestReleasesModel> { it.releases?.best != null }.releases?.run {
-                    onDownload(
-                        best.shouldNotBeNull(),
-                        null,
-                    )
+                    onDownload(best.shouldNotBeNull(), null, false)
                 }
                 models
                     .awaitModel<RequestReleasesModel> { it.onFindRest != null }

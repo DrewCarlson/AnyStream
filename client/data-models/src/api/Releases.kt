@@ -18,6 +18,7 @@
 package anystream.models.api
 
 import anystream.models.DownloadProtocol
+import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.ProviderProblem
 import anystream.models.ProviderProblemSerializer
@@ -118,7 +119,10 @@ class FoundRelease(
     val grabs: Int? = null,
     /** Like `1080p WEB-DL`, null when the name doesn't have it. */
     val quality: String? = null,
-    /** What the name says about the sound, as ISO 639-2/T codes. [MANY_LANGUAGES] when it has several without naming all. */
+    /**
+     * What the name says about the sound, as ISO 639-2/T codes. [MANY_LANGUAGES] when it has several without naming all. The original
+     * language of the title when the name says nothing, and empty when nobody knows.
+     */
     val languages: List<String> = emptyList(),
     /** Those of the quality profile. Null in a search without a title, like everything below. */
     val points: Int? = null,
@@ -136,37 +140,31 @@ class FoundRelease(
     val replacesFiles: Boolean = false,
     /** How many deleted episodes it would bring back. */
     val deletedEpisodeCount: Int = 0,
+    /** Those of [ReleaseSearchInfo.files] that it only replaces when a person agrees, see [DownloadReleaseBody.replacedFiles]. */
+    val filesToConfirm: List<MediaLinkId> = emptyList(),
+    /** Those that stay although it has the same episodes, unless a person wants them to be replaced as well. */
+    val keptFiles: List<MediaLinkId> = emptyList(),
 ) {
     val isAccepted: Boolean get() = refusals.isEmpty()
 
-    fun withLanguages(languages: List<String>): FoundRelease =
-        FoundRelease(
-            id = id,
-            title = title,
-            protocol = protocol,
-            locations = locations,
-            category = category,
-            sizeBytes = sizeBytes,
-            publishedAt = publishedAt,
-            seeders = seeders,
-            leechers = leechers,
-            grabs = grabs,
-            quality = quality,
-            languages = languages,
-            points = points,
-            items = items,
-            episodeChoices = episodeChoices,
-            refusals = refusals,
-            canDownload = canDownload,
-            needsToKeepOthers = needsToKeepOthers,
-            replacesFiles = replacesFiles,
-            deletedEpisodeCount = deletedEpisodeCount,
-        )
+    /** Whether nothing speaks against it when a person picks it. */
+    val isSuitable: Boolean get() = refusals.all { it.isNotice }
 
     companion object {
         const val MANY_LANGUAGES = "MULTI"
     }
 }
+
+/** A file of the library that a release could replace. */
+@Poko
+@Serializable
+class PresentFileInfo(
+    val id: MediaLinkId,
+    /** Of the file, without its folder. */
+    val name: String,
+    /** Whether somebody has added it, and not the server. */
+    val isOwn: Boolean = false,
+)
 
 /** The state of a search, its results come in one after the other. */
 @Poko
@@ -182,6 +180,17 @@ class ReleaseSearchInfo(
     val providers: List<SearchedProvider> = emptyList(),
     /** The best one first. Without a title, the one with the most seeders or the newest. */
     val releases: List<FoundRelease> = emptyList(),
+    /** Those that a person is asked about before a release replaces them. Null for older servers, which don't ask. */
+    val files: List<PresentFileInfo>? = null,
+)
+
+/** A release that isn't downloaded for a title without a person who knows what speaks against it. */
+@Poko
+@Serializable
+class RefusedRelease(
+    val release: FoundRelease,
+    /** See [ReleaseSearchInfo.files]. */
+    val files: List<PresentFileInfo> = emptyList(),
 )
 
 /** Downloads a result of a search. */
@@ -203,6 +212,11 @@ class DownloadReleaseBody(
     val seeds: Boolean? = null,
     /** The requests that it's chosen for. Nothing is downloaded when somebody has decided against all of them. */
     val requestIds: Set<Int> = emptySet(),
+    /**
+     * The files that the person has agreed to replace, see [FoundRelease.filesToConfirm]. All others that the server wouldn't
+     * replace by itself stay. Null for older clients, which only know [ignoresRefusals].
+     */
+    val replacedFiles: Set<MediaLinkId>? = null,
 )
 
 /** A site that can be chosen for a search, without its settings. */

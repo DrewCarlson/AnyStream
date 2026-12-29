@@ -17,7 +17,6 @@
  */
 package anystream.routes
 
-import anystream.acquisition.release.ReleaseParser
 import anystream.acquisition.search.ReleaseSearches
 import anystream.acquisition.tracking.Requester
 import anystream.db.UserAccessDao
@@ -27,7 +26,6 @@ import anystream.models.ReleaseSearchId
 import anystream.models.api.AcquisitionInfo
 import anystream.models.api.AcquisitionTarget
 import anystream.models.api.DownloadReleaseBody
-import anystream.models.api.FoundRelease
 import anystream.models.api.RELEASE_SEARCH_LENGTH_MAX
 import anystream.models.api.ReleaseSearchInfo
 import anystream.models.api.SearchReleasesBody
@@ -70,7 +68,7 @@ class ReleaseRoutes(
                     get("/providers") { call.respond(SearchableProvidersResponse(searches.findProviders())) }
                     post("/searches") { startSearch() }
                     route("/searches/{id}") {
-                        get { answerAcquisition { searches.find(id(), requester()).withLanguages() } }
+                        get { answerAcquisition { searches.find(id(), requester()) } }
                         delete {
                             answerAcquisition {
                                 searches.cancel(id(), requester())
@@ -101,7 +99,7 @@ class ReleaseRoutes(
         return requests.choose(body.requestIds, body.findTarget(searched), requester) { target, ids ->
             searches.download(
                 id,
-                DownloadReleaseBody(body.releaseId, target, body.ignoresRefusals, body.episodeOrder, body.seeds, ids),
+                DownloadReleaseBody(body.releaseId, target, body.ignoresRefusals, body.episodeOrder, body.seeds, ids, body.replacedFiles),
                 requester,
             )
         }
@@ -124,23 +122,4 @@ private fun DownloadReleaseBody.findTarget(searched: AcquisitionTarget?): Acquis
     val isSameTitle = searched?.metadataId == chosen.metadataId && chosen.libraryId == null && chosen.versionId == null
     if (searched == null || !isSameTitle) return chosen
     return AcquisitionTarget(chosen.metadataId, chosen.episodeIds, searched.libraryId, searched.versionId, chosen.keepsOthers)
-}
-
-private val names = ReleaseParser()
-
-private fun ReleaseSearchInfo.withLanguages() =
-    ReleaseSearchInfo(
-        id = id,
-        target = target,
-        text = text,
-        isRunning = isRunning,
-        startedAt = startedAt,
-        expiresAt = expiresAt,
-        providers = providers,
-        releases = releases.map { it.withLanguages(findLanguages(it.title)) },
-    )
-
-private fun findLanguages(title: String): List<String> {
-    val languages = names.parse(title)?.languages ?: return emptyList()
-    return languages.audio.sorted() + listOfNotNull(FoundRelease.MANY_LANGUAGES.takeIf { languages.hasSeveral })
 }

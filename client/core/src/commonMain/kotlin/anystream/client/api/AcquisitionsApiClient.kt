@@ -62,6 +62,7 @@ import anystream.models.api.QualityProfileInfo
 import anystream.models.api.QualityProfilesResponse
 import anystream.models.api.RecycledFileInfo
 import anystream.models.api.RecycledFilesResponse
+import anystream.models.api.RefusedRelease
 import anystream.models.api.ReleaseSearchInfo
 import anystream.models.api.RequestError
 import anystream.models.api.SearchNowResponse
@@ -110,6 +111,8 @@ class AcquisitionsException(
     val providerProblem: ProviderProblem? = null,
     /** Set when something speaks against a release that was suggested. */
     val refusal: Refusal? = null,
+    /** Set when something speaks against a release that a person has chosen. */
+    val refused: RefusedRelease? = null,
 ) : Exception("Download: ${clientProblem ?: providerProblem ?: problem}")
 
 /** Nothing was changed, because something else would be searched by now than a person has seen before. */
@@ -562,7 +565,7 @@ internal suspend fun HttpResponse.checkAcquisition(): HttpResponse {
     if (status.isSuccess()) return this
     val answer = bodyAsText()
     val error = answer.readOrNull<AcquisitionError>()
-    if (error != null) throw AcquisitionsException(error.problem, error.clientProblem, error.providerProblem, error.refusal)
+    if (error != null) throw AcquisitionsException(error.problem, error.clientProblem, error.providerProblem, error.refusal, error.refused)
     orThrow()
     return this
 }
