@@ -121,6 +121,7 @@ open class MainActivity : AppCompatActivity() {
                 App(
                     appGraph = appGraph,
                     appModel = appModel,
+                    onCloseApp = ::close,
                 )
             }
         }
@@ -160,6 +161,12 @@ open class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         openLink(intent)
+    }
+
+    /** Downloads go on, and the music waits to be continued. */
+    private fun close() {
+        appGraph.musicPlayer.release()
+        finishAndRemoveTask()
     }
 
     /** Once the user sees what they are for. Android remembers a second no. */

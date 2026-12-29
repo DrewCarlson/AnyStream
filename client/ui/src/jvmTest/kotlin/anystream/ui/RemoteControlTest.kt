@@ -54,6 +54,7 @@ import anystream.presentation.app.AppUiModel
 import anystream.presentation.app.LinkPrompt
 import anystream.presentation.app.MainMenuModel
 import anystream.presentation.app.SettingsPageScreenModel
+import anystream.presentation.home.HomeScreenModel
 import anystream.presentation.home.HomeSection
 import anystream.presentation.music.AlbumScreenModel
 import anystream.presentation.music.MusicState
@@ -487,6 +488,53 @@ class RemoteControlTest :
                 screen.click("Settings")
                 screen.click("Back to Home")
                 screen.names shouldContain "Movie 1"
+            }
+        }
+
+        test("back on the home screen asks before the app is closed") {
+            var closes = 0
+            var backs = 0
+            var canGoBack by mutableStateOf(true)
+            ScreenFixture(
+                navigation = { onTabClick ->
+                    val model = AppUiModel(
+                        screen = HomeScreenModel.Loading,
+                        showTabs = true,
+                        selectedTab = Routes.Home,
+                        screenKeys = listOf("home"),
+                        openScreenKeys = emptySet(),
+                        onSelectTab = {},
+                        navigate = {},
+                        replace = {},
+                        goBack = { backs++ },
+                        canGoBack = canGoBack,
+                    )
+                    HandleBack(model, isListOpen = false, onScrollToTop = {}, onCloseApp = { closes++ })
+                    SideNavigation(Routes.Home, onTabClick = onTabClick)
+                },
+                screens = mapOf("home" to { Content("Movie") }),
+            ).use { screen ->
+                // To the menu first, as on every tab.
+                screen.goBack()
+                screen.focused shouldBe "Home"
+                screen.goBack()
+                backs shouldBe 1
+                canGoBack = false
+                screen.advance(100.milliseconds)
+                screen.goBack()
+                screen.names shouldContain "Close AnyStream?"
+                screen.focused shouldBe "Cancel"
+                screen.press(Key.DirectionCenter)
+                screen.names shouldNotContain "Close AnyStream?"
+                screen.focused shouldBe "Home"
+                repeat(2) { screen.goBack() }
+                screen.names shouldNotContain "Close AnyStream?"
+                closes shouldBe 0
+                screen.goBack()
+                screen.moveTo("Close", Key.DirectionRight)
+                screen.press(Key.DirectionCenter)
+                closes shouldBe 1
+                backs shouldBe 1
             }
         }
 

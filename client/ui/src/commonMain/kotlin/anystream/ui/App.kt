@@ -56,6 +56,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -98,6 +99,7 @@ import anystream.ui.components.SideNavigation
 import anystream.ui.components.listOpenness
 import anystream.ui.components.settingsNavigationWidth
 import anystream.ui.components.sideNavigationWidth
+import anystream.ui.forms.QuestionDialog
 import anystream.ui.media.ThemeMusicEffect
 import anystream.ui.music.MUSIC_BAR_HEIGHT
 import anystream.ui.music.MusicBar
@@ -164,11 +166,13 @@ private data class ScreenPage(
     val musicHeight: Dp,
 )
 
+/** @param onCloseApp for Back on the home screen, null where the system has no such button. */
 @Composable
 fun App(
     appGraph: AppGraph,
     appModel: AppModel,
     modifier: Modifier = Modifier,
+    onCloseApp: (() -> Unit)? = null,
 ) {
     val client = appGraph.client
     val appUiModel = appModel.appUiModel
@@ -233,7 +237,7 @@ fun App(
                 isEnabled = !isWatching,
                 modifier = modifier.fillMaxSize().pausesWithKey(pauseMusic),
             ) {
-                HandleBack(appUiModel, isListOpen, onScrollToTop = { scrollToTopRequests.tryEmit(Unit) })
+                HandleBack(appUiModel, isListOpen, onScrollToTop = { scrollToTopRequests.tryEmit(Unit) }, onCloseApp = onCloseApp)
                 val sheetMusic = shownMusic?.takeIf { hasMusicSheet }
                 // The player can still be open for a moment.
                 val behindPlayer = if (sheetMusic == null) Modifier else Modifier.behindPlayer(musicSheet)
@@ -422,9 +426,11 @@ fun App(
                     }
                 }
                 appUiModel.linkPrompt?.let { LinkPromptDialog(it) }
-                // It can also appear over the player, which has no rings.
-                FocusRings(isShown = LocalKeyFocus.current.isShown) { InvitationDialog(client.together) }
-                if (isTogetherOpen) TogetherSheet(client, offer = offer, onDismiss = { isTogetherOpen = false })
+                // They can also appear over the player, which has no rings.
+                FocusRings(isShown = LocalKeyFocus.current.isShown) {
+                    InvitationDialog(client.together)
+                    if (isTogetherOpen) TogetherSheet(client, offer = offer, onDismiss = { isTogetherOpen = false })
+                }
             }
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 RequestMessageBar(appUiModel.requestMessage, isTelevision)
@@ -494,12 +500,17 @@ private fun Modifier.placeScreen(page: ScreenPage): Modifier {
 private val ScreenModel.fillsWindow: Boolean
     get() = this is VideoPlayerModel || this is PlayWhenReadyModel || this is PairingScannerScreenModel
 
-/** Screens can use Back before this does, for what is open on them. */
+/**
+ * Screens can use Back before this does, for what is open on them.
+ *
+ * @param onCloseApp once the user has confirmed it on the home screen, null to leave Back to the system there.
+ */
 @Composable
 internal fun HandleBack(
     appUiModel: AppUiModel,
     isListOpen: Boolean,
     onScrollToTop: () -> Unit,
+    onCloseApp: (() -> Unit)? = null,
 ) {
     val keyFocus = LocalKeyFocus.current
     val scope = rememberCoroutineScope()
@@ -510,8 +521,10 @@ internal fun HandleBack(
     // A finger doesn't need the list to have the focus, then the settings are closed at once.
     val leadsToList = isListOpen && keyFocus.isShown && !appUiModel.menu.isBelowPage && !keyFocus.isNavigationFocused
     val leavesList = isListOpen && keyFocus.isNavigationFocused && keyFocus.isShown
+    val asksToClose = onCloseApp != null && screen is HomeScreenModel && !appUiModel.canGoBack
+    var isClosing by rememberSaveable { mutableStateOf(false) }
     BackHandler(
-        enabled = appUiModel.canGoBack || codeScreen != null || leadsToTabs || leavesList || leadsToList,
+        enabled = appUiModel.canGoBack || codeScreen != null || leadsToTabs || leavesList || leadsToList || asksToClose,
         onBack = {
             val isCreatingAccount = screen is SignupScreenModel && screen.isInputLocked
             when {
@@ -519,10 +532,24 @@ internal fun HandleBack(
                 leavesList -> appUiModel.menu.onLeaveSettings()
                 leadsToList -> if (!keyFocus.focusNavigation()) appUiModel.goBack()
                 leadsToTabs -> scope.launch { keyFocus.goBack(onScrollToTop) }
+                asksToClose -> isClosing = true
                 !isCreatingAccount -> appUiModel.goBack()
             }
         },
     )
+    if (isClosing && onCloseApp != null) {
+        QuestionDialog(
+            title = "Close AnyStream?",
+            text = null,
+            confirm = "Close",
+            onDismiss = { isClosing = false },
+            onConfirm = {
+                isClosing = false
+                onCloseApp()
+            },
+            isDangerous = false,
+        )
+    }
 }
 
 /** Keeps open screens up to date while the app is visible. The server only accepts connections of users. */
