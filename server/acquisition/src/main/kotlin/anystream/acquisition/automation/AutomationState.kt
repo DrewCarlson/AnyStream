@@ -19,6 +19,8 @@ package anystream.acquisition.automation
 
 import anystream.acquisition.AcquisitionStates
 import anystream.acquisition.wanted.WantedItems
+import anystream.acquisition.wanted.isRequested
+import anystream.acquisition.wanted.isWanted
 import anystream.db.AutomationStateDao
 import anystream.di.ServerScope
 import anystream.models.AcquisitionState
@@ -29,6 +31,7 @@ import anystream.models.MetadataId
 import anystream.models.StartObstacle
 import anystream.models.UserId
 import anystream.models.WantedItemRow
+import anystream.models.WantedVersionId
 import anystream.models.WantedVersionRow
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
@@ -111,12 +114,20 @@ class AutomationState(
         return if (isOver) state.copy(pausedAt = null, resumeAt = null, pausedBy = null) else state
     }
 
-    /** One of [GENERAL_OBSTACLES], or null when releases are at least suggested. */
-    suspend fun findGeneralObstacle(): StartObstacle? = find().findObstacle()
+    /** One of [GENERAL_OBSTACLES], or null when releases are at least suggested. What was requested is downloaded in every mode. */
+    suspend fun findGeneralObstacle(): StartObstacle? {
+        val state = find()
+        return if (state.mode == AutomationMode.OFF && !hasRequested()) StartObstacle.OFF else state.findStop()
+    }
 
-    private fun AutomationStateRow.findObstacle(): StartObstacle? =
+    private suspend fun hasRequested(): Boolean = dao.findRequestedVersions().isNotEmpty()
+
+    /** The only versions that something is looked for, null when it's for all of them. */
+    suspend fun findOnlyVersions(): Set<WantedVersionId>? = if (find().mode == AutomationMode.OFF) dao.findRequestedVersions() else null
+
+    /** What also counts for requests. */
+    private fun AutomationStateRow.findStop(): StartObstacle? =
         when {
-            mode == AutomationMode.OFF -> StartObstacle.OFF
             pausedAt != null -> StartObstacle.PAUSED
             stoppedAt != null -> StartObstacle.STOPPED
             clockCheck.isWrong -> StartObstacle.CLOCK_WRONG
@@ -131,33 +142,42 @@ class AutomationState(
     /** For looking at many movies and episodes one after the other, and not for longer than that. */
     suspend fun openRound(): ObstacleRound {
         val state = find()
-        val general = state.findObstacle()
-        return ObstacleRound(state.mode, general, if (general == null) dao.findSpecials() else emptySet())
+        val stop = state.findStop()
+        val needsSpecials = stop == null && (state.mode != AutomationMode.OFF || hasRequested())
+        return ObstacleRound(state.mode, stop, if (needsSpecials) dao.findSpecials() else emptySet())
     }
 
     class ObstacleRound internal constructor(
         private val mode: AutomationMode,
-        private val general: StartObstacle?,
+        private val stop: StartObstacle?,
         private val specials: Set<MetadataId>,
     ) {
         /** The same as [AutomationGate.findObstacle]. */
         fun find(
             version: WantedVersionRow,
             item: WantedItemRow?,
-        ): StartObstacle? =
-            general ?: when {
-                version.isMonitored != true || item?.isMonitored == false -> StartObstacle.NOT_MONITORED
+        ): StartObstacle? {
+            val isRequested = item?.isRequested == true
+            return when {
+                mode == AutomationMode.OFF && !isRequested -> StartObstacle.OFF
+
+                stop != null -> stop
+
+                !isWanted(version, item) -> StartObstacle.NOT_MONITORED
 
                 version.managedBy != null -> StartObstacle.MANAGED_ELSEWHERE
 
                 // Nobody knows whether a person has cancelled it before when there is no item.
-                mode != AutomationMode.ON || item == null || item.suggestsBecause != null -> StartObstacle.SUGGESTS_ONLY
+                item == null || item.suggestsBecause != null -> StartObstacle.SUGGESTS_ONLY
+
+                mode != AutomationMode.ON && !isRequested -> StartObstacle.SUGGESTS_ONLY
 
                 // Every site has other numbers for them.
                 item.metadataId in specials -> StartObstacle.SUGGESTS_ONLY
 
                 else -> null
             }
+        }
     }
 
     /** @param includesMissing see [AutomationStateDao.turnOn], only used for [AutomationMode.ON]. */

@@ -33,6 +33,7 @@ import anystream.db.OLD_START_POINTS_MAX
 import anystream.db.WantedItemDao
 import anystream.db.WantedTitleDao
 import anystream.di.ServerScope
+import anystream.models.AcquisitionStart
 import anystream.models.ChosenBy
 import anystream.models.MetadataId
 import anystream.models.ProviderProblem
@@ -58,7 +59,7 @@ private const val BAD_ATTEMPTS_UNTIL_SUGGESTIONS = 10
 private val BAD_ATTEMPT_AGE = 30.days
 
 /** For what nobody knows the end of, like a full disk. */
-private val RETRY_WAIT = 10.minutes
+internal val RETRY_WAIT = 10.minutes
 internal val NOT_LOADED_WAIT = 1.hours
 
 /** For old episodes and better files of one show, so that others have a place as well. */
@@ -83,6 +84,10 @@ class WantedStarts(
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
+    /** Whether something waits since a client didn't tell its free space. Only in memory, then it waits a little longer. */
+    @Volatile
+    internal var isWaitingForSpace = false
+
     internal suspend fun decide(
         group: WantedGroup,
         found: OfferedReleases,
@@ -100,6 +105,7 @@ class WantedStarts(
             }
 
             found.releases.none { it.isAccepted } -> {
+                if (found.releases.any { it.has(RefusalReason.SPACE_UNKNOWN) }) isWaitingForSpace = true
                 stored.save(group, found, StoredSearchPurpose.WAITING, found.findDecisionTime(found.releases.first()))
             }
 
@@ -202,6 +208,8 @@ class WantedStarts(
 
     /** Better files can wait as well. */
     internal fun isOld(item: WantedItemRow): Boolean {
+        // Somebody waits for it.
+        if (item.isRequested && item.fileState == WantedFileState.NONE) return false
         val availableAt = item.availableAt ?: return true
         return item.fileState != WantedFileState.NONE || availableAt < clock.now() - NEW_FOR
     }
@@ -212,6 +220,7 @@ class WantedStarts(
     ) {
         var left = found.releases
         val brokenSites = mutableSetOf<ReleaseProviderId>()
+        val isRequested = found.chosenBy == ChosenBy.SERVER && group.items.any { it.isRequested }
         while (true) {
             // One that waits for something isn't started, but can be the next one.
             val release = left.find { release -> release.isAccepted && release.locations.none { it.providerId in brokenSites } } ?: break
@@ -221,7 +230,7 @@ class WantedStarts(
                     others = left - release,
                     target = group.target,
                     chosenBy = found.chosenBy,
-                    start = found.start,
+                    start = if (isRequested) AcquisitionStart.REQUEST else found.start,
                     userId = found.userId,
                     storedSearchId = group.ownStoredId,
                     searchedAt = found.searchedAt,
@@ -245,9 +254,17 @@ class WantedStarts(
                     return
                 }
 
+                // Only what a person picks can have it.
+                is StartResult.NotWanted -> {
+                    return
+                }
+
                 is StartResult.Refused -> {
                     // Something has changed meanwhile, which speaks against the others as well.
-                    if (result.release.isGood) return storeForRetry(group, found.copy(left))
+                    if (result.release.isGood) {
+                        if (result.release.has(RefusalReason.SPACE_UNKNOWN)) isWaitingForSpace = true
+                        return storeForRetry(group, found.copy(left))
+                    }
                     left = left - release
                 }
 

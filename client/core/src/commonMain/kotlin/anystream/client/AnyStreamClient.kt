@@ -47,6 +47,7 @@ import anystream.client.api.PreparedVersionsApiClient
 import anystream.client.api.ProblemsApiClient
 import anystream.client.api.ProgramImportsApiClient
 import anystream.client.api.ReleaseProvidersApiClient
+import anystream.client.api.RequestsApiClient
 import anystream.client.api.SceneApiClient
 import anystream.client.api.ScrobblingApiClient
 import anystream.client.api.ServerDownloadsApiClient
@@ -99,6 +100,7 @@ class AnyStreamClient(
     val playbackPreferences = PlaybackPreferences(dataStore = dataStore)
     val librarySelections = LibrarySelections(dataStore = dataStore)
     val recentSearches = RecentSearches(dataStore = dataStore, sessionManager = sessionManager)
+    val shownRequestNews = ShownRequestNews(dataStore = dataStore)
     val notifications = NotificationsClient(core = core)
     val admin = AdminApiClient(core = core, notifications = notifications)
     val serverImport = ImportApiClient(core = core)
@@ -128,6 +130,7 @@ class AnyStreamClient(
     val preparedVersions = PreparedVersionsApiClient(core = core)
     val storage = StorageApiClient(core = core)
     val newEpisodes = NewEpisodesApiClient(core = core, notifications = notifications)
+    val requests = RequestsApiClient(core = core, notifications = notifications.notifications)
     val problems = ProblemsApiClient(core = core)
     val metadataRefresh = MetadataRefreshApiClient(core = core)
     val settings = SettingsApiClient(core = core)

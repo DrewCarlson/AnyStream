@@ -21,6 +21,7 @@ import anystream.config.getPath
 import anystream.db.AudiobookDao
 import anystream.db.CollectionDao
 import anystream.db.MediaLinkDao
+import anystream.db.MediaRequestDao
 import anystream.db.MetadataDao
 import anystream.db.MusicDao
 import anystream.db.MusicListenDao
@@ -30,6 +31,7 @@ import anystream.db.TagsDao
 import anystream.db.TestLibrary
 import anystream.db.WatchedMediaDao
 import anystream.db.WatchlistDao
+import anystream.db.createMediaRequest
 import anystream.jobs.PreviewStore
 import anystream.json
 import anystream.metadata.core.MetadataImageStore
@@ -57,6 +59,7 @@ import anystream.models.api.CreateInviteBody
 import anystream.models.api.CreateSessionResponse
 import anystream.models.api.CreateUserBody
 import anystream.models.api.ManagedUser
+import anystream.models.api.RequestsResponse
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -128,6 +131,9 @@ class ContentAccessIntegrationTest :
                         "/api/new-episodes",
                         "/api/new-episodes/upcoming",
                         "/api/problems",
+                        "/api/requests",
+                        "/api/requests/{id}",
+                        "/api/requests/all",
                         "/api/playlists",
                         "/api/collections",
                         "/api/collections/{collectionId}",
@@ -161,6 +167,21 @@ class ContentAccessIntegrationTest :
                 val restricted = signupInvited(admin, "restricted", ContentAccess(libraryIds, maxAge = 12))
                 val unlimited = signupInvited(admin, "unlimited", ContentAccess.All)
                 val (restrictedPlaylists, unlimitedPlaylists) = listOf(restricted, unlimited).map { content.addHistory(currentUserId(it)) }
+
+                val otherRequest = client
+                    .get("/api/requests") { withSession(unlimited) }
+                    .body<RequestsResponse>()
+                    .requests
+                    .first()
+                    .id
+                client
+                    .get("/api/requests") { withSession(restricted) }
+                    .body<RequestsResponse>()
+                    .requests
+                    .forEach { request ->
+                        val body = client.get("/api/requests/${request.id}") { withSession(restricted) }.bodyAsText()
+                        content.hiddenIds.filter { it in body }.shouldBeEmpty()
+                    }
 
                 val shown = crawl(routes, content, restricted, restrictedPlaylists)
                 shown.filter { (_, body) -> body.contains(HIDDEN) || content.hiddenIds.any { it in body } }.map { it.first }.shouldBeEmpty()
@@ -207,6 +228,8 @@ class ContentAccessIntegrationTest :
                     "statistics/titles/hidden-by-library" to HttpMethod.Get,
                     "home/rows/collection:${content.hiddenCollection}" to HttpMethod.Put,
                     "home/rows/playlist:${unlimitedPlaylists.first()}" to HttpMethod.Put,
+                    "requests/$otherRequest" to HttpMethod.Get,
+                    "requests/$otherRequest" to HttpMethod.Delete,
                     "watchlist/hidden-by-age" to HttpMethod.Put,
                     "watchlist/hidden-by-age" to HttpMethod.Delete,
                     "new-episodes/shows/hidden-show" to HttpMethod.Put,
@@ -422,6 +445,11 @@ private class Content(
                 id,
                 id,
             )
+        }
+        // Asked for by themselves, so they know its name, but not that the server has it.
+        listOf("hidden-by-library", "hidden-by-age", "visible").forEachIndexed { index, id ->
+            val request = createMediaRequest(user, "wire:movie:${900 + index}")
+            MediaRequestDao(db).create(request.copy(title = "Requested", metadataId = MetadataId(id)), dailyLimit = null)
         }
         listOf("visible", "visible-show", "hidden-by-age", "hidden-by-library", "hidden-unrated", "hidden-show").forEach {
             watchlist.add(user, MetadataId(it), ContentAccess.All)

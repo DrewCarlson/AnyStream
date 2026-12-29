@@ -22,8 +22,10 @@ import anystream.acquisition.importing.MOVIE_PATH
 import anystream.acquisition.importing.TitleLocks
 import anystream.acquisition.importing.createStream
 import anystream.acquisition.tracking.Requester
+import anystream.db.DeletedTitleDao
 import anystream.db.ImportSourceDao
 import anystream.db.MediaLinkDao
+import anystream.db.MediaRequestDao
 import anystream.db.QualityProfileDao
 import anystream.db.TitleReleaseDateDao
 import anystream.db.TitleSearchDao
@@ -95,6 +97,8 @@ class WantedItemsTest :
                 releaseDao = files.releases,
                 mediaLinkDao = files.links,
                 libraryDao = files.libraries,
+                requestDao = MediaRequestDao(db),
+                deletedTitles = DeletedTitles(DeletedTitleDao(db), files.libraries, files.library, fs),
                 library = files.library,
                 states = files.states,
                 bus = bus,

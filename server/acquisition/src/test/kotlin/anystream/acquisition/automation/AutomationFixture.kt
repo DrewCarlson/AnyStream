@@ -29,6 +29,7 @@ import anystream.acquisition.search.ShowCheck
 import anystream.acquisition.tracking.ReversedSecrets
 import anystream.acquisition.tracking.TrackerFixture
 import anystream.acquisition.wanted.EpisodeOffers
+import anystream.acquisition.wanted.RequestFixture
 import anystream.acquisition.wanted.StoredReleases
 import anystream.acquisition.wanted.WantedDownloads
 import anystream.acquisition.wanted.WantedItems
@@ -37,6 +38,7 @@ import anystream.acquisition.wanted.WantedStarts
 import anystream.acquisition.wanted.WantedSuggestions
 import anystream.db.AutomationStateDao
 import anystream.db.LibraryImportDao
+import anystream.db.MediaLinkDao
 import anystream.db.MediaLinkReleaseDao
 import anystream.db.MetadataDao
 import anystream.db.ReleaseBlocking
@@ -81,6 +83,7 @@ import kotlinx.datetime.toLocalDateTime
 import org.jooq.DSLContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.io.path.createDirectories
+import kotlin.io.path.deleteIfExists
 import kotlin.io.path.fileSize
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
@@ -114,6 +117,7 @@ internal class AutomationFixture(
     val providerDao = ReleaseProviderDao(db)
     val orderDao = ReleaseOrderDao(db)
     val orders = FakeShowOrders()
+    val requests = RequestFixture(db, tracking)
 
     lateinit var providers: ReleaseProviders
         private set
@@ -165,6 +169,7 @@ internal class AutomationFixture(
         providers = createProviders()
         clockCheck = ClockCheck(clock)
         items = createItems()
+        requests.connect(items)
         automation = AutomationState(stateDao, tracking.states, clockCheck, items, clock)
         search = ReleaseSearch(providers, tracking.judges)
         starter = createStarter()
@@ -287,6 +292,19 @@ internal class AutomationFixture(
         availableAt: Instant? = now,
         change: (WantedVersionRow) -> WantedVersionRow = { it },
     ): WantedVersionRow {
+        val movieId = addTitle(id, title, availableAt)
+        val version = createWantedVersion(movieId, tracking.library.libraryId(MediaKind.MOVIE)).copy(createdAt = now, monitoredAt = now)
+        val stored = tracking.wantedDao.add(createWantedTitle(movieId).copy(addedAt = now), change(version))
+        items.refresh(listOf(movieId))
+        return stored
+    }
+
+    /** A movie that nobody has looked for yet. */
+    suspend fun addTitle(
+        id: String = RIVER,
+        title: String = "Quiet River",
+        availableAt: Instant? = now,
+    ): MetadataId {
         val movieId = tracking.library.addMovie(id, hasFile = false)
         tracking.addTitle(id, title, availableAt?.year?.coerceAtMost(now.year))
         db
@@ -294,10 +312,21 @@ internal class AutomationFixture(
             .set(METADATA.TITLE, title)
             .where(METADATA.ID.eq(movieId))
             .execute()
-        val version = createWantedVersion(movieId, tracking.library.libraryId(MediaKind.MOVIE)).copy(createdAt = now, monitoredAt = now)
-        val stored = tracking.wantedDao.add(createWantedTitle(movieId).copy(addedAt = now), change(version))
         setDate(id, availableAt)
-        return stored
+        return movieId
+    }
+
+    /** Somebody deletes the files of the movie, which the server only knows after a while. */
+    suspend fun deleteMovie(
+        id: String = RIVER,
+        isNoticed: Boolean = true,
+    ) {
+        val libraryId = tracking.library.libraryId(MediaKind.MOVIE)
+        MediaLinkReleaseDao(db).findVideos(libraryId, listOf(MetadataId(id))).forEach { file ->
+            MediaLinkDao(db).deleteById(file.link.id)
+            tracking.fs.getPath(file.link.filePath.shouldNotBeNull()).deleteIfExists()
+        }
+        if (isNoticed) items.refresh(listOf(MetadataId(id)))
     }
 
     private val Instant.year: Int get() = toLocalDateTime(TimeZone.UTC).year

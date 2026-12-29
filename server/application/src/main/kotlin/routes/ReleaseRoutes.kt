@@ -24,12 +24,15 @@ import anystream.db.UserAccessDao
 import anystream.di.ServerScope
 import anystream.models.Permission
 import anystream.models.ReleaseSearchId
+import anystream.models.api.AcquisitionInfo
+import anystream.models.api.AcquisitionTarget
 import anystream.models.api.DownloadReleaseBody
 import anystream.models.api.FoundRelease
 import anystream.models.api.RELEASE_SEARCH_LENGTH_MAX
 import anystream.models.api.ReleaseSearchInfo
 import anystream.models.api.SearchReleasesBody
 import anystream.models.api.SearchableProvidersResponse
+import anystream.service.requests.MediaRequests
 import anystream.util.contentAccess
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
@@ -57,6 +60,7 @@ import org.drewcarlson.ktor.permissions.withPermission
 @Inject
 class ReleaseRoutes(
     private val searches: ReleaseSearches,
+    private val requests: MediaRequests,
     private val userAccessDao: UserAccessDao,
 ) : RoutingController {
     override fun init(parent: Route) {
@@ -75,7 +79,7 @@ class ReleaseRoutes(
                         }
                         post("/download") {
                             val body = receiveAcquisitionBody<DownloadReleaseBody>() ?: return@post
-                            answerAcquisition { searches.download(id(), body, requester()) }
+                            answerAcquisition { download(id(), body, requester()) }
                         }
                     }
                 }
@@ -87,6 +91,22 @@ class ReleaseRoutes(
 
     private suspend fun RoutingContext.requester() = Requester(currentUserId(), contentAccess(userAccessDao))
 
+    private suspend fun download(
+        id: ReleaseSearchId,
+        body: DownloadReleaseBody,
+        requester: Requester,
+    ): AcquisitionInfo {
+        if (body.requestIds.isEmpty()) return searches.download(id, body, requester)
+        val searched = searches.find(id, requester).target
+        return requests.choose(body.requestIds, body.findTarget(searched), requester) { target, ids ->
+            searches.download(
+                id,
+                DownloadReleaseBody(body.releaseId, target, body.ignoresRefusals, body.episodeOrder, body.seeds, ids),
+                requester,
+            )
+        }
+    }
+
     private suspend fun RoutingContext.startSearch() {
         val body = receiveAcquisitionBody<SearchReleasesBody>() ?: return
         val text = body.text?.trim().orEmpty()
@@ -96,6 +116,14 @@ class ReleaseRoutes(
         }
         answerAcquisition { searches.start(body, requester()) }
     }
+}
+
+/** Without another choice, it's for the version that was [searched]. */
+private fun DownloadReleaseBody.findTarget(searched: AcquisitionTarget?): AcquisitionTarget? {
+    val chosen = target ?: return searched
+    val isSameTitle = searched?.metadataId == chosen.metadataId && chosen.libraryId == null && chosen.versionId == null
+    if (searched == null || !isSameTitle) return chosen
+    return AcquisitionTarget(chosen.metadataId, chosen.episodeIds, searched.libraryId, searched.versionId, chosen.keepsOthers)
 }
 
 private val names = ReleaseParser()

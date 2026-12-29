@@ -99,7 +99,7 @@ class WantedStatuses(
         ): WantedState {
             val availableAt = item?.availableAt
             return findState(
-                isMonitored = version.isMonitored == true && (item == null || item.isMonitored == true),
+                isWanted = isWanted(version, item),
                 isManaged = version.managedBy != null,
                 download = downloads.find(version, item?.metadataId ?: version.metadataId),
                 fileState = item?.fileState,
@@ -157,7 +157,7 @@ class WantedStatuses(
             val counts = mutableMapOf<WantedState, Int>()
             groups[version.id].orEmpty().forEach { group ->
                 val state = findState(
-                    isMonitored = version.isMonitored == true && group.isMonitored,
+                    isWanted = isWanted(version, group.isMonitored, group.isRequested),
                     isManaged = version.managedBy != null,
                     download = null,
                     fileState = group.fileState,
@@ -326,6 +326,7 @@ class WantedStatuses(
             acquisitionId = downloads.find(version, item.metadataId)?.id,
             obstacle = gate.findObstacle(version, item),
             keepsFile = item.keepsFile,
+            isRequested = item.isRequested,
             isSourceUnknown = item.fileState == WantedFileState.UNKNOWN_SOURCE,
             presentQuality = presentQuality,
             targetQuality = presentQuality?.let { profiles[version.qualityProfileId]?.toProfile()?.findTargetText() },
@@ -365,7 +366,7 @@ class WantedStatuses(
 }
 
 private fun findState(
-    isMonitored: Boolean,
+    isWanted: Boolean,
     isManaged: Boolean,
     download: AcquisitionRow?,
     fileState: WantedFileState?,
@@ -375,7 +376,7 @@ private fun findState(
     isAvailable: Boolean?,
 ): WantedState =
     when {
-        !isMonitored -> WantedState.NOT_MONITORED
+        !isWanted -> WantedState.NOT_MONITORED
         isManaged -> WantedState.MANAGED_ELSEWHERE
         download != null && download.state in RUNNING_STATES -> WantedState.DOWNLOADING
         download != null -> WantedState.NEEDS_ATTENTION

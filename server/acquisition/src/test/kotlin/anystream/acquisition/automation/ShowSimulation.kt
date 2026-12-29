@@ -63,6 +63,7 @@ import anystream.models.WantedTitleRow
 import anystream.models.WantedVersionRow
 import io.kotest.assertions.withClue
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.comparables.shouldBeLessThanOrEqualTo
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
@@ -127,6 +128,9 @@ internal class ShowSimulation(
 
     /** The downloads that were checked when they were new. */
     private val checked = mutableSetOf<AcquisitionId>()
+
+    /** Those that were looked at after something was deleted. */
+    private val judged = mutableSetOf<AcquisitionId>()
 
     /** Whether a person searches, too. Otherwise the server has to have started everything by itself. */
     var hasRequests = false
@@ -203,18 +207,7 @@ internal class ShowSimulation(
         offSeasons: Set<Int> = emptySet(),
         change: (WantedTitleRow) -> WantedTitleRow = { it },
     ): WantedVersionRow {
-        val showId = MetadataId(id)
-        shows += showId
-        names[showId] = title
-        metadataDao.insertMetadata(
-            createMetadata(id, title, MediaType.TV_SHOW).copy(
-                remoteId = remoteIdOf(showId).canonical,
-                firstAvailableAt = Instant.parse("$year-01-10T00:00:00Z"),
-                runtime = 40.minutes,
-            ),
-        )
-        for ((season, dates) in seasons) dates.forEachIndexed { index, airsAt -> insertEpisode(showId, season, index + 1, airsAt) }
-        database.replaceTitleSearch(TitleSearchInfoRow(showId, originalLanguage = language), emptyList())
+        val showId = addTitle(id, title, seasons, year, language)
         val libraryId = tracking.library.libraryId(MediaKind.TV)
         val version = createWantedVersion(showId, libraryId).copy(createdAt = now, isMonitored = false, monitoredAt = null)
         val wanted = createWantedTitle(showId).copy(addedAt = now, rule = MonitoringRule.ALL, ruleSetAt = now)
@@ -243,6 +236,30 @@ internal class ShowSimulation(
         } shouldBe true
         refresh(showId)
         return tracking.wantedDao.findVersion(version.id).shouldNotBeNull()
+    }
+
+    /** A show that nobody has looked for yet, see [addShow]. */
+    suspend fun addTitle(
+        id: String,
+        title: String,
+        seasons: Map<Int, List<Instant?>>,
+        year: Int = 2026,
+        language: String = "en",
+    ): MetadataId {
+        val showId = MetadataId(id)
+        shows += showId
+        names[showId] = title
+        metadataDao.insertMetadata(
+            createMetadata(id, title, MediaType.TV_SHOW).copy(
+                remoteId = remoteIdOf(showId).canonical,
+                firstAvailableAt = Instant.parse("$year-01-10T00:00:00Z"),
+                runtime = 40.minutes,
+            ),
+        )
+        for ((season, dates) in seasons) dates.forEachIndexed { index, airsAt -> insertEpisode(showId, season, index + 1, airsAt) }
+        database.replaceTitleSearch(TitleSearchInfoRow(showId, originalLanguage = language), emptyList())
+        refresh(showId)
+        return showId
     }
 
     private fun createMetadata(
@@ -405,6 +422,12 @@ internal class ShowSimulation(
         refresh(metadataDao.find(episodeId)?.rootId.shouldNotBeNull())
     }
 
+    /** The same for one that they have added themselves. */
+    suspend fun deleteFileOfPerson(episodeId: MetadataId) {
+        filesOfPerson -= pathOf(episodeId)
+        deleteFile(episodeId)
+    }
+
     /** A person doesn't want the episode anymore. */
     suspend fun deleteFile(episodeId: MetadataId) {
         val libraryId = tracking.library.libraryId(MediaKind.TV)
@@ -432,6 +455,7 @@ internal class ShowSimulation(
     suspend fun live(days: Int) =
         repeat(days) {
             base.advance(1.days)
+            base.requests.follow()
             checkDay()
         }
 
@@ -439,8 +463,12 @@ internal class ShowSimulation(
         for ((path, content) in filesOfPerson) withClue(path) { tracking.fs.getPath(path).readText() shouldBe content }
         val downloads = if (deletedAt.isEmpty()) emptyList() else base.findDownloads()
         for (download in downloads) {
+            if (!judged.add(download.id)) continue
             val broughtBack = tracking.dao.findItems(download.id).filter { item ->
-                deletedAt[item.metadataId]?.let { it <= download.createdAt } == true
+                val since = deletedAt[item.metadataId]?.takeIf { it <= download.createdAt } ?: return@filter false
+                val row = base.itemDao.find(download.versionId.shouldNotBeNull(), item.metadataId).shouldNotBeNull()
+                // Somebody has said yes to it since.
+                !base.requests.hasPersonAllowed(row, since)
             }
             withClue("${download.releaseTitle} has episodes that were deleted") { broughtBack.shouldBeEmpty() }
         }
@@ -460,7 +488,13 @@ internal class ShowSimulation(
         for (item in tracking.dao.findItems(download.id)) {
             withClue("${download.releaseTitle} for ${item.metadataId}") {
                 val row = base.itemDao.find(versionId, item.metadataId).shouldNotBeNull()
-                row.isMonitored shouldBe true
+                val version = tracking.wantedDao.findVersion(versionId).shouldNotBeNull()
+                val isMonitored = version.isMonitored == true && row.isMonitored == true
+                if (row.requestGrantedAt != null) {
+                    base.requests.findFor(row).shouldNotBeEmpty()
+                } else {
+                    isMonitored shouldBe true
+                }
                 row.suggestsBecause.shouldBeNull()
                 row.fileState shouldNotBe WantedFileState.GONE
                 // The day begins earlier in the east.
@@ -473,11 +507,16 @@ internal class ShowSimulation(
     private suspend fun checkLimits() {
         val loading = base.findDownloads().filter { !it.state.isFinal && it.state != AcquisitionState.SEEDING && !it.isSuperseded }
         loading.size shouldBeLessThanOrEqualTo MAX_ACTIVE
-        val old = loading.filter { it.metadataId in shows && isOld(it) }.groupingBy { it.metadataId }.eachCount()
+        val old = loading.filter { it.metadataId in shows && !isRequested(it) && isOld(it) }.groupingBy { it.metadataId }.eachCount()
         withClue("Old episodes that load at once: $old") { (old.values.maxOrNull() ?: 0) shouldBeLessThanOrEqualTo MAX_OLD_OF_SHOW }
         val items = loading.flatMap { download -> tracking.dao.findItems(download.id).map { download.versionId to it.metadataId } }
         withClue("Episodes that are in several downloads") { items.shouldHaveNoRepetition() }
     }
+
+    /** Whether somebody waits for it. */
+    private suspend fun isRequested(download: AcquisitionRow): Boolean =
+        download.startedBy == AcquisitionStart.REQUEST ||
+            download.previousId?.let { tracking.dao.find(it) }?.let { isRequested(it) } == true
 
     /** Whether everything that it brings was out for long when it was started. */
     private suspend fun isOld(download: AcquisitionRow): Boolean {
@@ -489,7 +528,7 @@ internal class ShowSimulation(
     private suspend fun checkOldStarts() {
         val points = base
             .findDownloads()
-            .filter { now - it.createdAt <= 25.hours && it.startedBy != AcquisitionStart.NEXT_RELEASE && isOld(it) }
+            .filter { now - it.createdAt <= 25.hours && it.startedBy != AcquisitionStart.NEXT_RELEASE && !isRequested(it) && isOld(it) }
             .flatMap { download ->
                 val count = if (download.metadataId in shows) tracking.dao.findItems(download.id).size else PACK_POINTS
                 List(count.coerceAtMost(PACK_POINTS)) { download.createdAt }

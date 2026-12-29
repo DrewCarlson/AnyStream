@@ -39,6 +39,7 @@ import anystream.models.ReleaseOrderRow
 import anystream.models.RemoteId
 import anystream.models.RequestPurpose
 import anystream.models.WantedTitleRow
+import anystream.models.WantedVersionId
 import anystream.models.WantedVersionRow
 import anystream.models.api.AcquisitionTarget
 import anystream.models.api.EpisodeOrderKind
@@ -142,8 +143,13 @@ class ShowCheck(
         return order.loadedAt > now || (now - order.loadedAt >= ORDER_AGE && show.updatedAt > order.loadedAt)
     }
 
-    /** Of those that are monitored, null when all of them are checked or were tried lately. */
-    suspend fun findNext(): MetadataId? = orderDao.findUnchecked().firstOrNull { id -> wantedDao.find(id)?.let { isDue(it) } == true }
+    /**
+     * Of those that something is looked for, null when all of them are checked or were tried lately.
+     *
+     * @param only see [anystream.acquisition.automation.AutomationState.findOnlyVersions].
+     */
+    suspend fun findNext(only: Set<WantedVersionId>? = null): MetadataId? =
+        orderDao.findUnchecked().firstOrNull { id -> wantedDao.find(id)?.let { it.hasAny(only) && isDue(it) } == true }
 
     /**
      * Asks for what isn't known. Takes one search of the sites at most.
@@ -240,6 +246,9 @@ class ShowCheck(
             subject.hasNamesake(names) &&
             orderDao.saveNamesake(show.metadataId, Namesake.FOUND)
 }
+
+/** Whether something is looked for in one of its versions, when that's only done for some. */
+internal fun WantedTitle.hasAny(only: Set<WantedVersionId>?): Boolean = only == null || versions.any { it.id in only }
 
 /** Whether any of the [names] is of another show that is called the same. */
 internal fun SearchedTitle.hasNamesake(names: Collection<ReleaseName>): Boolean =

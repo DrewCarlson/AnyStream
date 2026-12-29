@@ -238,6 +238,19 @@ class MetadataDao(
             .awaitFirstOrNullInto()
     }
 
+    /** Those that were only added to be downloaded, and have no file in any library yet. */
+    suspend fun findOnlyWanted(ids: Collection<MetadataId>): Set<MetadataId> =
+        if (ids.isEmpty()) {
+            emptySet()
+        } else {
+            db
+                .select(METADATA.ID)
+                .from(METADATA)
+                .where(METADATA.ID.`in`(ids), isOnlyWanted())
+                .awaitInto<MetadataId>()
+                .toSet()
+        }
+
     /** Null when the user can't see it, with the row of the id or remote id [id]. */
     suspend fun find(
         id: MetadataId,

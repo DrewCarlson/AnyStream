@@ -24,6 +24,8 @@ import anystream.acquisition.tracking.AcquisitionQueue
 import anystream.acquisition.tracking.AcquisitionTargets
 import anystream.acquisition.tracking.Requester
 import anystream.acquisition.tracking.noClient
+import anystream.acquisition.wanted.RequestChoiceException
+import anystream.acquisition.wanted.RequestedDownloads
 import anystream.db.MetadataDao
 import anystream.db.WantedTitleDao
 import anystream.di.ServerScope
@@ -32,6 +34,7 @@ import anystream.models.ChosenBy
 import anystream.models.LibraryId
 import anystream.models.RefusalReason
 import anystream.models.ReleaseSearchId
+import anystream.models.RequestProblem
 import anystream.models.RequestPurpose
 import anystream.models.UserId
 import anystream.models.WantedVersionId
@@ -89,6 +92,7 @@ class ReleaseSearches(
     private val targets: AcquisitionTargets,
     private val queue: AcquisitionQueue,
     private val starter: ReleaseStarter,
+    private val requested: RequestedDownloads,
     private val wantedDao: WantedTitleDao,
     private val metadataDao: MetadataDao,
     private val scope: CoroutineScope,
@@ -207,7 +211,11 @@ class ReleaseSearches(
         return found
     }
 
-    /** Decides again before anything is loaded, as the library and the downloads can have changed since. */
+    /**
+     * Decides again before anything is loaded, as the library and the downloads can have changed since. Throws an
+     * [RequestChoiceException] when nobody waits for the requests of the [body] anymore, or they are for
+     * something else.
+     */
     suspend fun download(
         id: ReleaseSearchId,
         body: DownloadReleaseBody,
@@ -218,7 +226,10 @@ class ReleaseSearches(
         val result = results.find { it.key == body.releaseId } ?: throw AcquisitionException(AcquisitionProblem.SEARCH_NOT_FOUND)
         val target = body.target ?: search.target
         requester.checkAccess(target)
-        if (target == null) return downloadUnlinked(result, body, requester)
+        if (target == null) {
+            if (body.requestIds.isNotEmpty()) throw notWanted()
+            return downloadUnlinked(result, body, requester)
+        }
 
         // Without another choice, it's for the version that was searched.
         val searched = search.target?.takeIf { it.metadataId == target.metadataId && target.libraryId == null && target.versionId == null }
@@ -250,6 +261,16 @@ class ReleaseSearches(
         body: DownloadReleaseBody,
         requester: Requester,
     ): AcquisitionInfo {
+        val requestIds = body.requestIds
+        val versionId = if (requestIds.isEmpty()) {
+            null
+        } else {
+            targets
+                .find(target, requester.access)
+                .also { requested.checkChoice(requestIds, it) }
+                .version
+                ?.id
+        }
         val order = body.episodeOrder
         if (order != null) {
             val choices = judges.load(target, requester.access).judge(release.locations).episodeChoices
@@ -270,6 +291,7 @@ class ReleaseSearches(
                 seeds = body.seeds,
                 episodeOrder = order,
                 ignoresRefusals = body.ignoresRefusals,
+                confirm = versionId?.let { id -> { items -> requested.choose(requestIds, id, items, requester.userId) } },
             ),
         )
         when (result) {
@@ -284,6 +306,10 @@ class ReleaseSearches(
                 result.release.checkClient()
                 val isLoading = result.release.refusals.any { it.reason == RefusalReason.ALREADY_DOWNLOADING }
                 throw if (isLoading) AcquisitionException(AcquisitionProblem.ALREADY_DOWNLOADING) else refused()
+            }
+
+            is StartResult.NotWanted -> {
+                throw notWanted()
             }
 
             is StartResult.NotLoaded -> {
@@ -301,6 +327,8 @@ class ReleaseSearches(
     private fun SearchedRelease.checkClient() {
         if (refusals.any { it.reason == RefusalReason.NO_CLIENT }) throw noClient()
     }
+
+    private fun notWanted() = RequestChoiceException(RequestProblem.ALREADY_DECIDED)
 
     private fun refused() = AcquisitionException(AcquisitionProblem.RELEASE_REFUSED)
 

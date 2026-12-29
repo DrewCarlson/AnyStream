@@ -145,6 +145,8 @@ class WantedStatus(
     val presentQuality: String? = null,
     /** From which quality on a file isn't replaced anymore. */
     val targetQuality: String? = null,
+    /** Whether the server looks for it because somebody has requested it. */
+    val isRequested: Boolean = false,
 )
 
 /** A release that was found and not downloaded. */

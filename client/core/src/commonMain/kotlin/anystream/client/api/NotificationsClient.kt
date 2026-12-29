@@ -42,6 +42,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -75,14 +76,21 @@ class NotificationsClient(
     private val processingItems = MutableStateFlow<Set<MetadataId>>(emptySet())
     val processing = processingItems.asStateFlow()
 
+    private val _isPaused = MutableStateFlow(false)
+
+    /** Whether nobody looks at the app, so that nothing has to be up to date. Browsers stay connected in the background. */
+    val isPaused: StateFlow<Boolean> = _isPaused.asStateFlow()
+
     private var pumpJob: Job? = null
 
     fun start() {
+        _isPaused.value = false
         if (pumpJob?.isActive == true) return
         pumpJob = scope.launch { runReconnectLoop() }
     }
 
     suspend fun stop() {
+        _isPaused.value = true
         pumpJob?.cancelAndJoin()
         pumpJob = null
         processingItems.value = emptySet()
@@ -116,6 +124,7 @@ class NotificationsClient(
                     parameter("activity", 1)
                     parameter("acquisitions", 1)
                     parameter("settings", 1)
+                    parameter("requests", 1)
                 }
                 core.http.wss(path = "/api/ws/notifications", request = request) {
                     send(Frame.Text(token))

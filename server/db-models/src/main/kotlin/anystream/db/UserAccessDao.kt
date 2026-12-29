@@ -133,3 +133,19 @@ internal suspend fun DSLContext.saveAccess(
         .select(select(`val`(userId, USER_LIBRARY.USER_ID), LIBRARY.ID).from(LIBRARY).where(LIBRARY.ID.`in`(access.libraryIds.orEmpty())))
         .awaitFirstOrNull()
 }
+
+/**
+ * For addresses with a secret that replaces the login. Null when the user can't log in and watch anymore. A profile can't
+ * be used without the account that it belongs to.
+ */
+suspend fun UserAccessDao.findCurrentAccess(
+    userId: UserId,
+    userDao: UserDao,
+): ContentAccess? {
+    val user = userDao.fetchUser(userId)?.takeIf { it.disabled != true } ?: return null
+    val ownerId = user.householdId
+    if (ownerId != null && findCurrentAccess(ownerId, userDao) == null) return null
+    val permissions = userDao.fetchCurrentPermissions(userId)
+    if (!Permission.check(Permission.ViewCollection, permissions)) return null
+    return findAccess(userId, permissions)
+}

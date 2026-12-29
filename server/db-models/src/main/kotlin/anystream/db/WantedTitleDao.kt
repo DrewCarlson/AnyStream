@@ -325,7 +325,7 @@ class WantedTitleDao(
     /**
      * Whether the server looks for them by itself. Turning it on again after a short time doesn't repeat the searches of new
      * titles, but what was cancelled or failed before doesn't count anymore. Turning it off also ends what a person has asked
-     * for with "Search now".
+     * for with "Search now", and what requests let the server download.
      */
     suspend fun setMonitored(
         ids: Collection<WantedVersionId>,
@@ -453,7 +453,7 @@ class WantedTitleDao(
             val versions = tx.selectFrom(WANTED_VERSION).where(WANTED_VERSION.METADATA_ID.eq(metadataId)).awaitInto<WantedVersionRow>()
             versions.forEach { version ->
                 val items = tx.selectFrom(WANTED_ITEM).where(WANTED_ITEM.VERSION_ID.eq(version.id)).awaitInto<WantedItemRow>()
-                tx.saveChanges(items) { changeItem(version, it) }
+                tx.saveItems(version.id, items, emptyList()) { changeItem(version, it) }
             }
             true
         }
@@ -519,7 +519,9 @@ class WantedTitleDao(
         }
     }
 
+    /** "Search now", and what users have requested. */
     private suspend fun DSLContext.forgetRequests(ids: Collection<WantedVersionId>) {
+        endGrantsOfVersions(ids)
         update(WANTED_ITEM)
             .setNull(WANTED_ITEM.SEARCH_REQUESTED_AT)
             .setNull(WANTED_ITEM.SEARCH_REQUESTED_BY)

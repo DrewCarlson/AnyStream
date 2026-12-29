@@ -60,7 +60,7 @@ class NotificationsClientTest :
                 val client = NotificationsClient(core)
                 try {
                     client.start()
-                    withTimeout(10_000) { queries.receive() } shouldBe "activity=1&acquisitions=1&settings=1"
+                    withTimeout(10_000) { queries.receive() } shouldBe "activity=1&acquisitions=1&settings=1&requests=1"
                 } finally {
                     client.close()
                     core.http.close()

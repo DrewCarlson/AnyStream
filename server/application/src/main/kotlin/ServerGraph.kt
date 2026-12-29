@@ -33,6 +33,7 @@ import anystream.acquisition.search.SearchPlanner
 import anystream.acquisition.tracking.AcquisitionTracker
 import anystream.acquisition.wanted.WantedItems
 import anystream.config.AnyStreamConfig
+import anystream.db.MediaRequestDao
 import anystream.db.MetadataDao
 import anystream.db.SettingsDao
 import anystream.db.TitleChanges
@@ -67,6 +68,7 @@ import anystream.service.dlna.SsdpServer
 import anystream.service.logs.LogRedactor
 import anystream.service.logs.ServerLogs
 import anystream.service.plugins.Plugins
+import anystream.service.requests.RequestFollower
 import anystream.service.scrobble.CredentialsVault
 import anystream.service.scrobble.Scrobbling
 import anystream.service.stats.ServerTrafficMeter
@@ -162,6 +164,8 @@ interface ServerGraph {
     val wantedItems: WantedItems
     val automationState: AutomationState
     val searchPlanner: SearchPlanner
+    val requestFollower: RequestFollower
+    val mediaRequestDao: MediaRequestDao
     val importer: Importer
     val acquisitionTracker: AcquisitionTracker
     val libraryImportChecks: LibraryImportChecks

@@ -63,6 +63,7 @@ import anystream.models.api.QualityProfilesResponse
 import anystream.models.api.RecycledFileInfo
 import anystream.models.api.RecycledFilesResponse
 import anystream.models.api.ReleaseSearchInfo
+import anystream.models.api.RequestError
 import anystream.models.api.SearchNowResponse
 import anystream.models.api.SearchReleasesBody
 import anystream.models.api.SearchWantedBody
@@ -280,14 +281,15 @@ class AcquisitionsApiClient(
         core.http.delete("$SEARCHES/$id").checkAcquisition()
     }
 
+    /** Throws a [RequestsException] when somebody has decided about [DownloadReleaseBody.requestIds] meanwhile. */
     suspend fun downloadRelease(
         id: ReleaseSearchId,
         body: DownloadReleaseBody,
-    ): AcquisitionInfo =
-        core.http
-            .post("$SEARCHES/$id/download") { jsonBody(body) }
-            .checkAcquisition()
-            .body()
+    ): AcquisitionInfo {
+        val response = core.http.post("$SEARCHES/$id/download") { jsonBody(body) }
+        if (body.requestIds.isNotEmpty() && !response.status.isSuccess()) response.checkRequestIds()
+        return response.checkAcquisition().body()
+    }
 
     suspend fun getQualityProfiles(): List<QualityProfileInfo> =
         core.http
@@ -536,7 +538,7 @@ private suspend inline fun <reified T : Any> HttpResponse.readConflict(): T? {
     return if (answer.readOrNull<AcquisitionError>() == null) answer.readOrNull<T>() else null
 }
 
-private inline fun <reified T : Any> String.readOrNull(): T? =
+internal inline fun <reified T : Any> String.readOrNull(): T? =
     try {
         json.decodeFromString<T>(this)
     } catch (_: SerializationException) {
@@ -546,6 +548,13 @@ private inline fun <reified T : Any> String.readOrNull(): T? =
 private suspend fun HttpResponse.checkMonitoring(): HttpResponse {
     readConflict<MonitoringPreview>()?.let { throw MonitoringPreviewException(it) }
     return checkAcquisition()
+}
+
+/** Both kinds of answers look alike, and some problems have the same name. Those of the download come first. */
+private suspend fun HttpResponse.checkRequestIds() {
+    val answer = bodyAsText()
+    if (answer.readOrNull<AcquisitionError>()?.problem != null) return
+    answer.readOrNull<RequestError>()?.problem?.let { throw RequestsException(it) }
 }
 
 /** Throws an [AcquisitionsException] when the server knows why something isn't possible. */

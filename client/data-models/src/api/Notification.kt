@@ -105,6 +105,25 @@ sealed interface Notification {
         override val scope: NotificationScope get() = NotificationScope.Global
     }
 
+    /**
+     * Something is different about the requests of the user. Only sent to connections that ask for it with `requests=1`, as older
+     * clients can't read it, and at most once per second.
+     */
+    @Serializable
+    @SerialName("requests.changed")
+    data class RequestsChanged(
+        val userId: UserId,
+    ) : Notification {
+        override val scope: NotificationScope get() = NotificationScope.User(userId)
+    }
+
+    /** The same for the requests of all users. */
+    @Serializable
+    @SerialName("requests.to_review_changed")
+    data object RequestsToReviewChanged : Notification {
+        override val scope: NotificationScope get() = NotificationScope.Downloads
+    }
+
     /** Events were dropped for this connection; reload state over REST. */
     @Serializable
     @SerialName("resync_required")

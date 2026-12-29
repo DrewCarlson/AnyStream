@@ -101,7 +101,7 @@ class ReleaseOrderDao(
                 WANTED_TITLE.METADATA_ID.`in`(
                     select(WANTED_VERSION.METADATA_ID)
                         .from(WANTED_VERSION)
-                        .where(WANTED_VERSION.IS_MONITORED.isTrue, WANTED_VERSION.MANAGED_BY.isNull),
+                        .where(isSearchedVersion()),
                 ),
             ).orderBy(WANTED_TITLE.ADDED_AT, WANTED_TITLE.METADATA_ID)
             .awaitInto()

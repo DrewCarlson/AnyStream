@@ -147,6 +147,9 @@ enum class SuggestReason {
 
     /** The metadata has other numbers since, so the episode can be another one than before. */
     RENUMBERED,
+
+    /** It was deleted, and came back for a request that has ended before its download was finished. */
+    DELETED,
 }
 
 internal object SuggestReasonSerializer : TolerantEnumSerializer<SuggestReason>(SuggestReason.entries)

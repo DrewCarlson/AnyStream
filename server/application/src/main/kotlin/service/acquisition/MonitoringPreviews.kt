@@ -151,6 +151,25 @@ class MonitoringPreviews(
     }
 
     /**
+     * Of a movie or some episodes that are known to be missing, whether they're monitored or not.
+     *
+     * @param version doesn't have to be stored.
+     * @param runtimes of each of them, null when it isn't known.
+     */
+    suspend fun expectItems(
+        version: WantedVersionRow,
+        runtimes: List<Duration?>,
+        isMovie: Boolean,
+    ): Expected {
+        val sizes = openSizes()
+        return Expected(
+            missing = runtimes.map { runtime ->
+                Missing(version, if (isMovie) sizes.findMovie(version, runtime) else sizes.findEpisode(version, runtime))
+            },
+        )
+    }
+
+    /**
      * Of a title that the server doesn't have yet.
      *
      * @param seasons the only monitored ones of a show, null when the [rule] decides.

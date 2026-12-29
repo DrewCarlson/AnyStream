@@ -28,6 +28,8 @@ import anystream.acquisition.search.ReleaseStarter
 import anystream.acquisition.search.ShowCheck
 import anystream.acquisition.search.ShowOrders
 import anystream.acquisition.tracking.ReversedSecrets
+import anystream.acquisition.tracking.TrackerFixture
+import anystream.acquisition.wanted.RequestFixture
 import anystream.acquisition.wanted.WantedItems
 import anystream.commands.WorkerOutcome
 import anystream.db.LibraryDao
@@ -40,14 +42,21 @@ import anystream.db.TitleSearchDao
 import anystream.library.observability.NotificationBus
 import anystream.metadata.core.api.ProviderOrders
 import anystream.models.RemoteId
+import org.jooq.DSLContext
 
 internal fun AutomationFixture.createProviders(): ReleaseProviders =
     StoredReleaseProviders(providerDao, sites, ReversedSecrets, KnownSecrets { }, clock)
 
-internal fun AutomationFixture.createItems(): WantedItems =
+internal fun AutomationFixture.createItems(): WantedItems = createWantedItems(db, tracking, requests)
+
+internal fun createWantedItems(
+    db: DSLContext,
+    tracking: TrackerFixture,
+    requests: RequestFixture,
+): WantedItems =
     WantedItems(
         wantedDao = tracking.wantedDao,
-        itemDao = itemDao,
+        itemDao = tracking.itemDao,
         dateDao = TitleReleaseDateDao(db),
         searchDao = TitleSearchDao(db),
         metadataDao = MetadataDao(db),
@@ -55,12 +64,14 @@ internal fun AutomationFixture.createItems(): WantedItems =
         releaseDao = MediaLinkReleaseDao(db),
         mediaLinkDao = MediaLinkDao(db),
         libraryDao = LibraryDao(db),
+        requestDao = requests.dao,
+        deletedTitles = requests.deletedTitles,
         library = tracking.files,
         states = tracking.states,
         bus = NotificationBus(),
         titleLocks = TitleLocks(),
         fs = tracking.fs,
-        clock = clock,
+        clock = tracking.clock,
     )
 
 internal fun AutomationFixture.createStarter(): ReleaseStarter =
@@ -73,6 +84,7 @@ internal fun AutomationFixture.createStarter(): ReleaseStarter =
         storedDao = storedDao,
         itemDao = itemDao,
         gate = automation,
+        requestCheck = requests.check,
         secrets = ReversedSecrets,
     )
 
@@ -110,7 +122,9 @@ internal fun AutomationFixture.createNextRelease(): NextRelease =
         judges = tracking.judges,
         queue = tracking.queue,
         gate = automation,
+        requestCheck = requests.check,
         places = places,
+        wantedDao = tracking.wantedDao,
         itemDao = itemDao,
         secrets = ReversedSecrets,
         clock = clock,

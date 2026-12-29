@@ -35,8 +35,10 @@ class TestLibrary(
     private val mediaLinkDao = MediaLinkDao(db)
     private val directories = mutableMapOf<MediaKind, Directory>()
 
-    suspend fun addUser(name: String): UserId =
-        UserDao(db).insertUser(createUserObject().copy(id = UserId(name), username = name), emptySet()).id
+    suspend fun addUser(
+        name: String,
+        permissions: Set<Permission> = emptySet(),
+    ): UserId = UserDao(db).insertUser(createUserObject().copy(id = UserId(name), username = name), permissions).id
 
     suspend fun addMovie(
         id: String,

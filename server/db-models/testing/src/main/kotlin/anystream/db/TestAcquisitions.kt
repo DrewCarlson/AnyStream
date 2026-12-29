@@ -32,6 +32,8 @@ import anystream.models.ImportSourceId
 import anystream.models.ImportSourceRow
 import anystream.models.ImportStep
 import anystream.models.LibraryId
+import anystream.models.MediaKind
+import anystream.models.MediaRequestRow
 import anystream.models.MetadataId
 import anystream.models.QualityProfileId
 import anystream.models.RecycledFileId
@@ -40,7 +42,9 @@ import anystream.models.ReleaseProviderId
 import anystream.models.ReleaseSearchId
 import anystream.models.ReleaseSearchResultRow
 import anystream.models.ReleaseSearchRow
+import anystream.models.RequestState
 import anystream.models.StoredSearchPurpose
+import anystream.models.UserId
 import anystream.models.WantedFileState
 import anystream.models.WantedItemRow
 import anystream.models.WantedTitleRow
@@ -195,4 +199,20 @@ fun createReleaseSearchResult(
         releaseKey = "$position",
         releaseTitle = "Movie.2024.1080p.WEB-DL.x264-GROUP$position",
         infoHash = position.toString(16).padStart(40, '0'),
+    )
+
+/** Of the [userId] for a movie, that somebody has to decide about. Change the rest with `copy`. */
+fun createMediaRequest(
+    userId: UserId,
+    remoteId: String = "tmdb:movie:1",
+): MediaRequestRow =
+    MediaRequestRow(
+        userId = userId,
+        remoteId = remoteId,
+        mediaKind = MediaKind.MOVIE,
+        title = remoteId,
+        episodeOrder = "",
+        state = RequestState.OPEN,
+        needsApproval = true,
+        createdAt = ACQUISITION_TIME,
     )

@@ -25,7 +25,6 @@ import anystream.acquisition.wanted.ShowChange
 import anystream.acquisition.wanted.WantedItems
 import anystream.acquisition.wanted.WantedStatuses
 import anystream.acquisition.wanted.toChoices
-import anystream.data.MetadataDbQueries
 import anystream.db.ImportSourceDao
 import anystream.db.LibraryDao
 import anystream.db.MetadataDao
@@ -36,28 +35,15 @@ import anystream.db.WantedEpisode
 import anystream.db.WantedTitle
 import anystream.db.WantedTitleDao
 import anystream.di.ServerScope
-import anystream.metadata.core.CoreMetadataService
-import anystream.metadata.core.api.ProviderImageSource
-import anystream.metadata.core.api.ProviderMatch
-import anystream.metadata.core.api.ProviderQuery
-import anystream.metadata.core.api.ProviderRating
-import anystream.metadata.core.api.ProviderRecord
 import anystream.models.ContentAccess
-import anystream.models.ImageType
 import anystream.models.ImportSourceId
 import anystream.models.LibraryId
-import anystream.models.MediaExtras
 import anystream.models.MediaKind
-import anystream.models.MediaType
 import anystream.models.Metadata
 import anystream.models.MetadataId
-import anystream.models.Movie
 import anystream.models.Namesake
 import anystream.models.QualityProfileId
-import anystream.models.Rating
 import anystream.models.RemoteId
-import anystream.models.TvSeason
-import anystream.models.TvShow
 import anystream.models.UserId
 import anystream.models.WantedTitleRow
 import anystream.models.WantedVersionId
@@ -66,8 +52,6 @@ import anystream.models.api.AcquisitionProblem
 import anystream.models.api.AddWantedBody
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MonitoringPreview
-import anystream.models.api.MovieResponse
-import anystream.models.api.TvShowResponse
 import anystream.models.api.UpdateWantedBody
 import anystream.models.api.WANTED_VERSION_LABEL_LENGTH_MAX
 import anystream.models.api.WantedKey
@@ -80,14 +64,8 @@ import anystream.util.ObjectId
 import anystream.util.isRemoteId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Clock
-import kotlin.time.Duration
 import kotlin.time.Instant
-
-private const val MAX_RESULTS = 20
-private const val MAX_OVERVIEW_LENGTH = 500
 
 /** Settings that can't be saved, like a version with an unknown quality profile. */
 class InvalidWantedTitleException(
@@ -103,9 +81,8 @@ class InvalidWantedTitleException(
 @SingleIn(ServerScope::class)
 @Inject
 class WantedTitles(
-    private val metadata: CoreMetadataService,
+    private val lookup: TitleLookup,
     private val metadataDao: MetadataDao,
-    private val queries: MetadataDbQueries,
     private val wantedDao: WantedTitleDao,
     private val profileDao: QualityProfileDao,
     private val libraryDao: LibraryDao,
@@ -123,22 +100,9 @@ class WantedTitles(
         kind: MediaKind,
         access: ContentAccess,
     ): WantedLookupResponse {
-        val matches = metadata
-            .search(ProviderQuery(kind, text = text))
-            .getOrThrow()
-            .distinctBy { it.remoteId }
-            .take(MAX_RESULTS)
-        val present = matches.mapNotNull { findStoredTitle(it.remoteId.canonical, access) }.associateBy { it.remoteId }
-        val ids = present.values.map { it.id }
-        val withFiles = metadataDao.findPlayableTitles(ids, access).map { it.id }.toSet()
-        val wanted = wantedDao.findAll(ids, access).toInfos(access).associateBy { it.metadataId }
-        return WantedLookupResponse(
-            matches.map { match ->
-                val stored = present[match.remoteId.canonical]
-                val id = stored?.id
-                match.toResult(stored, hasFiles = id != null && id in withFiles, wanted = id?.let(wanted::get))
-            },
-        )
+        val found = lookup.findPresent(lookup.search(text, kind), access)
+        val wanted = wantedDao.findAll(found.mapNotNull { it.metadataId }, access).toInfos(access).associateBy { it.metadataId }
+        return WantedLookupResponse(found.map { it.toResult(wanted = it.metadataId?.let(wanted::get)) })
     }
 
     /** The page of a title, which isn't stored for that. See [lookUp]. Null when the id isn't one of a movie or show. */
@@ -146,13 +110,7 @@ class WantedTitles(
         id: String,
         access: ContentAccess,
         userId: UserId?,
-    ): MediaLookupResponse? {
-        val remoteId = parseTitleId(id) ?: return null
-        findStoredTitle(remoteId.canonical, access)
-            ?.let { queries.findMediaById(it.id, access, includeLinks = true, includePlaybackStateForUser = userId) }
-            ?.let { return it }
-        return metadata.fetch(remoteId).getTitleOrThrow().toResponse(clock.now())
-    }
+    ): MediaLookupResponse? = lookup.findPage(id, access, userId)
 
     /** Has no version when nothing is wanted of the title. */
     suspend fun find(
@@ -194,7 +152,7 @@ class WantedTitles(
         val version = body.version.toRow(kind, requester.access)
         val expected = when {
             stored == null -> {
-                val record = metadata.fetch(RemoteId.parseOrThrow(body.remoteId)).getTitleOrThrow()
+                val record = lookup.load(RemoteId.parseOrThrow(body.remoteId))
                 previews.expectNew(record, version, body.rule, body.seasons)
             }
 
@@ -458,18 +416,12 @@ class WantedTitles(
         hasNamesake = title.namesake == Namesake.FOUND,
     )
 
-    /** By its own id or that of the provider. */
-    private suspend fun findStoredTitle(
-        id: String,
-        access: ContentAccess,
-    ): Metadata? = metadataDao.find(MetadataId(id), access)
-
     /** Null for a title that the user may import. */
     private suspend fun findStored(
         id: String,
         access: ContentAccess,
     ): Metadata? {
-        findStoredTitle(parseTitleId(id)?.canonical ?: id, access)?.let { return it }
+        lookup.findStored(parseTitleId(id)?.canonical ?: id, access)?.let { return it }
         // What the provider says about the age isn't known here.
         if (access.maxAge != null || !MetadataId(id).isRemoteId) throw titleNotFound()
         // It can be in a library that the user doesn't see, and still be added to another one.
@@ -522,33 +474,18 @@ class WantedTitles(
     }
 }
 
-/** Null for seasons, episodes and everything that isn't downloaded. */
-private fun parseTitleId(id: String): RemoteId? =
-    RemoteId.parse(id)?.takeIf { (it.kind == MediaKind.MOVIE || it.kind == MediaKind.TV) && it.extras == null }
-
-private fun Metadata.supportedKind(): MediaKind? =
-    when (mediaType) {
-        MediaType.MOVIE -> MediaKind.MOVIE
-        MediaType.TV_SHOW -> MediaKind.TV
-        else -> null
-    }
-
-private fun ProviderMatch.toResult(
-    stored: Metadata?,
-    hasFiles: Boolean,
-    wanted: WantedTitleInfo?,
-) = WantedLookupResult(
-    remoteId = remoteId.canonical,
-    mediaKind = mediaKind,
-    title = title,
-    // Like everywhere else, while a search has the one in the main country.
-    year = stored?.firstAvailableAt?.toLocalDateTime(TimeZone.UTC)?.year ?: firstYear ?: year,
-    overview = overview?.take(MAX_OVERVIEW_LENGTH),
-    posterUrl = images.firstOrNull { it.imageType == ImageType.POSTER }?.remoteUrl,
-    metadataId = stored?.id,
-    hasFiles = hasFiles,
-    wanted = wanted,
-)
+private fun FoundTitle.toResult(wanted: WantedTitleInfo?) =
+    WantedLookupResult(
+        remoteId = remoteId,
+        mediaKind = mediaKind,
+        title = title,
+        year = year,
+        overview = overview,
+        posterUrl = posterUrl,
+        metadataId = metadataId,
+        hasFiles = hasFiles,
+        wanted = wanted,
+    )
 
 /** @param programs the names of those that movies were taken over from. */
 internal fun WantedVersionRow.toModel(
@@ -565,76 +502,3 @@ internal fun WantedVersionRow.toModel(
     managedBy = managedBy?.let(programs::get),
     status = status,
 )
-
-/** Like the page of a title of the server, whose id is that of the provider. Genres and people only have ids once they are stored. */
-private fun ProviderRecord.toResponse(now: Instant): MediaLookupResponse? =
-    when (this) {
-        is ProviderRecord.Movie -> {
-            MovieResponse(
-                Movie(
-                    id = MetadataId(remoteId.canonical),
-                    title = title,
-                    overview = overview.orEmpty(),
-                    tagline = tagline,
-                    tmdbId = tmdbId ?: -1,
-                    imdbId = imdbId,
-                    runtime = runtime ?: Duration.ZERO,
-                    releaseDate = releaseDate,
-                    createdAt = now,
-                    tmdbRating = tmdbRating,
-                    contentRating = certification,
-                    remoteId = remoteId.canonical,
-                ),
-                extras = toExtras(originalTitle, ratings, trailerId, images),
-            )
-        }
-
-        is ProviderRecord.TvShow -> {
-            TvShowResponse(
-                tvShow = TvShow(
-                    id = MetadataId(remoteId.canonical),
-                    name = title,
-                    tmdbId = tmdbId ?: -1,
-                    overview = overview.orEmpty(),
-                    firstAirDate = firstAirDate,
-                    createdAt = now,
-                    tmdbRating = tmdbRating,
-                    contentRating = certification,
-                    remoteId = remoteId.canonical,
-                ),
-                seasons = seasons.map { season ->
-                    TvSeason(
-                        id = MetadataId(season.remoteId.canonical),
-                        name = season.title ?: "Season ${season.seasonNumber}",
-                        overview = season.overview.orEmpty(),
-                        seasonNumber = season.seasonNumber,
-                        airDate = season.airDate,
-                        tmdbId = season.tmdbId,
-                        remoteId = season.remoteId.canonical,
-                        episodeCount = season.episodes.size.takeIf { it > 0 },
-                    )
-                },
-                extras = toExtras(originalTitle, ratings, trailerId, images),
-            )
-        }
-
-        is ProviderRecord.TvSeason, is ProviderRecord.TvEpisode -> {
-            null
-        }
-    }
-
-private fun toExtras(
-    originalTitle: String?,
-    ratings: List<ProviderRating>,
-    trailerId: String?,
-    images: List<ProviderImageSource>,
-): MediaExtras {
-    fun findUrl(type: ImageType) = images.firstOrNull { it.imageType == type }?.remoteUrl
-    return MediaExtras(
-        originalTitle = originalTitle,
-        ratings = ratings.map { Rating(it.source, it.value, it.votes) },
-        trailerId = trailerId,
-        posterUrl = findUrl(ImageType.POSTER),
-        backdropUrl = findUrl(ImageType.BACKDROP),
-    )
-}

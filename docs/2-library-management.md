@@ -711,6 +711,8 @@ client's menu or **Library > New episodes** in the apps. A number shows how many
 checked. The Android app also checks the server about every four hours and shows a notification for each show if you
 allow it. No other service is involved. On TVs and iPhones, new episodes only appear in the app.
 
+If episodes are missing, you can [request them](4-requests.md).
+
 ### Upcoming Episodes
 
 Below the new episodes, you'll see what's airing in the next 60 days: episodes of the shows you follow that don't have a

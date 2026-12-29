@@ -288,10 +288,11 @@ private val SuggestReason.text: String
         SuggestReason.TOO_MANY_ATTEMPTS -> "Several downloads couldn't be used"
         SuggestReason.ADDED_LATER -> "Was added to the show later"
         SuggestReason.RENUMBERED -> "The episodes of this season were numbered again"
+        SuggestReason.DELETED -> "Was deleted, so it isn't downloaded automatically"
     }
 
 /** What most of the releases have in common, null for what doesn't fit into this sentence. */
-private fun RefusalReason.mostText(kind: MediaKind): String? {
+internal fun RefusalReason.mostText(kind: MediaKind): String? {
     val title = if (kind == MediaKind.MOVIE) "movie" else "show"
     return when (this) {
         RefusalReason.TOO_SMALL -> "most are too small"
@@ -340,5 +341,5 @@ internal fun Instant.toUntilText(
 
 private fun Instant.toShortClock(zone: TimeZone): String = toClock(zone).removePrefix("0")
 
-private fun LocalDate.toMonthDay(today: LocalDate): String =
+internal fun LocalDate.toMonthDay(today: LocalDate): String =
     "${MONTH_NAMES[month.number - 1]} $day" + if (year != today.year) ", $year" else ""

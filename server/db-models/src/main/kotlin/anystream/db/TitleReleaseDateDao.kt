@@ -22,7 +22,6 @@ import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.TITLE_RELEASE_DATE
 import anystream.db.tables.references.TITLE_SEARCH_INFO
 import anystream.db.tables.references.WANTED_ITEM
-import anystream.db.tables.references.WANTED_VERSION
 import anystream.db.util.awaitInto
 import anystream.db.util.fetchCountAsync
 import anystream.di.ServerScope
@@ -35,10 +34,8 @@ import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.Condition
 import org.jooq.DSLContext
-import org.jooq.impl.DSL.exists
 import org.jooq.impl.DSL.field
 import org.jooq.impl.DSL.select
-import org.jooq.impl.DSL.selectOne
 import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
@@ -108,14 +105,7 @@ class TitleReleaseDateDao(
             ids.size
         }
 
-    private fun isAwaited(): Condition =
-        WANTED_ITEM.FILE_STATE.eq(WantedFileState.NONE).and(
-            exists(
-                selectOne()
-                    .from(WANTED_VERSION)
-                    .where(WANTED_VERSION.ID.eq(WANTED_ITEM.VERSION_ID), WANTED_VERSION.IS_MONITORED.isTrue),
-            ),
-        )
+    private fun isAwaited(): Condition = WANTED_ITEM.FILE_STATE.eq(WantedFileState.NONE).and(isWantedItem())
 }
 
 /**

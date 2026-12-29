@@ -21,9 +21,11 @@ import anystream.acquisition.decision.QualityProfile
 import anystream.acquisition.decision.toLanguage
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkReleaseDao
+import anystream.db.MediaRequestDao
 import anystream.db.MonitoringChange
 import anystream.db.QualityProfileDao
 import anystream.db.ReplaceableFile
+import anystream.db.RequestGrants
 import anystream.db.StoredChoices
 import anystream.db.TitleReleaseDateDao
 import anystream.db.TitleSearchDao
@@ -93,6 +95,7 @@ private class CheckedShowVersion(
     val profile: QualityProfile?,
     val items: Map<MetadataId, WantedItemRow>,
     val episodes: Map<MetadataId, CheckedEpisode>,
+    private val grants: RequestGrants,
     now: Instant,
 ) {
     /** Where the metadata has got or lost an episode, so that the others have different contents now. */
@@ -132,7 +135,8 @@ private class CheckedShowVersion(
         refreshed(version, checked.availability, checked.file, now) { changed ->
             changed.copy(
                 isMonitored = checked.decision.isMonitored,
-                suggestsBecause = suggestsBecause ?: findReason(checked, changed.fileState, now, isNew),
+                requestGrantedAt = grants.find(changed, checked.episode.season),
+                suggestsBecause = changed.suggestsBecause ?: findReason(checked, changed.fileState, now, isNew),
             )
         }
 
@@ -146,8 +150,8 @@ private class CheckedShowVersion(
         // Its file can be another episode than the item says, so this doesn't only count for missing ones.
         val isRenumbered = if (isNew) checked.episode.season in renumberedSeasons else isMovedTo(airsAt, now)
         if (isRenumbered) return SuggestReason.RENUMBERED
-        // Turning it on decides about all of them.
-        val isSearched = version.isMonitored == true && version.managedBy == null && checked.decision.isMonitored
+        // Turning it on decides about all of them. What was requested isn't held back, see [WantedItemDao.saveEpisodes].
+        val isSearched = isWanted(version, checked.decision.isMonitored, isRequested = false) && version.managedBy == null
         if (!isSearched || state != WantedFileState.NONE) return null
         val wasOff = isNew || isMonitored != true
         if (wasOff && checked.decision.hasOtherOrder) return SuggestReason.ADDED_LATER
@@ -229,6 +233,8 @@ internal class ShowItems(
     private val profileDao: QualityProfileDao,
     private val releaseDao: MediaLinkReleaseDao,
     private val libraryDao: LibraryDao,
+    private val requestDao: MediaRequestDao,
+    private val deletedTitles: DeletedTitles,
     private val library: LibraryFiles,
     private val fs: FileSystem,
     clock: Clock,
@@ -376,9 +382,14 @@ internal class ShowItems(
             .groupBy({ it.first }, { it.second })
             .mapValues { (libraryId, shows) -> findVideos(libraryId, shows, shows.flatMap { episodes[it].orEmpty() }.map { it.id }) }
         val disks = CheckedDisks(libraryDao, library, fs)
+        val requests = requestDao.findGrants(titles.flatMap { it.versions }.map { it.id })
         return titles.map { title ->
             val id = title.title.metadataId
-            val shown = title.title.toChoices(orders[id], choices[id] ?: StoredChoices())
+            val stored = choices[id] ?: StoredChoices()
+            val shown = title.title.toChoices(orders[id], stored)
+            val requestsOfShow = title.versions.flatMap { requests[it.id].orEmpty() }
+            val deleted = deletedTitles.findOf(requestsOfShow, episodes[id].orEmpty().map { it.id })
+            val grants = RequestGrants(requestsOfShow, stored, orders[id], deleted)
             val decided = episodes[id].orEmpty().map { it to decide(it, shown) }
             val versions = title.versions.map { version ->
                 val profile = profiles[version.qualityProfileId]
@@ -396,7 +407,7 @@ internal class ShowItems(
                     )
                     episode.id to check(episode, decision, file, item, version, found.missing[episode.id].orEmpty(), disks)
                 }
-                CheckedShowVersion(version, profile, present, checked, now)
+                CheckedShowVersion(version, profile, present, checked, grants, now)
             }
             CheckedShow(title, versions)
         }
@@ -439,19 +450,20 @@ internal class ShowItems(
     /** How soon the dates or titles are needed that some episodes don't have yet. */
     private fun CheckedShow.findRefreshInterval(now: Instant) =
         versions
-            .filter { it.version.isMonitored == true }
-            .flatMap { version ->
-                version.episodes.values.map { checked ->
+            .mapNotNull { version ->
+                val episodes = version.episodes.values.map { checked ->
+                    val isRequested = version.items[checked.episode.id]?.isRequested == true
                     val isMissing = checked.file.found.state == null && version.items[checked.episode.id]?.fileState != WantedFileState.GONE
                     AwaitedEpisode(
                         season = checked.episode.season,
                         number = checked.episode.number,
                         title = checked.episode.title,
                         airsAt = checked.episode.airsAt,
-                        isAwaited = isMissing && checked.decision.isMonitored,
+                        isAwaited = isMissing && isWanted(version.version, checked.decision.isMonitored, isRequested),
                     )
                 }
-            }.let { findAwaitedEpisodeInterval(it, now) }
+                findAwaitedEpisodeInterval(episodes, now)
+            }.minOrNull()
 }
 
 private fun decide(

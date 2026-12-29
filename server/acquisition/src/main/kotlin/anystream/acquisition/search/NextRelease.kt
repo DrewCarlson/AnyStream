@@ -30,8 +30,11 @@ import anystream.acquisition.provider.ReleaseMatch
 import anystream.acquisition.provider.ReleaseProviders
 import anystream.acquisition.tracking.AcquisitionQueue
 import anystream.acquisition.tracking.Requester
+import anystream.acquisition.wanted.RequestCheck
+import anystream.acquisition.wanted.isWanted
 import anystream.db.ReleaseSearchDao
 import anystream.db.WantedItemDao
+import anystream.db.WantedTitleDao
 import anystream.di.ServerScope
 import anystream.models.AcquisitionId
 import anystream.models.AcquisitionRow
@@ -112,7 +115,9 @@ class NextRelease(
     private val judges: ReleaseJudges,
     private val queue: AcquisitionQueue,
     private val gate: AutomationGate,
+    private val requestCheck: RequestCheck,
     private val places: DownloadPlaces,
+    private val wantedDao: WantedTitleDao,
     private val itemDao: WantedItemDao,
     private val secrets: SecretStore,
     private val clock: Clock,
@@ -202,11 +207,12 @@ class NextRelease(
     private suspend fun searchEpisodesSoon(stored: ReleaseSearchRow) {
         val versionId = stored.versionId
         if (stored.itemIds.size < 2) return
+        val version = wantedDao.findVersion(versionId) ?: return
         val searchAt = clock.now() + SINGLE_SEARCH_WAIT
         for (id in stored.itemIds) {
             itemDao.update(versionId, id) { item ->
                 val isMissing = item.fileState != WantedFileState.GONE && item.fileState != WantedFileState.UNCLEAR
-                val isDue = item.isMonitored == true && item.availableAt != null && isMissing
+                val isDue = isWanted(version, item) && item.availableAt != null && isMissing
                 if (isDue) item.copy(nextSearchAt = minOf(item.nextSearchAt ?: searchAt, searchAt)) else item
             }
         }
@@ -216,7 +222,7 @@ class NextRelease(
         failed: AcquisitionRow,
         searchId: ReleaseSearchId,
     ): Outcome {
-        val stored = dao.find(searchId) ?: return Outcome.NOT_NEEDED
+        val stored = dao.find(searchId)?.takeIf { requestCheck.areWaiting(it) } ?: return Outcome.NOT_NEEDED
         // Without a reason nobody knows whether the release is to blame.
         val isFaultOfRelease = failed.state != AcquisitionState.FAILED || failed.reason?.isFaultOfRelease == true
         if (!isFaultOfRelease || dao.countDownloads(searchId) >= MAX_RELEASE_ATTEMPTS) return Outcome.GIVE_UP
@@ -408,6 +414,10 @@ class NextRelease(
         opened: OpenedRelease.Loaded,
     ): Outcome =
         judges.decide(stored.metadataId) {
+            // Also when a request has ended meanwhile.
+            if (!dao.isWithoutNext(failed.id)) return@decide Outcome.NOT_NEEDED
+            if (!requestCheck.areWaiting(stored)) return@decide Outcome.NOT_NEEDED
+            if (stored.chosenBy == ChosenBy.SERVER) requestCheck.check(stored.versionId)
             // A person can have chosen something for the title while the release was loaded.
             val need = loadNeed(failed, stored)
             val needed = need?.items.orEmpty()

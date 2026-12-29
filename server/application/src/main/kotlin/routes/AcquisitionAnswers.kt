@@ -20,10 +20,12 @@ package anystream.routes
 import anystream.acquisition.AcquisitionException
 import anystream.acquisition.download.DownloadClientException
 import anystream.acquisition.download.toModel
+import anystream.models.RequestProblem
 import anystream.models.api.AcquisitionError
 import anystream.models.api.AcquisitionProblem
 import anystream.models.api.ChooseFileConflict
 import anystream.models.api.ClientDownloadsProblem
+import anystream.models.api.RequestError
 import anystream.service.acquisition.ChooseFileConflictException
 import anystream.service.acquisition.ClientDownloadsException
 import anystream.service.acquisition.InvalidWantedTitleException
@@ -35,6 +37,7 @@ import io.ktor.http.HttpStatusCode.Companion.Conflict
 import io.ktor.http.HttpStatusCode.Companion.Forbidden
 import io.ktor.http.HttpStatusCode.Companion.NotFound
 import io.ktor.http.HttpStatusCode.Companion.PayloadTooLarge
+import io.ktor.http.HttpStatusCode.Companion.TooManyRequests
 import io.ktor.http.HttpStatusCode.Companion.UnprocessableEntity
 import io.ktor.server.plugins.PayloadTooLargeException
 import io.ktor.server.request.receive
@@ -45,9 +48,14 @@ import kotlinx.coroutines.ensureActive
 
 private const val MAX_CAUSES = 10
 
+/** Something isn't possible with a request of a user. */
+class RequestException(
+    val problem: RequestProblem,
+) : Exception("Request: $problem")
+
 /**
  * Answers with the result of the [request], or with an [AcquisitionError] that says why it didn't work. An outdated preview is answered
- * with the present one, and a file that can't be chosen with its episodes.
+ * with the present one, a file that can't be chosen with its episodes, and what isn't possible with a request with a [RequestError].
  */
 internal suspend inline fun <reified T : Any> RoutingContext.answerAcquisition(
     status: HttpStatusCode? = null,
@@ -61,6 +69,8 @@ internal suspend inline fun <reified T : Any> RoutingContext.answerAcquisition(
         return call.respond(BadGateway, AcquisitionError(AcquisitionProblem.CLIENT, e.problem.toModel()))
     } catch (e: ClientDownloadsException) {
         return call.respond(e.problem.sourceStatus, AcquisitionError(AcquisitionProblem.CLIENT, e.problem))
+    } catch (e: RequestException) {
+        return call.respond(e.problem.status, RequestError(e.problem))
     } catch (e: OutdatedPreviewException) {
         return call.respond(Conflict, e.preview)
     } catch (e: ChooseFileConflictException) {
@@ -128,6 +138,26 @@ internal val AcquisitionProblem.status: HttpStatusCode
         AcquisitionProblem.TITLE_NOT_SUPPORTED,
         AcquisitionProblem.LIBRARY_REQUIRED,
         -> BadRequest
+    }
+
+internal val RequestProblem.status: HttpStatusCode
+    get() = when (this) {
+        RequestProblem.REQUEST_NOT_FOUND,
+        RequestProblem.TITLE_NOT_FOUND,
+        -> NotFound
+
+        RequestProblem.ALREADY_HERE,
+        RequestProblem.NOT_REQUESTABLE,
+        RequestProblem.ALREADY_DECIDED,
+        RequestProblem.DOWNLOAD_STARTED,
+        RequestProblem.NO_LIBRARY,
+        RequestProblem.NOT_ALLOWED,
+        RequestProblem.NO_ACCESS,
+        -> Conflict
+
+        RequestProblem.TOO_MANY -> TooManyRequests
+
+        RequestProblem.PROVIDER_UNREACHABLE -> BadGateway
     }
 
 /** What is wrong with a link or file isn't the fault of a client. */

@@ -39,6 +39,7 @@ import anystream.models.MediaLinkReleaseRow
 import anystream.models.MetadataId
 import anystream.models.ReleaseSearchId
 import anystream.models.StoredSearchPurpose
+import anystream.models.SuggestReason
 import anystream.models.WantedFileState
 import anystream.models.WantedItemRow
 import anystream.models.WantedVersionId
@@ -50,6 +51,7 @@ import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.impl.DSL.count
+import org.jooq.impl.DSL.field
 import org.jooq.impl.DSL.min
 import org.jooq.impl.DSL.select
 import org.jooq.impl.DSL.`when`
@@ -72,6 +74,8 @@ class WantedItemGroup(
     /** Of the releases that are stored for them, null without any. */
     val purpose: StoredSearchPurpose?,
     val count: Int,
+    /** Whether a request lets the server download them. */
+    val isRequested: Boolean,
 )
 
 /** A video that wasn't there anymore at the last scan. */
@@ -105,14 +109,17 @@ class WantedItemDao(
             db.selectFrom(WANTED_ITEM).where(WANTED_ITEM.VERSION_ID.`in`(chunk)).awaitInto<WantedItemRow>()
         }
 
-    /** The monitored ones of these versions that have no file, or one that could be better. */
+    /**
+     * The monitored and requested ones of these versions that have no file, or one that could be better. Whether the versions are
+     * monitored makes no difference.
+     */
     suspend fun findIncomplete(versionIds: Collection<WantedVersionId>): List<WantedItemRow> =
         versionIds.distinct().chunked(WANTED_QUERY_IDS).flatMap { ids ->
             db
                 .selectFrom(WANTED_ITEM)
                 .where(
                     WANTED_ITEM.VERSION_ID.`in`(ids),
-                    WANTED_ITEM.IS_MONITORED.isTrue,
+                    WANTED_ITEM.IS_MONITORED.isTrue.or(WANTED_ITEM.REQUEST_GRANTED_AT.isNotNull),
                     WANTED_ITEM.FILE_STATE.`in`(WantedFileState.NONE, WantedFileState.BELOW_TARGET),
                 ).awaitInto<WantedItemRow>()
         }
@@ -123,6 +130,7 @@ class WantedItemDao(
             .`when`(WANTED_ITEM.AVAILABLE_AT.le(now), 1)
             .otherwise(2)
             .`as`("availability")
+        val isRequested = field(WANTED_ITEM.REQUEST_GRANTED_AT.isNotNull).`as`("is_requested")
         return db
             .select(
                 WANTED_ITEM.VERSION_ID,
@@ -132,6 +140,7 @@ class WantedItemDao(
                 availability,
                 RELEASE_SEARCH.PURPOSE,
                 count(),
+                isRequested,
             ).from(WANTED_ITEM)
             .leftJoin(RELEASE_SEARCH)
             .on(RELEASE_SEARCH.ID.eq(WANTED_ITEM.STORED_SEARCH_ID))
@@ -142,6 +151,7 @@ class WantedItemDao(
                 WANTED_ITEM.KEEPS_FILE,
                 availability,
                 RELEASE_SEARCH.PURPOSE,
+                isRequested,
             ).fetchAsync()
             .await()
             .map { record ->
@@ -153,6 +163,7 @@ class WantedItemDao(
                     isAvailable = record.value5().takeIf { it != 0 }?.let { it == 1 },
                     purpose = record.value6(),
                     count = record.value7(),
+                    isRequested = record.value8() == true,
                 )
             }
     }
@@ -227,11 +238,8 @@ class WantedItemDao(
         // One query for both would read all items.
         val requested = db.selectFrom(WANTED_ITEM).where(WANTED_ITEM.SEARCH_REQUESTED_AT.isNotNull).awaitInto<WantedItemRow>()
         val planned = db
-            .select(WANTED_ITEM.asterisk())
-            .from(WANTED_ITEM)
-            .join(WANTED_VERSION)
-            .on(WANTED_VERSION.ID.eq(WANTED_ITEM.VERSION_ID))
-            .where(isPlanned(), WANTED_ITEM.NEXT_SEARCH_AT.le(now))
+            .selectFrom(WANTED_ITEM)
+            .where(isSearchedItem(), WANTED_ITEM.NEXT_SEARCH_AT.le(now))
             .awaitInto<WantedItemRow>()
         return (requested + planned)
             .distinctBy { it.versionId to it.metadataId }
@@ -243,9 +251,7 @@ class WantedItemDao(
         db
             .select(WANTED_ITEM.NEXT_SEARCH_AT)
             .from(WANTED_ITEM)
-            .join(WANTED_VERSION)
-            .on(WANTED_VERSION.ID.eq(WANTED_ITEM.VERSION_ID))
-            .where(isPlanned(), WANTED_ITEM.NEXT_SEARCH_AT.isNotNull)
+            .where(isSearchedItem(), WANTED_ITEM.NEXT_SEARCH_AT.isNotNull)
             .orderBy(WANTED_ITEM.NEXT_SEARCH_AT)
             .limit(1)
             .awaitFirstOrNull()
@@ -275,9 +281,7 @@ class WantedItemDao(
             val tx = configuration.dsl()
             val present = tx.selectFrom(WANTED_ITEM).where(isItem(versionId, metadataId)).awaitFirstOrNullInto<WantedItemRow>()
                 ?: return@transactionCoroutine null
-            val changed = change(present).copy(versionId = versionId, metadataId = metadataId)
-            if (changed != present) tx.saveItem(changed)
-            changed
+            tx.saveItems(versionId, listOf(present), emptyList(), change).single()
         }
 
     /** The same for all items of a version, in one transaction. */
@@ -288,7 +292,7 @@ class WantedItemDao(
         db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()
             val present = tx.selectFrom(WANTED_ITEM).where(WANTED_ITEM.VERSION_ID.eq(versionId)).awaitInto<WantedItemRow>()
-            tx.saveChanges(present, change)
+            tx.saveItems(versionId, present, emptyList(), change)
         }
     }
 
@@ -301,8 +305,7 @@ class WantedItemDao(
         db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()
             val present = tx.selectFrom(WANTED_ITEM).where(WANTED_ITEM.VERSION_ID.eq(versionId)).awaitInto<WantedItemRow>()
-            tx.saveChanges(present, change)
-            added.forEach { tx.addItem(it.copy(versionId = versionId)) }
+            tx.saveItems(versionId, present, added, change)
         }
     }
 
@@ -445,11 +448,49 @@ class WantedItemDao(
         versionId: WantedVersionId,
         metadataId: MetadataId,
     ): Condition = WANTED_ITEM.VERSION_ID.eq(versionId).and(WANTED_ITEM.METADATA_ID.eq(metadataId))
+}
 
-    private fun isPlanned(): Condition =
-        WANTED_ITEM.IS_MONITORED.isTrue
-            .and(WANTED_VERSION.IS_MONITORED.isTrue)
-            .and(WANTED_VERSION.MANAGED_BY.isNull)
+/** Why something is only suggested that came out before somebody wanted it. */
+private val REASONS_OF_OLD = setOf(SuggestReason.EXISTING, SuggestReason.ADDED_LATER)
+
+private val STATES_WITHOUT_FILE = setOf(WantedFileState.NONE, WantedFileState.GONE)
+
+/**
+ * Like [saveChanges], and adds those of [added] that aren't there yet. A request can have ended since a change was worked out, so an item
+ * only gets a grant that is still there.
+ *
+ * @return all of them as they are now.
+ */
+internal suspend fun DSLContext.saveItems(
+    versionId: WantedVersionId,
+    present: List<WantedItemRow>,
+    added: Collection<WantedItemRow>,
+    change: (WantedItemRow) -> WantedItemRow,
+): List<WantedItemRow> {
+    val changes = present.map { it to change(it).copy(versionId = versionId, metadataId = it.metadataId) } +
+        added.map { null to it.copy(versionId = versionId) }
+    val hasNewGrant = changes.any { (old, new) -> new.requestGrantedAt.let { it != null && it != old?.requestGrantedAt } }
+    val grants = if (hasNewGrant) findGrantTimes(versionId) else emptySet()
+    val checked = changes.map { (old, new) ->
+        val isKnown = new.requestGrantedAt.let { it == null || it == old?.requestGrantedAt || it in grants }
+        old to if (isKnown) new else new.copy(requestGrantedAt = old?.requestGrantedAt)
+    }
+    val (later, now) = checked.partition { (_, new) -> new.requestGrantedAt != null && new.suggestsBecause in REASONS_OF_OLD }
+    val arrived = now.filter { (old, new) ->
+        old?.requestGrantedAt != null && new.requestGrantedAt == null && new.suggestsBecause == null &&
+            new.fileState !in STATES_WITHOUT_FILE
+    }
+    val heldBack = if (arrived.isEmpty()) emptyMap() else takeHeldBack(versionId, arrived.map { (_, new) -> new.metadataId }.toSet())
+    val present = now.map { (old, new) -> old to (heldBack[new.metadataId]?.let { new.copy(suggestsBecause = it) } ?: new) }
+    val all = present + later.map { (old, new) -> old to new.copy(suggestsBecause = null) }
+    all.forEach { (old, new) ->
+        when {
+            old == null -> addItem(new)
+            new != old -> saveItem(new)
+        }
+    }
+    if (later.isNotEmpty()) holdBackLater(versionId, later.associate { (_, new) -> new.metadataId to new.suggestsBecause!! })
+    return all.map { (_, new) -> new }
 }
 
 private suspend fun DSLContext.addItem(item: WantedItemRow) {

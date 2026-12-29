@@ -77,7 +77,8 @@ import kotlinx.serialization.json.Json
  * the preview thumbnails, [Notification.PreviewsChanged] is only sent to the others.
  *
  * [Notification.AcquisitionsChanged] is only sent to connections with `?acquisitions=1`, and [Notification.SettingsChanged] to
- * those with `?settings=1`. Older clients lose all notifications of a batch with one that they don't know.
+ * those with `?settings=1`. [Notification.RequestsChanged] and [Notification.RequestsToReviewChanged] need `?requests=1`. Older
+ * clients lose all notifications of a batch with one that they don't know.
  *
  * Frames on the wire are [NotificationBatch] envelopes flushed every
  * ~100ms so a burst of events ships as one parse on the client.
@@ -111,6 +112,7 @@ class NotificationsRoute(
                 activity,
                 hasAcquisitions = call.parameters["acquisitions"] == "1",
                 hasSettings = call.parameters["settings"] == "1",
+                hasRequests = call.parameters["requests"] == "1",
             ) {
                 jobDao
                     .runningJobs()
@@ -128,6 +130,7 @@ internal suspend fun DefaultWebSocketServerSession.serveNotifications(
     activity: StateFlow<ActivitySnapshot>? = null,
     hasAcquisitions: Boolean = false,
     hasSettings: Boolean = false,
+    hasRequests: Boolean = false,
     processingItems: suspend () -> List<MetadataId>,
 ) = withUserSession { session ->
     val json = Json { ignoreUnknownKeys = true }
@@ -140,6 +143,7 @@ internal suspend fun DefaultWebSocketServerSession.serveNotifications(
                 if (activity != null && notification is Notification.PreviewsChanged) return@collect
                 if (!hasAcquisitions && notification is Notification.AcquisitionsChanged) return@collect
                 if (!hasSettings && notification == Notification.SettingsChanged) return@collect
+                if (!hasRequests && notification.isAboutRequests) return@collect
                 if (notification != Notification.ResyncRequired && !session.canReceive(notification.scope, findAccess)) return@collect
                 mutex.withLock {
                     pending.add(notification)
@@ -185,6 +189,9 @@ internal suspend fun DefaultWebSocketServerSession.serveNotifications(
         }
     }
 }
+
+private val Notification.isAboutRequests: Boolean
+    get() = this is Notification.RequestsChanged || this == Notification.RequestsToReviewChanged
 
 private fun ActivitySnapshot.isSameAs(other: ActivitySnapshot?): Boolean =
     this === other || (other != null && copy(revision = other.revision) == other)

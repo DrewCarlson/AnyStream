@@ -53,6 +53,9 @@ private val TEST_CATEGORIES = listOf(ReleaseCategory.MOVIES, ReleaseCategory.SHO
 private const val TEST_TEXT = "1080p"
 private val PLANNED_TIME = 1.hours
 
+/** When a site has too many requests for the moment, a search waits for it instead of leaving it out. */
+private val LIMIT_WAIT = 1.hours
+
 /** Within [PLANNED_TIME]. */
 private const val MAX_PLANNED_REQUESTS = 60
 
@@ -373,6 +376,13 @@ class StoredReleaseProviders(
         val problems = dao.findStatuses().associate { it.providerId to it.problem }
         return others.isNotEmpty() && others.all { problems[it] == ProviderProblem.UNREACHABLE }
     }
+}
+
+/** Whether searches wait because of the limits of these sites. */
+fun List<EnabledReleaseProvider>.areLimited(now: Instant): Boolean {
+    val limited = filter { it.problem == ProviderProblem.LIMIT_REACHED }
+    return limited.isNotEmpty() &&
+        (limited.size == size || limited.any { site -> site.pausedUntil?.let { it > now && it - now <= LIMIT_WAIT } == true })
 }
 
 private fun Int.percent(share: Int): Int = (toLong() * share / 100).toInt()

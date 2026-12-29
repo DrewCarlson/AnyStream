@@ -198,7 +198,7 @@ private val NZBGEEK = ReleaseProviderId("nzbgeek")
 private val RUNTIME = 10.minutes
 
 /** The disk of the tests is smaller than what usually stays free. */
-private val NO_KEPT_SPACE = mapOf(ServerSettings.KeptFreeSpace.key to "0")
+internal val NO_KEPT_SPACE = mapOf(ServerSettings.KeptFreeSpace.key to "0")
 
 /** Parts of links, also of the trackers that the search adds. */
 private val SECRETS = listOf(KEY, "magnet:", "btih", "announce", "t=get", "right password", "right key")
@@ -206,7 +206,7 @@ private val NAMES = LibraryImportSettings(FileNamePatterns("{Movie Title} ({Rele
 
 private fun hash(number: Int): String = number.toString(16).padStart(40, 'a')
 
-private fun torrent(
+internal fun torrent(
     number: Int,
     name: String,
     seeders: Int = 20,
@@ -218,7 +218,7 @@ private fun torrent(
         "size":"$size","username":"someone","added":"$addedAt","status":"vip","category":"$category"}"""
 
 /** Of a show, and newer than the episodes of the fixture. */
-private fun showTorrent(
+internal fun showTorrent(
     number: Int,
     name: String,
     size: Long = 500_000_000,
@@ -238,7 +238,7 @@ private fun nzb(name: String): String {
 private const val REFUSED = """<?xml version="1.0"?><error code="100" description="Incorrect user credentials"/>"""
 
 /** Both sites, with answers that a test chooses. */
-private class FakeSites {
+internal class FakeSites {
     val urls = CopyOnWriteArrayList<String>()
 
     @Volatile
@@ -355,7 +355,7 @@ private suspend fun HttpResponse.shouldFailWith(
     body<AcquisitionError>().problem shouldBe problem
 }
 
-private suspend fun IntegrationTestScope.saveSite(
+internal suspend fun IntegrationTestScope.saveSite(
     session: String,
     id: ReleaseProviderId = PIRATE_BAY,
     settings: ReleaseProviderSettings = ReleaseProviderSettings(isEnabled = true),
@@ -429,7 +429,7 @@ private suspend fun FakeDownloadProgram.awaitDownload(count: Int): String {
 }
 
 /** Without it nothing starts by itself. */
-private fun FakeDownloadProgram.withSpace() = apply { status = DownloadClientStatus("5.1.0").apply { freeBytes = 1_000_000_000_000 } }
+internal fun FakeDownloadProgram.withSpace() = apply { status = DownloadClientStatus("5.1.0").apply { freeBytes = 1_000_000_000_000 } }
 
 private fun FakeDownloadProgram.startLoading(
     id: String,
@@ -578,7 +578,7 @@ private suspend fun IntegrationTestScope.findEpisodes(
 ): Map<Int, WantedEpisodeItem> = get<WantedEpisodesResponse>(session, "wanted/$show/episodes?season=1").items.associateBy { it.number }
 
 /** The planned searches, which would begin some minutes after the start of the server. */
-private suspend fun IntegrationTestScope.runPlannedSearches() {
+internal suspend fun IntegrationTestScope.runPlannedSearches() {
     repeat(20) { if (!graph.searchPlanner.run()) return }
     error("The searches have no end")
 }

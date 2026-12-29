@@ -20,7 +20,9 @@ package anystream.acquisition.wanted
 import anystream.acquisition.importing.ImportFixture
 import anystream.acquisition.importing.TitleLocks
 import anystream.acquisition.importing.ids
+import anystream.db.DeletedTitleDao
 import anystream.db.ImportSourceDao
+import anystream.db.MediaRequestDao
 import anystream.db.MonitoringChange
 import anystream.db.MonitoringChoiceDao
 import anystream.db.QualityProfileDao
@@ -97,6 +99,8 @@ class ShowItemsTest :
                     releaseDao = files.releases,
                     mediaLinkDao = files.links,
                     libraryDao = files.libraries,
+                    requestDao = MediaRequestDao(dsl),
+                    deletedTitles = DeletedTitles(DeletedTitleDao(dsl), files.libraries, files.library, fs),
                     library = files.library,
                     states = files.states,
                     bus = NotificationBus(),

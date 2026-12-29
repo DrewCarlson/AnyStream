@@ -202,6 +202,58 @@ class NotificationsRouteTest :
                 }
             }
         }
+        test("changed requests are only told to connections that know them, of their user or of those who manage downloads") {
+            testApplication {
+                val bus = NotificationBus()
+                application {
+                    install(ServerWebSockets)
+                    install(WebsocketAuthorization) {
+                        extractUserSession { token ->
+                            val permission = if (token == "manager") Permission.ManageTorrents else Permission.ViewCollection
+                            UserSession(UserId(token), setOf(permission))
+                        }
+                    }
+                    routing {
+                        webSocket("/notifications") {
+                            serveNotifications(
+                                bus,
+                                { ContentAccess.All },
+                                hasRequests = call.parameters["requests"] == "1",
+                            ) { emptyList() }
+                        }
+                    }
+                }
+                val http = createClient { install(ClientWebSockets) }
+
+                suspend fun receive(
+                    path: String,
+                    user: String,
+                ): List<Notification> {
+                    val received = mutableListOf<Notification>()
+                    http.webSocket(path) {
+                        send(user)
+
+                        suspend fun batch() =
+                            Json.decodeFromString(NotificationBatch.serializer(), (incoming.receive() as Frame.Text).readText())
+                        batch()
+                        bus.emit(Notification.RequestsChanged(UserId("lea")))
+                        bus.emit(Notification.RequestsToReviewChanged)
+                        bus.emit(Notification.ResyncRequired)
+                        while (Notification.ResyncRequired !in received) received += batch().notifications
+                        close()
+                    }
+                    return received
+                }
+                withTimeout(10_000) {
+                    receive("/notifications?requests=1", "lea") shouldBe
+                        listOf(Notification.RequestsChanged(UserId("lea")), Notification.ResyncRequired)
+                    receive("/notifications?requests=1", "tom") shouldBe listOf(Notification.ResyncRequired)
+                    receive("/notifications?requests=1", "manager") shouldBe
+                        listOf(Notification.RequestsToReviewChanged, Notification.ResyncRequired)
+                    listOf("lea", "manager").forEach { receive("/notifications", it) shouldBe listOf(Notification.ResyncRequired) }
+                }
+            }
+        }
         test("changed settings are only sent to those who ask for it and may configure the server") {
             testApplication {
                 val bus = NotificationBus()

@@ -48,9 +48,13 @@ import kotlinx.coroutines.flow.SharedFlow
 import org.slf4j.LoggerFactory
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
 internal val STORED_FOR = 14.days
+
+/** Between two questions to a client that something waits for. */
+private val CLIENT_WAIT = 1.minutes
 
 /** Later ones come from a wrong clock. */
 private val MAX_DECISION_WAIT = 31.days
@@ -191,14 +195,26 @@ class WantedDownloads(
             offered ?: OfferedEpisodes(emptyList(), emptySet())
         }
 
+    /** When to ask the clients again that didn't answer, null when nothing waits for them. */
+    internal fun findNextCheck(): Instant? = if (starts.isWaitingForSpace) clock.now() + CLIENT_WAIT else null
+
+    /** Whether the clients answer again that something has waited for. */
+    private suspend fun areClientsBack(): Boolean {
+        if (!starts.isWaitingForSpace || !judges.isFreeSpaceKnown()) return false
+        starts.isWaitingForSpace = false
+        return true
+    }
+
     /** Decides again about releases that have waited long enough. The planner calls it, also after a download has ended. */
     suspend fun run() {
         val now = clock.now()
         val hasObstacle = automation.findGeneralObstacle() != null
+        val obstacles = automation.openRound()
         val due = storedDao
-            .findDue(now)
+            .findDue(if (areClientsBack()) now + RETRY_WAIT else now)
             .filter { !hasObstacle || it.chosenBy == ChosenBy.SEARCH_NOW }
             .mapNotNull { search -> stored.findGroup(search.id)?.let { search to it } }
+            .filter { (search, group) -> search.chosenBy == ChosenBy.SEARCH_NOW || group.items.any { !obstacles.isOff(group, it) } }
             .sortedWith(compareBy({ (search, _) -> search.chosenBy != ChosenBy.SEARCH_NOW }, { (_, group) -> group.items.all(::isOld) }))
         if (due.isEmpty()) return
         val round = judges.openRound()
@@ -210,6 +226,12 @@ class WantedDownloads(
             handle(search) { stored.locks.withLock(search.metadataId) { decideAgain(search.id, round) } }
         }
     }
+
+    /** Nothing is decided for what isn't requested while automatic downloads are off. */
+    private fun AutomationState.ObstacleRound.isOff(
+        group: WantedGroup,
+        item: WantedItemRow,
+    ): Boolean = find(group.version, item) == StartObstacle.OFF
 
     /** After something was found out about the show that they have waited for. */
     suspend fun decideSoon(showId: MetadataId) =
@@ -308,7 +330,8 @@ class WantedDownloads(
             return obstacles.find(group.version, if (reason == null) item else item.copy(suggestsBecause = reason))
         }
         val found = group.items.associateWith { findObstacle(it) }
-        val (left, kept) = group.items.partition { found[it] == StartObstacle.NOT_MONITORED || it.isGivenUp }
+        val looked = group.items.filter { found[it] != StartObstacle.OFF }
+        val (left, kept) = looked.partition { found[it] == StartObstacle.NOT_MONITORED || it.isGivenUp }
         stored.leave(group.version, left)
         if (kept.isEmpty()) return null
         val others = WantedGroup(group.version, kept, group.stored)

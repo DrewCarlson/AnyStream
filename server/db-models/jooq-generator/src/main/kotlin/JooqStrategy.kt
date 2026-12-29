@@ -96,6 +96,7 @@ class JooqStrategy : DefaultGeneratorStrategy() {
             "title_release_date",
             "release_feed",
             "automation_state",
+            "media_request",
         )
     }
 }

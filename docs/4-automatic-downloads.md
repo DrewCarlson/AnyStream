@@ -1,6 +1,7 @@
 # Automatic Downloads
 
 AnyStream can look for the movies and episodes that you want by itself, and download them as soon as a good release appears.
+What other users would like to have is in their [requests](4-requests.md), which don't depend on the settings here.
 
 ## Turn It On
 
@@ -145,7 +146,7 @@ monitoring** ends that, too.
 ## Pause
 
 The **Automatic downloads** menu at the top of **Downloads** pauses them for an hour, until tomorrow, or until you resume them. Nothing
-new starts, but downloads that are running finish. **Resume** ends the pause.
+new starts, but downloads that are running finish. **Resume** ends the pause. This also applies to [requests](4-requests.md).
 
 If you remove an automatic download, AnyStream only suggests releases for its movie or episodes from then on. Select
 **Stop monitoring** when you don't want them at all.

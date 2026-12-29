@@ -22,6 +22,7 @@ import anystream.db.CalendarFeedDao
 import anystream.db.UpcomingEpisodesDao
 import anystream.db.UserAccessDao
 import anystream.db.UserDao
+import anystream.db.findCurrentAccess
 import anystream.di.ServerScope
 import anystream.models.Permission
 import anystream.models.api.CalendarFeedResponse
@@ -30,7 +31,6 @@ import anystream.service.calendar.toCalendar
 import anystream.service.user.HouseholdService
 import anystream.util.DEVICE_ONLY
 import anystream.util.contentAccess
-import anystream.util.findCurrentAccess
 import anystream.util.secureRandom
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject

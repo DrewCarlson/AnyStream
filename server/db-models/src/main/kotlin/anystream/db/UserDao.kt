@@ -28,6 +28,7 @@ import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
+import org.jooq.impl.DSL.select
 import org.jooq.kotlin.coroutines.transactionCoroutine
 import org.slf4j.LoggerFactory
 import kotlin.time.Clock
@@ -422,6 +423,24 @@ class UserDao(
         return db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()
             if (tx.isLastAdmin(userId, isOidcEnabled)) return@transactionCoroutine DeleteUserResult.LAST_ADMIN
+            // Nothing starts anymore for what they or their profiles have requested.
+            val requests = tx
+                .select(MEDIA_REQUEST.ID)
+                .from(MEDIA_REQUEST)
+                .where(MEDIA_REQUEST.USER_ID.`in`(selectHousehold(userId)))
+                .awaitInto<Int>()
+            tx.endGrants(requests)
+            tx.leaveSearches(requests.toSet(), Clock.System.now())
+            // It still counts for the limit of whoever manages the profile, as a new one could be added at once.
+            tx
+                .insertInto(DELETED_PROFILE_REQUEST, DELETED_PROFILE_REQUEST.USER_ID, DELETED_PROFILE_REQUEST.CREATED_AT)
+                .select(
+                    select(USER.HOUSEHOLD_ID, MEDIA_REQUEST.CREATED_AT)
+                        .from(MEDIA_REQUEST)
+                        .join(USER)
+                        .on(USER.ID.eq(MEDIA_REQUEST.USER_ID))
+                        .where(USER.ID.eq(userId), USER.HOUSEHOLD_ID.isNotNull),
+                ).awaitFirstOrNull()
             // Accounts of their household only lose it.
             tx.deleteFrom(SESSION).where(isStartedBy(userId)).awaitFirstOrNull()
             // The profiles they manage, their sessions, permissions and invites reference them.

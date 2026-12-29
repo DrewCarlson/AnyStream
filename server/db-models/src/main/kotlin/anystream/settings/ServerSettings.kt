@@ -307,6 +307,17 @@ object ServerSettings {
         zero = null,
         words = listOf("free space", "automatic downloads"),
     )
+
+    /** The name of a [anystream.models.RequestMode] in lower case. A change only counts for new requests. */
+    val RequestMode: Setting<String> = choice(
+        key = "requests.mode",
+        title = "New requests",
+        help = null,
+        options = listOf(option("approve", "Approve requests"), option("automatic", "Auto download")),
+        default = "approve",
+        words = listOf("approve", "approval", "wishes"),
+    )
+
     val OptimizedStorage = number(
         key = "prepared.max_gb",
         title = "Space for optimized versions",
@@ -522,11 +533,12 @@ object ServerSettings {
     private fun choice(
         key: String,
         title: String,
-        help: String,
+        help: String?,
         options: List<SettingOption>,
         default: String,
+        words: List<String> = emptyList(),
     ) = declare(
-        SettingField(key, SettingFieldType.CHOICE, title, help, options = options),
+        SettingField(key, SettingFieldType.CHOICE, title, help, options = options, words = words),
         TextFormat(oldType = "enum", allowed = options.map { it.value }.toSet()),
         default,
     )

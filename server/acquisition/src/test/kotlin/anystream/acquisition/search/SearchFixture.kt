@@ -19,6 +19,7 @@ package anystream.acquisition.search
 
 import anystream.acquisition.automation.AutomationGate
 import anystream.acquisition.automation.DownloadPlaces
+import anystream.acquisition.automation.createWantedItems
 import anystream.acquisition.decision.GB
 import anystream.acquisition.decision.ProviderRules
 import anystream.acquisition.decision.SeedingTarget
@@ -37,6 +38,7 @@ import anystream.acquisition.tracking.NZB
 import anystream.acquisition.tracking.ReversedSecrets
 import anystream.acquisition.tracking.TrackerFixture
 import anystream.acquisition.tracking.magnet
+import anystream.acquisition.wanted.RequestFixture
 import anystream.db.AutomationStateDao
 import anystream.db.ReleaseBlocking
 import anystream.db.ReleaseSearchDao
@@ -189,6 +191,7 @@ internal class SearchFixture(
     val sites = FakeSites()
     val searchDao = ReleaseSearchDao(db)
     val gate = FakeGate()
+    val requests = RequestFixture(db, tracking)
     lateinit var search: ReleaseSearch
         private set
     lateinit var starter: ReleaseStarter
@@ -209,6 +212,7 @@ internal class SearchFixture(
     }
 
     private fun connect() {
+        requests.connect(createWantedItems(db, tracking, requests))
         search = ReleaseSearch(sites, tracking.judges)
         starter = ReleaseStarter(
             providers = sites,
@@ -219,6 +223,7 @@ internal class SearchFixture(
             storedDao = StoredReleaseDao(db),
             itemDao = tracking.itemDao,
             gate = gate,
+            requestCheck = requests.check,
             secrets = ReversedSecrets,
         )
         searches = ReleaseSearches(
@@ -228,6 +233,7 @@ internal class SearchFixture(
             targets = tracking.targets,
             queue = tracking.queue,
             starter = starter,
+            requested = requests.downloads,
             wantedDao = tracking.wantedDao,
             metadataDao = tracking.metadataDao,
             scope = CoroutineScope(EmptyCoroutineContext),
@@ -241,7 +247,9 @@ internal class SearchFixture(
             judges = tracking.judges,
             queue = tracking.queue,
             gate = gate,
+            requestCheck = requests.check,
             places = DownloadPlaces(AutomationStateDao(db), SettingsDao(db), clock),
+            wantedDao = tracking.wantedDao,
             itemDao = tracking.itemDao,
             secrets = ReversedSecrets,
             clock = clock,

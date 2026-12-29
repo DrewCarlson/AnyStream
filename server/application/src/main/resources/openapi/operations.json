@@ -1714,6 +1714,87 @@
         "summary": "Forget a program that doesn't take care of movies or shows anymore"
       }
     },
+    "Requests": {
+      "GET /api/requests/search": {
+        "summary": "Movies and shows of the metadata provider that the user can request, with what is in the library already. Answers 429 after 30 searches a minute",
+        "query": {
+          "query": "string: The title, required"
+        },
+        "response": "List<RequestTitle>"
+      },
+      "GET /api/requests/titles/{id}": {
+        "summary": "The page of a movie or show that isn't in the library. `id` is the one of the metadata provider",
+        "response": "MediaLookupResponse"
+      },
+      "GET /api/requests/titles/{id}/options": {
+        "summary": "What the user can request of a movie or show. `id` is the one of the metadata provider or of the library",
+        "response": "RequestOptions"
+      },
+      "GET /api/requests": {
+        "summary": "What the user has requested, 50 at a time, newest first",
+        "query": {
+          "cursor": "integer: `nextCursor` of the previous page",
+          "unseen": "boolean: Only those with news that the user hasn't seen"
+        },
+        "response": "RequestsResponse"
+      },
+      "POST /api/requests": {
+        "summary": "Request a movie or show that isn't in the library. Answers 201, or 200 with the present request when the user has requested the same before, and with a `RequestError` when it isn't possible",
+        "body": "CreateRequestBody",
+        "response": "MediaRequest"
+      },
+      "GET /api/requests/{id}": {
+        "summary": "A request of the user with its present progress",
+        "response": "MediaRequest"
+      },
+      "DELETE /api/requests/{id}": {
+        "summary": "Withdraw a request. Answers 409 with a `RequestError` once its download has started"
+      },
+      "PUT /api/requests/seen": {
+        "summary": "Mark the news of requests as seen",
+        "body": "SeenRequestsBody"
+      },
+      "GET /api/requests/all": {
+        "summary": "The requests of all users. Those for the same title are one",
+        "query": {
+          "state": "string: `OPEN` for those to decide about, the default, `ACTIVE` for those in progress, or `DONE`",
+          "cursor": "integer: `nextCursor` of the previous page, only for `DONE`"
+        },
+        "response": "RequestsToReviewResponse"
+      },
+      "GET /api/requests/count": {
+        "summary": "How many requests need somebody who manages downloads",
+        "response": "RequestsCount"
+      },
+      "GET /api/requests/{id}/review": {
+        "summary": "What approving a request would download, and where to. Changes nothing",
+        "query": {
+          "libraryId": "string: Another library than the usual one",
+          "qualityProfileId": "string: Another quality profile than the default one"
+        },
+        "response": "RequestReview"
+      },
+      "POST /api/requests/approve": {
+        "summary": "Approve requests, so that the server looks for their downloads. Answers with those that stay as they are",
+        "body": "ApproveRequestsBody",
+        "response": "RequestsResult"
+      },
+      "POST /api/requests/target": {
+        "summary": "What to search releases for to choose one for requests. Adds the title when the server doesn't have it, and decides nothing",
+        "body": "RequestTargetBody",
+        "response": "RequestTarget"
+      },
+      "POST /api/requests/deny": {
+        "summary": "Deny requests that aren't downloading yet. Answers with those that stay as they are",
+        "body": "DenyRequestsBody",
+        "response": "RequestsResult"
+      },
+      "POST /api/requests/stop": {
+        "summary": "Stop looking for the rest of requests once something of them is here. Answers with those that stay as they are",
+        "body": "StopRequestsBody",
+        "response": "RequestsResult"
+      }
+    },
     "Server downloads": {
       "GET /api/client-downloads": {
         "summary": "All downloads in the download clients of the server, also those that others added there",
@@ -1953,7 +2034,7 @@
         "summary": "Stop a search and forget its results"
       },
       "POST /api/releases/searches/{id}/download": {
-        "summary": "Download a result of a search. Without a title, it's never imported",
+        "summary": "Download a result of a search. Without a title, it's never imported. With `requestIds`, it answers 409 with a `RequestError` when nobody waits for it anymore",
         "body": "DownloadReleaseBody",
         "response": "AcquisitionInfo"
       },

@@ -37,6 +37,7 @@ import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.db.createAcquisition
 import anystream.db.createImportSource
+import anystream.db.createMediaRequest
 import anystream.db.createReleaseSearch
 import anystream.db.createReleaseSearchResult
 import anystream.db.createWantedItem
@@ -50,6 +51,7 @@ import anystream.library.jobs.OperationKind
 import anystream.library.jobs.OperationSummaryRow
 import anystream.library.jobs.ScanState
 import anystream.library.jobs.SqliteJobDao
+import anystream.library.observability.NotificationBus
 import anystream.models.AcquisitionReason
 import anystream.models.AcquisitionState
 import anystream.models.DirectoryId
@@ -69,6 +71,7 @@ import anystream.models.api.WebhookBody
 import anystream.models.api.WebhookEvent
 import anystream.models.api.WebhookInfo
 import anystream.service.plugins.Plugins
+import anystream.service.requests.RequestNotifier
 import anystream.service.stream.PlaybackActivity
 import anystream.service.stream.PlaybackChange
 import anystream.service.tasks.ServerTasks
@@ -296,6 +299,7 @@ class WebhooksTest :
                 acquisitionStates = AcquisitionStates(AcquisitionDao(db), Clock.System),
                 libraryDao = LibraryDao(db),
                 storedReleaseDao = StoredReleaseDao(db),
+                requests = RequestNotifier(NotificationBus(), scope),
             )
         }
 
@@ -392,6 +396,24 @@ class WebhooksTest :
             message.download?.name shouldBe download.releaseTitle
             message.download?.library shouldBe LibraryDao(db).fetchLibrary(library.libraryId(MediaKind.MOVIE))?.name
             sentToPlugins.forEach { json.encodeToString(it) shouldNotContain "secret" }
+        }
+
+        test("a request names its title and user, also when the server doesn't have the title") {
+            wantedByPlugins = setOf(WebhookEvent.REQUEST_CREATED)
+            val user = library.addUser("lea")
+            val movie = library.addMovie("movie")
+            val events = createEvents()
+            events.sendRequest(createMediaRequest(user, "tmdb:movie:7").copy(title = "Memento", posterUrl = "http://poster.test"))
+            events.sendRequest(createMediaRequest(user).copy(metadataId = movie))
+            events.sendRequest(createMediaRequest(user, "tmdb:tv:8").copy(mediaKind = MediaKind.TV, title = "Show", season = 2))
+
+            sentToPlugins.map { it.event }.distinct() shouldBe listOf("request.created")
+            sentToPlugins.map { it.user?.id }.distinct() shouldBe listOf("lea")
+            sentToPlugins.map { it.title?.id } shouldBe listOf("tmdb:movie:7", "movie", "tmdb:tv:8")
+            sentToPlugins.map { it.title?.type } shouldBe listOf("MOVIE", "MOVIE", "TV_SHOW")
+            sentToPlugins.first().title?.name shouldBe "Memento"
+            sentToPlugins.last().title?.run { season to episode } shouldBe (2 to null)
+            sentToPlugins.forEach { json.encodeToString(it) shouldNotContain "poster" }
         }
 
         test("a download without a title is only sent with its name") {

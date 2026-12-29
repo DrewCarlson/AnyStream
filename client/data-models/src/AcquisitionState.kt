@@ -219,6 +219,9 @@ enum class AcquisitionStart {
 
     /** Came over from another program. */
     TAKEN_OVER,
+
+    /** The server found it for a request. */
+    REQUEST,
 }
 
 /** Why a finished or failed download stays in the client. */

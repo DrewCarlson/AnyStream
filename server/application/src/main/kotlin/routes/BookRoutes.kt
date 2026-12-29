@@ -24,6 +24,7 @@ import anystream.db.BookDao
 import anystream.db.MediaLinkDao
 import anystream.db.UserAccessDao
 import anystream.db.UserDao
+import anystream.db.findCurrentAccess
 import anystream.di.ServerScope
 import anystream.models.LibraryId
 import anystream.models.MetadataId
@@ -39,7 +40,6 @@ import anystream.service.book.BookSession
 import anystream.service.book.BookSessions
 import anystream.service.opds.contentType
 import anystream.util.contentAccess
-import anystream.util.findCurrentAccess
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn

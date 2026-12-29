@@ -896,12 +896,13 @@ class MediaLinkDao(
         return if (deleted) ids else emptyList()
     }
 
-    suspend fun deleteById(id: MediaLinkId): Boolean {
-        return db
-            .deleteFrom(MEDIA_LINK)
-            .where(MEDIA_LINK.ID.eq(id))
-            .awaitFirstOrNull() == 1
-    }
+    /** Its movie or episodes count as deleted as long as they have no other file. */
+    suspend fun deleteById(id: MediaLinkId): Boolean =
+        db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            tx.rememberDeleted(listOf(id), Clock.System.now())
+            tx.deleteFrom(MEDIA_LINK).where(MEDIA_LINK.ID.eq(id)).awaitFirstOrNull() == 1
+        }
 
     /**
      * Set the lifecycle state for [mediaLinkId]. Optionally clears or sets the
@@ -1577,14 +1578,23 @@ class MediaLinkDao(
         if (metadataId != null) updateHistoryTitle(new)
     }
 
-    /** Returns the ids of the removed files, those that exist again are kept. */
+    /** Like [deleteById]. Returns the ids of the removed files, those that exist again are kept. */
     suspend fun deleteMissing(ids: List<MediaLinkId>): List<MediaLinkId> =
         ids.chunked(MAX_VALUES).flatMap { chunk ->
-            db
-                .deleteFrom(MEDIA_LINK)
-                .where(MEDIA_LINK.ID.`in`(chunk), MEDIA_LINK.MISSING_SINCE.isNotNull)
-                .returningResult(MEDIA_LINK.ID)
-                .awaitInto()
+            db.transactionCoroutine { configuration ->
+                val tx = configuration.dsl()
+                val missing = tx
+                    .select(MEDIA_LINK.ID)
+                    .from(MEDIA_LINK)
+                    .where(MEDIA_LINK.ID.`in`(chunk), MEDIA_LINK.MISSING_SINCE.isNotNull)
+                    .awaitInto<MediaLinkId>()
+                tx.rememberDeleted(missing, Clock.System.now())
+                tx
+                    .deleteFrom(MEDIA_LINK)
+                    .where(MEDIA_LINK.ID.`in`(missing), MEDIA_LINK.MISSING_SINCE.isNotNull)
+                    .returningResult(MEDIA_LINK.ID)
+                    .awaitInto<MediaLinkId>()
+            }
         }
 
     suspend fun findLinksToAnalyze(limit: Int = -1): List<MediaLinkId> {

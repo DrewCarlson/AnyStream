@@ -36,6 +36,9 @@ data class ContentAccess(
 
     fun allowsLibrary(id: LibraryId): Boolean = libraryIds == null || id in libraryIds
 
+    /** @param minAge the youngest age that a title is suitable for, null when nobody knows. */
+    fun allowsAge(minAge: Int?): Boolean = maxAge == null || (if (minAge == null) allowsUnrated else minAge <= maxAge)
+
     companion object {
         /** For administrators, and for what the server does on its own. */
         val All = ContentAccess()

@@ -26,6 +26,7 @@ import anystream.acquisition.download.DownloadClients
 import anystream.acquisition.importing.TitleLoader
 import anystream.acquisition.provider.EnabledReleaseProvider
 import anystream.acquisition.provider.ReleaseProviders
+import anystream.acquisition.provider.areLimited
 import anystream.acquisition.tracking.Requester
 import anystream.acquisition.wanted.NEW_FOR
 import anystream.acquisition.wanted.STORED_FOR
@@ -43,9 +44,9 @@ import anystream.models.AcquisitionStart
 import anystream.models.ChosenBy
 import anystream.models.ContentAccess
 import anystream.models.MetadataId
-import anystream.models.ProviderProblem
 import anystream.models.RefusalReason
 import anystream.models.RequestPurpose
+import anystream.models.StartObstacle
 import anystream.models.StoredSearchPurpose
 import anystream.models.WantedFileState
 import anystream.models.WantedItemRow
@@ -63,10 +64,14 @@ import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
@@ -89,9 +94,6 @@ private val MAX_WAIT = 10.minutes
 /** After a search that no site has answered, or that didn't work at all. */
 private val RETRY_WAIT = 10.minutes
 private val ERROR_WAIT = 1.hours
-
-/** When a site has too many requests for the moment, a search waits for it instead of leaving it out. */
-private val LIMIT_WAIT = 1.hours
 
 /** After a season was searched without success, its episodes are searched one by one. */
 private val EPISODES_WAIT = 1.hours
@@ -166,6 +168,11 @@ class SearchPlanner(
     /** What is searched at the moment, also outside of the plan. */
     private val searching = ConcurrentHashMap.newKeySet<WantedKey>()
 
+    private val _searched = MutableSharedFlow<MetadataId>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** The movie or show of each search that has ended, also when nothing was found. Slow collectors miss the oldest. */
+    val searched: SharedFlow<MetadataId> = _searched.asSharedFlow()
+
     /** Those that couldn't be searched. Only in memory, as a new start of the server is another reason to try it. */
     private val retryAt = ConcurrentHashMap<WantedKey, Instant>()
 
@@ -205,7 +212,9 @@ class SearchPlanner(
     /** The next time in the future at which there is something to do, null when nothing is planned. */
     suspend fun findNextTime(): Instant? {
         val now = clock.now()
-        val times = listOf(itemDao.findNextSearchTime(), storedDao.findNextDecision(), automation.find().resumeAt) + retryAt.values
+        val times =
+            listOf(itemDao.findNextSearchTime(), storedDao.findNextDecision(), automation.find().resumeAt, downloads.findNextCheck()) +
+                retryAt.values
         return times.filterNotNull().filter { it > now }.minOrNull()
     }
 
@@ -233,12 +242,13 @@ class SearchPlanner(
 
     private suspend fun findWaitingShow(): MetadataId? {
         if (automation.findGeneralObstacle() != null) return null
+        val only = automation.findOnlyVersions()
         return storedDao
             .findAll()
             .filter { it.purpose == StoredSearchPurpose.WAITING && it.itemIds != listOf(it.metadataId) }
             .map { it.metadataId }
             .distinct()
-            .firstOrNull { id -> wantedDao.find(id)?.let { showCheck.isDue(it) } == true }
+            .firstOrNull { id -> wantedDao.find(id)?.let { it.hasAny(only) && showCheck.isDue(it) } == true }
     }
 
     /** Before something is found for it, so that nothing has to wait then. */
@@ -247,7 +257,7 @@ class SearchPlanner(
         val last = checkedAt
         if (last != null && last <= now && now - last < CHECK_WAIT) return false
         if (automation.findGeneralObstacle() != null) return false
-        val showId = showCheck.findNext() ?: return false
+        val showId = showCheck.findNext(automation.findOnlyVersions()) ?: return false
         checkedAt = now
         checkShow(showId)
         return true
@@ -285,6 +295,8 @@ class SearchPlanner(
             .filter { !isStopped || it.searchRequestedAt != null }
             .filter { it.key !in loading && it.key !in searching && !retryAt.containsKey(it.key) }
             .mapNotNull { item -> versions[item.versionId]?.let { it to item } }
+            // What was requested is searched as well while everything else is off.
+            .filter { (version, item) -> item.searchRequestedAt != null || obstacles.find(version, item) != StartObstacle.OFF }
             // What a person wants isn't searched together with anything else, as fewer limits count for it.
             .groupBy { (version, item) ->
                 Triple(version.id, item.metadataId.takeIf { it == version.metadataId }, item.searchRequestedAt != null)
@@ -346,13 +358,7 @@ class SearchPlanner(
     private fun canSearch(
         sites: List<EnabledReleaseProvider>,
         now: Instant,
-    ): Boolean {
-        val isLimited = sites.any { site ->
-            val until = site.pausedUntil
-            site.problem == ProviderProblem.LIMIT_REACHED && until != null && until > now && until - now <= LIMIT_WAIT
-        }
-        return !isLimited && sites.any { it.problem == null }
-    }
+    ): Boolean = !sites.areLimited(now) && sites.any { it.problem == null }
 
     /** The lowest one comes first. */
     private val WantedItemRow.group: Int
@@ -380,6 +386,7 @@ class SearchPlanner(
             searched.retryAt(clock.now() + ERROR_WAIT)
         } finally {
             searching -= added.toSet()
+            _searched.tryEmit(searched.titleId)
         }
     }
 
@@ -462,8 +469,10 @@ class SearchPlanner(
         now: Instant,
     ): Boolean {
         val item = searched.items.first()
-        val start = listOfNotNull(item.availableAt, searched.version.monitoredAt).maxOrNull()
-        if (item.lastSearchAt == null || start == null) return true
+        val grantedAt = item.requestGrantedAt
+        val start = listOfNotNull(item.availableAt, grantedAt ?: searched.version.monitoredAt).maxOrNull()
+        val last = item.lastSearchAt
+        if (last == null || start == null || (grantedAt != null && last < grantedAt)) return true
         // Which one of the planned searches it is, as good as that can be told from the time.
         val age = now - start
         val later = ((age - OTHER_NAMES_TIMES.last()).inWholeDays / NEW_FOR.inWholeDays).coerceAtLeast(0)

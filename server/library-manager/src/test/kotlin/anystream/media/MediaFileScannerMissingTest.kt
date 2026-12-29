@@ -17,6 +17,7 @@
  */
 package anystream.media
 
+import anystream.db.DeletedTitleDao
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MediaLinkMetadataUpdate
@@ -784,5 +785,36 @@ class MediaFileScannerMissingTest :
             root.scan()
             fs.getPath("/movies").deleteRecursively()
             scanner.removeMissing(mediaLinkDao.findMissing(), force = true) shouldBe 0
+        }
+
+        test("a title is remembered as deleted with its file, but not when it was moved or its library folder is taken out") {
+            val root = addRoot("/movies")
+            val other = addRoot("/other")
+            val files = listOf("A", "B", "C").map { write("/movies/$it/$it.mkv") }
+            write("/other/D.mkv")
+            listOf(root, other).forEach { it.scan() }
+            val user = titles.addUser("user")
+            val names = listOf("A", "B", "C", "D")
+            files.zip(names).forEach { (file, name) -> match("$file", name, user) }
+            match("/other/D.mkv", "D", user)
+            val deleted = DeletedTitleDao(db)
+
+            suspend fun findDeleted() =
+                deleted
+                    .find(names.map(::MetadataId))
+                    .deleted
+                    .map { it.value }
+                    .toSet()
+
+            files[0].parent.deleteRecursively()
+            files[1].moveTo(fs.getPath("/movies/B.mkv"))
+            root.scan()
+            findDeleted().shouldBeEmpty()
+            scanner.removeMissing(mediaLinkDao.findMissing(), force = false) shouldBe 1
+            findDeleted() shouldBe setOf("A")
+            scanner.remove(other)
+            findDeleted() shouldBe setOf("A")
+            scanner.remove(find("/movies/C/C.mkv").shouldNotBeNull())
+            findDeleted() shouldBe setOf("A", "C")
         }
     })

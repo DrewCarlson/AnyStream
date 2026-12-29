@@ -137,9 +137,9 @@ These permissions are available:
 | Permission           | Description                                                                                   |
 |----------------------|-----------------------------------------------------------------------------------------------|
 | Administrator        | Everything below, manage users, see their statistics, and create and restore backups.         |
-| Watch                | Browse and stream media from the library.                                                     |
+| Watch                | Browse and stream media from the library, and [request titles](../4-requests.md).             |
 | Manage libraries     | Add, remove, and scan library folders.                                                        |
-| Manage downloads     | View, add, pause, resume, and remove downloads in qBittorrent and SABnzbd, including their files. |
+| Manage downloads     | View, add, pause, resume, and remove downloads in qBittorrent and SABnzbd, including their files, and approve requests. |
 | Configure the server | Access server settings and download clients, active streams, health, tasks, and logs. |
 
 ## Managing Users

@@ -68,4 +68,6 @@ data class MediaExtras(
     /** The complete addresses at the metadata provider, only for titles that the server doesn't have. */
     val posterUrl: String? = null,
     val backdropUrl: String? = null,
+    /** Only for titles that the server doesn't have, as their genres have no ids yet. */
+    val genreNames: List<String> = emptyList(),
 )

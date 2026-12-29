@@ -28,9 +28,13 @@ import anystream.library.jobs.JobDao
 import anystream.library.jobs.OperationKind
 import anystream.library.jobs.ScanState
 import anystream.models.AcquisitionState
+import anystream.models.MediaKind
+import anystream.models.MediaRequestRow
+import anystream.models.MediaType
 import anystream.models.UserId
 import anystream.models.api.WebhookEvent
 import anystream.service.plugins.Plugins
+import anystream.service.requests.RequestNotifier
 import anystream.service.stream.PlaybackActivity
 import anystream.service.stream.PlaybackChange
 import anystream.service.stream.PlaybackMonitor
@@ -89,6 +93,7 @@ class WebhookEvents(
     private val acquisitionStates: AcquisitionStates,
     private val libraryDao: LibraryDao,
     private val storedReleaseDao: StoredReleaseDao,
+    private val requests: RequestNotifier,
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
@@ -122,6 +127,7 @@ class WebhookEvents(
                 }
             }
             launch { acquisitionStates.changes.collect { change -> logFailure { sendDownload(change) } } }
+            launch { requests.waiting.collect { request -> logFailure { sendRequest(request) } } }
         }
 
     private suspend fun repeatEvery(
@@ -190,6 +196,24 @@ class WebhookEvents(
             )
         }
     }
+
+    internal suspend fun sendRequest(request: MediaRequestRow) =
+        send(WebhookEvent.REQUEST_CREATED) {
+            val type = if (request.mediaKind == MediaKind.MOVIE) MediaType.MOVIE else MediaType.TV_SHOW
+            WebhookMessage(
+                event = WebhookEvent.REQUEST_CREATED.id,
+                user = findUser(request.userId),
+                // The server often doesn't have it yet.
+                title = WebhookMessage.Title(
+                    id = request.metadataId?.value ?: request.remoteId,
+                    type = type.name,
+                    name = request.title,
+                    show = null,
+                    season = request.season,
+                    episode = null,
+                ),
+            )
+        }
 
     private suspend fun sendNewDevice(signIn: SignIn) =
         send(WebhookEvent.USER_NEW_DEVICE) {

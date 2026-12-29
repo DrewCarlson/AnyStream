@@ -123,8 +123,8 @@ class WantedSuggestions(
                     throw notLoaded(result.problem)
                 }
 
-                // Only the server has obstacles.
-                is StartResult.Obstacle -> {
+                // Only the server has obstacles, and only a choice for a request can be unwanted.
+                is StartResult.Obstacle, is StartResult.NotWanted -> {
                     throw AcquisitionException(AcquisitionProblem.NOT_POSSIBLE_NOW)
                 }
             }

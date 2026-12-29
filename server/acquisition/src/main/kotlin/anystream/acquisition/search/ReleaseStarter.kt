@@ -24,6 +24,7 @@ import anystream.acquisition.provider.ReleaseProviders
 import anystream.acquisition.tracking.AcquisitionQueue
 import anystream.acquisition.tracking.AcquisitionTargets
 import anystream.acquisition.tracking.Requester
+import anystream.acquisition.wanted.RequestCheck
 import anystream.db.ReleaseSearchDao
 import anystream.db.StoredReleaseDao
 import anystream.db.WantedItemDao
@@ -74,6 +75,11 @@ class StartRequest(
     val episodeOrder: String? = null,
     /** Whether a person wants it against the advice of the server. */
     val ignoresRefusals: Boolean = false,
+    /**
+     * Asked for the last time what the release brings, right before its download is added. Nothing else
+     * is decided about the title until then. Returns the requests that wait for it, and nothing is added without any.
+     */
+    val confirm: (suspend (broughtItems: Set<MetadataId>) -> Set<Int>)? = null,
 )
 
 sealed interface StartResult {
@@ -93,6 +99,9 @@ sealed interface StartResult {
         val problem: ProviderProblem,
     ) : StartResult
 
+    /** Nobody wants it anymore, see [StartRequest.confirm]. */
+    data object NotWanted : StartResult
+
     /** The server isn't allowed to start it by itself. */
     class Obstacle(
         val obstacle: StartObstacle,
@@ -111,6 +120,7 @@ class ReleaseStarter(
     private val storedDao: StoredReleaseDao,
     private val itemDao: WantedItemDao,
     private val gate: AutomationGate,
+    private val requestCheck: RequestCheck,
     private val secrets: SecretStore,
 ) {
     /**
@@ -214,11 +224,16 @@ class ReleaseStarter(
         request: StartRequest,
         location: LocatedRelease,
         opened: OpenedRelease.Loaded,
-    ): StartResult =
-        when (val check = check(request)) {
-            is Check.Ended -> check.result
-            is Check.Passed -> StartResult.Started(add(request, check.judge, check.subject, check.release, location, opened))
+    ): StartResult {
+        if (request.chosenBy == ChosenBy.SERVER) request.target.versionId?.let { requestCheck.check(it) }
+        val passed = when (val check = check(request)) {
+            is Check.Ended -> return check.result
+            is Check.Passed -> check
         }
+        val requestIds = request.confirm?.invoke(passed.release.broughtItems)
+        if (requestIds?.isEmpty() == true) return StartResult.NotWanted
+        return StartResult.Started(add(request, passed.judge, passed.subject, passed.release, location, opened, requestIds))
+    }
 
     private suspend fun add(
         request: StartRequest,
@@ -227,6 +242,7 @@ class ReleaseStarter(
         release: SearchedRelease,
         location: LocatedRelease,
         opened: OpenedRelease.Loaded,
+        requestIds: Set<Int>?,
     ): AcquisitionInfo {
         val needed = subject.found.items.filter { it in release.broughtItems }
         // The same results that a person sees below it. By the time that one of them is needed, the server can have waited enough.
@@ -251,6 +267,7 @@ class ReleaseStarter(
             purpose = StoredSearchPurpose.USED,
             chosenBy = request.chosenBy,
             foundAt = stored?.foundAt ?: request.searchedAt,
+            requestIds = requestIds?.toList(),
         )
         val chosen = release.choose(
             location = location,

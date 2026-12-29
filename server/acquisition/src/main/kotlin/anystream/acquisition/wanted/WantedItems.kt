@@ -25,9 +25,11 @@ import anystream.acquisition.importing.TitleLocks
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MediaLinkReleaseDao
+import anystream.db.MediaRequestDao
 import anystream.db.MetadataDao
 import anystream.db.QualityProfileDao
 import anystream.db.ReplaceableFile
+import anystream.db.RequestGrants
 import anystream.db.TitleReleaseDateDao
 import anystream.db.TitleSearchDao
 import anystream.db.WantedItemDao
@@ -105,6 +107,7 @@ private class MovieFacts(
     val info: TitleSearchInfoRow?,
     val items: Map<WantedVersionId, WantedItemRow>,
     val files: Map<LibraryId, List<ReplaceableFile>>,
+    val grants: RequestGrants,
 )
 
 private class CheckedVersion(
@@ -127,6 +130,8 @@ class WantedItems(
     private val releaseDao: MediaLinkReleaseDao,
     private val mediaLinkDao: MediaLinkDao,
     private val libraryDao: LibraryDao,
+    private val requestDao: MediaRequestDao,
+    private val deletedTitles: DeletedTitles,
     private val library: LibraryFiles,
     private val states: AcquisitionStates,
     private val bus: NotificationBus,
@@ -136,7 +141,20 @@ class WantedItems(
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
     private val versionFiles = VersionFiles(clock)
-    private val shows = ShowItems(wantedDao, itemDao, dateDao, searchDao, profileDao, releaseDao, libraryDao, library, fs, clock)
+    private val shows = ShowItems(
+        wantedDao,
+        itemDao,
+        dateDao,
+        searchDao,
+        profileDao,
+        releaseDao,
+        libraryDao,
+        requestDao,
+        deletedTitles,
+        library,
+        fs,
+        clock,
+    )
     private val lock = Mutex()
 
     private val _changes = MutableSharedFlow<Set<MetadataId>>(
@@ -261,10 +279,10 @@ class WantedItems(
         titles: List<WantedTitle>,
         now: Instant,
     ) {
-        val monitored = titles.flatMap { it.versions }.filter { it.isMonitored == true }.associateBy { it.id }
+        val versions = titles.flatMap { it.versions }.associateBy { it.id }
         val awaited = itemDao
-            .findAll(monitored.values.map { it.metadataId }.distinct())
-            .filter { it.versionId in monitored && it.fileState == WantedFileState.NONE }
+            .findAll(versions.values.map { it.metadataId }.distinct())
+            .filter { item -> item.fileState == WantedFileState.NONE && versions[item.versionId]?.let { isWanted(it, item) } == true }
             .map { it.metadataId }
             .distinct()
         val loaded = searchDao.findInfos(awaited).filter { it.datesLoadedAt != null }.map { it.metadataId }
@@ -406,6 +424,8 @@ class WantedItems(
             .distinct()
             .groupBy({ it.first }, { it.second })
             .mapValues { (libraryId, inLibrary) -> releaseDao.findVideos(libraryId, inLibrary) }
+        val requests = requestDao.findGrants(movies.flatMap { it.versions }.map { it.id }).values.flatten()
+        val deleted = deletedTitles.findOf(requests, ids)
         return movies.map { title ->
             val id = title.title.metadataId
             MovieFacts(
@@ -417,6 +437,7 @@ class WantedItems(
                 files = title.versions.map { it.libraryId }.distinct().associateWith { libraryId ->
                     files.getValue(libraryId).filter { id in it.titleIds }
                 },
+                grants = RequestGrants(requests.filter { it.metadataId == id }, deleted = deleted),
             )
         }
     }
@@ -448,7 +469,10 @@ class WantedItems(
     private fun CheckedVersion.change(
         item: WantedItemRow,
         now: Instant,
-    ): WantedItemRow = item.refreshed(version, findAvailability(now), file, now)
+    ): WantedItemRow =
+        item.refreshed(version, findAvailability(now), file, now) { changed ->
+            changed.copy(requestGrantedAt = movie.grants.find(changed, season = null))
+        }
 
     private fun CheckedVersion.findAvailability(now: Instant): Availability {
         val firstDate = movie.metadata.firstAvailableAt

@@ -46,7 +46,7 @@ changes what is selected when you add one.
 
 ## Add a Title
 
-This requires the **Manage downloads** permission.
+This requires the **Manage downloads** permission. Other users can [request a title](4-requests.md).
 
 Search for the title with **Search**. Below the results of your libraries, **Not in your library** shows what else there is. Open a
 title and choose **Add to library**. If there is more than one library or quality, you can choose. For a show, you also choose

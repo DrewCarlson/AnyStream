@@ -201,6 +201,8 @@ class DownloadReleaseBody(
     val episodeOrder: String? = null,
     /** Whether this torrent is seeded, see [DownloadClientSettings.seeds]. Null for what is set for the client. */
     val seeds: Boolean? = null,
+    /** The requests that it's chosen for. Nothing is downloaded when somebody has decided against all of them. */
+    val requestIds: Set<Int> = emptySet(),
 )
 
 /** A site that can be chosen for a search, without its settings. */

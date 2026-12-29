@@ -47,6 +47,9 @@ enum class WebhookEvent(
 
     /** Releases were found that a person has to choose from. */
     RELEASES_SUGGESTED("releases.suggested"),
+
+    /** Somebody has to decide about it. */
+    REQUEST_CREATED("request.created"),
 }
 
 internal object WebhookEventSerializer : TolerantEnumSerializer<WebhookEvent>(WebhookEvent.entries)

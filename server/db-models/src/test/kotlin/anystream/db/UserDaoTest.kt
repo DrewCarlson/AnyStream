@@ -17,11 +17,14 @@
  */
 package anystream.db
 
+import anystream.models.MediaKind
 import anystream.models.Permission
+import anystream.models.RequestState
 import anystream.models.Session
 import anystream.models.SessionId
 import anystream.models.User
 import anystream.models.UserId
+import anystream.models.WantedVersionId
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -65,6 +68,36 @@ class UserDaoTest :
             newUser.username shouldBeEqual user.username
             newUser.displayName shouldBeEqual user.displayName
             newUser.passwordHash.shouldNotBeNull() shouldBeEqual user.passwordHash.shouldNotBeNull()
+        }
+
+        test("nothing is downloaded anymore for a deleted user and their profiles") {
+            val library = TestLibrary(db)
+            val requests = MediaRequestDao(db)
+            val wanted = WantedTitleDao(db)
+            val items = WantedItemDao(db)
+            val (parent, child, other) = listOf("parent", "child", "other").map { library.addUser(it) }
+            db.execute("UPDATE user SET household_id = 'parent' WHERE id = 'child'")
+
+            suspend fun grant(
+                user: UserId,
+                name: String,
+            ): WantedVersionId {
+                val movie = library.addMovie(name, hasFile = false)
+                val version = createWantedVersion(movie, library.libraryId(MediaKind.MOVIE)).copy(isMonitored = false)
+                wanted.addVersion(createWantedTitle(movie), version)
+                items.add(listOf(createWantedItem(version).copy(isMonitored = false)))
+                val request = createMediaRequest(user, "tmdb:movie:$name").copy(state = RequestState.STARTING, grantedAt = ACQUISITION_TIME)
+                val id = (requests.create(request, dailyLimit = null) as CreateRequestResult.Created).request.id!!
+                requests.prepare(listOf(id), version.id, ACQUISITION_TIME)
+                requests.grant(id, ACQUISITION_TIME, emptySet(), ACQUISITION_TIME)
+                return version.id
+            }
+
+            suspend fun isGranted(id: WantedVersionId) = items.findByVersions(listOf(id)).single().requestGrantedAt != null
+            val versions = listOf(grant(parent, "a"), grant(child, "b"), grant(other, "c"))
+            versions.map { isGranted(it) } shouldBe listOf(true, true, true)
+            dao.deleteUser(parent) shouldBe DeleteUserResult.DELETED
+            versions.map { isGranted(it) } shouldBe listOf(false, false, true)
         }
 
         test("fetch user permissions") {

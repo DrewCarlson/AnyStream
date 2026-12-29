@@ -91,6 +91,8 @@ class ApiKeysIntegrationTest :
                 val (full, _) = createKey(admin)
 
                 status(readOnly, "/api/home") shouldBe HttpStatusCode.OK
+                status(readOnly, "/api/requests") shouldBe HttpStatusCode.OK
+                status(readOnly, "/api/requests/all") shouldBe HttpStatusCode.OK
                 status(readOnly, "/api/library/unknown/scan") shouldBe HttpStatusCode.Forbidden
                 status(readOnly, "/api/media/wire:movie:77") shouldBe HttpStatusCode.NotFound
                 db.fetchCount(db.selectFrom("metadata")) shouldBe 0
@@ -99,6 +101,13 @@ class ApiKeysIntegrationTest :
                     HttpMethod.Get to "/api/medialink/unknown/generate-preview",
                     HttpMethod.Put to "/api/media/unknown/watched",
                     HttpMethod.Post to "/api/admin/tasks/unknown/start",
+                    HttpMethod.Post to "/api/requests",
+                    HttpMethod.Put to "/api/requests/seen",
+                    HttpMethod.Delete to "/api/requests/1",
+                    HttpMethod.Post to "/api/requests/approve",
+                    HttpMethod.Post to "/api/requests/target",
+                    HttpMethod.Post to "/api/requests/deny",
+                    HttpMethod.Post to "/api/requests/stop",
                 ).forEach { (method, path) ->
                     withClue("$method $path") {
                         client

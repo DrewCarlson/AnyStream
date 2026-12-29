@@ -105,6 +105,7 @@ internal suspend fun DSLContext.changeChoices(
     showId: MetadataId,
     change: MonitoringChange,
 ) {
+    keepRefused(showId, change)
     val isSeason = MONITORED_SEASON.METADATA_ID.eq(showId)
     val isEpisode = MONITORED_EPISODE.METADATA_ID.eq(showId)
     if (change.removesAll) {
@@ -139,4 +140,5 @@ internal suspend fun DSLContext.changeChoices(
             .set(record)
             .awaitFirstOrNull()
     }
+    updateGrantsOf(showId)
 }

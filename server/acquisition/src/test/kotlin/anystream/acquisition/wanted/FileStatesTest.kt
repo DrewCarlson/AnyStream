@@ -19,7 +19,9 @@ package anystream.acquisition.wanted
 
 import anystream.acquisition.importing.ImportFixture
 import anystream.acquisition.importing.TitleLocks
+import anystream.db.DeletedTitleDao
 import anystream.db.ImportSourceDao
+import anystream.db.MediaRequestDao
 import anystream.db.MonitoringChoiceDao
 import anystream.db.QualityProfileDao
 import anystream.db.TitleReleaseDateDao
@@ -156,6 +158,8 @@ private class FileStateFixture(
         releaseDao = files.releases,
         mediaLinkDao = files.links,
         libraryDao = files.libraries,
+        requestDao = MediaRequestDao(db),
+        deletedTitles = DeletedTitles(DeletedTitleDao(db), files.libraries, files.library, fs),
         library = files.library,
         states = files.states,
         bus = NotificationBus(),

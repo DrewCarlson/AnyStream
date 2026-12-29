@@ -45,6 +45,7 @@ import anystream.models.SuggestReason
 import anystream.models.UserId
 import anystream.models.WantedFileState
 import anystream.models.WantedItemRow
+import anystream.models.WantedVersionId
 import anystream.models.api.AutomationCounts
 import anystream.models.api.WantedKey
 import dev.zacsweers.metro.Inject
@@ -110,13 +111,13 @@ class AutomationStateDao(
     private suspend fun DSLContext.includeMissing(now: Instant) {
         update(WANTED_ITEM)
             .setNull(WANTED_ITEM.SUGGESTS_BECAUSE)
-            .where(isSearched(), WANTED_ITEM.SUGGESTS_BECAUSE.eq(SuggestReason.EXISTING))
+            .where(isSearchedItem(), WANTED_ITEM.SUGGESTS_BECAUSE.eq(SuggestReason.EXISTING))
             .awaitFirstOrNull()
         // What was suggested for them is judged again soon.
         val missing = select(WANTED_ITEM.STORED_SEARCH_ID)
             .from(WANTED_ITEM)
             .where(
-                isSearched(),
+                isSearchedItem(),
                 WANTED_ITEM.FILE_STATE.eq(WantedFileState.NONE),
                 WANTED_ITEM.SUGGESTS_BECAUSE.isNull,
                 WANTED_ITEM.STORED_SEARCH_ID.isNotNull,
@@ -140,18 +141,23 @@ class AutomationStateDao(
             .`in`(movies)
             .and(WANTED_ITEM.METADATA_ID.notIn(loaded))
             .and(WANTED_ITEM.METADATA_ID.notIn(upcoming))
+        val isMissing = WANTED_ITEM.FILE_STATE.eq(WantedFileState.NONE).and(WANTED_ITEM.SUGGESTS_BECAUSE.isNull)
+        val isOld = WANTED_ITEM.AVAILABLE_AT
+            .le(now)
+            .or(isOldWithoutDate)
+            .or(hasUnknownDate)
+            .or(WANTED_ITEM.AVAILABLE_AT.isNull.and(hasAiredWithoutDate(now)))
+        // What was requested is still downloaded, and is held back once the request has ended.
+        val requested = selectFrom(WANTED_ITEM)
+            .where(isSearchedItem(), WANTED_ITEM.REQUEST_GRANTED_AT.isNotNull, isMissing, isOld)
+            .awaitInto<WantedItemRow>()
+        requested.groupBy({ it.versionId }, { it.metadataId }).forEach { (versionId, ids) ->
+            holdBackLater(versionId, ids.associateWith { SuggestReason.EXISTING })
+        }
         update(WANTED_ITEM)
             .set(WANTED_ITEM.SUGGESTS_BECAUSE, SuggestReason.EXISTING)
-            .where(
-                isSearched(),
-                WANTED_ITEM.FILE_STATE.eq(WantedFileState.NONE),
-                WANTED_ITEM.SUGGESTS_BECAUSE.isNull,
-                WANTED_ITEM.AVAILABLE_AT
-                    .le(now)
-                    .or(isOldWithoutDate)
-                    .or(hasUnknownDate)
-                    .or(WANTED_ITEM.AVAILABLE_AT.isNull.and(hasAiredWithoutDate(now))),
-            ).awaitFirstOrNull()
+            .where(isSearchedItem(), WANTED_ITEM.REQUEST_GRANTED_AT.isNull, isMissing, isOld)
+            .awaitFirstOrNull()
     }
 
     /** Whether it's an episode that must have aired, because a later one has or the show is over. */
@@ -185,15 +191,6 @@ class AutomationStateDao(
         )
     }
 
-    private fun isSearched(): Condition =
-        WANTED_ITEM.IS_MONITORED.isTrue.and(
-            WANTED_ITEM.VERSION_ID.`in`(
-                select(WANTED_VERSION.ID)
-                    .from(WANTED_VERSION)
-                    .where(WANTED_VERSION.IS_MONITORED.isTrue, WANTED_VERSION.MANAGED_BY.isNull),
-            ),
-        )
-
     /** @param resumeAt null until somebody resumes it. */
     suspend fun pause(
         at: Instant,
@@ -223,6 +220,14 @@ class AutomationStateDao(
         (if (isStopEnded) update.setNull(AUTOMATION_STATE.STOPPED_AT) else update).awaitFirstOrNull()
     }
 
+    /** The versions of which a request lets the server download something at the moment. */
+    suspend fun findRequestedVersions(): Set<WantedVersionId> =
+        db
+            .fetchAsync(requestedVersions())
+            .await()
+            .map { it.value1()!! }
+            .toSet()
+
     /** The specials of shows that somebody has chosen. */
     suspend fun findSpecials(): Set<MetadataId> =
         db
@@ -242,7 +247,7 @@ class AutomationStateDao(
         db
             .selectFrom(WANTED_ITEM)
             .where(
-                isSearched(),
+                isSearchedItem(),
                 WANTED_ITEM.FILE_STATE.eq(WantedFileState.NONE),
                 WANTED_ITEM.AVAILABLE_AT.ge(from),
                 WANTED_ITEM.AVAILABLE_AT.le(until),

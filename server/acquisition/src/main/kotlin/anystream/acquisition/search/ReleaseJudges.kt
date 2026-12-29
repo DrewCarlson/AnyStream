@@ -52,6 +52,7 @@ import anystream.acquisition.tracking.AcquisitionTargets
 import anystream.acquisition.tracking.FoundTarget
 import anystream.acquisition.tracking.readRelease
 import anystream.acquisition.wanted.isRenumbered
+import anystream.acquisition.wanted.isWanted
 import anystream.acquisition.wanted.toProfile
 import anystream.db.AcquisitionDao
 import anystream.db.AcquisitionEntry
@@ -299,12 +300,14 @@ class ReleaseJudges(
                 val availableAt = if (isShow) item.firstAvailableAt else row?.availableAt
                 val videosOfItem = videosByItem[item.id].orEmpty()
                 val filesOfItem = filesByItem[item.id].orEmpty()
+                // A request never brings another file, also when the row doesn't know about the present one yet.
+                val wantedRow = if (videosOfItem.isEmpty()) row else row?.copy(requestGrantedAt = null)
                 val wasThere = videosOfItem.isNotEmpty() || (row != null && row.fileState != WantedFileState.NONE)
                 WantedItemState(
                     id = item.id,
                     seasonId = item.parentId.takeIf { isShow },
                     number = item.index.takeIf { isShow },
-                    isMonitored = found.version?.isMonitored == true && (!isShow || row?.isMonitored == true),
+                    isMonitored = found.version != null && (!isShow || row != null) && isWanted(found.version, wantedRow),
                     isAvailable = if (isShow) hasAired(availableAt, state.now) else availableAt != null && availableAt <= state.now,
                     availableAt = availableAt,
                     runtime = title.findEpisode(item.id)?.runtime ?: item.runtime ?: title.runtime,
@@ -514,6 +517,12 @@ class ReleaseJudges(
     /** Throws a [DownloadClientException] when the client doesn't answer. */
     internal suspend fun checkClient(protocol: DownloadProtocol) {
         clients.findEnabled(protocol)?.ask { list(onlyOwn = true) }
+    }
+
+    /** Whether all clients tell what they have left on their disk. */
+    internal suspend fun isFreeSpaceKnown(): Boolean {
+        val connections = findConnections()
+        return findFreeBytes(connections).keys == connections.keys
     }
 
     private suspend fun findFreeBytes(connections: Map<DownloadProtocol, ConnectedDownloadClient>): Map<DownloadProtocol, Long> =

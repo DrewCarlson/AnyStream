@@ -29,6 +29,7 @@ import anystream.acquisition.release.ReleaseParser
 import anystream.acquisition.tracking.cleanReleaseTitle
 import anystream.acquisition.wanted.NEW_FOR
 import anystream.acquisition.wanted.WantedDownloads
+import anystream.acquisition.wanted.isWanted
 import anystream.db.AutomationStateDao
 import anystream.db.MetadataDao
 import anystream.db.ReleaseFeedDao
@@ -205,10 +206,21 @@ class ReleaseFeeds(
     /** Null when nobody waits for anything, or nothing could be done with a release. */
     private suspend fun findWanted(): Wanted? {
         if (automation.findGeneralObstacle() != null || clients.findEnabled().isEmpty()) return null
+        val requested = automationDao.findRequestedVersions()
+        val only = automation.findOnlyVersions()
         val titles = wantedDao
             .findAllWanted()
-            .map { title -> title.title to title.versions.filter { it.isMonitored == true || it.managedBy != null } }
-            .filter { (_, versions) -> versions.isNotEmpty() }
+            .map { title ->
+                title.title to title.versions.filter { version ->
+                    if (only ==
+                        null
+                    ) {
+                        isWanted(version, item = null) || version.managedBy != null || version.id in requested
+                    } else {
+                        version.id in only
+                    }
+                }
+            }.filter { (_, versions) -> versions.isNotEmpty() }
         if (titles.isEmpty()) return null
         val movieIds = wantedDao.findMovies().map { it.title.metadataId }.toSet()
         val (movies, shows) = titles.partition { (title, _) -> title.metadataId in movieIds }
@@ -382,13 +394,13 @@ class ReleaseFeeds(
         version: WantedVersionRow,
         itemIds: Set<MetadataId>,
     ) {
-        if (!version.isSearched) return
+        if (version.managedBy != null) return
         val now = clock.now()
         for (id in itemIds) {
             itemDao.update(version.id, id) { item ->
                 val last = item.lastSearchAt?.takeIf { it <= now }
                 val isTooSoon = last != null && now - last < SEARCH_DISTANCE
-                if (isTooSoon) item else item.searchBy(now + SEEDER_WAIT)
+                if (isTooSoon || !isWanted(version, item)) item else item.searchBy(now + SEEDER_WAIT)
             }
         }
     }
@@ -415,7 +427,7 @@ class ReleaseFeeds(
 }
 
 /** Whether searches are planned for it. */
-internal val WantedVersionRow.isSearched: Boolean get() = isMonitored == true && managedBy == null
+internal val WantedVersionRow.isSearched: Boolean get() = isWanted(this, item = null) && managedBy == null
 
 private fun WantedItemRow.searchBy(time: Instant) = copy(nextSearchAt = minOf(nextSearchAt ?: time, time))
 

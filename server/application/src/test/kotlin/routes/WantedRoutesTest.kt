@@ -26,6 +26,7 @@ import anystream.acquisition.importing.TitleLocks
 import anystream.acquisition.release.ReleaseParser
 import anystream.acquisition.search.SearchPlanner
 import anystream.acquisition.tracking.Requester
+import anystream.acquisition.wanted.DeletedTitles
 import anystream.acquisition.wanted.WantedDownloads
 import anystream.acquisition.wanted.WantedItems
 import anystream.acquisition.wanted.WantedStatuses
@@ -33,10 +34,12 @@ import anystream.commands.WorkerOutcome
 import anystream.data.UserSession
 import anystream.db.ACQUISITION_TIME
 import anystream.db.AcquisitionDao
+import anystream.db.DeletedTitleDao
 import anystream.db.ImportSourceDao
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MediaLinkReleaseDao
+import anystream.db.MediaRequestDao
 import anystream.db.MetadataDao
 import anystream.db.QualityProfileDao
 import anystream.db.ReleaseSearchDao
@@ -113,6 +116,7 @@ import anystream.models.api.WantedVersion
 import anystream.service.acquisition.MonitoringPreviews
 import anystream.service.acquisition.ShowChanges
 import anystream.service.acquisition.TitleAcquisitions
+import anystream.service.acquisition.TitleLookup
 import anystream.service.acquisition.WantedLists
 import anystream.service.acquisition.WantedTitles
 import io.kotest.core.spec.style.FunSpec
@@ -192,6 +196,7 @@ class WantedRoutesTest :
                 gate,
                 clock,
             )
+            private val files = mockk<LibraryFiles> { coEvery { isConnected(any()) } returns true }
             val wantedItems = WantedItems(
                 wantedDao = wanted,
                 itemDao = items,
@@ -202,7 +207,9 @@ class WantedRoutesTest :
                 releaseDao = releases,
                 mediaLinkDao = MediaLinkDao(db),
                 libraryDao = libraries,
-                library = mockk<LibraryFiles> { coEvery { isConnected(any()) } returns true },
+                requestDao = MediaRequestDao(db),
+                deletedTitles = DeletedTitles(DeletedTitleDao(db), libraries, files, fs),
+                library = files,
                 states = AcquisitionStates(AcquisitionDao(db), clock),
                 bus = NotificationBus(),
                 titleLocks = TitleLocks(),
@@ -237,9 +244,8 @@ class WantedRoutesTest :
                 clock = clock,
             )
             private val titles = WantedTitles(
-                metadata = provider,
+                lookup = TitleLookup(provider, metadata, queries = mockk(), clock),
                 metadataDao = metadata,
-                queries = mockk(),
                 wantedDao = wanted,
                 profileDao = profiles,
                 libraryDao = libraries,

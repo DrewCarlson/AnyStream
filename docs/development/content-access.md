@@ -45,6 +45,9 @@ and users only see those that they have subscribed to, see `PodcastDao`.
   everybody who sees it. Users outside of the household are only found by their exact username, so that nobody can list users.
 - `music_listen` is only for its user. No route shows it to administrators, unlike `playback_history`. The same applies to
   `scrobble` and `scrobble_account`.
+- `media_request` can be about titles that the server doesn't have, so their rating comes from the metadata provider, see
+  `RequestLookup`. A title above the limit gets the same answer as one that doesn't exist. The answers for the user who asked never
+  tell what else is going on: releases, sites, clients, libraries, or that others asked for the same. Only `RequestToReview` does.
 - Collections belong to nobody. Users only see the part that is visible to them, and not even the name of a collection
   without such a part.
 - `StreamService.startPlayback` checks the access, and `endForbiddenSessions` ends what is playing after a change. The

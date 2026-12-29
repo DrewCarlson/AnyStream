@@ -113,6 +113,8 @@ class V80MigrationTest :
                     }
                     db.fetch("PRAGMA foreign_key_check").shouldBeEmpty()
 
+                    // The present code needs the newest tables.
+                    migrate("81")
                     val items = WantedItemDao(db)
                     val nextSearch = Instant.parse(NEXT_SEARCH)
                     items.find(WantedVersionId("movie-version"), MetadataId("movie")).shouldNotBeNull().run {

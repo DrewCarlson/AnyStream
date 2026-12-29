@@ -173,6 +173,14 @@ internal object SettingsLayout {
                 words = listOf("torrents", "usenet", "seeding", "indexers", "releases"),
                 screen("downloads.automatic", "Automatic downloads", permissions = configure),
                 group(
+                    "downloads.requests",
+                    "Requests",
+                    ServerSettings.RequestMode,
+                    help =
+                        "From users who can't manage downloads. With Auto download, the server picks and starts a download right away. " +
+                            "Titles that were deleted earlier still need approval.",
+                ),
+                group(
                     "downloads.limits",
                     "Limits for automatic downloads",
                     ServerSettings.AutomaticDownloadsAtOnce,

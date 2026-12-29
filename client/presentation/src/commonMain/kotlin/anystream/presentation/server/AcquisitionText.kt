@@ -695,6 +695,8 @@ private val AcquisitionStart.text: String?
 
         AcquisitionStart.NEXT_RELEASE -> "Instead of another release"
 
+        AcquisitionStart.REQUEST -> "Requested"
+
         AcquisitionStart.USER,
         AcquisitionStart.SEARCH_RESULT,
         AcquisitionStart.UNLINKED,

@@ -56,7 +56,7 @@ import io.ktor.http.contentType
 import kotlinx.serialization.json.Json
 
 /** Settings that the recorded answers don't have yet. */
-private val ADDED_LATER = setOf("downloads.automatic_at_once", "downloads.keep_free")
+private val ADDED_LATER = setOf("downloads.automatic_at_once", "downloads.keep_free", "requests.mode")
 
 private const val PAGES = "/api/settings/pages"
 private const val VALUES = "/api/settings/values"
