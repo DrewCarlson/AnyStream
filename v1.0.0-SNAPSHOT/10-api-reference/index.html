@@ -2920,6 +2920,10 @@
 <td>Search for titles that match a file.<br>Response: <code>List&lt;ItemMatchCandidate&gt;</code><br>Parameters:<br><code>query</code> (string): The name to search for</td>
 </tr>
 <tr>
+<td><code>GET /api/activity/items/{mediaLinkId}/episodes</code></td>
+<td>The episodes that a file can be matched with.<br>Response: <code>EpisodeOptions</code><br>Parameters:<br><code>show</code> (string): The remote ID of another show than the one that the file seems to belong to</td>
+</tr>
+<tr>
 <td><code>POST /api/activity/items/{mediaLinkId}/match</code></td>
 <td>Choose the title of a file.<br>Send: <code>ItemMatchRequest</code><br>Response: <code>CommandAcceptance</code></td>
 </tr>
