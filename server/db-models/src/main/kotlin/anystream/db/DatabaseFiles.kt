@@ -17,6 +17,7 @@
  */
 package anystream.db
 
+import anystream.db.converter.toDatabaseText
 import org.sqlite.SQLiteConfig
 import org.sqlite.SQLiteConnection
 import org.sqlite.SQLiteErrorCode
@@ -129,7 +130,7 @@ fun pauseDownloads(
         connection.autoCommit = false
         connection.createStatement().use { statement ->
             statement.executeUpdate(
-                "UPDATE automation_state SET paused_at = '$now', resume_at = NULL, paused_by = NULL WHERE mode = 'ON'",
+                "UPDATE automation_state SET paused_at = '${now.toDatabaseText()}', resume_at = NULL, paused_by = NULL WHERE mode = 'ON'",
             )
             statement.executeUpdate("UPDATE wanted_item SET search_requested_at = NULL, search_requested_by = NULL")
             // The foreign keys aren't enforced here.

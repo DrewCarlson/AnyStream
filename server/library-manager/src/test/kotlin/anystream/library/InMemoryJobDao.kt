@@ -46,7 +46,10 @@ class InMemoryJobDao : JobDao {
     var resolveTargetPath: ((CommandTarget) -> String?) =
         { target -> "/${target.kind.name.lowercase()}/${target.id}" }
 
-    override suspend fun enqueue(row: NewJobRow): JobId {
+    override suspend fun enqueue(
+        row: NewJobRow,
+        fileState: LifecycleState?,
+    ): JobId {
         val id = JobId(nextId.getAndIncrement())
         enqueued += id to row
         return id

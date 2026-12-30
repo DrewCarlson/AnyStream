@@ -22,6 +22,7 @@ import anystream.db.TestLibrary
 import anystream.db.TitleLogoDao
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
+import anystream.db.tables.references.METADATA
 import anystream.library.observability.NotificationBus
 import anystream.metadata.core.LogoResult
 import anystream.metadata.core.TitleLogos
@@ -85,7 +86,12 @@ class LogoSchedulerTest :
         ) = names.forEachIndexed { index, name ->
             library.addMovie(name)
             val addedAt = Clock.System.now() - age - index.minutes
-            db.execute("UPDATE metadata SET remote_id = ?, created_at = ? WHERE id = ?", "wire:movie:$name", addedAt.toString(), name)
+            db
+                .update(METADATA)
+                .set(METADATA.REMOTE_ID, "wire:movie:$name")
+                .set(METADATA.CREATED_AT, addedAt)
+                .where(METADATA.ID.eq(MetadataId(name)))
+                .execute()
         }
 
         suspend fun runScheduler(

@@ -24,6 +24,12 @@ import org.jooq.impl.AbstractBinding
 import org.jooq.impl.SQLDataType
 import kotlin.time.Instant
 
+/** Always with the same number of digits, as SQLite compares times as text. */
+internal fun Instant.toDatabaseText(): String {
+    val seconds = Instant.fromEpochSeconds(epochSeconds).toString().removeSuffix("Z")
+    return "$seconds.${nanosecondsOfSecond.toString().padStart(9, '0')}Z"
+}
+
 @Suppress("UNUSED")
 private class JooqInstantConverter : Converter<String, Instant> {
     override fun fromType(): Class<String> = String::class.java
@@ -35,7 +41,7 @@ private class JooqInstantConverter : Converter<String, Instant> {
     }
 
     override fun to(userObject: Instant?): String? {
-        return userObject?.toString()
+        return userObject?.toDatabaseText()
     }
 }
 

@@ -19,6 +19,7 @@ package anystream.library.jobs
 
 import anystream.commands.JobId
 import anystream.di.ServerScope
+import anystream.models.LifecycleState
 import anystream.models.Stage
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
@@ -51,7 +52,11 @@ interface JobQueue {
         current: List<anystream.models.MediaLinkId>,
     ) {}
 
-    suspend fun submit(row: NewJobRow): JobId
+    /** @param fileState is stored for the file of the job in the same step, so that none has it without a job. */
+    suspend fun submit(
+        row: NewJobRow,
+        fileState: LifecycleState? = null,
+    ): JobId
 
     /** Null when the job is unknown, or its run is finished. */
     suspend fun get(jobId: JobId): JobRow? = null
@@ -155,8 +160,11 @@ class SqliteJobQueue(
         current: List<anystream.models.MediaLinkId>,
     ) = dao.recordScanFiles(rootJobId, before, current)
 
-    override suspend fun submit(row: NewJobRow): JobId {
-        val id = dao.enqueue(row)
+    override suspend fun submit(
+        row: NewJobRow,
+        fileState: LifecycleState?,
+    ): JobId {
+        val id = dao.enqueue(row, fileState)
         _events.emit(JobQueueEvent.Enqueued(id, row.stage, dao.get(id)))
         return id
     }

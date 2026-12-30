@@ -692,8 +692,12 @@ class SqliteJobDao(
             running + pending.values.sum()
         }
 
-    override suspend fun enqueue(row: NewJobRow): JobId {
+    override suspend fun enqueue(
+        row: NewJobRow,
+        fileState: LifecycleState?,
+    ): JobId {
         return transaction {
+            if (fileState != null) anystream.db.MediaLinkDao(tx).setLifecycleState(MediaLinkId(row.targetId), fileState)
             val allocated = tx
                 .update(JOB_SEQUENCE)
                 .set(JOB_SEQUENCE.NEXT_ID, JOB_SEQUENCE.NEXT_ID.plus(1))

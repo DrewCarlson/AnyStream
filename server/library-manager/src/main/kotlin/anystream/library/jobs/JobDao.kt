@@ -72,8 +72,13 @@ interface JobDao {
 
     /**
      * Insert a new PENDING job row and return the generated [JobId].
+     *
+     * @param fileState is stored for the file of the job in the same transaction.
      */
-    suspend fun enqueue(row: NewJobRow): JobId
+    suspend fun enqueue(
+        row: NewJobRow,
+        fileState: LifecycleState? = null,
+    ): JobId
 
     /**
      * Inserts [rows] as one run that belongs to the first of them. It takes several transactions, so that others can

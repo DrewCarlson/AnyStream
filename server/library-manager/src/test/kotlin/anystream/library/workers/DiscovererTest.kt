@@ -155,6 +155,51 @@ class DiscovererTest :
                 }
             }
 
+        test("a file whose job couldn't be stored is found by the next scan")
+            .config(timeout = Duration.parse("10s")) {
+                libraryDao.insertDefaultLibraries().shouldBeTrue()
+                val library = libraryDao.fetchLibraries().first { it.mediaKind == MediaKind.MOVIE }
+                val (moviesRoot, movieFolders) = fs.createMovieDirectory()
+                val dir = libraryDao.insertDirectory(null, library.id, moviesRoot.absolutePathString())
+                val scanner = MediaFileScanner(mediaLinkDao, libraryDao, MetadataDao(db), fs, testMediaChangeNotifier())
+                val jobDao = SqliteJobDao(db)
+                val queue = SqliteJobQueue(jobDao)
+                val discoverer = Discoverer(
+                    scanner,
+                    libraryDao,
+                    mediaLinkDao,
+                    queue,
+                    LifecyclePublisher(),
+                    fs,
+                    watcher,
+                    testLocalArtwork(db, fs),
+                    mockk(),
+                    testNfoFiles(db, fs),
+                    mockk(),
+                )
+
+                suspend fun scan(): WorkerOutcome<*> {
+                    queue.submit(
+                        testNewJobRow(Stage.DISCOVER, TargetKind.DIRECTORY, dir.id.value, "/${library.id.value}/${dir.id.value}", 0),
+                    )
+                    return discoverer.run(queue.claimNext(Stage.DISCOVER, "test").shouldNotBeNull())
+                }
+                // Like a server that stops there.
+                db.execute(
+                    "CREATE TRIGGER stop BEFORE INSERT ON job WHEN NEW.stage = 'IDENTIFY' BEGIN SELECT RAISE(ABORT, 'stopped'); END",
+                )
+                runCatching { scan() }
+                val count = movieFolders.values.sumOf { it.size }
+                mediaLinkDao.all().map { it.lifecycleState } shouldBe List(count) { LifecycleState.NEW.name }
+
+                db.execute("DROP TRIGGER stop")
+                scan().shouldBeInstanceOf<WorkerOutcome.Success<*>>()
+                mediaLinkDao.all().forEach { link ->
+                    link.lifecycleState shouldBe LifecycleState.SCANNED.name
+                    jobDao.listByTarget(TargetKind.MEDIA_LINK.name, link.id.value).count { it.stage == Stage.IDENTIFY } shouldBe 1
+                }
+            }
+
         test("returns Cancelled when shouldCancel is set")
             .config(timeout = Duration.parse("10s")) {
                 libraryDao.insertDefaultLibraries().shouldBeTrue()
@@ -444,7 +489,7 @@ class DiscovererTest :
                 discoverer.run(job).shouldBeInstanceOf<WorkerOutcome.Success<*>>()
                 val (a, b, c) = files.map { mediaLinkDao.findByFilePath(it.absolutePathString()).shouldNotBeNull() }
                 coVerify(exactly = 1) { queue.recordScanFiles(JobId(1), emptyList(), match { it.toSet() == setOf(a.id, b.id, c.id) }) }
-                coVerify(exactly = 3) { queue.submit(match { it.stage == Stage.IDENTIFY }) }
+                coVerify(exactly = 3) { queue.submit(match { it.stage == Stage.IDENTIFY }, any()) }
 
                 listOf(a, b, c).forEach { mediaLinkDao.setLifecycleState(it.id, LifecycleState.READY) }
                 files[0].deleteExisting()
@@ -454,7 +499,7 @@ class DiscovererTest :
                 coVerify(exactly = 1) {
                     queue.recordScanFiles(JobId(1), match { it.toSet() == setOf(a.id, c.id) }, match { it.toSet() == setOf(b.id, c.id) })
                 }
-                coVerify(exactly = 4) { queue.submit(match { it.stage == Stage.IDENTIFY }) }
+                coVerify(exactly = 4) { queue.submit(match { it.stage == Stage.IDENTIFY }, any()) }
 
                 mediaLinkDao.setLifecycleState(b.id, LifecycleState.READY)
                 discoverer.run(job).shouldBeInstanceOf<WorkerOutcome.Success<*>>()

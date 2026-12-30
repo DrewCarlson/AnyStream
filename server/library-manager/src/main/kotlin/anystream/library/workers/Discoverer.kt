@@ -285,9 +285,8 @@ class Discoverer(
         trigger: JobTrigger,
     ) {
         links.forEach { link ->
-            mediaLinkDao.setLifecycleState(link.id, LifecycleState.SCANNED)
+            submitIdentify(link, directory, rootJobId, trigger, LifecycleState.SCANNED)
             lifecycle.emit(LifecycleEvent.Discovered(link.id))
-            submitIdentify(link, directory, rootJobId, trigger)
         }
     }
 
@@ -296,6 +295,7 @@ class Discoverer(
         directory: Directory,
         rootJobId: JobId,
         trigger: JobTrigger,
+        fileState: LifecycleState? = null,
     ) {
         // Fan out per-link IDENTIFY jobs. Path is best-effort; the
         // command coordinator's `lookupTargetPath` is the source of
@@ -313,6 +313,7 @@ class Discoverer(
                 rootJobId = rootJobId,
                 nextAttemptAt = System.currentTimeMillis(),
             ),
+            fileState,
         )
     }
 
