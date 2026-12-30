@@ -125,6 +125,8 @@ fun fileNameOf(filePath: String): String {
 data class ItemDetailView(
     val summary: ItemSummaryView,
     val lastChange: ItemChangeView? = null,
+    val match: MatchedEpisodes? = null,
+    val mediaKind: MediaKind? = null,
 )
 
 /** An open problem on a file; [target] separates problems of one stage, such as each image type. */
@@ -397,9 +399,11 @@ data class ItemMatchCandidate(
     val mediaKind: anystream.models.MediaKind = anystream.models.MediaKind.MOVIE,
 )
 
+/** @property episodeIds The [EpisodeOption.remoteId] of all episodes in the file, which belong to the show [remoteId]. */
 @Serializable
 data class ItemMatchRequest(
     val remoteId: String,
+    val episodeIds: List<String> = emptyList(),
 )
 
 @Serializable

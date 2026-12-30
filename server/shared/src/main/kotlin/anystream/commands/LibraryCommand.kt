@@ -59,10 +59,12 @@ sealed interface LibraryCommand {
         val target: LibraryTarget,
     ) : LibraryCommand
 
+    /** @property episodeIds The episodes of the show [remoteId] that the file has, empty to go by its name or a number in [remoteId]. */
     @Serializable
     data class RematchMediaLink(
         val mediaLinkId: MediaLinkId,
         val remoteId: RemoteId,
+        val episodeIds: List<RemoteId> = emptyList(),
     ) : LibraryCommand
 
     @Serializable

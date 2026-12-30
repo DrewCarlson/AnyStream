@@ -612,7 +612,7 @@ private class EpisodePool(
 }
 
 /** The key of a title, prepared to be compared with those of all episodes. */
-private class TitleKey(
+internal class TitleKey(
     val text: String,
 ) {
     private val letters = text.toCharArray().apply { sort() }

@@ -69,6 +69,7 @@ import anystream.metadata.core.api.ProviderRecord
 import anystream.models.ContentAccess
 import anystream.models.Descriptor
 import anystream.models.DirectoryId
+import anystream.models.ExtraType
 import anystream.models.ItemChangeKind
 import anystream.models.LifecycleState
 import anystream.models.MediaKind
@@ -1377,6 +1378,7 @@ class IdentifierTest :
         suspend fun identify(
             id: MediaLinkId,
             chosen: String? = null,
+            episodes: List<String> = emptyList(),
         ): WorkerOutcome<JobResult> {
             val provider = object : MetadataProvider by SearchOnlyProvider(emptyList()) {
                 override suspend fun search(query: ProviderQuery): WorkerOutcome<List<ProviderMatch>> {
@@ -1413,7 +1415,13 @@ class IdentifierTest :
                     targetKind = TargetKind.MEDIA_LINK,
                     targetId = id.value,
                     targetPath = "/x/${id.value}",
-                    payload = chosen?.let { JobPayload.ManualMatch(RemoteId.parseOrThrow(it)).encode() },
+                    payload = chosen?.let {
+                        JobPayload
+                            .ManualMatch(
+                                RemoteId.parseOrThrow(it),
+                                episodes.map(RemoteId::parseOrThrow),
+                            ).encode()
+                    },
                     nextAttemptAt = 0,
                 ),
             )
@@ -1430,8 +1438,9 @@ class IdentifierTest :
         suspend fun identifyReloaded(
             id: MediaLinkId,
             chosen: String? = null,
+            episodes: List<String> = emptyList(),
         ): WorkerOutcome<JobResult> {
-            val outcome = identify(id, chosen)
+            val outcome = identify(id, chosen, episodes)
             val (identifier, jobDao, queue) = makeIdentifier(SearchOnlyProvider(emptyList()))
             val refresh = queue.claimNext(Stage.REFRESH_METADATA, "test") ?: return outcome
             jobDao.complete(refresh.row.id, 1)
@@ -2139,6 +2148,41 @@ class IdentifierTest :
 
             identify(file).isUncertain().shouldBeTrue()
             showOf(file) shouldBe chosen
+        }
+
+        test("exactly the chosen episodes are used, whatever their numbers and the name of the file") {
+            val showId = seedShow("Dark", "wire:tv:2")
+            // The show is arranged differently here than the ids of its episodes tell.
+            db.execute("UPDATE metadata SET parent_index = 4, \"index\" = 7 WHERE remote_id = 'wire:tv:2-1-2'")
+            db.execute("UPDATE metadata SET \"index\" = 2 WHERE remote_id = 'wire:tv:2-1-3'")
+            val file = seedEpisodeFile("/tv/Dark/S01E01.mkv")
+            val trailer = seedEpisodeFile("/tv/Dark/S01E01-trailer.mkv")
+
+            identify(file, "wire:tv:2", listOf("wire:tv:2-1-2")).shouldBeInstanceOf<WorkerOutcome.Success<JobResult>>()
+            episodesOf(file) shouldBe "4x07"
+            identify(file, "wire:tv:2", listOf("wire:tv:2-1-2", "wire:tv:2-1-1")).shouldBeInstanceOf<WorkerOutcome.Success<JobResult>>()
+            episodesOf(file) shouldBe "1x01 4x07"
+            identify(trailer, "wire:tv:2", listOf("wire:tv:2-1-3")).shouldBeInstanceOf<WorkerOutcome.Success<JobResult>>()
+            episodesOf(trailer) shouldBe "1x02"
+            mediaLinkDao.findById(trailer)!!.chosenAt.shouldNotBeNull()
+            showOf(trailer) shouldBe showId
+
+            // Only the show makes it an extra again.
+            identify(trailer, "wire:tv:2").shouldBeInstanceOf<WorkerOutcome.Success<JobResult>>()
+            mediaLinkDao.findById(trailer)!!.run { listOf(extraType, metadataId, rootMetadataId) } shouldBe
+                listOf(ExtraType.TRAILER.name, null, showId)
+        }
+
+        test("a file keeps its episode when the provider doesn't have the chosen one anymore") {
+            val showId = seedShow("Dark", "wire:tv:2")
+            val file = seedEpisodeFile("/tv/Dark/S01E01.mkv")
+            linkTo(file, showId)
+
+            identifyReloaded(file, "wire:tv:2", listOf("wire:tv:2-1-2", "wire:tv:2-1-9"))
+                .shouldBeInstanceOf<WorkerOutcome.Failure.Problem>()
+                .code shouldBe ProblemCode.NEEDS_EPISODE
+
+            episodesOf(file) shouldBe "1x01"
         }
 
         test("retrying a failed file keeps all of its episodes") {

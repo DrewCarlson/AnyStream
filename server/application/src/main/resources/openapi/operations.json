@@ -1080,6 +1080,13 @@
         },
         "response": "List<ItemMatchCandidate>"
       },
+      "GET /api/activity/items/{mediaLinkId}/episodes": {
+        "summary": "The episodes that a file can be matched with",
+        "query": {
+          "show": "string: The remote ID of another show than the one that the file seems to belong to"
+        },
+        "response": "EpisodeOptions"
+      },
       "POST /api/activity/items/{mediaLinkId}/match": {
         "summary": "Choose the title of a file",
         "body": "ItemMatchRequest",

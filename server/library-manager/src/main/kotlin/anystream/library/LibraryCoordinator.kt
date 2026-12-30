@@ -98,7 +98,8 @@ class LibraryCoordinator(
         mediaLinkId: MediaLinkId,
         remoteId: RemoteId,
         requestedBy: UserId? = null,
-    ): CommandAcceptance = submit(LibraryCommand.RematchMediaLink(mediaLinkId, remoteId), requestedBy)
+        episodeIds: List<RemoteId> = emptyList(),
+    ): CommandAcceptance = submit(LibraryCommand.RematchMediaLink(mediaLinkId, remoteId, episodeIds), requestedBy)
 
     suspend fun refreshMetadata(
         target: MetadataTarget,

@@ -29,6 +29,7 @@ import anystream.models.api.ActivityItemsResponse
 import anystream.models.api.ActivityKind
 import anystream.models.api.ActivityPauseRequest
 import anystream.models.api.ActivitySnapshot
+import anystream.models.api.EpisodeOptions
 import anystream.models.api.FolderListView
 import anystream.models.api.ItemDetailView
 import anystream.models.api.ItemListView
@@ -106,12 +107,20 @@ class ActivityApiClient(
     suspend fun matchItem(
         id: MediaLinkId,
         remoteId: String,
+        episodeIds: List<String> = emptyList(),
     ): anystream.commands.CommandAcceptance =
         core.http
             .post("/api/activity/items/${id.value}/match") {
                 contentType(ContentType.Application.Json)
-                setBody(ItemMatchRequest(remoteId))
+                setBody(ItemMatchRequest(remoteId, episodeIds))
             }.bodyOrThrow()
+
+    /** The episodes that a file can be, of its own show or [showId]. */
+    suspend fun episodeOptions(
+        id: MediaLinkId,
+        showId: String? = null,
+    ): EpisodeOptions =
+        core.http.get("/api/activity/items/${id.value}/episodes") { if (showId != null) parameter("show", showId) }.bodyOrThrow()
 
     /** Library → folders tree with rollups + active operations. */
     suspend fun listFolders(): FolderListView = core.http.get("/api/activity/folders").bodyOrThrow()
@@ -192,8 +201,9 @@ class ActivityApiClient(
 
     suspend fun problemGroupFiles(
         id: DirectoryId,
-        section: String,
-    ): List<ProblemFileView> = core.http.get("${problemGroupPath(id)}/files") { parameter("section", section) }.bodyOrThrow()
+        section: String? = null,
+    ): List<ProblemFileView> =
+        core.http.get("${problemGroupPath(id)}/files") { if (section != null) parameter("section", section) }.bodyOrThrow()
 
     suspend fun problemGroupMatches(
         id: DirectoryId,

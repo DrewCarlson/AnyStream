@@ -45,6 +45,7 @@ import anystream.library.observability.ActivityQueries
 import anystream.library.observability.FolderRow
 import anystream.library.observability.LibraryFoldersRow
 import anystream.library.observability.toView
+import anystream.library.problems.EpisodeOptionQueries
 import anystream.library.problems.ProblemFolder
 import anystream.library.problems.ProblemGroupActions
 import anystream.library.problems.ProblemGroupQueries
@@ -117,6 +118,9 @@ import anystream.library.jobs.JobState as DaoJobState
  * - `/folders`               library → folders tree with rollups + active op
  * - `/items`                 media-link triage queue with lifecycle state
  * - `/items/{id}`            one item with its open problems and last change
+ * - `/items/{id}/matches`    titles that a file can be matched with
+ * - `/items/{id}/episodes`   episodes that it can be matched with
+ * - `/items/{id}/match`      chooses one of them
  * - `/problems`              files per open problem code
  * - `/problems/retry`        tries all files with a problem again
  * - `/problems/groups`       files with a problem by show or folder, and actions for all of them
@@ -148,6 +152,7 @@ class ActivityRoutes(
     private val metadata: anystream.metadata.core.CoreMetadataService,
     private val userDao: anystream.db.UserDao,
     private val problemGroups: ProblemGroupQueries,
+    private val episodeOptions: EpisodeOptionQueries,
     private val problemGroupActions: ProblemGroupActions,
     private val activityCenter: ActivityCenter,
     private val activityHistory: ActivityHistory,
@@ -187,11 +192,13 @@ class ActivityRoutes(
                         post("/{mediaLinkId}/match") {
                             val id = call.parameters["mediaLinkId"]?.let(::MediaLinkId) ?: return@post call.respond(UnprocessableEntity)
                             val item = mediaLinkDao.findById(id) ?: return@post call.respond(NotFound)
-                            val remoteId = anystream.models.RemoteId
-                                .parse(call.receive<ItemMatchRequest>().remoteId)
-                                ?.takeIf { it.kind == item.mediaKind } ?: return@post call.respond(UnprocessableEntity)
-                            call.respond(coordinator.rematch(id, remoteId, currentUserId()))
+                            val request = call.receive<ItemMatchRequest>()
+                            val remoteId = RemoteId.parse(request.remoteId)?.takeIf { it.kind == item.mediaKind }
+                                ?: return@post call.respond(UnprocessableEntity)
+                            val episodeIds = request.parseEpisodeIds(remoteId) ?: return@post call.respond(UnprocessableEntity)
+                            call.respond(coordinator.rematch(id, remoteId, currentUserId(), episodeIds))
                         }
+                        get("/{mediaLinkId}/episodes") { listEpisodeOptions() }
                     }
                     route("/problems") {
                         get {
@@ -359,12 +366,30 @@ class ActivityRoutes(
         val raw = call.parameters["mediaLinkId"]?.takeIf(String::isNotBlank)
             ?: return call.respond(UnprocessableEntity)
         val detail = activityQueries.itemDetail(MediaLinkId(raw)) ?: return call.respond(NotFound)
-        val libraryNames = libraryDao.fetchLibraries().associate { it.id to it.name }
+        val libraries = libraryDao.fetchLibraries().associateBy { it.id }
         val userName = detail.lastChange
             ?.userId
             ?.let { userDao.fetchUser(it) }
             ?.displayName
-        call.respond(detail.toView(libraryNames, userName))
+        val view = detail.toView(libraries.mapValues { it.value.name }, userName)
+        call.respond(
+            view.copy(
+                match = episodeOptions.findMatched(MediaLinkId(raw)),
+                mediaKind = libraries[detail.summary.libraryId]?.mediaKind,
+            ),
+        )
+    }
+
+    private suspend fun RoutingContext.listEpisodeOptions() {
+        val id = call.parameters["mediaLinkId"]?.let(::MediaLinkId) ?: return call.respond(UnprocessableEntity)
+        val item = mediaLinkDao.findById(id) ?: return call.respond(NotFound)
+        val show = call.parameters["show"]?.takeIf(String::isNotBlank)
+        val showId = show?.let(RemoteId::parse)?.takeIf { it.kind == MediaKind.TV && it.extras == null }
+        if (item.mediaKind != MediaKind.TV || (show != null && showId == null)) return call.respond(UnprocessableEntity)
+        when (val result = episodeOptions.find(item, showId)) {
+            is WorkerOutcome.Success -> call.respond(result.value)
+            is WorkerOutcome.Failure -> respondProviderFailure(result)
+        }
     }
 
     private suspend fun RoutingContext.searchMatches(kind: MediaKind) {
@@ -551,6 +576,18 @@ internal fun ItemDetailRow.toView(
         summary = summary.toView(libraryNames),
         lastChange = lastChange?.toView(userName),
     )
+
+/** Null when they aren't episodes of the show [showId]. */
+private fun ItemMatchRequest.parseEpisodeIds(showId: RemoteId): List<RemoteId>? {
+    val ids = episodeIds.distinct().map { RemoteId.parse(it) ?: return null }
+    val areOfShow = ids.all { id ->
+        id.kind == MediaKind.TV && id.provider == showId.provider && id.id == showId.id &&
+            (id.extras as? RemoteIdExtras.TvShowExtras)?.episodeNumber != null
+    }
+    return ids.takeIf { ids.isEmpty() || (areOfShow && showId.extras == null && ids.size <= MAX_EPISODES_OF_FILE) }
+}
+
+private const val MAX_EPISODES_OF_FILE = 100
 
 internal fun RoutingContext.currentUserId(): UserId? = call.principal<UserSession>()?.userId
 

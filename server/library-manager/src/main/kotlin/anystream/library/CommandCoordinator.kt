@@ -238,7 +238,7 @@ class CommandCoordinator(
         isCurrent: Boolean,
     ): String? =
         when (command) {
-            is LibraryCommand.RematchMediaLink -> JobPayload.ManualMatch(command.remoteId).encode()
+            is LibraryCommand.RematchMediaLink -> JobPayload.ManualMatch(command.remoteId, command.episodeIds).encode()
             is LibraryCommand.RefreshMetadata -> JobPayload.RefreshMetadata(command.depth, isCurrent = isCurrent).encode()
             is LibraryCommand.RefetchImages -> JobPayload.RefreshMetadata(RefreshDepth.SELF_ONLY, refetchImages = true).encode()
             is LibraryCommand.AddLibraryRoot -> JobPayload.AddLibraryRoot(command.path).encode()

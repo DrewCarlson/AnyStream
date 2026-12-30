@@ -38,6 +38,7 @@ sealed interface JobPayload {
     @Serializable
     data class ManualMatch(
         val remoteId: RemoteId,
+        val episodeIds: List<RemoteId> = emptyList(),
     ) : JobPayload
 
     /** DISCOVER: the initial root path for an `AddLibraryRoot` command. */
@@ -110,6 +111,7 @@ sealed interface JobPayload {
         val isReloaded: Boolean = false,
         val isNumberFromName: Boolean = false,
         val isRelated: Boolean = false,
+        val episodeIds: List<RemoteId> = emptyList(),
     ) : JobPayload {
         constructor(
             rootRemoteId: RemoteId,

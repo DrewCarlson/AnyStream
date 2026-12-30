@@ -32,7 +32,9 @@ import anystream.models.api.ActivityPauseRequest
 import anystream.models.api.ActivityResult
 import anystream.models.api.ActivitySnapshot
 import anystream.models.api.CreateUserBody
+import anystream.models.api.EpisodeOptions
 import anystream.models.api.ItemListView
+import anystream.models.api.ItemMatchRequest
 import anystream.models.api.ProblemCountsView
 import anystream.models.api.ProblemFileView
 import anystream.models.api.ProblemGroupDetailView
@@ -152,6 +154,41 @@ class ActivityIntegrationTest :
                     }.body<ProblemGroupResult>()
                     .files shouldBe 0
                 client.get("$groups/gone") { withSession(session) }.status shouldBe HttpStatusCode.NotFound
+            }
+        }
+
+        test("the episodes that a file can be are listed, and only those of the chosen show are accepted") {
+            integrationTest(libraryFileTree = MIXED_LAYOUT) {
+                val session = signupAdmin()
+                val file = awaitValue("a NO_MATCH problem") {
+                    client
+                        .get("/api/activity/items") {
+                            withSession(session)
+                            url.parameters.append("problem", ProblemCode.NO_MATCH.name)
+                        }.body<ItemListView>()
+                        .items
+                        .firstOrNull()
+                }
+                val path = "/api/activity/items/${file.mediaLinkId.value}"
+                val options = client.get("$path/episodes") { withSession(session) }.body<EpisodeOptions>()
+                options.showName shouldBe UNMATCHED
+                options.show shouldBe null
+                options.seasonNumber shouldBe 1
+                client.get("$path/episodes?show=wire:movie:1") { withSession(session) }.status shouldBe HttpStatusCode.UnprocessableEntity
+                client.get("$path/episodes") {}.status shouldBe HttpStatusCode.Unauthorized
+                client.get("/api/activity/items/gone/episodes") { withSession(session) }.status shouldBe HttpStatusCode.NotFound
+
+                suspend fun choose(vararg episodes: String) =
+                    client
+                        .post("$path/match") {
+                            withSession(session)
+                            contentType(ContentType.Application.Json)
+                            setBody(ItemMatchRequest("wire:tv:1", episodes.toList()))
+                        }.status
+                listOf("wire:tv:2-1-1", "wire:tv:1-1", "wire:movie:1", "other:tv:1-1-1", "?").forEach {
+                    choose("wire:tv:1-1-1", it) shouldBe HttpStatusCode.UnprocessableEntity
+                }
+                choose("wire:tv:1-1-1", "wire:tv:1-1-2") shouldBe HttpStatusCode.OK
             }
         }
 

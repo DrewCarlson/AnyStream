@@ -429,9 +429,6 @@ class ProblemGroupQueries(
         val MEDIA_FILES = Descriptor.entries.filter { it.isMediaFileLink() }.joinToString(prefix = "(", postfix = ")") { "${it.ordinal}" }
         val ATTENTION_CODES = ProblemCode.entries.filter { it.needsAttention }
 
-        /** See [anystream.db.missingEpisodeSuffix]. */
-        val MISSING_EPISODE = Regex(""" not present in (\S+) metadata$""")
-
         // The types of these can't be read from the database.
         val GROUP_ID: Field<DirectoryId?> = field(name("group_id"), DIRECTORY.ID.dataType)
         val FOLDER_ID: Field<DirectoryId?> = field(name("folder_id"), DIRECTORY.ID.dataType)
@@ -568,3 +565,6 @@ class ProblemGroupQueries(
         """
     }
 }
+
+/** See [anystream.db.missingEpisodeSuffix]. */
+internal val MISSING_EPISODE = Regex(""" not present in (\S+) metadata$""")

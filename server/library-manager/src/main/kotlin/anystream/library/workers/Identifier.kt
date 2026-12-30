@@ -192,14 +192,17 @@ class Identifier(
             if (remote.kind != link.mediaKind) {
                 return matchFailed(link, ProblemCode.WRONG_MEDIA_TYPE, "The selected match has the wrong media type")
             }
-            val episode = if (link.mediaKind == MediaKind.TV) {
-                chooseEpisode(link, remote.extras as? RemoteIdExtras.TvShowExtras)
-            } else {
-                null
+            val number = (chosen.episodeIds.firstOrNull() ?: remote).extras as? RemoteIdExtras.TvShowExtras
+            val episode = when {
+                link.mediaKind != MediaKind.TV -> null
+                chosen.episodeIds.isEmpty() -> chooseEpisode(link, number)
+                else -> EpisodeFile(number?.seasonNumber, number?.episodeNumber)
             }
             val rootRemote = if (link.mediaKind == MediaKind.TV) RemoteId("${remote.provider}:tv:${remote.id}") else remote
-            val isNumberFromName = link.mediaKind == MediaKind.TV && (remote.extras as? RemoteIdExtras.TvShowExtras)?.seasonNumber == null
-            val resume = JobPayload.Identify(rootRemote, episode, force = true, isNumberFromName = isNumberFromName)
+            val isNumberFromName = link.mediaKind == MediaKind.TV && number?.seasonNumber == null
+            val resume = JobPayload
+                .Identify(rootRemote, episode, force = true, isNumberFromName = isNumberFromName)
+                .copy(episodeIds = chosen.episodeIds)
             return resumeAfterRefresh(link, resume, null, rootJobId, scope, trigger)
         }
 
@@ -1116,11 +1119,13 @@ class Identifier(
         val isByName = !manual || resume?.isNumberFromName == true
         val remoteId = show.remoteId?.let { RemoteId.parse(it) }
 
+        val chosenIds = resume?.episodeIds.orEmpty()
+
         suspend fun findName(loadedBy: JobId?): EpisodesByName =
-            if (isByName) {
-                findEpisodesByName(link, show, file, loadedBy, rootJobId, scope, trigger)
-            } else {
-                EpisodesByName(findEpisodes(show, file))
+            when {
+                chosenIds.isNotEmpty() -> EpisodesByName(findEpisodesById(show, chosenIds))
+                isByName -> findEpisodesByName(link, show, file, loadedBy, rootJobId, scope, trigger)
+                else -> EpisodesByName(findEpisodes(show, file))
             }
 
         var name = findName(refresh)
@@ -1147,6 +1152,8 @@ class Identifier(
                 null -> {}
             }
         }
+        // The provider removed them since they were chosen. Their number would mean another episode by now.
+        if (name.episodes == null && chosenIds.isNotEmpty()) return matchFailed(link, ProblemCode.NEEDS_EPISODE, CHOOSE_EPISODE)
         if (!manual && resume?.isRelated != true) {
             val replaces = resume?.replaces == true
             findInRelatedShow(link, show, file, name, replaces, rootJobId, scope, trigger)?.let { return it }
@@ -1372,6 +1379,19 @@ class Identifier(
         return episodes.filterNot { it.isFromFile }.findEpisodes(file)
     }
 
+    /** Null when [show] doesn't have all of them. */
+    private suspend fun findEpisodesById(
+        show: Metadata,
+        ids: List<RemoteId>,
+    ): FoundEpisodes? {
+        val wanted = ids.map { it.canonical }.toSet()
+        val episodes = metadataDao
+            .findAllByRootIdAndType(show.id, MediaType.TV_EPISODE)
+            .filter { it.remoteId in wanted }
+            .sortedWith(compareBy(Metadata::parentIndex, Metadata::index))
+        return FoundEpisodes(episodes, isCertain = true).takeIf { episodes.size == wanted.size }
+    }
+
     /** In the order of the files, however the show is arranged here. */
     private suspend fun findEpisodesByNumber(
         show: Metadata,
@@ -1429,6 +1449,11 @@ class Identifier(
             )
         }
         if (link.mediaKind == MediaKind.TV && link.extraType == null) {
+            // An extra that was matched with an episode before.
+            if (resume.force && resume.isNumberFromName && updateExtraType(link)) {
+                val extra = mediaLinkDao.findById(link.id) ?: return WorkerOutcome.Failure.NoLibraryForTarget
+                return extrasLock.withLock { linkExtra(extra, rootRecord.id, rootJobId, scope, trigger, manual = true) }
+            }
             return missingEpisode(link, rootRecord, CHOOSE_EPISODE, manual = resume.force)
         }
         if (link.extraType != null && !isMovie(link, rootRecord)) {
