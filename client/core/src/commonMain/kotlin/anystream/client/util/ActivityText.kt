@@ -95,7 +95,7 @@ fun ProblemCode.text(): ProblemText =
         ProblemCode.UNCERTAIN_MATCH -> {
             ProblemText(
                 "Match may be wrong",
-                "The matched title differs from the file name. Keep it or choose another.",
+                "The matched title differs from the file name. Compare them, then keep it or choose another.",
                 ProblemFix.Confirm,
             )
         }

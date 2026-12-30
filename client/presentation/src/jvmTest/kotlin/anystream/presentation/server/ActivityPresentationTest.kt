@@ -18,6 +18,8 @@
 package anystream.presentation.server
 
 import anystream.client.json
+import anystream.commands.CommandAcceptance
+import anystream.commands.JobId
 import anystream.models.DirectoryId
 import anystream.models.LibraryId
 import anystream.models.MediaKind
@@ -36,7 +38,12 @@ import anystream.models.api.ActivityResult
 import anystream.models.api.ActivitySnapshot
 import anystream.models.api.ActivityState
 import anystream.models.api.ActivityTask
+import anystream.models.api.EpisodeOption
+import anystream.models.api.EpisodeOptionSeason
+import anystream.models.api.EpisodeOptionShow
+import anystream.models.api.EpisodeOptions
 import anystream.models.api.ItemMatchCandidate
+import anystream.models.api.ProblemFileView
 import anystream.models.api.ProblemGroupListView
 import anystream.models.api.ProblemGroupMatchBody
 import anystream.models.api.ProblemGroupResult
@@ -232,6 +239,65 @@ class ActivityPresentationTest :
             server.sent("$GROUPS/t/keep").size shouldBe 1
             // The server would refuse it.
             server.requests.filter { it.url.encodedPath == HISTORY }.shouldBeEmpty()
+        }
+
+        test("the episodes of each file in a folder are chosen, a single one at once") {
+            val server = FakeServer()
+            server.sendsNow(ActivitySnapshot(1, attentionCount = 2))
+            val shows = listOf(group("Varnholm", ProblemCode.NEEDS_EPISODE), group("Tidewrack", ProblemCode.NEEDS_EPISODE))
+            server.bodies[GROUPS] = { json.encodeToString(ProblemGroupListView(shows, total = 2, files = 3)) }
+
+            fun file(id: String) = ProblemFileView(MediaLinkId(id), "$id.mkv", listOf(ProblemCode.NEEDS_EPISODE))
+            server.bodies["$GROUPS/v/files"] = { json.encodeToString(listOf(file("one"), file("two"))) }
+            server.bodies["$GROUPS/t/files"] = { json.encodeToString(listOf(file("only"))) }
+            val pilot = EpisodeOption("wire:tv:1-1-1", 1, 1, "Pilot")
+            listOf("one", "two", "only").forEach { id ->
+                server.bodies["/api/activity/items/$id/episodes"] = {
+                    val show = EpisodeOptionShow("wire:tv:1", "Varnholm")
+                    val seasons = listOf(EpisodeOptionSeason(1, "Season 1", listOf(pilot)))
+                    json.encodeToString(EpisodeOptions("$id.mkv", "Varnholm", show, seasons))
+                }
+                server.bodies["/api/activity/items/$id/match"] = {
+                    json.encodeToString<CommandAcceptance>(CommandAcceptance.Accepted(JobId(1)))
+                }
+            }
+
+            suspend fun StateFlow<Any>.choose() {
+                awaitActivity { it.episodePicker?.hasEpisodes == true }
+                    .episodePicker
+                    .shouldNotBeNull()
+                    .episodes
+                    .single()
+                    .onChoose()
+                awaitActivity { it.episodePicker?.canSave == true }.episodePicker.shouldNotBeNull().onSave()
+            }
+            open(server, Permission.ManageCollection) { models ->
+                val (several, single) = models.awaitActivity { it.attention?.size == 2 }.attention.shouldNotBeNull()
+                several.onChooseEpisodes()
+                val files = models
+                    .awaitActivity { it.episodeFiles?.files != null }
+                    .episodeFiles
+                    .shouldNotBeNull()
+                    .files
+                    .shouldNotBeNull()
+                files.map { it.fileName to it.details } shouldBe listOf("one", "two").map { "$it.mkv" to "Episode not found" }
+                files.first().onChoose()
+                models.choose()
+                val left = models.awaitActivity { it.episodePicker == null && it.episodeFiles?.files?.size == 1 }
+                left.feedback.message shouldBe "Matching one.mkv with S1 E1 · Pilot"
+                left.episodeFiles
+                    ?.files
+                    ?.single()
+                    ?.onChoose
+                    .shouldNotBeNull()()
+                models.choose()
+                models.awaitActivity { it.episodePicker == null && it.episodeFiles == null }
+
+                single.onChooseEpisodes()
+                models.choose()
+                models.awaitActivity { it.episodePicker == null && it.episodeFiles == null }
+            }
+            server.sent("/api/activity/items/only/match").size shouldBe 1
         }
 
         test("finished work is loaded again when the server has saved it") {

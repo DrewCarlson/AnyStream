@@ -172,6 +172,8 @@ internal fun activity(
         hasRecentFailed = history.failed,
         canPause = canConfigure,
         titleFinder = files.titleFinder,
+        episodeFiles = files.episodeFiles,
+        episodePicker = files.episodePicker,
         failures = failed?.let { entry -> key(entry.id) { failures(client, entry, actions, onDismiss = { failed = null }) } },
         taskItems = content.snapshot.value
             ?.tasks
@@ -247,17 +249,33 @@ private fun attentionFiles(
         }
     }
     var matched by remember { mutableStateOf<ProblemGroupView?>(null) }
+    var opened by remember { mutableStateOf<ProblemGroupView?>(null) }
 
     fun change(
         failure: String,
         request: suspend () -> String,
     ) = actions.run(failure) { request().also { content.groups.load() } }
 
+    val episodes = opened?.let { group ->
+        key(group.id) {
+            episodeFiles(
+                client = client,
+                group = group,
+                onDone = { fileName, chosen ->
+                    actions.tell("Matching $fileName with $chosen")
+                    scope.launch { content.groups.load() }
+                },
+                onDismiss = { opened = null },
+            )
+        }
+    }
+
     return FilesModel(
         attention = groups?.groups?.mapNotNull { group ->
             val id = group.id ?: return@mapNotNull null
             group.toAttentionGroup(id).copy(
                 onChooseTitle = { matched = group },
+                onChooseEpisodes = { opened = group },
                 onKeepMatch = {
                     change("Couldn't keep the match. Try again.") {
                         client.keepMatches(group)
@@ -288,6 +306,8 @@ private fun attentionFiles(
                 )
             }
         },
+        episodeFiles = episodes?.files,
+        episodePicker = episodes?.picker,
         feedback = actions.feedback,
         onShowMore = {
             content.shownGroups = (content.shownGroups + GROUPS_AT_ONCE).coerceAtMost(MAX_GROUPS)

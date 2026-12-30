@@ -58,6 +58,7 @@ internal fun FilesPage(
             }
         }
         model.titleFinder?.let { TitleFinderSheet(it) }
+        EpisodeSheets(model.episodeFiles, model.episodePicker)
         return
     }
     ServerSettings(OverviewPage.FILES.title, model.feedback, onBackClick, modifier) {
@@ -93,4 +94,5 @@ internal fun FilesPage(
     }
     shownGroup?.let { ReviewSheet(it, onDismiss = { reviewedGroup = null }) }
     model.titleFinder?.let { TitleFinderSheet(it) }
+    EpisodeSheets(model.episodeFiles, model.episodePicker)
 }

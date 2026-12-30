@@ -138,6 +138,8 @@ fun ProblemCard(
     onRetry: () -> Unit,
     onMatch: () -> Unit,
     onConfirm: () -> Unit,
+    /** What is chosen for a file without a match. */
+    matchLabel: String? = ProblemFix.Match.label,
 ) {
     val text = problem.code.text()
     Div({
@@ -160,7 +162,7 @@ fun ProblemCard(
         Div({ classes("as-problem-card-explanation") }) { Text(text.explanation) }
         problem.retryAt?.let { Div({ classes("as-problem-card-meta") }) { Text("Retrying automatically ${relativeTimeUntil(it)}") } }
         problem.message?.takeIf { it.isNotBlank() }?.let { Div({ classes("as-problem-card-detail") }) { Text(it) } }
-        text.fix.label?.let { label ->
+        (if (text.fix == ProblemFix.Match) matchLabel else text.fix.label)?.let { label ->
             Button({
                 classes("as-btn-secondary")
                 if (busy) disabled()

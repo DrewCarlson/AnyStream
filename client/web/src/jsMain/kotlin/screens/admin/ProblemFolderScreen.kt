@@ -28,7 +28,6 @@ import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
 import anystream.client.util.CursorPage
 import anystream.client.util.filesLabel
-import anystream.client.util.text
 import anystream.components.Dialog
 import anystream.components.DialogError
 import anystream.components.EmptyState
@@ -53,6 +52,7 @@ import anystream.models.api.ProblemGroupMatchBody
 import anystream.models.api.ProblemGroupResult
 import anystream.models.api.ProblemGroupView
 import anystream.models.api.ProblemSectionView
+import anystream.presentation.server.details
 import anystream.routing.OverviewPage
 import anystream.screens.CancelButton
 import anystream.screens.settings.filesAddress
@@ -317,6 +317,7 @@ private fun Section(
     }
     val page by pager.state.collectAsState()
     var shown by remember { mutableStateOf(FILES_SHOWN) }
+    var chosen by remember { mutableStateOf<ProblemFileView?>(null) }
 
     P({ classes("as-item-hint") }) {
         Text(
@@ -327,7 +328,11 @@ private fun Section(
     }
     FolderActions(group.mediaKind, section.actionFiles(group.name), hasPrimary = false, onAsk)
     Ul({ classes("list-unstyled", "as-problem-files") }) {
-        page.items.take(shown).forEach { file -> key(file.mediaLinkId) { FileEntry(directoryId, file) } }
+        page.items.take(shown).forEach { file ->
+            key(file.mediaLinkId) {
+                FileEntry(directoryId, file, onChooseEpisode = if (group.mediaKind == MediaKind.TV) ({ chosen = file }) else null)
+            }
+        }
     }
     if (page.items.size > shown) {
         Button({
@@ -337,25 +342,34 @@ private fun Section(
         }) { Text("Show more files") }
     }
     PageControls(pager, page)
+    chosen?.let { file ->
+        EpisodePickerDialog(
+            file = file.mediaLinkId,
+            fileName = file.fileName,
+            onDone = { client.activityStore.invalidate(group.libraryId) },
+            onClose = { chosen = null },
+        )
+    }
 }
 
 @Composable
 private fun FileEntry(
     directoryId: DirectoryId,
     file: ProblemFileView,
+    onChooseEpisode: (() -> Unit)?,
 ) {
     Li {
         LinkedText(fileAddress(file.mediaLinkId, from = "problems/${directoryId.value}")) { Text(file.fileName) }
         Div({ classes("as-item-hint") }) {
-            Text(
-                if (file.isProcessing) {
-                    "Processing…"
-                } else {
-                    val problems = file.problems.joinToString { it.text().title }
-                    val match = file.episode?.run { listOfNotNull("S$seasonNumber E$number", title).joinToString(" · ") } ?: file.title
-                    listOfNotNull(problems, match?.let { "Matched with $it" }).joinToString(" · ")
-                },
-            )
+            Text(file.details())
+        }
+        if (onChooseEpisode != null && !file.isProcessing) {
+            Button({
+                classes("as-problem-file-action")
+                type(ButtonType.Button)
+                attr("aria-label", "Choose episode: ${file.fileName}")
+                onClick { onChooseEpisode() }
+            }) { Text("Choose episode") }
         }
     }
 }
@@ -545,7 +559,7 @@ internal fun MatchCandidate(
         if (!isEnabled) disabled()
         onClick { onChoose() }
     }) {
-        MatchPoster(candidate)
+        MatchPoster(candidate.posterUrl)
         Span({ classes("as-match-copy") }) {
             Span({ classes("as-match-title") }) { Text(candidate.title) }
             Span({ classes("as-match-meta") }) {

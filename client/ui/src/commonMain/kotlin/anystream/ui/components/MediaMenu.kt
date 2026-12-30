@@ -69,13 +69,14 @@ import anystream.ui.util.menuKeys
 import anystream.ui.util.scrollsVertically
 import anystream.ui.util.takesFocus
 
-/** @param header stays above the [content], which can be scrolled. */
+/** @param header stays above the [content], which can be scrolled, and [footer] below it. */
 @Suppress("ktlint:compose:content-slot-reused")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BottomSheet(
     onDismiss: () -> Unit,
     header: @Composable ColumnScope.() -> Unit = {},
+    footer: @Composable ColumnScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
     if (LocalKeyFocus.current.isTelevision) {
@@ -92,6 +93,7 @@ internal fun BottomSheet(
             ) {
                 content()
             }
+            footer()
         }
         return
     }
@@ -108,11 +110,13 @@ internal fun BottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .weight(1f, fill = false)
                 .scrollsVertically()
                 .padding(bottom = 16.dp),
         ) {
             content()
         }
+        footer()
     }
 }
 

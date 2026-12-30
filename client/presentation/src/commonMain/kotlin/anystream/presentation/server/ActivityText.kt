@@ -24,6 +24,7 @@ import anystream.client.util.isBackgroundKind
 import anystream.client.util.text
 import anystream.client.util.title
 import anystream.models.MediaKind
+import anystream.models.ProblemCode
 import anystream.models.api.ActivityHistoryEntry
 import anystream.models.api.ActivityKind
 import anystream.models.api.ActivityResult
@@ -100,11 +101,18 @@ internal val ProblemGroupView.titleKind: String
 internal fun ProblemGroupView.toAttentionGroup(id: String): AttentionGroup {
     val problem = problems.maxByOrNull { it.value }?.key?.text()
     val hasTitles = mediaKind == MediaKind.TV || mediaKind == MediaKind.MOVIE
+    val canChooseEpisodes = mediaKind == MediaKind.TV && ProblemCode.NEEDS_EPISODE in problems
     val isProcessing = processing > 0 && processing >= files
     val action = when {
         isProcessing || problem?.fix == ProblemFix.None -> null
+
         problem?.fix == ProblemFix.Confirm -> AttentionAction.REVIEW_MATCH
+
+        // Another show is only one of the ways to solve it.
+        problem?.fix == ProblemFix.Match && canChooseEpisodes -> AttentionAction.REVIEW_MATCH
+
         problem?.fix == ProblemFix.Match && hasTitles -> AttentionAction.CHOOSE_TITLE
+
         else -> AttentionAction.TRY_AGAIN
     }
     val counts = problems.entries.sortedByDescending { it.value }.map { (code, count) -> code.filesLabel(count) }
@@ -126,6 +134,14 @@ internal fun ProblemGroupView.toAttentionGroup(id: String): AttentionGroup {
         },
         matchedTitle = title?.run { title + year?.let { " ($it)" }.orEmpty() },
         chooseOtherLabel = if (hasTitles) "Choose another $titleKind" else null,
+        chooseEpisodesLabel = if (mediaKind != MediaKind.TV) {
+            null
+        } else if (files == 1) {
+            "Choose episode"
+        } else {
+            "Choose episodes"
+        },
+        canKeepMatch = ProblemCode.UNCERTAIN_MATCH in problems,
     )
 }
 

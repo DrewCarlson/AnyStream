@@ -40,6 +40,8 @@ import org.jetbrains.compose.web.dom.*
 @Composable
 fun ItemActions(
     item: ItemSummaryView,
+    /** Files of shows get episodes and all others a title. */
+    isEpisode: Boolean,
     matching: Boolean,
     onMatchingChange: (Boolean) -> Unit,
     onChanged: suspend () -> Unit,
@@ -47,12 +49,10 @@ fun ItemActions(
     val client = LocalAnyStreamClient.current
     val toaster = LocalToaster.current
     val scope = rememberCoroutineScope()
-    var query by remember(item.mediaLinkId) { mutableStateOf(item.metadataTitle.orEmpty()) }
+    var query by remember(item.mediaLinkId) { mutableStateOf(item.metadataTitle ?: item.fileName.toSearchText()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var candidates by remember { mutableStateOf<List<ItemMatchCandidate>?>(null) }
-    var season by remember { mutableStateOf("") }
-    var episode by remember { mutableStateOf("") }
 
     fun run(action: suspend () -> Unit) {
         scope.launch {
@@ -78,7 +78,7 @@ fun ItemActions(
         P({ classes("as-item-guidance") }) {
             Text(
                 when (item.verbState) {
-                    ItemVerbState.UNMATCHED -> "No matching title found. Search for the movie or show and choose the correct result."
+                    ItemVerbState.UNMATCHED -> "No matching title found. Choose the correct one."
                     ItemVerbState.BROKEN -> "Processing couldn't finish. Check the file or service, then retry."
                     ItemVerbState.IN_FLIGHT -> "This file is being processed. Its status will update automatically."
                     else -> "This file is ready to watch. You can change its match if the title is incorrect."
@@ -87,7 +87,7 @@ fun ItemActions(
         }
     }
     Div({ classes("as-item-actions") }) {
-        if (ProblemFix.Match !in fixes || matching) {
+        if (ProblemFix.Match !in fixes || (matching && !isEpisode)) {
             Button({
                 classes("as-item-primary-action")
                 if (busy || processing) disabled()
@@ -95,7 +95,15 @@ fun ItemActions(
                 onClick { onMatchingChange(!matching) }
             }) {
                 BiIcon("bi-search")
-                Text(if (matching) "Close matching" else "Choose match")
+                Text(
+                    if (isEpisode) {
+                        "Choose episode"
+                    } else if (matching) {
+                        "Close matching"
+                    } else {
+                        "Choose match"
+                    },
+                )
             }
         }
         if (item.verbState != ItemVerbState.HEALTHY && ProblemFix.Retry !in fixes) {
@@ -123,7 +131,9 @@ fun ItemActions(
             attr("role", "alert")
         }) { Text(it) }
     }
-    if (matching) {
+    if (matching && isEpisode) {
+        EpisodePickerDialog(item.mediaLinkId, item.fileName, onDone = { onChanged() }, onClose = { onMatchingChange(false) })
+    } else if (matching) {
         Div({ classes("as-match-search") }) {
             H3 { Text("Find the correct title") }
             P { Text("Search by title, then select the result that belongs to this file.") }
@@ -135,7 +145,7 @@ fun ItemActions(
                 }
             }) {
                 Div {
-                    Label(forId = "match-query") { Text("Movie or show title") }
+                    Label(forId = "match-query") { Text("Title") }
                     Input(InputType.Text) {
                         id("match-query")
                         value(query)
@@ -147,29 +157,6 @@ fun ItemActions(
                     type(ButtonType.Submit)
                     if (busy || query.isBlank()) disabled()
                 }) { Text("Search") }
-            }
-            if (candidates.orEmpty().any { it.mediaKind == MediaKind.TV }) {
-                Div({ classes("as-match-episode") }) {
-                    P { Text("Season and episode come from the file name. Enter them here if they are wrong.") }
-                    Div {
-                        Label(forId = "match-season") { Text("Season (optional)") }
-                        Input(InputType.Number) {
-                            id("match-season")
-                            min("0")
-                            value(season)
-                            onInput { season = it.value?.toString().orEmpty() }
-                        }
-                    }
-                    Div {
-                        Label(forId = "match-episode") { Text("Episode (optional)") }
-                        Input(InputType.Number) {
-                            id("match-episode")
-                            min("1")
-                            value(episode)
-                            onInput { episode = it.value?.toString().orEmpty() }
-                        }
-                    }
-                }
             }
             Div({
                 classes("as-match-results")
@@ -187,22 +174,12 @@ fun ItemActions(
                 }
                 candidates.orEmpty().forEach { candidate ->
                     MatchCandidate(candidate, isEnabled = !busy) {
-                        var remote = candidate.remoteId
-                        if (candidate.mediaKind == MediaKind.TV && (season.isNotBlank() || episode.isNotBlank())) {
-                            val s = season.toIntOrNull()?.takeIf { it >= 0 }
-                            val e = episode.toIntOrNull()?.takeIf { it > 0 }
-                            if (s == null || e == null) {
-                                error = "Enter both the season and the episode, or neither."
-                                return@MatchCandidate
-                            }
-                            remote += "-$s-$e"
-                        }
                         run {
                             if (toaster.submit(
                                     CommandAction.Match,
                                     candidate.title,
                                     ToastAction("View file status", fileAddress(item.mediaLinkId.value)),
-                                ) { client.activity.matchItem(item.mediaLinkId, remote) }
+                                ) { client.activity.matchItem(item.mediaLinkId, candidate.remoteId) }
                             ) {
                                 onMatchingChange(false)
                             }
@@ -215,10 +192,14 @@ fun ItemActions(
     }
 }
 
+private val YEAR_AND_TAGS = Regex("""\s*[(\[{].*$""")
+
+/** Like "Dune" for "Dune (2021).mkv". */
+private fun String.toSearchText(): String = substringBeforeLast('.').let { it.replace(YEAR_AND_TAGS, "").ifBlank { it } }
+
 @Composable
-internal fun MatchPoster(candidate: ItemMatchCandidate) {
-    var failed by remember(candidate.posterUrl) { mutableStateOf(false) }
-    val posterUrl = candidate.posterUrl
+internal fun MatchPoster(posterUrl: String?) {
+    var failed by remember(posterUrl) { mutableStateOf(false) }
     Span({ classes("as-match-poster") }) {
         if (posterUrl != null && !failed) {
             Img(src = posterUrl, alt = "") {

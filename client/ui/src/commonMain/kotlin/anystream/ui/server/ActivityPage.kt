@@ -171,6 +171,7 @@ internal fun ActivityPage(
     shownGroup?.let { ReviewSheet(it, onDismiss = { reviewedGroup = null }) }
     if (isPausing) PauseSheet(model.onPause, onDismiss = { isPausing = false })
     model.titleFinder?.let { TitleFinderSheet(it) }
+    EpisodeSheets(model.episodeFiles, model.episodePicker)
     model.failures?.let { FailuresSheet(it) }
     model.entryItems?.let { EntrySheet(it) }
 }

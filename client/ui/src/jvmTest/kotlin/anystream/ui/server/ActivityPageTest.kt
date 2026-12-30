@@ -29,14 +29,19 @@ import anystream.models.api.ActivitySnapshot
 import anystream.models.api.ActivityState
 import anystream.models.api.ActivityTask
 import anystream.models.api.ActivityWaitingReason
+import anystream.presentation.manage.MatchOption
 import anystream.presentation.server.ActivityEntryItems
 import anystream.presentation.server.ActivityItemGroup
 import anystream.presentation.server.ActivityItemsModel
 import anystream.presentation.server.ActivityModel
 import anystream.presentation.server.AttentionAction
 import anystream.presentation.server.AttentionGroup
+import anystream.presentation.server.EpisodeChoice
+import anystream.presentation.server.EpisodeFilesModel
+import anystream.presentation.server.EpisodePickerModel
 import anystream.presentation.server.PauseLength
 import anystream.presentation.server.RecentActivity
+import anystream.presentation.server.SeasonChoice
 import anystream.ui.ScreenFixture
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContain
@@ -180,6 +185,84 @@ class ActivityPageTest :
                 screen.advance(800.milliseconds)
                 screen.names shouldContain "Review match: Dune"
                 screen.names shouldNotContain "Keep this match"
+            }
+        }
+
+        test("the episodes of a file are chosen on a phone") {
+            val done = mutableListOf<String>()
+
+            fun episode(
+                number: Int,
+                title: String,
+                isChosen: Boolean = false,
+            ) = EpisodeChoice(
+                id = title,
+                number = "S11 E$number",
+                title = title,
+                airDate = "Jul 17, 2015",
+                overview = "The cast meets a guest who has been there before.",
+                isCurrent = isChosen,
+                isChosen = isChosen,
+                onChoose = { done += title },
+            )
+            val picker = EpisodePickerModel(
+                fileName = "Whose Line - S11E18 - Key 4.mkv",
+                showTitle = "Whose Line Is It Anyway? (1998)",
+                seasons = listOf(SeasonChoice(10, "Season 10"), SeasonChoice(11, "Season 11", isSelected = true)),
+                current = listOf(episode(18, "Key 5", isChosen = true)),
+                suggested = listOf(episode(17, "Key 4")),
+                episodes = listOf(episode(16, "Lauren Cohan")),
+                chosenLabel = "S11 E18 · Key 5",
+                saveLabel = "Keep this match",
+                canChangeShow = true,
+                onChangeShow = { done += "show" },
+                onSave = { done += "save" },
+            )
+            var model by mutableStateOf(
+                ActivityModel(
+                    snapshot = ActivitySnapshot(1),
+                    episodeFiles = EpisodeFilesModel(
+                        name = "Whose Line",
+                        files = listOf(
+                            EpisodeFilesModel.EpisodeFile("a", "S11E18.mkv", "Match may be wrong", onChoose = { done += "file" }),
+                        ),
+                    ),
+                ),
+            )
+            ScreenFixture(
+                width = 411,
+                height = 890,
+                isTelevision = false,
+                hasTabs = false,
+                screens = mapOf(
+                    "a" to {
+                        OverviewPageScreen(model, {}, {})
+                    },
+                ),
+            ).use { screen ->
+                screen.advance(800.milliseconds)
+                screen.click("S11E18.mkv")
+                model = model.copy(episodePicker = picker)
+                screen.advance(800.milliseconds)
+                screen.names shouldContain "Suggested"
+                screen.click("Keep this match")
+                screen.click("Whose Line Is It Anyway? (1998)")
+                done shouldBe listOf("file", "save", "show")
+
+                val search = EpisodePickerModel.ShowSearch(
+                    "Whose Line",
+                    listOf(
+                        MatchOption("a", "Whose Line UK", "1988", onChoose = {
+                            done +=
+                                "UK"
+                        }),
+                    ),
+                )
+                model = model.copy(episodePicker = picker.copy(showSearch = search))
+                screen.advance(800.milliseconds)
+                screen.names shouldNotContain "Keep this match"
+                screen.click("Whose Line UK")
+                done.last() shouldBe "UK"
             }
         }
 

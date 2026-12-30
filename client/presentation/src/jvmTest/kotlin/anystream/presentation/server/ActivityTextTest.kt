@@ -62,6 +62,13 @@ class ActivityTextTest :
             uncertain.action shouldBe AttentionAction.REVIEW_MATCH
             uncertain.matchedTitle shouldBe "Varnholm (2019)"
             uncertain.chooseOtherLabel shouldBe "Choose another show"
+            uncertain.chooseEpisodesLabel shouldBe "Choose episodes"
+            uncertain.canKeepMatch shouldBe true
+            group(ProblemCode.UNCERTAIN_MATCH, MediaKind.MOVIE).chooseEpisodesLabel.shouldBeNull()
+
+            val missing = group(ProblemCode.NEEDS_EPISODE)
+            missing.action shouldBe AttentionAction.REVIEW_MATCH
+            missing.canKeepMatch shouldBe false
 
             val unavailable = group(ProblemCode.PATH_UNAVAILABLE)
             unavailable.action shouldBe AttentionAction.TRY_AGAIN

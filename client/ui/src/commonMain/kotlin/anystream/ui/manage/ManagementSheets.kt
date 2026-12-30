@@ -257,7 +257,7 @@ internal fun TitleFinderSheet(model: TitleFinderModel) {
     BottomSheet(model.onDismiss, header = { SheetHeader(model.heading, model.message ?: model.description, model.isBusy) }) {
         SearchField("Name", model.query, model.onQueryChange, model.onSearch, Modifier.takesFocus())
         MenuRow("Search", Icons.Rounded.Search, model.onSearch, isEnabled = model.canSearch)
-        model.options?.forEach { MatchRow(it, POSTER_RATIO, isEnabled = !model.isChoosing) }
+        model.options?.forEach { MatchRow(it, isEnabled = !model.isChoosing) }
     }
 }
 
@@ -289,10 +289,10 @@ internal fun SearchField(
 }
 
 @Composable
-private fun MatchRow(
+internal fun MatchRow(
     option: MatchOption,
-    pictureRatio: Float,
-    isEnabled: Boolean,
+    pictureRatio: Float = POSTER_RATIO,
+    isEnabled: Boolean = true,
 ) {
     Row(
         modifier = Modifier
@@ -422,7 +422,7 @@ private fun ColumnScope.ArtworkRow(
 private val pictureHeight = 168.dp
 
 @Composable
-private fun Picture(
+internal fun Picture(
     url: String?,
     modifier: Modifier = Modifier,
     isLogo: Boolean = false,
@@ -441,7 +441,7 @@ private fun Picture(
 
 /** What happens is above the content, where it is never scrolled away. */
 @Composable
-private fun ColumnScope.SheetHeader(
+internal fun ColumnScope.SheetHeader(
     title: String,
     message: String?,
     isBusy: Boolean,

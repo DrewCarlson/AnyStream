@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
 import anystream.client.util.CommandAction
 import anystream.client.util.CursorPage
+import anystream.client.util.ProblemFix
 import anystream.client.util.describe
 import anystream.client.util.matches
 import anystream.client.util.text
@@ -42,6 +43,7 @@ import anystream.components.media.count
 import anystream.components.submit
 import anystream.models.DirectoryId
 import anystream.models.LibraryId
+import anystream.models.MediaKind
 import anystream.models.MediaLinkId
 import anystream.models.ProblemCode
 import anystream.models.api.ItemDetailView
@@ -322,6 +324,7 @@ fun ItemDrillIn(
         return
     }
     val item = view.summary
+    val isEpisode = view.mediaKind == MediaKind.TV
     val toaster = LocalToaster.current
     val scope = rememberCoroutineScope()
     var matching by remember(item.mediaLinkId) { mutableStateOf(false) }
@@ -353,6 +356,7 @@ fun ItemDrillIn(
             if (item.metadataTitle != null) {
                 Div({ classes("as-item-drill-path") }) { Text(item.fileName) }
             }
+            view.match?.let { MatchedEpisodesCard(it) }
             view.lastChange?.let { change ->
                 Div({ classes("as-item-last-change") }) { Text("${change.describe()} · ${relativeTimeAgo(change.at)}") }
             }
@@ -370,6 +374,7 @@ fun ItemDrillIn(
                         }
                     },
                     onMatch = { matching = true },
+                    matchLabel = if (isEpisode) "Choose episode" else ProblemFix.Match.label,
                     onConfirm = {
                         act {
                             try {
@@ -384,7 +389,9 @@ fun ItemDrillIn(
                     },
                 )
             }
-            ItemActions(item, matching, onMatchingChange = { matching = it }) { client.activityStore.invalidate(item.libraryId) }
+            ItemActions(item, isEpisode, matching, onMatchingChange = {
+                matching = it
+            }) { client.activityStore.invalidate(item.libraryId) }
         }
         anystream.components.activity.Disclosure("Technical details") {
             Div({ classes("as-item-diagnostics") }) {

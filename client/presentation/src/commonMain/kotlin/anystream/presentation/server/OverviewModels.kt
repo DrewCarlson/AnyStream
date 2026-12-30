@@ -48,6 +48,10 @@ data class ActivityModel(
     val canPause: Boolean = false,
     /** What is chosen in a sheet, or null. */
     val titleFinder: TitleFinderModel? = null,
+    /** The files whose episodes can be chosen, or null. */
+    val episodeFiles: EpisodeFilesModel? = null,
+    /** For one file, in front of the [episodeFiles]. */
+    val episodePicker: EpisodePickerModel? = null,
     /** What is shown in a sheet, or null. */
     val failures: ActivityFailures? = null,
     /** Of the task that is shown in a sheet, see [onTaskShown]. */
@@ -98,6 +102,10 @@ data class FilesModel(
     override val isForbidden: Boolean = false,
     /** What is chosen in a sheet, or null. */
     val titleFinder: TitleFinderModel? = null,
+    /** The files whose episodes can be chosen, or null. */
+    val episodeFiles: EpisodeFilesModel? = null,
+    /** For one file, in front of the [episodeFiles]. */
+    val episodePicker: EpisodePickerModel? = null,
     val feedback: ServerFeedback = ServerFeedback(),
     val onShowMore: () -> Unit = {},
     val onRetry: () -> Unit = {},
@@ -117,10 +125,34 @@ data class AttentionGroup(
     val matchedTitle: String? = null,
     /** Like "Choose another movie", null when there is nothing to choose from. */
     val chooseOtherLabel: String? = null,
+    /** Like "Choose episodes", null when the files aren't episodes. */
+    val chooseEpisodesLabel: String? = null,
+    /** Whether any of the files has a match to keep. */
+    val canKeepMatch: Boolean = true,
     val onChooseTitle: () -> Unit = {},
+    val onChooseEpisodes: () -> Unit = {},
     val onKeepMatch: () -> Unit = {},
     val onTryAgain: () -> Unit = {},
 )
+
+/** The files of a show that need attention, to choose the episodes of each. */
+data class EpisodeFilesModel(
+    val name: String,
+    /** Null until they are loaded. */
+    val files: List<EpisodeFile>? = null,
+    val hasFailed: Boolean = false,
+    val onRetry: () -> Unit = {},
+    val onDismiss: () -> Unit = {},
+) {
+    data class EpisodeFile(
+        val id: String,
+        val fileName: String,
+        /** Like "Match may be wrong · S2 E5 · The Trial". */
+        val details: String,
+        val isProcessing: Boolean = false,
+        val onChoose: () -> Unit = {},
+    )
+}
 
 data class RecentActivity(
     val id: Long,

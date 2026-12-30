@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -239,15 +240,28 @@ internal fun ReviewSheet(
 ) {
     BottomSheet(onDismiss) {
         SheetTitle(group.name, group.matchedTitle?.let { "Matched with $it" })
-        MenuRow(
-            label = "Keep this match",
-            icon = Icons.Rounded.Check,
-            onClick = {
-                onDismiss()
-                group.onKeepMatch()
-            },
-            modifier = Modifier.takesFocus(),
-        )
+        if (group.canKeepMatch) {
+            MenuRow(
+                label = "Keep this match",
+                icon = Icons.Rounded.Check,
+                onClick = {
+                    onDismiss()
+                    group.onKeepMatch()
+                },
+                modifier = Modifier.takesFocus(),
+            )
+        }
+        group.chooseEpisodesLabel?.let { label ->
+            MenuRow(
+                label = label,
+                icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                onClick = {
+                    onDismiss()
+                    group.onChooseEpisodes()
+                },
+                modifier = if (group.canKeepMatch) Modifier else Modifier.takesFocus(),
+            )
+        }
         group.chooseOtherLabel?.let { label ->
             MenuRow(
                 label = label,
