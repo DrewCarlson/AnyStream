@@ -33,9 +33,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Event
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -274,6 +278,7 @@ private fun MediaMetadata(
                 modifier = Modifier.semantics { heading() },
             )
         }
+        details.upcoming?.let { Upcoming(it) }
         listOf(details.facts, details.genres).filter { it.isNotEmpty() }.forEach { facts ->
             Text(
                 text = facts.joinToString(" · "),
@@ -300,6 +305,14 @@ private fun MediaMetadata(
         }
     }
 }
+
+/** When it can be seen, which matters more than anything else before that. */
+@Composable
+private fun Upcoming(text: String) =
+    Row(horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Rounded.Event, contentDescription = null, Modifier.size(20.dp))
+        Text(text, style = MaterialTheme.typography.titleMedium)
+    }
 
 /** Where a season or episode belongs, like "Show · Season 1 · Episode 5". */
 @Composable

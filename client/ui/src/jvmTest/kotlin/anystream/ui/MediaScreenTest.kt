@@ -24,6 +24,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.Person
+import anystream.models.TagId
 import anystream.models.TvSeason
 import anystream.models.TvShow
 import anystream.models.UserMediaState
@@ -32,7 +34,9 @@ import anystream.models.api.TvShowResponse
 import anystream.presentation.downloads.DownloadActionModel
 import anystream.presentation.media.FileModel
 import anystream.presentation.media.MediaScreenModel
+import anystream.presentation.media.PersonModel
 import anystream.presentation.media.SeasonEpisodesModel
+import anystream.presentation.media.TrackModel
 import anystream.ui.media.MediaScreen
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeTrue
@@ -134,6 +138,43 @@ class MediaScreenTest :
                 screen.click("File details")
                 screen.names shouldContain "4K"
             }
+        }
+
+        test("only the first of many tracks are shown until all are asked for") {
+            val audio = List(12) { TrackModel("English", "Commentary ${it + 1} · Dolby Digital 2.0") }
+            val file = FileModel(MediaLinkId("file"), "movie.mkv", "4K", listOf(TrackModel("4K", "HEVC")), audio, emptyList())
+            val model = movieModel.copy(details = movieModel.details.copy(files = listOf(file)))
+
+            fun ScreenFixture.shown() = names.count { it == "English" }
+            phone { MediaScreen(model, {}, {}, {}, {}) }.use { screen ->
+                screen.click("More")
+                screen.click("File details")
+                screen.names shouldContain "Audio · 12"
+                screen.shown() shouldBe 4
+                screen.click("Show all 12")
+                screen.shown() shouldBe 12
+                screen.click("Show fewer")
+                screen.shown() shouldBe 4
+            }
+        }
+
+        test("the row of people is as high without a role as with a long one") {
+            fun bottomOf(role: String): Float {
+                val people = listOf(PersonModel(Person(TagId("person"), "Somebody", tmdbId = null), role))
+                val model = movieModel.copy(details = movieModel.details.copy(people = people, collection = null))
+                val screens = phone { MediaScreen(model, {}, {}, {}, {}) }
+                return screens.use { screen ->
+                    val related = checkNotNull(model.details.related).name
+                    screen.boundsOf(related).top - screen.boundsOf("Somebody").top
+                }
+            }
+            val heights = listOf("", "Captain", "The very best friend of the captain, Narrator, Director, Producer").map(::bottomOf)
+            heights.distinct().size shouldBe 1
+        }
+
+        test("what airs later says so below its title") {
+            val model = movieModel.copy(details = movieModel.details.copy(upcoming = "Airs tomorrow"))
+            phone { MediaScreen(model, {}, {}, {}, {}) }.use { it.names shouldContain "Airs tomorrow" }
         }
 
         test("what was started can be marked both ways") {

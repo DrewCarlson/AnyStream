@@ -26,7 +26,10 @@ import anystream.components.SectionHeader
 import anystream.models.*
 import anystream.models.api.*
 import anystream.playerMediaLinkId
+import anystream.presentation.media.TrackModel
+import anystream.presentation.media.firstTracks
 import anystream.presentation.media.summary
+import anystream.presentation.media.toTracks
 import anystream.screens.settings.fileAddress
 import anystream.util.formatReleaseDate
 import org.jetbrains.compose.web.attributes.ButtonType
@@ -91,17 +94,7 @@ internal fun MediaDetailsSection(
         SectionHeader("Details", titleId = "media-details")
         if (facts.isNotEmpty()) {
             TagElement<HTMLElement>("dl", { classes("as-media-facts") }) {
-                facts.forEach { fact ->
-                    Div {
-                        TagElement<HTMLElement>("dt", {}) { Text(fact.label) }
-                        TagElement<HTMLElement>("dd", {}) {
-                            fact.values.forEachIndexed { index, value ->
-                                if (index > 0) Text(", ")
-                                value()
-                            }
-                        }
-                    }
-                }
+                facts.forEach { fact -> key(fact.label) { FactView(fact) } }
             }
         }
         if (response != null && links.isNotEmpty()) MediaFiles(response, links, canManage)
@@ -112,6 +105,30 @@ private class MediaFact(
     val label: String,
     val values: List<@Composable () -> Unit>,
 )
+
+@Composable
+private fun FactView(fact: MediaFact) {
+    var showsAll by remember { mutableStateOf(false) }
+    val hiddenCount = (fact.values.size - MAX_FACTS).takeIf { it > 1 } ?: 0
+    Div {
+        TagElement<HTMLElement>("dt", {}) { Text(fact.label) }
+        TagElement<HTMLElement>("dd", {}) {
+            (if (showsAll) fact.values else fact.values.dropLast(hiddenCount)).forEachIndexed { index, value ->
+                if (index > 0) Text(", ")
+                value()
+            }
+            if (hiddenCount > 0) {
+                Text(" ")
+                Button({
+                    classes("as-media-more")
+                    type(ButtonType.Button)
+                    attr("aria-expanded", showsAll.toString())
+                    onClick { showsAll = !showsAll }
+                }) { Text(if (showsAll) "Show fewer" else "$hiddenCount more") }
+            }
+        }
+    }
+}
 
 private fun findFacts(
     details: MediaDetails,
@@ -135,7 +152,6 @@ private fun findFacts(
             .filterNotNull()
             .filter(String::isNotBlank)
             .distinct()
-            .shortened()
             .map { text -> @Composable { Text(text) } }
     val item = details.item
     return listOf(
@@ -143,33 +159,20 @@ private fun findFacts(
         MediaFact("Creator", people(item.creators.map { it.person })),
         MediaFact("Writer", people(item.writers.map { it.person })),
         MediaFact("Original title", texts(listOf(details.originalTitle))),
-        MediaFact(if (details.response is EpisodeResponse) "Aired" else "Released", texts(listOf(item.releaseDate?.formatReleaseDate()))),
+        MediaFact(
+            if (details.response is EpisodeResponse) "Air date" else "Release date",
+            texts(listOf(item.releaseDate?.formatReleaseDate())),
+        ),
         MediaFact("Network", texts(listOf(details.extras.network))),
         MediaFact("Studio", texts(item.companies.map { it.name })),
         MediaFact("Quality", texts(labels(StreamEncodingType.VIDEO) { quality() })),
-        MediaFact("Audio", texts(labels(StreamEncodingType.AUDIO) { trackLabel() })),
+        MediaFact("Audio", texts(labels(StreamEncodingType.AUDIO) { languageName(language) })),
         MediaFact("Episode order", details.orderSources.map { source -> @Composable { OrderSourceLink(source) } }),
         MediaFact("Subtitles", texts(labels(StreamEncodingType.SUBTITLE) { languageName(language) })),
     ).filter { it.values.isNotEmpty() }
 }
 
 private const val MAX_FACTS = 6
-
-private fun List<String>.shortened(): List<String> = if (size <= MAX_FACTS) this else take(MAX_FACTS) + "${size - MAX_FACTS} more"
-
-private fun StreamEncoding.trackLabel(): String =
-    when (type) {
-        StreamEncodingType.VIDEO -> listOfNotNull(
-            codecName.uppercase(),
-            profile,
-            quality(),
-            bitRate?.let(::megabits),
-        ).joinToString(" · ")
-
-        StreamEncodingType.AUDIO -> AudioTrack(0, codecName, channels, language, title).label
-
-        StreamEncodingType.SUBTITLE -> SubtitleTrack("", codecName, language, title).label
-    }
 
 private fun megabits(bitRate: Int) = "${(bitRate / 100_000.0).toInt() / 10.0} Mbps"
 
@@ -262,19 +265,9 @@ private fun MediaFiles(
                     }
                     P({ classes("as-media-file-path") }) { Text(link.filePath ?: link.filename) }
                     if (streams.isEmpty()) P { Text("File details aren't available yet.") }
-                    streams.forEach { stream ->
-                        val label = stream.trackLabel()
-                        Div({ classes("as-media-stream") }) {
-                            Span({ classes("as-media-muted") }) {
-                                Text(
-                                    stream.type.name
-                                        .lowercase()
-                                        .replaceFirstChar(Char::titlecaseChar),
-                                )
-                            }
-                            Span { Text(if (stream.default) "$label · Default" else label) }
-                        }
-                    }
+                    MediaTracks("Video", streams.toTracks(StreamEncodingType.VIDEO))
+                    MediaTracks("Audio", streams.toTracks(StreamEncodingType.AUDIO))
+                    MediaTracks("Subtitles", streams.toTracks(StreamEncodingType.SUBTITLE))
                     Div({ classes("as-media-file-actions") }) {
                         if (link.canPlay()) {
                             Button({
@@ -296,6 +289,38 @@ private fun MediaFiles(
         }
     }
     if (allLinks.size > MAX_FILES) ShowAllButton("Show all ${allLinks.size} files", isExpanded) { isExpanded = !isExpanded }
+}
+
+/** The tracks of one kind in a file, the first of them when there are many. */
+@Composable
+internal fun MediaTracks(
+    label: String,
+    tracks: List<TrackModel>,
+) {
+    if (tracks.isEmpty()) return
+    var showsAll by remember { mutableStateOf(false) }
+    val first = tracks.firstTracks()
+    Div({ classes("as-media-tracks") }) {
+        Span({ classes("as-media-muted") }) { Text(if (tracks.size == 1) label else "$label · ${tracks.size}") }
+        Div {
+            Ul({ attr("aria-label", label) }) {
+                (if (showsAll) tracks else first).forEach { track ->
+                    Li {
+                        Span { Text(track.name) }
+                        if (track.details.isNotEmpty()) {
+                            // The space keeps screen readers from joining the words.
+                            Text(" ")
+                            Span({
+                                classes("as-media-muted")
+                                attr("title", track.details)
+                            }) { Text(track.details) }
+                        }
+                    }
+                }
+            }
+            if (first.size < tracks.size) ShowAllButton("Show all ${tracks.size}", showsAll) { showsAll = !showsAll }
+        }
+    }
 }
 
 /** Below a list that is cut off. It stays after it was pressed, so that the keyboard keeps its place. */

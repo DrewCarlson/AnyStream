@@ -44,6 +44,7 @@ import anystream.components.media.MediaSummary
 import anystream.components.media.PlayWhenReadyButton
 import anystream.components.media.TitleStatusLine
 import anystream.components.media.TrailerLink
+import anystream.components.media.UpcomingLine
 import anystream.components.media.rememberRequestMenu
 import anystream.models.MediaKind
 import anystream.models.MetadataId
@@ -227,6 +228,7 @@ private fun NewTitlePage(
                 Div({ classes("as-media-poster") }) { Artwork(url = null, "poster", "", model.pictures.posterUrl) }
                 Div({ classes("as-media-heading") }) {
                     H1 { Text(details.title) }
+                    model.details.upcoming?.let { UpcomingLine(it) }
                     Div({ classes("as-media-meta") }) {
                         details.facts.forEach { Span { Text(it) } }
                         details.rating?.takeIf(String::isNotBlank)?.let { Span { Text(it) } }

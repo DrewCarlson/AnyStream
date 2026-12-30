@@ -23,6 +23,11 @@ import kotlinx.datetime.LocalDate
 /** Like "Next episode tomorrow", null when it aired before [today]. */
 internal fun LocalDate.toNextEpisodeLabel(today: LocalDate): String? {
     if (this < today) return null
+    return "Next episode ${toUpcomingDay(today)}"
+}
+
+/** Like "tomorrow" or "on Jan 5, 2027". */
+internal fun LocalDate.toUpcomingDay(today: LocalDate): String {
     val day = toDayLabel(today)
-    return "Next episode ${if (day == "Today" || day == "Tomorrow") day.lowercase() else "on $day"}"
+    return if (day == "Today" || day == "Tomorrow") day.lowercase() else "on $day"
 }

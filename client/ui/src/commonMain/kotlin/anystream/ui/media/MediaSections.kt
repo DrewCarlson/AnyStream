@@ -63,6 +63,8 @@ import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
@@ -80,6 +82,8 @@ import anystream.models.UserMediaState
 import anystream.presentation.media.FileModel
 import anystream.presentation.media.PersonModel
 import anystream.presentation.media.TitleListModel
+import anystream.presentation.media.TrackModel
+import anystream.presentation.media.firstTracks
 import anystream.presentation.media.summary
 import anystream.ui.collection.CollectionCard
 import anystream.ui.components.BottomSheet
@@ -267,16 +271,17 @@ private fun PersonCard(
             overflow = TextOverflow.Ellipsis,
             maxLines = 1,
         )
-        if (role.isNotEmpty()) {
-            Text(
-                text = role,
-                style = MaterialTheme.typography.bodySmall,
-                color = SecondaryTextColor,
-                textAlign = TextAlign.Center,
-                overflow = TextOverflow.Ellipsis,
-                maxLines = 2,
-            )
-        }
+        // Always as high, otherwise the page would move while the row is scrolled.
+        Text(
+            text = role,
+            style = MaterialTheme.typography.bodySmall,
+            color = SecondaryTextColor,
+            textAlign = TextAlign.Center,
+            overflow = TextOverflow.Ellipsis,
+            minLines = 2,
+            maxLines = 2,
+            modifier = if (role.isEmpty()) Modifier.clearAndSetSemantics {} else Modifier,
+        )
     }
 }
 
@@ -376,7 +381,7 @@ private fun FileCard(
         AnimatedVisibility(visible = isExpanded, enter = fadeIn(Motion.enter()), exit = ExitTransition.None) {
             Column(
                 modifier = Modifier.padding(start = Space.s, end = Space.s, bottom = Space.xxs),
-                verticalArrangement = Arrangement.spacedBy(Space.xs),
+                verticalArrangement = Arrangement.spacedBy(Space.m),
             ) {
                 if (file.video.isEmpty() && file.audio.isEmpty() && file.subtitles.isEmpty()) {
                     Text(
@@ -388,7 +393,9 @@ private fun FileCard(
                 Tracks("Video", file.video)
                 Tracks("Audio", file.audio)
                 Tracks("Subtitles", file.subtitles)
-                TextButton(onClick = onPlayClick) { Text("Play this file", color = MaterialTheme.colorScheme.onSurface) }
+                TextButton(onClick = onPlayClick, contentPadding = PaddingValues(horizontal = Space.xxs)) {
+                    Text("Play this file", color = MaterialTheme.colorScheme.onSurface)
+                }
             }
         }
     }
@@ -397,11 +404,44 @@ private fun FileCard(
 @Composable
 private fun Tracks(
     label: String,
-    tracks: List<String>,
+    tracks: List<TrackModel>,
 ) {
     if (tracks.isEmpty()) return
-    Column {
-        Text(label, style = MaterialTheme.typography.labelMedium, color = SecondaryTextColor)
-        tracks.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+    var showsAll by rememberSaveable { mutableStateOf(false) }
+    val first = tracks.firstTracks()
+    Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+        Text(
+            text = if (tracks.size == 1) label else "$label · ${tracks.size}",
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.semantics { heading() },
+        )
+        (if (showsAll) tracks else first).forEachIndexed { index, track ->
+            // Keys scroll through the others one by one.
+            Track(track, if (index >= first.size) Modifier.scrollsWithKeys() else Modifier)
+        }
+        if (first.size < tracks.size) {
+            TextButton(onClick = { showsAll = !showsAll }, contentPadding = PaddingValues(horizontal = Space.xxs)) {
+                Text(if (showsAll) "Show fewer" else "Show all ${tracks.size}", color = MaterialTheme.colorScheme.onSurface)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Track(
+    track: TrackModel,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
+        Text(track.name, style = MaterialTheme.typography.bodyMedium)
+        if (track.details.isNotEmpty()) {
+            Text(
+                text = track.details,
+                style = MaterialTheme.typography.bodySmall,
+                color = SecondaryTextColor,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }

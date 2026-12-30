@@ -18,7 +18,6 @@
 package anystream.presentation.media
 
 import androidx.compose.runtime.Immutable
-import anystream.models.AudioTrack
 import anystream.models.AverageRating
 import anystream.models.BonusFile
 import anystream.models.CastCredit
@@ -34,7 +33,6 @@ import anystream.models.Person
 import anystream.models.ShowStatus
 import anystream.models.StreamEncoding
 import anystream.models.StreamEncodingType
-import anystream.models.SubtitleTrack
 import anystream.models.TvShow
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.MediaLookupResponse
@@ -42,8 +40,11 @@ import anystream.models.api.MovieResponse
 import anystream.models.api.SeasonResponse
 import anystream.models.api.TvShowResponse
 import anystream.models.asFriendlyString
+import anystream.models.audioFormatLabel
 import anystream.models.filename
+import anystream.models.languageName
 import anystream.presentation.newepisodes.toNextEpisodeLabel
+import anystream.presentation.newepisodes.toUpcomingDay
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.TimeZoneContext
@@ -74,6 +75,8 @@ data class MediaDetailsModel(
     val ratings: List<RatingModel> = emptyList(),
     /** Of all users of the server. */
     val averageRating: AverageRating? = null,
+    /** Like "Airs tomorrow", null for what is already out. */
+    val upcoming: String? = null,
     /** Whether there is a picture of the name, never for seasons and episodes. */
     val hasLogo: Boolean = false,
     val trailerUrl: String? = null,
@@ -123,9 +126,9 @@ data class FileModel(
     val name: String,
     /** What tells it apart from other files, like "4K HDR · HEVC · 12.4 GB", empty when nothing is known. */
     val summary: String,
-    val video: List<String>,
-    val audio: List<String>,
-    val subtitles: List<String>,
+    val video: List<TrackModel>,
+    val audio: List<TrackModel>,
+    val subtitles: List<TrackModel>,
     /** Like "Director's Cut", null when the name of the file doesn't tell. */
     val edition: String? = null,
     /** Like "4K HDR", null when it isn't known. */
@@ -138,6 +141,20 @@ data class FileModel(
     /** Also tells files of different editions apart. */
     val fullLabel: String get() = listOfNotNull(edition, label).joinToString(" · ")
 }
+
+@Immutable
+data class TrackModel(
+    /** The language, or the resolution of a video. */
+    val name: String,
+    /** Like "Default · Dolby TrueHD 7.1", empty when nothing else is known. */
+    val details: String = "",
+)
+
+/** How many tracks of one kind are shown before the others are asked for. */
+const val SHOWN_TRACKS = 4
+
+/** The first ones, or all when only one more would be left out. */
+fun List<TrackModel>.firstTracks(): List<TrackModel> = if (size <= SHOWN_TRACKS + 1) this else take(SHOWN_TRACKS)
 
 /** What files are called whose edition isn't known, next to others. */
 const val STANDARD_EDITION = "Standard"
@@ -166,6 +183,7 @@ fun MediaLookupResponse.toDetails(
                 title = movie.title,
                 tagline = movie.tagline?.takeIf(String::isNotBlank),
                 overview = movie.overview,
+                upcoming = movie.releaseDate?.toUpcomingLabel("Comes out", today, isHere = playableFiles().isNotEmpty()),
                 facts = facts(
                     movie.releaseYear,
                     movie.runtime.asFriendlyString().ifBlank { fileRuntime() },
@@ -184,7 +202,7 @@ fun MediaLookupResponse.toDetails(
                 related = extras.relatedTitles(movie.id),
                 information = information(
                     "Original title" to extras.originalTitle?.takeIf { it != movie.title },
-                    "Released" to movie.releaseDate?.toDateString(),
+                    "Release date" to movie.releaseDate?.toDateString(),
                     "Written by" to crew.names("", CreditJob.WRITER, CreditJob.SCREENPLAY),
                     "Studio" to companies.joinToString { it.name },
                 ),
@@ -201,6 +219,7 @@ fun MediaLookupResponse.toDetails(
                 title = tvShow.name,
                 tagline = tvShow.tagline?.takeIf(String::isNotBlank),
                 overview = tvShow.overview,
+                upcoming = tvShow.firstAirDate?.toUpcomingLabel("Starts", today),
                 facts = facts(
                     tvShow.releaseYear,
                     when (seasonCount) {
@@ -209,7 +228,7 @@ fun MediaLookupResponse.toDetails(
                         else -> "$seasonCount seasons"
                     },
                     tvShow.contentRating,
-                    nextAirDate?.toNextEpisodeLabel(today),
+                    nextAirDate?.takeUnless { tvShow.firstAirDate.isUpcoming(today) }?.toNextEpisodeLabel(today),
                 ),
                 genres = genres.map { it.name },
                 ratings = extras.ratingModels(tvShow.tmdbRating),
@@ -227,7 +246,7 @@ fun MediaLookupResponse.toDetails(
                         ShowStatus.UPCOMING -> "Upcoming"
                         null -> null
                     },
-                    "First aired" to tvShow.firstAirDate?.toDateString(),
+                    "First air date" to tvShow.firstAirDate?.toDateString(),
                     "Network" to extras.network,
                     "Studio" to companies.joinToString { it.name },
                     "Episode order" to orderSources.joinToString("\n") { it.credit },
@@ -244,13 +263,14 @@ fun MediaLookupResponse.toDetails(
                 seasonTitle = season.name.ifBlank { "Season ${season.seasonNumber}" },
                 showId = show.id,
                 overview = season.overview,
+                upcoming = season.airDate?.toUpcomingLabel("Starts", today),
                 facts = facts(
                     season.airDate
                         ?.toUtcDate()
                         ?.year
                         ?.toString(),
                     show.contentRating,
-                    findNextAirDate(today)?.toNextEpisodeLabel(today),
+                    findNextAirDate(today)?.takeUnless { season.airDate.isUpcoming(today) }?.toNextEpisodeLabel(today),
                 ),
                 genres = genres.map { it.name },
                 information = information("Episode order" to orderSources.joinToString("\n") { it.credit }),
@@ -258,6 +278,7 @@ fun MediaLookupResponse.toDetails(
         }
 
         is EpisodeResponse -> {
+            val airs = episode.airDate?.toUpcomingLabel("Airs", today, isHere = playableFiles().isNotEmpty())
             MediaDetailsModel(
                 mediaId = episode.id,
                 mediaType = MediaType.TV_EPISODE,
@@ -268,7 +289,8 @@ fun MediaLookupResponse.toDetails(
                 showId = show.id,
                 seasonId = episode.seasonId,
                 overview = episode.overview,
-                facts = facts(episode.airDate?.toDateString(), fileRuntime(), show.contentRating),
+                upcoming = airs,
+                facts = facts(episode.airDate?.toDateString().takeIf { airs == null }, fileRuntime(), show.contentRating),
                 genres = genres.map { it.name },
                 ratings = MediaExtras().ratingModels(episode.tmdbRating),
                 credits = listOfNotNull(
@@ -293,6 +315,15 @@ private fun SeasonResponse.findNextAirDate(today: LocalDate): LocalDate? =
 
 /** Dates are stored as the start of the day in UTC, other time zones could show the day before. */
 private fun Instant.toUtcDate(): LocalDate = toLocalDateTime(TimeZone.UTC).date
+
+private fun Instant?.isUpcoming(today: LocalDate): Boolean = this != null && toUtcDate() >= today
+
+/** @param isHere whether it can already be played, like when it was published early. */
+private fun Instant.toUpcomingLabel(
+    verb: String,
+    today: LocalDate,
+    isHere: Boolean = false,
+): String? = if (isHere || !isUpcoming(today)) null else "$verb ${toUtcDate().toUpcomingDay(today)}"
 
 /** Like "Jan 5, 2024". */
 fun Instant.toDateString(): String = toUtcDate().toDateString()
@@ -416,13 +447,9 @@ private fun MediaLookupResponse.files(): List<FileModel> =
                 mainVideo?.codecName?.uppercase(),
                 link.sizeBytes?.toSizeString(),
             ).joinToString(" · "),
-            video = video.map(StreamEncoding::videoLabel),
-            audio = streams.filter { it.type == StreamEncodingType.AUDIO }.mapIndexed { index, stream ->
-                AudioTrack(index, stream.codecName, stream.channels, stream.language, stream.title).label
-            },
-            subtitles = streams.filter { it.type == StreamEncodingType.SUBTITLE }.map { stream ->
-                SubtitleTrack(stream.id.value, stream.codecName, stream.language, stream.title).label
-            },
+            video = streams.toTracks(StreamEncodingType.VIDEO),
+            audio = streams.toTracks(StreamEncodingType.AUDIO),
+            subtitles = streams.toTracks(StreamEncodingType.SUBTITLE),
             edition = link.edition,
             resolution = resolution,
             badges = resolution?.split(' ').orEmpty() + listOfNotNull(streams.soundBadge()),
@@ -454,13 +481,31 @@ private fun StreamEncoding.resolutionLabel(): String? {
     return if (colorTransfer in HDR_TRANSFERS) "$size HDR" else size
 }
 
-private fun StreamEncoding.videoLabel(): String =
-    listOfNotNull(
-        codecName.uppercase(),
+/** What is shown of the streams of one [type]. */
+fun List<StreamEncoding>.toTracks(type: StreamEncodingType): List<TrackModel> =
+    filter { it.type == type }.map { if (type == StreamEncodingType.VIDEO) it.toVideoTrack() else it.toLanguageTrack() }
+
+private fun StreamEncoding.toVideoTrack(): TrackModel {
+    val codec = codecName.uppercase()
+    val resolution = resolutionLabel()
+    val details = listOfNotNull(
+        codec.takeIf { resolution != null },
         if (width != null && height != null) "$width×$height" else null,
-        "HDR".takeIf { colorTransfer in HDR_TRANSFERS },
         bitRate?.takeIf { it > 0 }?.let { "${(it / 1_000_000.0).toOneDecimal()} Mbps" },
-    ).joinToString(" · ")
+    )
+    return TrackModel(resolution ?: codec, details.joinToString(" · "))
+}
+
+/** Audio and subtitles. The title often repeats the language or the format, which are only shown once. */
+private fun StreamEncoding.toLanguageTrack(): TrackModel {
+    val language = languageName(language)
+    val title = title?.trim()?.takeUnless { it.isEmpty() || it.equals(language, ignoreCase = true) }
+    val format = audioFormatLabel(codecName, channels).takeIf { type == StreamEncodingType.AUDIO }
+    val isInTitle = format != null && title != null && format.split(' ').all { title.contains(it, ignoreCase = true) }
+    // What can be long and is cut off comes last.
+    val details = listOfNotNull("Default".takeIf { default }, format.takeUnless { isInTitle }, title)
+    return TrackModel(language, details.joinToString(" · "))
+}
 
 internal fun Long.toSizeString(): String? =
     when {

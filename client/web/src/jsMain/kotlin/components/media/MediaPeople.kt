@@ -32,12 +32,13 @@ internal fun MediaPeople(details: MediaDetails) {
 @Composable
 internal fun PersonCard(
     person: Person,
-    part: String = "",
+    part: String? = null,
 ) {
     LinkedText("/person/${person.id}", attrs = { classes("as-media-person") }) {
         PersonImage(person)
         Div({ classes("as-media-person-name") }) { Text(person.name) }
-        if (part.isNotBlank()) Div({ classes("as-media-muted") }) { Text(part) }
+        // Also without one, so that all are as high.
+        if (part != null) Div({ classes("as-media-person-part", "as-media-muted") }) { Text(part) }
     }
 }
 

@@ -37,6 +37,7 @@ import anystream.models.StreamEncoding
 import anystream.models.StreamEncodingId
 import anystream.models.StreamEncodingType
 import anystream.models.TagId
+import anystream.models.TvShow
 import anystream.models.api.EpisodeOrderSource
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.MovieResponse
@@ -66,6 +67,7 @@ private fun movie(
     id: String,
     tmdbRating: Int? = null,
     runtime: Duration = 117.minutes,
+    releaseDate: Instant = Instant.parse("1979-05-25T00:00:00Z"),
 ) = Movie(
     id = MetadataId(id),
     title = id,
@@ -73,7 +75,7 @@ private fun movie(
     tmdbId = 1,
     imdbId = null,
     runtime = runtime,
-    releaseDate = Instant.parse("1979-05-25T00:00:00Z"),
+    releaseDate = releaseDate,
     createdAt = Instant.fromEpochSeconds(0),
     tmdbRating = tmdbRating,
     contentRating = "R",
@@ -109,7 +111,7 @@ class MediaDetailsModelTest :
         test("a movie of an older server shows only what is known") {
             val details = MovieResponse(movie("Alien", tmdbRating = 0)).toDetails()
             details.facts shouldContainExactly listOf("1979", "1 hr 57 min", "R")
-            details.information shouldContainExactly listOf("Released" to "May 25, 1979")
+            details.information shouldContainExactly listOf("Release date" to "May 25, 1979")
             details.ratings.shouldBeEmpty()
             details.people.shouldBeEmpty()
             details.files.shouldBeEmpty()
@@ -218,6 +220,50 @@ class MediaDetailsModelTest :
             loaded.toDetails(LocalDate(2026, 1, 13)).facts.shouldBeEmpty()
         }
 
+        test("what isn't out yet tells when it can be seen") {
+            val today = LocalDate(2026, 1, 9)
+
+            fun airDate(day: Int) = LocalDate(2026, 1, day).atStartOfDayIn(TimeZone.UTC)
+
+            fun details(day: Int) = EpisodeResponse(episode(1, 1, airDate = airDate(day)), show("Show")).toDetails(today)
+            details(12).upcoming shouldBe "Airs on Jan 12, 2026"
+            details(12).facts.shouldBeEmpty()
+            details(10).upcoming shouldBe "Airs tomorrow"
+            details(9).upcoming shouldBe "Airs today"
+            details(8).upcoming.shouldBeNull()
+            details(8).facts shouldContainExactly listOf("Jan 8, 2026")
+
+            val early = episode(1, 1, airDate = airDate(12))
+            EpisodeResponse(early, show("Show"), mediaLinks = listOf(link(early))).toDetails(today).run {
+                upcoming.shouldBeNull()
+                facts shouldContainExactly listOf("Jan 12, 2026")
+            }
+            MovieResponse(movie("Alien", releaseDate = airDate(12))).toDetails(today).upcoming shouldBe "Comes out on Jan 12, 2026"
+            val show = TvShow(MetadataId("show"), "Show", tmdbId = 1, overview = "", firstAirDate = airDate(12), createdAt = airDate(1))
+            TvShowResponse(show, emptyList(), nextAirDate = LocalDate(2026, 1, 12))
+                .toDetails(today)
+                .run {
+                    upcoming shouldBe "Starts on Jan 12, 2026"
+                    facts shouldContainExactly listOf("2026")
+                }
+        }
+
+        test("tracks show what their title repeats only once") {
+            fun track(
+                title: String?,
+                type: StreamEncodingType = StreamEncodingType.AUDIO,
+                isDefault: Boolean = false,
+            ) = listOf(stream(type, "dts", language = "eng", channels = 8).copy(title = title, default = isDefault)).toTracks(type).single()
+            track(null) shouldBe TrackModel("English", "DTS 7.1")
+            track("English", isDefault = true) shouldBe TrackModel("English", "Default · DTS 7.1")
+            track("DTS-HD MA 7.1 @ 4600 kbps") shouldBe TrackModel("English", "DTS-HD MA 7.1 @ 4600 kbps")
+            track("Commentary") shouldBe TrackModel("English", "DTS 7.1 · Commentary")
+            track("SDH", StreamEncodingType.SUBTITLE) shouldBe TrackModel("English", "SDH")
+
+            fun shown(count: Int) = List(count) { TrackModel("$it") }.firstTracks().size
+            listOf(3, 5, 6, 30).map(::shown) shouldContainExactly listOf(3, 5, 4, 4)
+        }
+
         test("files tell what sets them apart") {
             val episode = episode(0, 1)
             val details = EpisodeResponse(
@@ -244,9 +290,9 @@ class MediaDetailsModelTest :
             first.label shouldBe "4K HDR · HEVC · 12.4 GB"
             first.resolution shouldBe "4K HDR"
             first.badges shouldContainExactly listOf("4K", "HDR", "5.1")
-            first.video shouldContainExactly listOf("HEVC · 3840×1600 · HDR")
-            first.audio.single() shouldBe "English · 5.1 Dolby Digital Plus"
-            first.subtitles shouldContainExactly listOf("German")
+            first.video shouldContainExactly listOf(TrackModel("4K HDR", "HEVC · 3840×1600"))
+            first.audio.single() shouldBe TrackModel("English", "Dolby Digital Plus 5.1")
+            first.subtitles shouldContainExactly listOf(TrackModel("German"))
             second.label shouldBe "b.mp4"
             second.resolution.shouldBeNull()
             second.badges.shouldBeEmpty()

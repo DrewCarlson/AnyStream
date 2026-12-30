@@ -28,6 +28,12 @@ import anystream.models.Rating
 import anystream.models.TagId
 import anystream.models.api.MovieResponse
 import anystream.models.api.PersonResponse
+import anystream.presentation.media.TrackModel
+import anystream.waitUntil
+import kotlinx.browser.document
+import kotlinx.coroutines.test.runTest
+import org.jetbrains.compose.web.renderComposable
+import org.w3c.dom.HTMLButtonElement
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.minutes
@@ -92,6 +98,26 @@ class MediaDetailsTest {
             MediaDetails(MovieResponse(movie, cast = cast, crew = crew)).people,
         )
     }
+
+    @Test
+    fun onlyTheFirstOfManyTracksAreShown() =
+        runTest {
+            val root = document.createElement("div")
+            val tracks = List(9) { TrackModel("English", "Commentary $it") }
+            val composition = renderComposable(root) { MediaTracks("Audio", tracks) }
+
+            fun rows() = root.querySelectorAll("li").length
+
+            fun press() = root.querySelector("button").unsafeCast<HTMLButtonElement>().click()
+            assertEquals("English Commentary 0", root.querySelector("li")?.textContent)
+            assertEquals(4, rows())
+            assertEquals("Show all 9", root.querySelector("button")?.textContent)
+            press()
+            waitUntil { rows() == 9 }
+            press()
+            waitUntil { rows() == 4 }
+            composition.dispose()
+        }
 
     @Test
     fun theNextEpisodeIsNeverHidden() {

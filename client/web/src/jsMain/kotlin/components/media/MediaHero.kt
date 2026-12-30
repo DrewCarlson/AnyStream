@@ -103,6 +103,7 @@ internal fun MediaHero(
                 if (model.details.hasLogo) TitleLogo(details.item.mediaId)
                 H1 { Text(details.title) }
                 (details.response as? EpisodeResponse)?.let { EpisodePlace(it) }
+                model.details.upcoming?.let { UpcomingLine(it) }
                 Div({ classes("as-media-meta") }) {
                     details.facts.forEach { Span { Text(it) } }
                     details.rating?.takeIf(String::isNotBlank)?.let {
@@ -181,6 +182,15 @@ internal fun MediaHero(
                 if (isVideo && play != null && files.size > 1) VersionSelect(details, files, play.mediaLinkId, onSelectFile)
             }
         }
+    }
+}
+
+/** When it can be seen, which matters more than anything else before that. */
+@Composable
+internal fun UpcomingLine(text: String) {
+    P({ classes("as-media-upcoming") }) {
+        MediaIcon("calendar-event")
+        Text(text)
     }
 }
 
