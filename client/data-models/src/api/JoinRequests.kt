@@ -98,7 +98,7 @@ enum class JoinProblem {
     /** There is no such user, or they can't be asked, which the one who asks isn't told. */
     NOT_FOUND,
 
-    /** The user who asks needs a PIN to switch back to themself. */
+    /** The user who asks can manage the server and has no PIN. */
     OWNER_PIN_REQUIRED,
     TOO_MANY_PROFILES,
     TOO_MANY_REQUESTS,
@@ -118,7 +118,7 @@ enum class JoinProblem {
     /** The account has a household of its own. */
     HAS_PROFILES,
 
-    /** The one who asks has removed their PIN meanwhile. */
+    /** The one who asks can manage the server and has no PIN anymore. */
     OWNER_HAS_NO_PIN,
 }
 

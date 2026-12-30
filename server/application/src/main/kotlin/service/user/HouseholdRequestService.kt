@@ -94,6 +94,10 @@ class HouseholdRequestService(
         val ids = received.map { it.ownerId } + (waiting + declined + joined).map { it.userId } + listOfNotNull(user.joinedHouseholdId)
         val users = userDao.fetchUsers(ids.distinct()).associateBy { it.id }
         val household = users[user.joinedHouseholdId]?.displayName
+        val ownersWithoutPin = received
+            .mapNotNull { users[it.ownerId] }
+            .filter { it.pinHash == null && householdDao.needsPin(it.id) }
+            .map { it.id }
         val hasProfiles = received.isNotEmpty() && householdDao.fetchMembers(user.id).size > 1
 
         fun HouseholdRequest.toJoinRequest(
@@ -106,7 +110,7 @@ class HouseholdRequestService(
                 !isReceived -> null
                 household != null -> JoinProblem.IN_HOUSEHOLD
                 hasProfiles -> JoinProblem.HAS_PROFILES
-                person.pinHash == null -> JoinProblem.OWNER_HAS_NO_PIN
+                person.id in ownersWithoutPin -> JoinProblem.OWNER_HAS_NO_PIN
                 else -> null
             }
             return JoinRequest(

@@ -235,7 +235,7 @@ class ProfilesScreenPresenter(
                             if (start == null) props.onSwitched() else choose(profile)
                         }
 
-                        owner?.hasPin == false -> {
+                        owner?.hasPin == false && owner.mustHavePin -> {
                             ownPinError = null
                             onOwnPin = { pin -> setOwnPin(pin) { choose(profile) } }
                         }

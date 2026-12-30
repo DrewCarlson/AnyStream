@@ -50,6 +50,8 @@ class Profile(
     val addedTo: String? = null,
     /** Another one after each change of the PIN, so that devices forget the one before. Null without one and for older servers. */
     val pinVersion: String? = null,
+    /** Whether the user can't share their device without a PIN. Only for the user who asks, and null for older servers. */
+    val needsPin: Boolean? = null,
 )
 
 @Poko
@@ -60,7 +62,7 @@ class ProfileBody(
     val avatarColor: AvatarColor? = null,
     /** The [Profile.limits], only for managed profiles. Null leaves them as they are. */
     val access: ContentAccess? = null,
-    /** For a new profile, when the user who creates it has no PIN to switch back to themself. */
+    /** For a new profile, when the user who creates it has no PIN. */
     val ownerPin: String? = null,
 )
 
@@ -71,7 +73,7 @@ class AddAccountBody(
     val password: String,
     /** Like [CreateSessionBody.code]. */
     val code: String? = null,
-    /** For the account, which needs one when it has none. */
+    /** For the account, when it has none. */
     val pin: String? = null,
     /** Like [ProfileBody.ownerPin]. */
     val ownerPin: String? = null,
@@ -86,10 +88,10 @@ class HouseholdError(
     val login: CreateSessionResponse.Error? = null,
 ) {
     enum class Reason {
-        /** The user needs a PIN to switch back to themself. */
+        /** The user can manage the server and needs a PIN before others use the device. */
         OWNER_PIN_REQUIRED,
 
-        /** The account has none, and others in the household need one to switch to it. */
+        /** The account has none and can manage the server, so others in the household need one to switch to it. */
         PIN_REQUIRED,
         LOGIN_REFUSED,
         TOO_MANY_PROFILES,

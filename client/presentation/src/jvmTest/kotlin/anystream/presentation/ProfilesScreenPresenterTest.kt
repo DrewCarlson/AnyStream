@@ -180,6 +180,18 @@ class ProfilesScreenPresenterTest :
             server.switches().size shouldBe 1
         }
 
+        test("who can only watch switches without a PIN of their own") {
+            val server = server()
+            val open = Profile(owner.user, hasPin = false, needsPin = false)
+            server.bodies["/api/household/profiles"] = { json.encodeToString(listOf(open, child, locked)) }
+            val presenter = ProfilesScreenPresenter(server.client())
+            var switches = 0
+            present({ presenter.model(ProfilesScreenProps(onSwitched = { switches += 1 })) }) { models ->
+                models.awaitModel<ProfilesScreenModel.Loaded>().onSelect(child)
+                models.awaitModel<ProfilesScreenModel.Loaded> { !it.isSwitching && switches == 1 }.ownPin.shouldBeNull()
+            }
+        }
+
         test("a second press doesn't switch twice, and the current profile leads home") {
             val server = server()
             val answer = CompletableDeferred<Unit>()

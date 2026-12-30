@@ -376,10 +376,11 @@ class HouseholdIntegrationTest :
             }
         }
 
-        test("users need a PIN before they share their device, and keep it") {
+        test("who can manage the server needs a PIN before they share their device, and keeps it") {
             integrationTest {
-                val viewer = signupInvited(signupAdmin(), "viewer")
+                val viewer = signupInvited(signupAdmin(), "viewer", Permission.Global)
                 val viewerId = currentUserId(viewer)
+                getProfiles(viewer).single().needsPin shouldBe true
                 val refused = send(viewer, HttpMethod.Post, "/profiles", ProfileBody("Lea"))
                 refused.status shouldBe HttpStatusCode.PreconditionFailed
                 refused.body<HouseholdError>().reason shouldBe HouseholdError.Reason.OWNER_PIN_REQUIRED
@@ -398,6 +399,29 @@ class HouseholdIntegrationTest :
                 sessionStatus(back) shouldBe HttpStatusCode.OK
                 setPin(back, viewerId, "4321") shouldBe HttpStatusCode.OK
                 switchProfile(back, profile).status shouldBe HttpStatusCode.OK
+            }
+        }
+
+        test("who can only watch shares their device without a PIN, and can remove it") {
+            integrationTest {
+                val admin = signupAdmin()
+                val viewer = signupInvited(admin, "viewer")
+                val viewerId = currentUserId(viewer)
+                val friend = signupInvited(admin, "friend")
+                val friendId = currentUserId(friend)
+                val child = send(viewer, HttpMethod.Post, "/profiles", ProfileBody("Lea")).body<Profile>().user.id
+                addAccount(viewer, AddAccountBody("friend", PASSWORD)).body<Profile>().hasPin shouldBe false
+                getProfiles(viewer).map { it.hasPin to it.needsPin } shouldBe listOf(false to false, false to null, false to null)
+
+                val token = switchProfile(viewer, child).body<SwitchProfileResponse>().token
+                val friendToken = switchProfile(token, friendId).body<SwitchProfileResponse>().token
+                val back = switchProfile(friendToken, viewerId).body<SwitchProfileResponse>().token
+
+                listOf(back to viewerId, friend to friendId).forEach { (session, id) ->
+                    setPin(session, id, "4321") shouldBe HttpStatusCode.OK
+                    setPin(session, id, null) shouldBe HttpStatusCode.OK
+                }
+                getProfiles(back).map { it.hasPin } shouldBe listOf(false, false, false)
             }
         }
 
@@ -450,11 +474,11 @@ class HouseholdIntegrationTest :
             }
         }
 
-        test("an account that can only watch needs a PIN, too") {
+        test("nobody switches to an account that can manage the server without its PIN") {
             integrationTest {
                 val admin = signupAdmin()
                 val viewer = signupInvited(admin, "viewer")
-                val friend = signupInvited(admin, "friend")
+                val friend = signupInvited(admin, "friend", Permission.Global)
                 val friendId = currentUserId(friend)
                 val child = createProfile(viewer)
                 addAccount(viewer, AddAccountBody("friend", PASSWORD)).body<HouseholdError>().reason shouldBe
@@ -464,7 +488,7 @@ class HouseholdIntegrationTest :
 
                 val token = switchProfile(viewer, child).body<SwitchProfileResponse>().token
                 switchProfile(token, friendId).status shouldBe HttpStatusCode.Forbidden
-                // Like an account that was added before it was required.
+                // Like an account that was allowed more after it was added.
                 db.execute("UPDATE user SET pin_hash = NULL WHERE id = ?", friendId.value)
                 switchProfile(token, friendId).status shouldBe HttpStatusCode.Conflict
                 sessionStatus(token) shouldBe HttpStatusCode.OK

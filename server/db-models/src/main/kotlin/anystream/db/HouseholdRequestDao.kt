@@ -170,7 +170,7 @@ class HouseholdRequestDao(
             val owner = tx.fetchUser(ownerId)
             val problem = when {
                 owner == null || owner.householdId != null || owner.joinedHouseholdId != null -> JoinProblem.NOT_FOUND
-                owner.pinHash == null && ownerPinHash == null -> JoinProblem.OWNER_PIN_REQUIRED
+                owner.pinHash == null && ownerPinHash == null && tx.needsPin(ownerId) -> JoinProblem.OWNER_PIN_REQUIRED
                 else -> tx.findProblem(ownerId, userId, now)
             }
             if (problem != null) return@transactionCoroutine AskToJoinResult.Refused(problem)
@@ -314,9 +314,10 @@ class HouseholdRequestDao(
             val request = tx.fetchOpen(id, userId, now) ?: return@transactionCoroutine JoinProblem.NOT_FOUND
             val owner = tx.fetchUser(request.ownerId)?.takeIf { it.disabled != true }
                 ?: return@transactionCoroutine JoinProblem.NOT_FOUND
-            // Without it, nobody could switch back to them.
-            if (owner.pinHash == null) return@transactionCoroutine JoinProblem.OWNER_HAS_NO_PIN
-            val accountPinHash = tx.fetchUser(userId)?.pinHash ?: pinHash ?: return@transactionCoroutine JoinProblem.PIN_REQUIRED
+            // Without it, everyone could switch to them.
+            if (owner.pinHash == null && tx.needsPin(owner.id)) return@transactionCoroutine JoinProblem.OWNER_HAS_NO_PIN
+            val accountPinHash = tx.fetchUser(userId)?.pinHash ?: pinHash
+            if (accountPinHash == null && tx.needsPin(userId)) return@transactionCoroutine JoinProblem.PIN_REQUIRED
             when (tx.addToHousehold(owner.id, userId, ownerPinHash = null, accountPinHash)) {
                 AddAccountResult.ADDED -> {
                     tx.decide(id, HouseholdRequestState.ACCEPTED, now)

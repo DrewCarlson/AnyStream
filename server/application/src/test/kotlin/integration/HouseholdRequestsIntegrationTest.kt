@@ -18,6 +18,7 @@
 package anystream.integration
 
 import anystream.integration.IntegrationTestScope.Companion.SESSION_HEADER
+import anystream.models.Permission
 import anystream.models.UserId
 import anystream.models.UserPublic
 import anystream.models.api.API_KEY_HEADER
@@ -72,7 +73,7 @@ class HouseholdRequestsIntegrationTest :
     FunSpec({
         test("somebody is found, asked and joins with a PIN of their own") {
             integrationTest {
-                val people = signupPeople("drew", "anna")
+                val people = signupPeople("drew", "anna", permission = Permission.Global)
                 val (drew, anna) = people
                 find(drew.session, "ANNA").single().run { listOf(id, displayName, isManaged) } shouldBe listOf(anna.id, "anna", false)
                 // Nothing else is told about them.
@@ -272,9 +273,21 @@ class HouseholdRequestsIntegrationTest :
             }
         }
 
+        test("who can only watch asks and joins without a PIN") {
+            integrationTest {
+                val (drew, anna) = signupPeople("drew", "anna")
+                ask(drew, anna, ownerPin = null) shouldBe null
+                val request = getRequests(anna).received.single()
+                request.problem.shouldBeNull()
+                accept(anna, request.id, pin = null) shouldBe null
+                val token = switchProfile(drew.session, anna.id).body<SwitchProfileResponse>().token
+                switchProfile(token, drew.id).status shouldBe HttpStatusCode.OK
+            }
+        }
+
         test("joining needs a free place and an owner with a PIN, and the request stays otherwise") {
             integrationTest {
-                val (drew, anna, kim, sam) = signupPeople("drew", "anna", "kimi", "samy")
+                val (drew, anna, kim, sam) = signupPeople("drew", "anna", "kimi", "samy", permission = Permission.Global)
                 ask(drew, anna) shouldBe null
                 val id = getRequests(anna).received.single().id
                 call(drew.session, HttpMethod.Put, "/profiles/${drew.id}/pin", PinBody(null)).status shouldBe HttpStatusCode.OK
@@ -476,13 +489,14 @@ private class Person(
 private suspend fun IntegrationTestScope.signupPeople(
     vararg names: String,
     hasAdmin: Boolean = false,
+    permission: Permission = Permission.ViewCollection,
 ): List<Person> {
     val admin = if (hasAdmin) {
         checkNotNull(login("admin", PASSWORD).headers[SESSION_HEADER])
     } else {
         signupAdmin()
     }
-    return names.map { name -> signupInvited(admin, name).let { Person(it, currentUserId(it)) } }
+    return names.map { name -> signupInvited(admin, name, permission).let { Person(it, currentUserId(it)) } }
 }
 
 private suspend fun IntegrationTestScope.call(

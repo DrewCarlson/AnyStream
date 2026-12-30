@@ -62,6 +62,7 @@ import anystream.presentation.profile.fromOptions
 import anystream.presentation.profile.label
 import anystream.presentation.profile.maxMinutesOptions
 import anystream.presentation.profile.message
+import anystream.presentation.profile.mustHavePin
 import anystream.presentation.profile.pinReason
 import anystream.presentation.profile.saveProfile
 import anystream.presentation.profile.untilOptions
@@ -104,7 +105,7 @@ private val WEEKEND = 5..6
 
 private const val WRONG_PIN = "Enter $PIN_LENGTH_MIN to $PIN_LENGTH_MAX digits"
 private const val PIN_HELP = "Needed to switch to this profile."
-private const val OWN_PIN_TEXT = "You need it to switch back to yourself, and others can't open your profile without it."
+private const val OWN_PIN_TEXT = "Others can't open your profile without it."
 private const val ALWAYS_ALLOWED = "Music and audiobooks are always allowed."
 private const val DELETE_PROFILE_TEXT = "This also deletes the profile's watch history and lists. It can't be undone."
 
@@ -322,10 +323,10 @@ class ProfilesPresenter(
                 addAction(props, "Add profile", isEnabled = !isFull, help = help)
             },
             open = if (request != null) {
+                val own = loaded.profiles.find { it.user.id == ownId }
                 state
-                    .receivedPage(client, props, request) {
-                        val hasPin = loaded.profiles.find { it.user.id == ownId }?.hasPin
-                        if (hasPin == false) isChoosingPin = true else state.join(request)
+                    .receivedPage(client, props, request, isPinNeeded = own == null || own.hasPin || own.mustHavePin) {
+                        if (own?.hasPin == false && own.mustHavePin) isChoosingPin = true else state.join(request)
                     }.takeIf { !isChoosingPin }
             } else if (loaded == null || profile == null) {
                 null
@@ -358,7 +359,7 @@ class ProfilesPresenter(
             if (error == null) close(request.joinedText) else tellProblem(request.explain(error))
         }
 
-    /** Others in the household need the PIN, so nobody can join without one. */
+    /** Nobody who can manage the server can join without one. */
     @Composable
     private fun producePinStep(
         props: ThingsProps,
@@ -793,7 +794,7 @@ class ProfilesPresenter(
             title = "Set a PIN for yourself",
             help = OWN_PIN_TEXT,
             fields = listOf(pinField(OWN_PIN, "Your PIN", OWN_PIN_TEXT.takeIf { props.isOneForm }, WRONG_PIN)),
-        ).takeIf { owner?.hasPin == false }
+        ).takeIf { owner?.hasPin == false && owner.mustHavePin }
         val account = accountFields(needed)
         val values = ContentAccess.All.toValues(loaded.libraries) + mapOf(
             WHO to valueOf(WITHOUT_ACCOUNT),
@@ -975,4 +976,6 @@ private fun Profile.with(draft: ProfileDraft) =
         access = access,
         limits = if (user.isManaged) draft.limits else limits,
         addedTo = addedTo,
+        pinVersion = pinVersion,
+        needsPin = needsPin,
     )

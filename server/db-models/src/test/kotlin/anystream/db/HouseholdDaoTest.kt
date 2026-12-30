@@ -92,7 +92,7 @@ class HouseholdDaoTest :
         test("an account that was added is in one household and manages itself") {
             val owner = insertOwner(0)
             val other = insertOwner(1)
-            val friend = insertOwner(2)
+            val friend = insertOwner(2, VIEWER + Permission.ManageCollection)
             val limitsDao = UserLimitsDao(db)
             dao.addAccount(owner.id, friend.copy(loginVersion = 5), "pin", "own") shouldBe AddAccountResult.NOT_FOUND
             dao.addAccount(owner.id, friend, "pin", "own") shouldBe AddAccountResult.ADDED
@@ -109,8 +109,9 @@ class HouseholdDaoTest :
             limitsDao.fetchAccountId(friend.id) shouldBe friend.id
             ViewingTimeDao(db).findLimits(friend.id).shouldBeNull()
 
-            dao.removePin(owner.id) shouldBe false
             dao.removePin(friend.id) shouldBe false
+            dao.removePin(owner.id) shouldBe true
+            userDao.fetchUser(owner.id)?.pinHash.shouldBeNull()
 
             userDao.deleteUser(owner.id) shouldBe DeleteUserResult.DELETED
             userDao

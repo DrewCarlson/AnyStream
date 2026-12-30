@@ -134,6 +134,7 @@ internal fun ThingsState<*>.receivedPage(
     client: AnyStreamClient,
     props: ThingsProps,
     request: JoinRequest,
+    isPinNeeded: Boolean,
     onJoin: () -> Unit,
 ): ThingPage {
     val name = request.name
@@ -153,7 +154,8 @@ internal fun ThingsState<*>.receivedPage(
             close("$name blocked")
         }
     }
-    val text = "People in $name's household can switch to your profile on their devices with your PIN. They then see your history " +
+    val withPin = if (isPinNeeded) " with your PIN" else ""
+    val text = "People in $name's household can switch to your profile on their devices$withPin. They then see your history " +
         "and lists. They can't manage the server or change your account. You can leave at any time."
     val rows = answers.map { ThingRow.Run(it, findProblem(it.id)?.let(::failed)) }
     return ThingPage(

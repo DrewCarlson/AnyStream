@@ -75,11 +75,13 @@ class ProfilesPresenterTest :
             hasPin: Boolean = false,
             limits: ContentAccess? = null,
             addedTo: String? = null,
+            needsPin: Boolean? = null,
         ) = Profile(
             user = UserPublic(UserId(id), id, id.replaceFirstChar(Char::uppercase), isManaged = isManaged),
             hasPin = hasPin,
             limits = limits,
             addedTo = addedTo,
+            needsPin = needsPin,
         )
         val owner = profile("user", hasPin = true)
         val child = profile("child", isManaged = true, limits = ContentAccess(maxAge = 6))
@@ -138,6 +140,22 @@ class ProfilesPresenterTest :
                 awaitForm { it.hasChanges }.onSave()
                 awaitForm { it.row("pin").error != null }
             }
+        }
+
+        test("who can only watch removes their own PIN") {
+            val server = server(profile("user", hasPin = true, needsPin = false), child)
+            server.bodies["$PROFILES/user/pin"] = { "" }
+            showThings(server.presenter(), openId = "user") {
+                awaitPage().topic("pin").onOpen()
+                awaitForm().row("pin").onEdit(SettingInput.Default)
+                awaitForm { it.hasChanges }.onSave()
+                await { it.open?.form == null }
+            }
+            server
+                .sent<PinBody>(HttpMethod.Put, "$PROFILES/user/pin")
+                .single()
+                .pin
+                .shouldBeNull()
         }
 
         test("a name is saved with the color, and nothing else is sent") {
@@ -262,6 +280,13 @@ class ProfilesPresenterTest :
             body.name shouldBe "Robin"
             body.ownerPin shouldBe "4321"
             body.access shouldBe ContentAccess(maxAge = 6)
+        }
+
+        test("who can only watch isn't asked for a PIN") {
+            val server = server(profile("user", needsPin = false))
+            showThings(server.presenter(), openId = NEW_THING) {
+                awaitSteps { it.count == 3 }
+            }
         }
 
         test("an account is only asked for a PIN and a code when it needs them") {
@@ -444,6 +469,16 @@ class ProfilesPresenterTest :
                 openId.shouldBeNull()
             }
             server.sent<JoinHouseholdBody>(HttpMethod.Post, "$REQUESTS/1/accept").single().pin shouldBe "5678"
+        }
+
+        test("who can only watch joins without a PIN") {
+            val server = server(profile("user", needsPin = false))
+            server.answerRequests(received = listOf(JoinRequest(1, drew, REQUESTED_AT)))
+            server.bodies["$REQUESTS/1/accept"] = { "" }
+            showThings(server.presenter(), openId = "request-1") {
+                awaitPage().run("join")
+                await { it.open == null && it.steps == null }.feedback?.text shouldBe "You joined Drew's household"
+            }
         }
 
         test("joining with a PIN is a single press, and a refusal leaves the page open") {

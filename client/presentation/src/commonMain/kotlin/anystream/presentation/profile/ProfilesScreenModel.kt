@@ -56,15 +56,17 @@ sealed interface ProfilesScreenModel : ScreenModel {
     ) : ProfilesScreenModel
 }
 
+/** Older servers don't tell it, and need one from everyone. */
+internal val Profile.mustHavePin: Boolean get() = needsPin != false
+
 /** Why the user can't remove the PIN of their own [profile], null when they can or when it is managed. */
 internal fun pinReason(
     profile: Profile,
     householdSize: Int,
 ): String? =
     when {
-        profile.user.isManaged -> null
-        profile.addedTo != null -> "Others in your household need it to switch to you, so you can change it but not remove it."
-        householdSize > 1 -> "You need it to switch back to yourself, so you can change it but not remove it."
+        profile.user.isManaged || !profile.mustHavePin -> null
+        profile.addedTo != null || householdSize > 1 -> "You can manage the server, so you can change it but not remove it."
         else -> null
     }
 
@@ -95,7 +97,7 @@ fun SwitchProfileResult.failure(profile: Profile): String? {
         }
 
         SwitchProfileResult.OwnPinRequired -> {
-            "Set a PIN for yourself first. You need it to switch back."
+            "Set a PIN for yourself first."
         }
 
         SwitchProfileResult.NotFound -> {

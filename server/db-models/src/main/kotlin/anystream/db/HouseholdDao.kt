@@ -19,6 +19,8 @@ package anystream.db
 
 import anystream.db.tables.references.SESSION
 import anystream.db.tables.references.USER
+import anystream.db.tables.references.USER_IDENTITY
+import anystream.db.tables.references.USER_PERMISSION
 import anystream.db.util.awaitFirstOrNull
 import anystream.db.util.awaitFirstOrNullInto
 import anystream.db.util.awaitInto
@@ -63,6 +65,22 @@ enum class AddAccountResult {
 
 internal suspend fun DSLContext.fetchUser(userId: UserId): User? = selectFrom(USER).where(USER.ID.eq(userId)).awaitFirstOrNullInto()
 
+/**
+ * Whether others may only switch to the user with a PIN, because the user can do more than watch. Includes administrators of the
+ * OIDC provider, see [UserDao.fetchCurrentPermissions].
+ */
+internal suspend fun DSLContext.needsPin(userId: UserId): Boolean {
+    val canManage = exists(
+        selectOne()
+            .from(USER_PERMISSION)
+            .where(USER_PERMISSION.USER_ID.eq(userId), USER_PERMISSION.VALUE.ne(Permission.ViewCollection)),
+    )
+    val isProviderAdmin = USER.PERMISSIONS_MANAGED.isFalse.and(
+        exists(selectOne().from(USER_IDENTITY).where(USER_IDENTITY.USER_ID.eq(userId), USER_IDENTITY.IS_ADMIN.isTrue)),
+    )
+    return fetchCountAsync(USER, USER.ID.eq(userId).and(canManage.or(isProviderAdmin))) > 0
+}
+
 internal suspend fun DSLContext.setMissingPin(
     userId: UserId,
     pinHash: String,
@@ -79,7 +97,7 @@ internal suspend fun DSLContext.addToHousehold(
     ownerId: UserId,
     accountId: UserId,
     ownerPinHash: String?,
-    accountPinHash: String,
+    accountPinHash: String?,
 ): AddAccountResult {
     val owner = fetchUser(ownerId)
     val account = fetchUser(accountId)
@@ -106,7 +124,7 @@ internal suspend fun DSLContext.addToHousehold(
 
         else -> {
             if (ownerPinHash != null) setMissingPin(ownerId, ownerPinHash)
-            setMissingPin(account.id, accountPinHash)
+            if (accountPinHash != null) setMissingPin(account.id, accountPinHash)
             update(USER)
                 .set(USER.JOINED_HOUSEHOLD_ID, ownerId)
                 .where(USER.ID.eq(account.id))
@@ -158,7 +176,7 @@ class HouseholdDao(
         ownerId: UserId,
         account: User,
         ownerPinHash: String?,
-        accountPinHash: String,
+        accountPinHash: String?,
     ): AddAccountResult =
         db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()
@@ -206,6 +224,9 @@ class HouseholdDao(
         }
     }
 
+    /** Whether the user can't share their device or join a household without a PIN. */
+    suspend fun needsPin(userId: UserId): Boolean = db.needsPin(userId)
+
     suspend fun updatePin(
         userId: UserId,
         pinHash: String,
@@ -219,19 +240,19 @@ class HouseholdDao(
     }
 
     /**
-     * @return false when it stays: a user who shares their device needs it to get back to themself, and others in the
-     * household must not get to an added account without one.
+     * @return false when it stays, because others in the household could switch to a user who can do more than watch.
      */
-    suspend fun removePin(userId: UserId): Boolean {
-        val member = USER.`as`("member")
-        val hasProfiles =
-            exists(selectOne().from(member).where(member.HOUSEHOLD_ID.eq(userId).or(member.JOINED_HOUSEHOLD_ID.eq(userId))))
-        return db
-            .update(USER)
-            .setNull(USER.PIN_HASH)
-            .set(USER.UPDATED_AT, Clock.System.now())
-            .where(USER.ID.eq(userId), USER.JOINED_HOUSEHOLD_ID.isNull)
-            .andNot(hasProfiles)
-            .awaitFirstOrNull() == 1
-    }
+    suspend fun removePin(userId: UserId): Boolean =
+        db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            val user = tx.fetchUser(userId) ?: return@transactionCoroutine false
+            val isShared = user.joinedHouseholdId != null || tx.fetchCountAsync(USER, isMember(userId)) > 1
+            if (isShared && tx.needsPin(userId)) return@transactionCoroutine false
+            tx
+                .update(USER)
+                .setNull(USER.PIN_HASH)
+                .set(USER.UPDATED_AT, Clock.System.now())
+                .where(USER.ID.eq(userId))
+                .awaitFirstOrNull() == 1
+        }
 }
