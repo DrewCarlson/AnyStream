@@ -54,7 +54,7 @@ private val barColor: Color
 /** Nobody reads a page for longer, the TV may protect its screen then. */
 private val LONGEST_PAGE = 20.minutes
 
-internal val SHOW_BARS_KEYS = setOf(Key.DirectionUp, Key.DirectionDown, Key.DirectionCenter, Key.Enter, Key.NumPadEnter)
+internal val SHOW_BARS_KEYS = setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)
 
 @Composable
 internal fun ReaderBar(

@@ -214,7 +214,7 @@ private fun ChapterContent(
     }
 }
 
-/** The whole screen of a TV is for the text. Left and Right turn the pages, and OK shows the bars. */
+/** The whole screen of a TV is for the text. Up and Down scroll, Left and Right turn the pages, and OK shows the bars. */
 @Composable
 private fun RemoteLayout(
     model: BookReaderScreenModel.Loaded,
@@ -249,12 +249,21 @@ private fun RemoteLayout(
             Key.DirectionLeft, Key.PageUp, Key.ChannelUp -> false
             else -> null
         }
-        if (isForward == null && event.key !in SHOW_BARS_KEYS) return false
+        val isDown = when (event.key) {
+            Key.DirectionDown -> true
+            Key.DirectionUp -> false
+            else -> null
+        }
+        // OK belongs to the button that tries again.
+        val showsBarsNext = event.key in SHOW_BARS_KEYS || (isDown != null && pages.hasFailed)
+        if (isForward == null && isDown == null && !showsBarsNext) return false
         val isHeld = heldKey == event.key
         heldKey = event.key.takeIf { event.type == KeyEventType.KeyDown }
         when {
             // Whole chapters would pass by.
             isForward != null -> if (event.type == KeyEventType.KeyDown && !isHeld) pages.turn(isForward)
+
+            isDown != null && !showsBarsNext -> if (event.type == KeyEventType.KeyDown) pages.scroll(isDown, isHeld)
 
             // The button that gets the focus would be pressed by the release.
             event.type == KeyEventType.KeyUp && isHeld -> onShowsBarsChange(true)
@@ -326,7 +335,7 @@ private fun KeysHint(modifier: Modifier = Modifier) =
         contentColor = MaterialTheme.colorScheme.inverseOnSurface,
     ) {
         Text(
-            text = "Turn pages with Left and Right. Press OK for the contents and text size.",
+            text = "Scroll with Up and Down, or turn pages with Left and Right. Press OK for the contents and text size.",
             style = MaterialTheme.typography.bodyLarge,
             modifier = Modifier.padding(horizontal = Space.l, vertical = Space.s),
         )

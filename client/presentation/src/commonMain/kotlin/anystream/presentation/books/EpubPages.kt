@@ -44,6 +44,9 @@ private val LAYOUT_TIMEOUT = 2.seconds
 /** The last lines are still there on the next page. */
 private const val PAGE_SHARE = 0.9f
 
+/** How much of the visible text [EpubPages.scroll] moves. */
+private const val SCROLL_SHARE = 0.4f
+
 /** The sizes of a view are rounded. */
 private const val EDGE_SHARE = 0.01f
 private val OUTSIDE_SCHEMES = setOf("http", "https", "mailto")
@@ -142,6 +145,30 @@ class EpubPages(
             val step = (view.visibleHeight * PAGE_SHARE).roundToInt().coerceAtMost(view.visibleHeight - view.lineHeight).coerceAtLeast(1)
             return view.slideTo((view.scrollOffset + if (isForward) step else -step).coerceIn(0, end))
         }
+        turnChapter(isForward)
+    }
+
+    /**
+     * A part of a page up or down, and from its end to the next chapter.
+     *
+     * @param isRepeated while a key is held, which stays in the chapter.
+     */
+    fun scroll(
+        isForward: Boolean,
+        isRepeated: Boolean = false,
+    ) {
+        val view = view?.takeIf { isShown && it.fullHeight > 0 && it.visibleHeight > 0 } ?: return
+        val end = (view.fullHeight - view.visibleHeight).coerceAtLeast(0)
+        val isAtEdge = if (isForward) view.scrollOffset >= end - 1 else view.scrollOffset <= 0
+        if (!isAtEdge) {
+            val step = (view.visibleHeight * SCROLL_SHARE).roundToInt().coerceAtLeast(1)
+            view.slideTo((view.scrollOffset + if (isForward) step else -step).coerceIn(0, end))
+        } else if (!isRepeated) {
+            turnChapter(isForward)
+        }
+    }
+
+    private fun turnChapter(isForward: Boolean) {
         // Notes can be pages of their own, which nothing follows.
         val current = chapterOf(place.path) ?: return
         val next = if (isForward) current + 1 else current - 1

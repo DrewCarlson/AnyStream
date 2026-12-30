@@ -249,10 +249,18 @@ private fun PageReader(
             else -> 0
         }
         if (event.type != KeyEventType.KeyDown) return step != 0
+        // Until the bars were opened, they aren't in the way of reading. On a page that failed, OK belongs to its button.
+        val scroll = when (event.key) {
+            Key.DirectionDown -> 1
+            Key.DirectionUp -> -1
+            else -> 0
+        }.takeIf { isPageFocused && !wereBarsOpened && !isScreenReaderOn && !hasFailed } ?: 0
         when {
-            step != 0 -> turn(step)
+            step != 0 || scroll != 0 -> turn(step + scroll)
 
-            !showsBars && event.key in SHOW_BARS_KEYS -> setBars(true)
+            hasFailed && !showsBars && (event.key == Key.DirectionUp || event.key == Key.DirectionDown) -> setBars(true)
+
+            isPageFocused && !wereBarsOpened && event.key in SHOW_BARS_KEYS -> setBars(true)
 
             // The page is behind the bars, so the focus doesn't find them by itself.
             isPageFocused && event.key == Key.DirectionUp -> headerFocus.requestFocus()

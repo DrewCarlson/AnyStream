@@ -152,6 +152,28 @@ class BookReaderRemoteTest :
             }
         }
 
+        test("Up and Down scroll the text, and go on to the next chapter at its end") {
+            EpubScreen().use { epub ->
+                val screen = epub.screen
+                screen.press(Key.DirectionDown)
+                epub.view.scrollOffset shouldBe 200
+                screen.press(Key.DirectionUp)
+                epub.view.scrollOffset shouldBe 0
+                // The first page has nothing before it.
+                screen.press(Key.DirectionUp)
+                epub.place.orEmpty() shouldContain "Chapter 1 of 3"
+                screen.press(Key.DirectionDown, times = 8)
+                epub.view.scrollOffset shouldBe 1_500
+                epub.place.orEmpty() shouldContain "Chapter 1 of 3"
+                screen.press(Key.DirectionDown)
+                screen.advance(1.seconds)
+                epub.place.orEmpty() shouldContain "Chapter 2 of 3"
+                epub.view.scrollOffset shouldBe 0
+                screen.names shouldNotContain "Contents"
+                screen.focused shouldBe "The Book"
+            }
+        }
+
         test("a key that is held turns one page") {
             EpubScreen().use { epub ->
                 epub.screen.press(Key.DirectionRight, holdFor = 1.seconds)
@@ -164,7 +186,7 @@ class BookReaderRemoteTest :
         test("OK shows the controls, which Back hides again") {
             EpubScreen().use { epub ->
                 val screen = epub.screen
-                listOf(Key.DirectionCenter, Key.DirectionUp, Key.DirectionDown).forEach { key ->
+                listOf(Key.DirectionCenter, Key.Enter).forEach { key ->
                     screen.press(key, holdFor = 1.seconds)
                     screen.focused shouldBe "Contents"
                     // Nothing was pressed by the same key.
@@ -252,7 +274,7 @@ class BookReaderRemoteTest :
         test("the keys are explained until one was pressed") {
             EpubScreen().use { epub ->
                 val screen = epub.screen
-                val hint = "Turn pages with Left and Right. Press OK for the contents and text size."
+                val hint = "Scroll with Up and Down, or turn pages with Left and Right. Press OK for the contents and text size."
                 screen.names shouldNotContain hint
                 epub.model = epub.model.copy(showsKeys = true, onKeysSeen = { epub.model = epub.model.copy(showsKeys = false) })
                 screen.advance(100.milliseconds)
@@ -299,7 +321,10 @@ class BookReaderRemoteTest :
             }.use { screen ->
                 screen.press(Key.DirectionRight)
                 screen.page() shouldBe "Page 2 of 4"
-                screen.press(Key.DirectionLeft)
+                screen.press(Key.DirectionDown)
+                screen.page() shouldBe "Page 3 of 4"
+                screen.press(Key.DirectionUp, times = 2)
+                screen.page() shouldBe "Page 1 of 4"
                 screen.press(Key.DirectionCenter)
                 screen.press(Key.DirectionUp)
                 screen.focused shouldBe "Fit to width"
@@ -308,7 +333,8 @@ class BookReaderRemoteTest :
                 screen.goBack()
                 screen.focused shouldBe "The Book"
                 // 960 x 1280, of which 492 are visible.
-                screen.press(Key.DirectionRight, times = 2)
+                screen.press(Key.DirectionRight)
+                screen.press(Key.DirectionDown)
                 screen.page() shouldBe "Page 1 of 4"
                 screen.press(Key.DirectionRight)
                 screen.page() shouldBe "Page 2 of 4"
