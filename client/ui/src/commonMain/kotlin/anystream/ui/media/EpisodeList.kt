@@ -77,6 +77,7 @@ import anystream.models.MetadataId
 import anystream.models.TvSeason
 import anystream.models.UserMediaState
 import anystream.models.asFriendlyString
+import anystream.models.label
 import anystream.presentation.media.EpisodeModel
 import anystream.presentation.media.SeasonEpisodesModel
 import anystream.presentation.media.description
@@ -367,8 +368,6 @@ private fun EpisodeImage(
         item.progress?.let { WatchedProgress(it, Modifier.align(Alignment.BottomCenter).clearAndSetSemantics {}) }
     }
 }
-
-private val TvSeason.label: String get() = name.ifBlank { "Season $seasonNumber" }
 
 /** The name of the season, whose menu has the others and leads to its page. */
 @Composable

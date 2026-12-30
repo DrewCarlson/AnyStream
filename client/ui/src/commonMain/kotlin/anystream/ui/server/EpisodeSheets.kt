@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -172,7 +173,7 @@ private fun Seasons(seasons: List<SeasonChoice>) {
         contentPadding = PaddingValues(horizontal = Space.l),
         horizontalArrangement = Arrangement.spacedBy(Space.xs),
     ) {
-        items(seasons, key = { it.number }) { ChoiceChip(it.name, it.isSelected, it.onSelect) }
+        items(seasons, key = { it.number }) { ChoiceChip(it.name, it.isSelected, it.onSelect, Modifier.widthIn(max = 280.dp)) }
     }
 }
 

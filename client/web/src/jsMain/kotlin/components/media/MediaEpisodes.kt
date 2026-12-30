@@ -39,6 +39,7 @@ import anystream.models.UserMediaState
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.SeasonResponse
 import anystream.models.asFriendlyString
+import anystream.models.label
 import anystream.playerMediaLinkId
 import anystream.presentation.media.timeLabel
 import anystream.presentation.server.episodeText
@@ -72,21 +73,21 @@ internal fun MediaEpisodes(
         classes("as-media-section")
         attr("aria-labelledby", "media-episodes")
     }) {
-        SectionHeader(seasons.singleOrNull()?.name ?: "Episodes", titleId = "media-episodes") {
+        SectionHeader(seasons.singleOrNull()?.label ?: "Episodes", titleId = "media-episodes") {
             if (seasons.size > 1) {
                 Select({
                     classes("form-select", "as-media-season-select")
                     attr("aria-label", "Season")
                     onChange { onSelectSeason(MetadataId(it.value!!)) }
                 }) {
-                    seasons.forEach { Option(it.id.value, { if (it.id == selectedSeason) selected() }) { Text(it.name) } }
+                    seasons.forEach { Option(it.id.value, { if (it.id == selectedSeason) selected() }) { Text(it.label) } }
                 }
             }
             // The page of a season has this button at the top.
             season?.takeIf { seasons.isNotEmpty() && it.episodes.isNotEmpty() }?.season?.let { shown ->
-                WatchedButton(states[shown.id], shown.name) { onWatchedChange(shown.id, shown.name, it) }
+                WatchedButton(states[shown.id], shown.label) { onWatchedChange(shown.id, shown.label, it) }
             }
-            season?.season?.let { OverflowMenu(downloads.seasonMenu(it.id), label = "More for ${it.name}", tooltip = "More") }
+            season?.season?.let { OverflowMenu(downloads.seasonMenu(it.id), label = "More for ${it.label}", tooltip = "More") }
         }
         when {
             hasFailed -> ErrorBar("Couldn't load this season.", onRetry)

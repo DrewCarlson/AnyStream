@@ -265,7 +265,9 @@ class RequestsTest {
         runTest {
             allow()
             val show = TvShow(MetadataId(BEAR), "The Bear", 1, "", firstAirDate = null, createdAt = start)
-            val seasons = listOf(1, 2).map { TvSeason(MetadataId("s$it"), "Season $it", "", it, airDate = null, tmdbId = null) }
+            val seasons = listOf("Season 1", "Blood War").mapIndexed { index, name ->
+                TvSeason(MetadataId("s${index + 1}"), name, "", index + 1, airDate = null, tmdbId = null)
+            }
             val options = RequestOptions(
                 canRequest = true,
                 latestSeason = SeasonOffer(2, episodeCount = 10, upcomingCount = 3),
@@ -274,7 +276,7 @@ class RequestsTest {
             answerTitle(BEAR, TvShowResponse(show, seasons), options)
             showNewTitle(BEAR)
             waitUntil { buttons("Request").isNotEmpty() }
-            assertEquals(listOf<String?>("Season 1", "Season 2"), root.all(".as-new-seasons li").map { it.textContent })
+            assertEquals(listOf<String?>("Season 1", "Season 2 · Blood War"), root.all(".as-new-seasons li").map { it.textContent })
             button("Request").click()
             waitUntil { root.all("dialog").isNotEmpty() }
             assertContains(text(), "Request The Bear")

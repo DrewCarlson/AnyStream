@@ -33,6 +33,7 @@ import anystream.models.MetadataId
 import anystream.models.api.EpisodeOption
 import anystream.models.api.EpisodeOptions
 import anystream.models.api.ItemMatchCandidate
+import anystream.models.seasonLabel
 import anystream.presentation.account.count
 import anystream.presentation.manage.MatchOption
 import anystream.presentation.media.toDateString
@@ -319,7 +320,7 @@ fun produceEpisodePicker(
         showTitle = show?.run { title + year?.let { " ($it)" }.orEmpty() },
         showSearch = showSearch,
         seasons = loaded?.seasons.orEmpty().map {
-            SeasonChoice(it.number, it.name, it.number == season) {
+            SeasonChoice(it.number, seasonLabel(it.number, it.name), it.number == season) {
                 season = it.number
                 filter = ""
                 shown = EPISODES_AT_ONCE

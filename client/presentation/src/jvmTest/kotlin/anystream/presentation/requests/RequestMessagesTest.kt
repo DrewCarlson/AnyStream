@@ -370,9 +370,10 @@ class RequestMessagesTest :
             present({ presenter.model(NewTitleScreenProps(TITLE)) }) { models ->
                 val failed = models.awaitModel<NewTitleScreenModel.LoadingFailed>()
                 requests.server.statuses -= path
-                requests.server.answer<MediaLookupResponse>(path, TvShowResponse(show(TITLE), listOf(season(2), season(1))))
+                requests.server.answer<MediaLookupResponse>(path, TvShowResponse(show(TITLE), listOf(season(2, "Blood War"), season(1))))
                 failed.onRetry()
-                models.awaitModel<NewTitleScreenModel.Loaded>().seasons.map { it.number } shouldBe listOf(1, 2)
+                models.awaitModel<NewTitleScreenModel.Loaded>().seasons.map { it.name } shouldBe
+                    listOf("Season 1", "Season 2 · Blood War")
             }
         }
 

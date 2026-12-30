@@ -26,6 +26,8 @@ import anystream.models.api.PrepareVersionsResponse
 import anystream.models.api.PreparedVersionProgress
 import anystream.models.api.PreparedVersionView
 import anystream.models.api.PreparedVersionsResponse
+import anystream.models.api.SeasonResponse
+import anystream.models.api.TvShowResponse
 import anystream.presentation.FakeServer
 import anystream.presentation.awaitModel
 import anystream.presentation.changes
@@ -34,6 +36,8 @@ import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.media.MediaScreenPresenter
 import anystream.presentation.media.MediaScreenProps
 import anystream.presentation.present
+import anystream.presentation.season
+import anystream.presentation.show
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
@@ -129,6 +133,13 @@ class PreparedVersionsTest :
                 opened.onDismiss()
                 models.awaitModel<MediaScreenModel.Loaded> { it.preparedVersions == null }
             }
+        }
+
+        test("the seasons to choose from have their number and name") {
+            val named = season(2, "Blood War")
+            TvShowResponse(show("show"), listOf(season(1), named)).preparedTargets().map { it.name } shouldBe
+                listOf("All seasons", "Season 1", "Season 2 · Blood War")
+            SeasonResponse(show("show"), named).preparedTargets() shouldBe listOf(PreparedTarget(named.id, "Season 2 · Blood War"))
         }
 
         test("versions are ordered and deleted") {

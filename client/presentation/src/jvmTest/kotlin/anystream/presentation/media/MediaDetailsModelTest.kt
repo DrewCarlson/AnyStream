@@ -307,6 +307,7 @@ class MediaDetailsModelTest :
             nameOf("Pilot") shouldBe "Pilot"
             nameOf(" ") shouldBe "Episode 2"
             seasonResponse(1).toDetails().name shouldBe "Season 1"
+            SeasonResponse(show("Show"), season(17, "Blood War")).toDetails().name shouldBe "Season 17 · Blood War"
             MovieResponse(movie("Alien")).toDetails().name shouldBe "Alien"
         }
 

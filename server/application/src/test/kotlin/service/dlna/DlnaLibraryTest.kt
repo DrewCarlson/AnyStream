@@ -26,10 +26,12 @@ import anystream.db.PreparedVersionDao
 import anystream.db.TestLibrary
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
+import anystream.db.tables.references.METADATA
 import anystream.models.ContentAccess
 import anystream.models.Descriptor
 import anystream.models.MediaKind
 import anystream.models.MediaLinkId
+import anystream.models.MetadataId
 import anystream.models.Permission
 import anystream.models.StreamEncoding
 import anystream.models.StreamEncodingId
@@ -103,6 +105,18 @@ class DlnaLibraryTest :
             library.find("title-show", viewer())?.parentId shouldBe shows
             library.find("title-alien", viewer())?.parentId shouldBe movies
             library.find("0", viewer())?.parentId shouldBe "-1"
+        }
+
+        test("seasons have their number and name") {
+            titles.addShow("show", mapOf(0 to 1, 1 to 1, 2 to 1, 3 to 1))
+            mapOf("show-s0" to "", "show-s1" to "Season 1", "show-s2" to "Blood War", "show-s3" to "").forEach { (id, title) ->
+                db
+                    .update(METADATA)
+                    .set(METADATA.TITLE, title)
+                    .where(METADATA.ID.eq(MetadataId(id)))
+                    .execute()
+            }
+            children("title-show") shouldBe listOf("Season 1", "Season 2 · Blood War", "Season 3", "Specials")
         }
 
         test("what doesn't exist is no folder") {

@@ -40,6 +40,7 @@ import anystream.models.Episode
 import anystream.models.MediaKind
 import anystream.models.MetadataId
 import anystream.models.api.WantedLookupResult
+import anystream.models.label
 import anystream.presentation.releases.DownloadTargetState
 import anystream.presentation.releases.DownloadTitle
 import anystream.presentation.releases.KEPT_FILE_CHOICES
@@ -197,7 +198,7 @@ internal fun EpisodeFields(
     if (seasons.isEmpty()) return
     DialogSelect(
         label = "Season",
-        options = listOf<Pair<MetadataId?, String>>(null to allSeasons) + seasons.map { it.id to it.name },
+        options = listOf<Pair<MetadataId?, String>>(null to allSeasons) + seasons.map { it.id to it.label },
         selected = seasonId,
         isEnabled = isEnabled,
     ) {

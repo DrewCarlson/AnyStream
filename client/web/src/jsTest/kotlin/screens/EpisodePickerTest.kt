@@ -130,7 +130,7 @@ class EpisodePickerTest {
                     showName = "Whose Line",
                     show = EpisodeOptionShow("wire:tv:1", "Whose Line Is It Anyway?", 1998),
                     seasons = listOf(
-                        EpisodeOptionSeason(11, "Season 11", listOf(right, wrong)),
+                        EpisodeOptionSeason(11, "Blood War", listOf(right, wrong)),
                         EpisodeOptionSeason(0, "Specials", listOf(right.copy(remoteId = "wire:tv:1-0-1", seasonNumber = 0))),
                     ),
                     currentIds = listOf(wrong.remoteId),
@@ -148,6 +148,8 @@ class EpisodePickerTest {
             click("Choose episode")
             waitUntil { "Suggested" in text() }
             assertContains(text(), "Keep this match")
+            val seasons = root.all("dialog [aria-label='Season'] option").map { it.textContent }
+            assertEquals(listOf<String?>("Season 11 · Blood War", "Specials"), seasons)
             click("Choose another show")
             waitUntil { "Whose Line UK" in text() }
             assertEquals("INPUT", document.activeElement?.tagName)

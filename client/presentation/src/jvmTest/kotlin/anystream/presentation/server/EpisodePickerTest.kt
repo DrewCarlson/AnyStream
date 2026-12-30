@@ -70,7 +70,7 @@ class EpisodePickerTest :
             showName = "Whose Line",
             show = EpisodeOptionShow("wire:tv:1", "Whose Line Is It Anyway?", 1998),
             seasons = listOf(
-                EpisodeOptionSeason(10, "Season 10", (1..70).map { episode(10, it, "Part $it") }),
+                EpisodeOptionSeason(10, "Blood War", (1..70).map { episode(10, it, "Part $it") }),
                 EpisodeOptionSeason(11, "Season 11", listOf(episode(11, 17, "Key 4"), episode(11, 18, "Key 5", "S12E02.mkv"))),
             ),
             currentIds = listOf("wire:tv:1-11-18"),
@@ -112,6 +112,7 @@ class EpisodePickerTest :
                 model.showTitle shouldBe "Whose Line Is It Anyway? (1998)"
                 model.fileName shouldBe "S11E18 - Key 4.mkv"
                 model.seasons.single { it.isSelected }.name shouldBe "Season 11"
+                model.seasons.first().name shouldBe "Season 10 · Blood War"
                 val current = model.current.single()
                 current.run { listOf(number, title, airDate, otherFiles) } shouldBe
                     listOf("S11 E18", "Key 5", "Jul 17, 2015", "Also matched with S12E02.mkv")

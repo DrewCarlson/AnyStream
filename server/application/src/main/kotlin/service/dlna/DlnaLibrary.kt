@@ -34,6 +34,7 @@ import anystream.models.Metadata
 import anystream.models.MetadataId
 import anystream.models.StreamEncoding
 import anystream.models.fileExtension
+import anystream.models.seasonLabel
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import org.jooq.Condition
@@ -293,7 +294,7 @@ class DlnaLibrary(
         get() {
             val title = title.orEmpty()
             return when (mediaType) {
-                MediaType.TV_SEASON -> title.ifBlank { if (index == 0) "Specials" else "Season $index" }
+                MediaType.TV_SEASON -> index?.let { seasonLabel(it, title) } ?: title.ifBlank { "Season" }
                 MediaType.TV_EPISODE -> if (index == null) title else "$index. ${title.ifBlank { "Episode $index" }}"
                 else -> title
             }

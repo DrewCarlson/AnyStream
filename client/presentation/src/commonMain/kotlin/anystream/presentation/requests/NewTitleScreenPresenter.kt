@@ -37,6 +37,7 @@ import anystream.models.TvSeason
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MovieResponse
 import anystream.models.api.TvShowResponse
+import anystream.models.label
 import anystream.presentation.account.count
 import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
@@ -185,7 +186,7 @@ private val MediaLookupResponse.pictures: TitlePictures
 private fun TvSeason.toNewSeason() =
     NewSeason(
         number = seasonNumber,
-        name = name,
+        name = label,
         details = listOfNotNull(
             airDate?.toLocalDateTime(TimeZone.UTC)?.year?.toString(),
             episodeCount?.let { count(it.toLong(), "episode") },

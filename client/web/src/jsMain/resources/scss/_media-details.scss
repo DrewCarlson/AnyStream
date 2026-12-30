@@ -178,7 +178,7 @@
   li > .as-media-muted { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 }
 .as-media-file-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; .as-btn-secondary { gap: 8px; } }
-.as-media-season-select { width: auto; max-width: 50%; margin-right: var(--as-space-8); }
+.as-media-season-select { width: auto; max-width: 50%; text-overflow: ellipsis; margin-right: var(--as-space-8); }
 .as-media-season-summary { margin: 0; color: var(--as-color-text-secondary); font-size: var(--as-text-detail); }
 .as-media-episode { display: grid; grid-template-columns: clamp(180px, 18vw, 260px) minmax(0, 1fr) auto; gap: var(--as-space-24); align-items: center; padding: var(--as-space-12) 0; }
 .as-media-episode-image {

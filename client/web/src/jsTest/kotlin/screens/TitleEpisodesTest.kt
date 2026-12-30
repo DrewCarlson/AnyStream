@@ -169,6 +169,35 @@ class TitleEpisodesTest {
             assertEquals(MediaLinkId("file-s2"), playerMediaLinkId.value)
         }
 
+    @Test
+    fun aSeasonHasItsNumberAndName() =
+        runTest {
+            val named = TvSeason(MetadataId("s2"), "Blood War", "", 2, airDate = null, tmdbId = null)
+            addSeason(named, episodeCount = 1)
+            server.bodies["/api/media/show"] = json.encodeToString<MediaLookupResponse>(TvShowResponse(show, listOf(seasons[0], named)))
+            server.session.writePermissions(setOf(Permission.ManageTorrents))
+            open()
+            val select = root.querySelector("[aria-label='Season']") as HTMLSelectElement
+            assertEquals(
+                listOf<String?>("Season 1", "Season 2 · Blood War"),
+                root.all("[aria-label='Season'] option").map { it.textContent },
+            )
+            select.value = "s2"
+            select.dispatchEvent(Event("change", EventInit(bubbles = true)))
+            waitUntil { root.querySelector("[aria-label='More for Season 2 · Blood War']") != null }
+            assertEquals(1, root.all("[aria-label='Mark Season 2 · Blood War as watched']").size)
+        }
+
+    @Test
+    fun theOnlySeasonIsTheHeading() =
+        runTest {
+            val named = TvSeason(MetadataId("s2"), "Blood War", "", 2, airDate = null, tmdbId = null)
+            addSeason(named, episodeCount = 1)
+            server.bodies["/api/media/show"] = json.encodeToString<MediaLookupResponse>(TvShowResponse(show, listOf(named)))
+            open()
+            assertEquals("Season 2 · Blood War", root.querySelector("#media-episodes")?.textContent)
+        }
+
     private suspend fun openMenu(permission: Permission) {
         server.session.writePermissions(setOf(permission))
         open()

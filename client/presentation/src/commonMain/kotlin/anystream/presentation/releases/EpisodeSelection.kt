@@ -30,6 +30,7 @@ import anystream.models.MonitoringRule
 import anystream.models.ReleaseNumbering
 import anystream.models.TvSeason
 import anystream.models.api.MonitoringPreview
+import anystream.models.seasonLabel
 import anystream.presentation.account.count
 import anystream.presentation.server.airedText
 import anystream.presentation.server.otherTexts
@@ -92,8 +93,6 @@ internal fun List<TvSeason>.toOptions(
             switch = VersionSwitch(number in chosen) { isOn -> onChange(if (isOn) chosen + number else chosen - number) },
         )
     }
-
-internal fun seasonLabel(number: Int): String = if (number == 0) "Specials" else "Season $number"
 
 val ReleaseNumbering?.label: String
     get() = when (this) {

@@ -26,8 +26,11 @@ import anystream.models.Movie
 import anystream.models.Person
 import anystream.models.Rating
 import anystream.models.TagId
+import anystream.models.TvSeason
+import anystream.models.TvShow
 import anystream.models.api.MovieResponse
 import anystream.models.api.PersonResponse
+import anystream.models.api.SeasonResponse
 import anystream.presentation.media.TrackModel
 import anystream.waitUntil
 import kotlinx.browser.document
@@ -79,6 +82,15 @@ class MediaDetailsTest {
         assertEquals(listOf("TMDB 7.8"), details.ratings.map { "${it.sourceName} ${it.text()}" })
         assertEquals(listOf("2020", "1 hr 1 min"), details.facts)
         assertEquals(null, details.originalTitle)
+    }
+
+    @Test
+    fun aSeasonIsCalledByItsNumberAndName() {
+        val show = TvShow(MetadataId("show"), "Show", 1, "", firstAirDate = null, createdAt = Instant.fromEpochSeconds(0))
+        val season = TvSeason(MetadataId("s17"), "Blood War", "", 17, airDate = null, tmdbId = null)
+        val details = MediaDetails(SeasonResponse(show, season))
+        assertEquals("Season 17 · Blood War", details.title)
+        assertEquals("Show · Season 17 · Blood War", details.toDownloadTitle().name)
     }
 
     @Test

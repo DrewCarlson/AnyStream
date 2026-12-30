@@ -97,6 +97,18 @@ class MediaScreenTest :
             }
         }
 
+        test("seasons have their number and name") {
+            val named = TvSeason(MetadataId("season 2"), "Blood War", overview = "", seasonNumber = 2, airDate = null, tmdbId = null)
+            val shown = showModel.copy(
+                seasons = listOf(seasons.first(), named),
+                seasonEpisodes = SeasonEpisodesModel(named, seasonModel.episodes),
+            )
+            phone { MediaScreen(shown, {}, {}, {}, {}) }.use { screen ->
+                screen.click("Season 2 · Blood War")
+                screen.names shouldContain "Season 1"
+            }
+        }
+
         test("a season that failed to load can be tried again") {
             var retries = 0
             val failed = SeasonEpisodesModel(seasons.first(), hasFailed = true, onRetry = { retries++ })

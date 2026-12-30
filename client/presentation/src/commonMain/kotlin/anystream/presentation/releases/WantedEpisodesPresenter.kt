@@ -38,6 +38,7 @@ import anystream.models.api.WantedCount
 import anystream.models.api.WantedEpisodeItem
 import anystream.models.api.WantedKey
 import anystream.models.api.WantedStatus
+import anystream.models.seasonLabel
 import anystream.presentation.core.Presenter
 import anystream.presentation.server.ServerFeedback
 import anystream.presentation.server.details

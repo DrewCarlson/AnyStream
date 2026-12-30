@@ -32,6 +32,7 @@ import anystream.models.api.MovieResponse
 import anystream.models.api.PreparedVersionsResponse
 import anystream.models.api.SeasonResponse
 import anystream.models.api.TvShowResponse
+import anystream.models.label
 import anystream.presentation.media.inViewingOrder
 import io.ktor.client.call.NoTransformationFoundException
 import kotlinx.coroutines.CancellationException
@@ -132,10 +133,10 @@ internal fun MediaLookupResponse.preparedTargets(): List<PreparedTarget> =
 
         is EpisodeResponse -> listOf(PreparedTarget(episode.id, episode.name))
 
-        is SeasonResponse -> listOf(PreparedTarget(season.id, season.name))
+        is SeasonResponse -> listOf(PreparedTarget(season.id, season.label))
 
         is TvShowResponse -> listOf(PreparedTarget(tvShow.id, "All seasons")) +
-            seasons.inViewingOrder().map { PreparedTarget(it.id, it.name) }
+            seasons.inViewingOrder().map { PreparedTarget(it.id, it.label) }
     }
 
 fun orderedMessage(added: Int): String =

@@ -42,7 +42,9 @@ import anystream.models.api.TvShowResponse
 import anystream.models.asFriendlyString
 import anystream.models.audioFormatLabel
 import anystream.models.filename
+import anystream.models.label
 import anystream.models.languageName
+import anystream.models.seasonLabel
 import anystream.presentation.newepisodes.toNextEpisodeLabel
 import anystream.presentation.newepisodes.toUpcomingDay
 import kotlinx.datetime.LocalDate
@@ -260,7 +262,7 @@ fun MediaLookupResponse.toDetails(
                 mediaId = season.id,
                 mediaType = MediaType.TV_SEASON,
                 title = show.name,
-                seasonTitle = season.name.ifBlank { "Season ${season.seasonNumber}" },
+                seasonTitle = season.label,
                 showId = show.id,
                 overview = season.overview,
                 upcoming = season.airDate?.toUpcomingLabel("Starts", today),
@@ -283,7 +285,7 @@ fun MediaLookupResponse.toDetails(
                 mediaId = episode.id,
                 mediaType = MediaType.TV_EPISODE,
                 title = show.name,
-                seasonTitle = if (episode.seasonNumber == 0) "Specials" else "Season ${episode.seasonNumber}",
+                seasonTitle = seasonLabel(episode.seasonNumber),
                 episodeLabel = "Episode ${episode.number}",
                 episodeTitle = episode.name.ifBlank { "Episode ${episode.number}" },
                 showId = show.id,

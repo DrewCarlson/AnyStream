@@ -35,7 +35,7 @@ internal class MediaDetails(
     }
     val title = when (response) {
         is EpisodeResponse -> response.episode.name
-        is SeasonResponse -> response.season.name
+        is SeasonResponse -> response.season.label
         else -> item.contentTitle
     }
     val libraryId = when (response) {

@@ -48,15 +48,17 @@ internal fun show(id: String) =
         createdAt = epoch,
     )
 
-internal fun season(number: Int) =
-    TvSeason(
-        id = MetadataId("s$number"),
-        name = "Season $number",
-        overview = "",
-        seasonNumber = number,
-        airDate = null,
-        tmdbId = null,
-    )
+internal fun season(
+    number: Int,
+    name: String = "Season $number",
+) = TvSeason(
+    id = MetadataId("s$number"),
+    name = name,
+    overview = "",
+    seasonNumber = number,
+    airDate = null,
+    tmdbId = null,
+)
 
 internal fun episode(
     season: Int,
