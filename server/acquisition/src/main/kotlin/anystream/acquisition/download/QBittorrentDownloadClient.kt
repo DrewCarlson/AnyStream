@@ -209,7 +209,18 @@ class QBittorrentDownloadClient internal constructor(
         }
     }
 
-    override suspend fun findFiles(id: String): List<ClientFile> = askAbout(id) { hash -> getTorrentFiles(hash) }.map(::toFile)
+    /** Only looks for the torrent when it has another id by now, as the files of many torrents are asked for in a row. */
+    override suspend fun findFiles(id: String): List<ClientFile> {
+        val hash = parseTorrentHash(id) ?: throw notFound()
+        val files = ask {
+            try {
+                getTorrentFiles(hash)
+            } catch (e: QBittorrentException) {
+                if (e.response?.status == HttpStatusCode.NotFound) null else throw e
+            }
+        }
+        return (files ?: askAbout(id) { getTorrentFiles(it) }).map(::toFile)
+    }
 
     override suspend fun start(
         id: String,

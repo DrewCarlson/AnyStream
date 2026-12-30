@@ -246,11 +246,36 @@ class ClientDownloadContents(
         key: String,
     ): OtherUse {
         val client = clients.find(clientId) ?: return OtherUse.POSSIBLE
-        val own = client.ask { list(onlyOwn = false) }.find { it.id == key }
-            ?: throw DownloadClientException(DownloadClientProblem.NOT_FOUND, "The client doesn't have the download")
+        val own = client.findDownload(key)
         // The list of files of a magnet link comes later, and before that nothing is written.
         val files = client.findPaths(own)
         if (files.isEmpty() && own.sizeBytes == 0L) return OtherUse.NONE
+        val compared = mutableSetOf<ComparedDownload>()
+        val use = findOtherUse(client, key, files, compared)
+        if (use != OtherUse.NONE) return use
+        // One can be added or moved while the files of the others are read.
+        if (client.findDownload(key).folder != own.folder) return OtherUse.POSSIBLE
+        return findOtherUse(client, key, files, compared)
+    }
+
+    private suspend fun ConnectedDownloadClient.findDownload(key: String): ClientDownload =
+        ask { list(onlyOwn = false) }.find { it.id == key }
+            ?: throw DownloadClientException(DownloadClientProblem.NOT_FOUND, "The client doesn't have the download")
+
+    private data class ComparedDownload(
+        val clientId: DownloadClientId,
+        val id: String,
+        val folder: String?,
+        val sizeBytes: Long,
+    )
+
+    /** Leaves out the downloads that are [compared] already, and adds the others to them. */
+    private suspend fun findOtherUse(
+        client: ConnectedDownloadClient,
+        key: String,
+        files: List<DownloadedFile>,
+        compared: MutableSet<ComparedDownload>,
+    ): OtherUse {
         val smallest = files.minOfOrNull { it.sizeBytes } ?: 1
         var use = OtherUse.NONE
         for (other in findSeedingClients(client)) {
@@ -259,9 +284,12 @@ class ClientDownloadContents(
                 .orEmpty()
                 .filter { (other !== client || it.id != key) && it.sizeBytes >= smallest }
             if (files.isEmpty() && downloads.isNotEmpty()) return OtherUse.POSSIBLE
-            for (file in downloads.flatMap { other.findPaths(it) }) {
-                use = maxOf(use, files.maxOf { it.compare(file, other === client) })
-                if (use == OtherUse.CERTAIN) return use
+            for (download in downloads) {
+                if (!compared.add(ComparedDownload(other.settings.id, download.id, download.folder, download.sizeBytes))) continue
+                for (file in other.findPaths(download)) {
+                    use = maxOf(use, files.maxOf { it.compare(file, other === client) })
+                    if (use == OtherUse.CERTAIN) return use
+                }
             }
         }
         return use
@@ -297,7 +325,7 @@ class ClientDownloadContents(
     ): OtherUse {
         if (isSameClient && path == other.path) return OtherUse.CERTAIN
         if (serverPath != null && serverPath == other.serverPath) return OtherUse.CERTAIN
-        if (!isSameSpelling(name, other.name) || sizeBytes != other.sizeBytes) return OtherUse.NONE
+        if (sizeBytes != other.sizeBytes || !isSameSpelling(name, other.name)) return OtherUse.NONE
         val present = serverPath?.findPresent()
         val otherPresent = other.serverPath?.findPresent()
         if (present == null || otherPresent == null) {

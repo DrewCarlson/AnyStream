@@ -73,6 +73,9 @@ private class SilentClient(
     var others = emptyList<ClientDownload>()
     var filesOfOthers: List<ClientFile>? = null
     var problem: DownloadClientProblem? = null
+
+    /** Is called with the id of the download before its files are answered. */
+    var beforeFiles: (String) -> Unit = {}
     override val id = "client"
     override val name = "Client"
     override val protocol = if (type == DownloadClientType.SABNZBD) ReleaseProtocol.USENET else ReleaseProtocol.TORRENT
@@ -90,7 +93,10 @@ private class SilentClient(
         return listOfNotNull(download?.takeIf { it.id in ids })
     }
 
-    override suspend fun findFiles(id: String): List<ClientFile> = filesOfOthers?.takeIf { id != download?.id } ?: files
+    override suspend fun findFiles(id: String): List<ClientFile> {
+        beforeFiles(id)
+        return filesOfOthers?.takeIf { id != download?.id } ?: files
+    }
 
     override suspend fun check(): DownloadClientStatus = error("Not asked")
 
@@ -329,6 +335,68 @@ class ClientDownloadContentsTest :
             // The server doesn't see it.
             useOf("/elsewhere") shouldBe OtherUse.POSSIBLE
             shouldThrow<DownloadClientException> { contents.findOtherUse(id, "gone") }.problem shouldBe DownloadClientProblem.NOT_FOUND
+        }
+
+        test("the search for other torrents ends with the first certain one, and sees those that come meanwhile") {
+            val client = SilentClient(DownloadClientType.QBITTORRENT)
+            val contents = create(client)
+            fs.getPath("/data/Movie/movie.mkv").createParentDirectories().writeText("movie")
+            fs.getPath("/data/other/Movie/movie.mkv").createParentDirectories().writeText("movie")
+            client.files = listOf(ClientFile(0, "Movie/movie.mkv", 5))
+            val asked = mutableListOf<String>()
+
+            fun other(
+                id: String,
+                folder: String,
+            ) = ClientDownload(id, "Movie", ClientDownloadState.SEEDING).also {
+                it.folder = folder
+                it.sizeBytes = 5
+            }
+
+            fun reset(vararg others: ClientDownload) {
+                asked.clear()
+                client.download = complete("/downloads", state = ClientDownloadState.SEEDING).also { it.sizeBytes = 5 }
+                client.others = others.toList()
+                client.beforeFiles = { asked += it }
+            }
+
+            suspend fun use(): OtherUse = contents.findOtherUse(DownloadClientId("client"), "key")
+            val (elsewhere, same) = "/downloads/other" to "/downloads"
+
+            reset(other("1", elsewhere), other("2", same), other("3", elsewhere))
+            use() shouldBe OtherUse.CERTAIN
+            asked shouldBe listOf("key", "1", "2")
+
+            // The files of each are only read once.
+            reset(other("1", elsewhere), other("2", elsewhere))
+            use() shouldBe OtherUse.NONE
+            asked shouldBe listOf("key", "1", "2")
+
+            // One is added, or moved to the same folder, while the last one is read.
+            listOf("3", "1").forEach { late ->
+                reset(other("1", elsewhere), other("2", elsewhere))
+                client.beforeFiles = { id ->
+                    asked += id
+                    if (id == "2") client.others = client.others.filter { it.id != late } + other(late, same)
+                }
+                use() shouldBe OtherUse.CERTAIN
+                asked shouldBe listOf("key", "1", "2", late)
+            }
+
+            // Its own files are moved.
+            reset(other("1", elsewhere))
+            client.beforeFiles = { id -> if (id == "1") client.download = complete("/downloads/new") }
+            use() shouldBe OtherUse.POSSIBLE
+
+            // Without the files of all others nothing is certain, except after a certain match.
+            listOf(listOf(elsewhere, same) to true, listOf(same, elsewhere) to false).forEach { (folders, fails) ->
+                reset(other("1", folders[0]), other("2", folders[1]))
+                client.beforeFiles = {
+                    val failing = if (fails) "1" else "2"
+                    if (it == failing) throw DownloadClientException(DownloadClientProblem.UNREACHABLE, "Not now")
+                }
+                if (fails) shouldThrow<DownloadClientException> { use() } else use() shouldBe OtherUse.CERTAIN
+            }
         }
 
         test("a file of the same name and size in another folder is only another one when the server can see that") {

@@ -307,6 +307,7 @@ class QBittorrentDownloadClientTest :
             server.torrents += FakeTorrent(OTHER_HASH, infohashV1 = HASH, infohashV2 = OTHER_HASH + "0".repeat(24), tags = "mine, $TAG")
             val client = qBittorrentClient(server)
             client.findFiles(HASH).size shouldBe 2
+            problemOf { client.findFiles("1".repeat(40)) } shouldBe DownloadClientProblem.NOT_FOUND
             client.start(HASH)
             client.remove(HASH, withFiles = true)
             server.changes shouldContainExactly listOf(
