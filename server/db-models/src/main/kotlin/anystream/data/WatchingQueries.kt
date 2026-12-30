@@ -130,6 +130,7 @@ class WatchingQueries(
         finished: List<PlaybackStateId>,
         inProgress: List<PlaybackStateId>,
     ): Set<PlaybackStateId> {
+        if (inProgress.isEmpty()) return emptySet()
         val watched = selectWatched(userId, finished)
         val later = METADATA.`as`("later")
         return db
@@ -138,12 +139,13 @@ class WatchingQueries(
             .from(PLAYBACK_STATE)
             .join(METADATA)
             .on(METADATA.ID.eq(PLAYBACK_STATE.METADATA_ID))
-            .join(later)
-            .on(later.ROOT_ID.eq(METADATA.ROOT_ID))
+            // Keeps SQLite from reading the episodes of all shows.
+            .crossJoin(later)
             .join(watched)
             .on(watched.field("id", WATCHED_MEDIA.METADATA_ID.dataType)!!.eq(later.ID))
             .where(
                 PLAYBACK_STATE.ID.`in`(inProgress),
+                later.ROOT_ID.eq(METADATA.ROOT_ID),
                 later.isRegularEpisode(),
                 row(later.PARENT_INDEX, later.INDEX).gt(row(METADATA.PARENT_INDEX, METADATA.INDEX)),
                 watched.field("at", WATCHED_MEDIA.WATCHED_AT.dataType)!!.gt(PLAYBACK_STATE.UPDATED_AT),

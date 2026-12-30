@@ -224,8 +224,8 @@ class AnalyzerTest :
                     .shouldBeInstanceOf<WorkerOutcome.Success<JobResult>>()
                     .value.change
                     ?.kind shouldBe ItemChangeKind.ANALYZED
-                // Video, audio and subtitles of both files.
-                verify(exactly = 6) { ffprobe.execute() }
+                // Once for each of both files.
+                verify(exactly = 2) { ffprobe.execute() }
                 mediaLinkDao.countStreamDetails(link.id) shouldBe 1
             } finally {
                 folder.deleteRecursively()

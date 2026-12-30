@@ -31,8 +31,15 @@ internal fun Stream.toStreamEncoding(
     mediaLinkId: MediaLinkId,
     fileDuration: Float?,
 ): StreamEncoding? {
-    if (codecType == StreamType.DATA || codecType == StreamType.ATTACHMENT) {
-        return null
+    val type = when (codecType) {
+        StreamType.VIDEO, StreamType.VIDEO_NOT_PICTURE -> StreamEncodingType.VIDEO
+
+        StreamType.AUDIO -> StreamEncodingType.AUDIO
+
+        StreamType.SUBTITLE -> StreamEncodingType.SUBTITLE
+
+        // Data, fonts, and what ffprobe doesn't know.
+        else -> return null
     }
     val title = getTag("title")
     val language = getTag("language") ?: getTag("LANGUAGE")
@@ -62,11 +69,6 @@ internal fun Stream.toStreamEncoding(
         channelLayout = channelLayout,
         sampleFmt = sampleFmt,
         sampleRate = sampleRate,
-        type = when (codecType) {
-            StreamType.VIDEO, StreamType.VIDEO_NOT_PICTURE -> StreamEncodingType.VIDEO
-            StreamType.AUDIO -> StreamEncodingType.AUDIO
-            StreamType.SUBTITLE -> StreamEncodingType.SUBTITLE
-            else -> error("Unsupported codecType '$codecType'")
-        },
+        type = type,
     )
 }

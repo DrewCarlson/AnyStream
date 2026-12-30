@@ -26,17 +26,22 @@ import anystream.models.Descriptor
 import anystream.models.MediaKind
 import anystream.models.StreamEncodingType
 import com.github.kokorin.jaffree.ffprobe.FFprobe
+import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.engine.spec.tempdir
 import io.kotest.matchers.comparables.shouldBeGreaterThan
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import java.io.File
 import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermissions
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.io.path.Path
 import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
+import kotlin.io.path.readText
 import kotlin.io.path.setPosixFilePermissions
 import kotlin.io.path.writeBytes
 import kotlin.io.path.writeText
@@ -92,6 +97,63 @@ class MediaFileAnalyzerTest :
                 .streams
                 .single()
                 .type shouldBe StreamEncodingType.SUBTITLE
+        }
+
+        test("covers, fonts and unknown streams are left out, with the video first").config(enabled = FFMPEG_DIR != null) {
+            val cover = dir.resolve("cover.png")
+            val subtitles = dir.resolve("mixed.srt").apply { writeText("1\n00:00:01,000 --> 00:00:02,000\nHello\n") }
+            val font = dir.resolve("font.ttf").apply { writeText("font") }
+            val file = dir.resolve("mixed.mkv")
+            listOf(
+                "-f lavfi -i testsrc2=s=32x32:d=1 -frames:v 1 $cover",
+                "-f lavfi -i sine=d=3 -f lavfi -i testsrc2=s=64x64:d=3 -i $subtitles -map 2 -map 0 -map 1 -map 0 " +
+                    "-c:v mpeg4 -c:a aac -metadata:s:a:0 language=fre -metadata:s:a:1 title=Second " +
+                    "-attach $cover -metadata:s:4 mimetype=image/png -attach $font -metadata:s:5 mimetype=font/ttf $file",
+            ).forEach {
+                check(ProcessBuilder("$FFMPEG_DIR/ffmpeg -y -loglevel error $it".split(' ')).inheritIO().start().waitFor() == 0)
+            }
+            val calls = AtomicInteger()
+            val analyzer = MediaFileAnalyzer(
+                {
+                    calls.incrementAndGet()
+                    FFprobe.atPath(FFMPEG_DIR)
+                },
+                mediaLinkDao,
+            )
+            val streams = analyzer.measure(file).shouldNotBeNull().streams
+            streams.map { it.type to it.index } shouldBe listOf(
+                StreamEncodingType.VIDEO to 2,
+                StreamEncodingType.AUDIO to 1,
+                StreamEncodingType.AUDIO to 3,
+                StreamEncodingType.SUBTITLE to 0,
+            )
+            streams.map { it.language to it.title }.subList(1, 3) shouldBe listOf("fre" to null, null to "Second")
+            calls.get() shouldBe 1
+
+            val program = dir.resolve("unknown").createDirectories().resolve("ffprobe")
+            val audio = """{"index":2,"codec_type":"audio","disposition":{"default":1}}"""
+            val json = """{"streams":[{"index":0},{"index":1,"codec_type":"unknown"},$audio]}"""
+            program.writeText("#!/bin/sh\necho '$json'\n")
+            program.setPosixFilePermissions(PosixFilePermissions.fromString("rwx------"))
+            MediaFileAnalyzer({ FFprobe.atPath(program.parent) }, mediaLinkDao)
+                .measure(file)
+                .shouldNotBeNull()
+                .streams
+                .single()
+                .type shouldBe StreamEncodingType.AUDIO
+        }
+
+        test("a cancelled analysis ends its ffprobe") {
+            val program = dir.resolve("hanging").createDirectories().resolve("ffprobe")
+            val pid = dir.resolve("pid")
+            program.writeText("#!/bin/sh\necho $$ > $pid.new\nmv $pid.new $pid\nexec sleep 60\n")
+            program.setPosixFilePermissions(PosixFilePermissions.fromString("rwx------"))
+            val file = dir.resolve("hanging.mkv").apply { writeText("video") }
+            val measuring = async { MediaFileAnalyzer({ FFprobe.atPath(program.parent) }, mediaLinkDao).measure(file) }
+            eventually(10.seconds) { pid.exists() shouldBe true }
+            val process = ProcessHandle.of(pid.readText().trim().toLong()).get()
+            measuring.cancelAndJoin()
+            eventually(10.seconds) { process.isAlive shouldBe false }
         }
 
         test("a broken file is told from one that can't be checked").config(enabled = FFMPEG_DIR != null) {

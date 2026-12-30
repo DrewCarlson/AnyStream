@@ -354,6 +354,35 @@ class WatchedStateTest :
             }
         }
 
+        test("only the episodes of shows in progress are read to find a later one") {
+            val user = library.addUser("user")
+            library.addShow("show", mapOf(1 to 5))
+            val queries = mutableListOf<Query>()
+            val listener = object : ExecuteListener {
+                override fun executeStart(ctx: ExecuteContext) {
+                    ctx.query()?.let(queries::add)
+                }
+            }
+            val recorded = DSL.using(db.configuration().derive(listener))
+            val recordedWatching =
+                WatchingQueries(recorded, MetadataDao(recorded), MediaLinkDao(recorded), PlaybackStatesDao(recorded))
+
+            suspend fun findPlans(): List<List<String>> {
+                queries.clear()
+                recordedWatching.findWatching(user, ContentAccess.All, watchingLimit = 10, nextUpLimit = 10)
+                return queries
+                    .map { db.fetch("EXPLAIN QUERY PLAN " + db.renderInlined(it)).getValues("detail", String::class.java) }
+                    .filter { steps -> steps.any { " later " in it } }
+            }
+            findPlans().shouldBeEmpty()
+
+            library.addPosition(user, id("show-s1e2"), 10.minutes, Clock.System.now())
+            val steps = findPlans().single()
+            val later = steps.indexOfFirst { " later " in it }
+            steps[later] shouldContain "idx_metadata_root "
+            (steps.indexOfFirst { " playback_state " in it } in 0..<later) shouldBe true
+        }
+
         test("more finished titles than are shown don't hide what is in progress") {
             val user = library.addUser("user")
             val now = Clock.System.now()

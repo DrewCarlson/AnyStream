@@ -30,6 +30,7 @@ import anystream.media.util.toStreamEncoding
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.StreamEncoding
+import anystream.models.StreamEncodingType
 import anystream.models.api.MediaAnalyzerResult
 import anystream.models.isDisc
 import com.github.kokorin.jaffree.JaffreeException
@@ -55,6 +56,8 @@ import kotlin.jvm.java
 private const val INVALID_DATA = "Invalid data found"
 private const val CHECKED_BYTES = 1024 * 1024
 
+private val STREAM_ORDER = listOf(StreamEncodingType.VIDEO, StreamEncodingType.AUDIO, StreamEncodingType.SUBTITLE)
+
 @SingleIn(ServerScope::class)
 @Inject
 class MediaFileAnalyzer(
@@ -62,7 +65,6 @@ class MediaFileAnalyzer(
     private val mediaLinkDao: MediaLinkDao,
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
-    private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
     /** @throws DiscException when one of them is a disc that can't be played. */
     suspend fun analyzeMediaFiles(
@@ -176,36 +178,33 @@ class MediaFileAnalyzer(
         mediaLinkId: MediaLinkId,
         filePath: String,
         disc: Disc?,
-    ): List<StreamEncoding> =
-        awaitAll(
-            ffprobe().processStreamsAsync(mediaLinkId, filePath, disc, StreamType.VIDEO_NOT_PICTURE),
-            ffprobe().processStreamsAsync(mediaLinkId, filePath, disc, StreamType.AUDIO),
-            ffprobe().processStreamsAsync(mediaLinkId, filePath, disc, StreamType.SUBTITLE),
-        ).flatten()
-
-    private fun FFprobe.processStreamsAsync(
-        mediaLinkId: MediaLinkId,
-        filePath: String,
-        disc: Disc?,
-        streamType: StreamType,
-    ): Deferred<List<StreamEncoding>> {
-        return scope.async {
-            setShowStreams(true)
-            setShowFormat(true)
-            setSelectStreams(streamType)
-            setShowEntries("stream=index:stream_tags=language,LANGUAGE,title")
-            if (disc == null) {
-                setInput(filePath)
-            } else {
-                setLogLevel(LogLevel.ERROR)
-                discInputArguments(disc.script).forEach { addArgument(it) }
-                setInput(disc.script)
+    ): List<StreamEncoding> {
+        val result = try {
+            runInterruptible(Dispatchers.IO) {
+                ffprobe().run {
+                    setShowStreams(true)
+                    setShowFormat(true)
+                    if (disc == null) {
+                        setInput(filePath)
+                    } else {
+                        setLogLevel(LogLevel.ERROR)
+                        discInputArguments(disc.script).forEach { addArgument(it) }
+                        setInput(disc.script)
+                    }
+                    execute()
+                }
             }
-            val result = execute()
-            result.streams.mapNotNull { stream ->
+        } catch (e: JaffreeException) {
+            // ffprobe also fails when the caller was cancelled.
+            currentCoroutineContext().ensureActive()
+            throw e
+        }
+        return result.streams
+            // Covers are no videos.
+            .filterNot { it.codecType == StreamType.VIDEO && it.disposition?.attachedPic == true }
+            .mapNotNull { stream ->
                 val encoding = stream.toStreamEncoding(mediaLinkId, result.format?.duration)
                 disc?.languageOf(stream.index)?.let { encoding?.copy(language = it) } ?: encoding
-            }
-        }
+            }.sortedBy { STREAM_ORDER.indexOf(it.type) }
     }
 }
