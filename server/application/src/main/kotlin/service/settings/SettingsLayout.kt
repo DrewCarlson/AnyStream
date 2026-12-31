@@ -203,7 +203,7 @@ internal object SettingsLayout {
                     ServerSettings.UseHardware,
                     ServerSettings.EfficientCodecs,
                 ),
-                screen("transcoding.cards", null, permissions = configure, shownIf = whenHardwareIsUsed()),
+                screen("transcoding.cards", null, permissions = configure),
                 group("transcoding.limits", "Limits", ServerSettings.MaxTranscodes, ServerSettings.DownloadStorage),
                 groupOf(
                     "transcoding.optimized",
@@ -212,7 +212,7 @@ internal object SettingsLayout {
                 ),
                 group(
                     "transcoding.advanced",
-                    "Graphics cards",
+                    "Video accelerators",
                     ServerSettings.PreferredCard,
                     ServerSettings.TranscodesPerCard,
                     ServerSettings.HardwareToneMapping,

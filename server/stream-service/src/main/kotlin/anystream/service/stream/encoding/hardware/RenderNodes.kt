@@ -39,17 +39,19 @@ internal class RenderNode(
     val path: Path,
     val maker: String?,
     val model: String? = null,
+    val isIntegrated: Boolean? = null,
 ) {
     fun toDevice(
         idPrefix: String,
         platformName: String,
     ) = HardwareDevice(
         id = "$idPrefix-${path.name}",
-        name = "${MAKERS[maker] ?: "Graphics card"} ($platformName, ${path.name})",
+        name = "${MAKERS[maker] ?: "Video accelerator"} ($platformName, ${path.name})",
         card = path.toString(),
         address = path.toString(),
         maker = maker,
         model = model,
+        isIntegrated = isIntegrated,
     )
 }
 
@@ -59,11 +61,28 @@ internal fun findRenderNodes(): List<RenderNode> =
         RENDER_NODES
             .listDirectoryEntries("renderD*")
             .sortedBy { it.name.removePrefix("renderD").toIntOrNull() }
-            .map { node -> RenderNode(node, maker = node.readNumber("vendor"), model = node.readNumber("device")) }
+            .map { node ->
+                val device = Path.of("/sys/class/drm/${node.name}/device")
+                val maker = device.readNumber("vendor")
+                val slot = runCatching { device.toRealPath().name }.getOrNull()
+                RenderNode(node, maker, device.readNumber("device"), integratedGraphics(maker, slot))
+            }
     } else {
         emptyList()
     }
 
 /** Null for a card that isn't connected with PCI, like that of a small board. */
-private fun Path.readNumber(file: String): String? =
-    runCatching { Path.of("/sys/class/drm/$name/device/$file").readText().trim() }.getOrNull()
+private fun Path.readNumber(file: String): String? = runCatching { resolve(file).readText().trim() }.getOrNull()
+
+/** Intel processor graphics occupy device 2 on the root PCI bus. */
+internal fun integratedGraphics(
+    maker: String?,
+    slot: String?,
+): Boolean? =
+    when {
+        maker == NVIDIA -> false
+        maker != INTEL || slot == null -> null
+        slot.endsWith(":00:02.0") -> true
+        slot.matches(Regex("[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}[.][0-7]")) -> false
+        else -> null
+    }

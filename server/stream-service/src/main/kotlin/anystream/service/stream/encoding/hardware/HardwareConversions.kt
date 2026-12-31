@@ -26,6 +26,7 @@ import anystream.service.stream.encodedFrameRate
 import anystream.service.stream.encoding.EfficientEncoder
 import anystream.service.stream.encoding.EncoderDetector
 import anystream.service.stream.encoding.FrameSize
+import anystream.service.stream.encoding.VideoEncoder
 import anystream.service.stream.encoding.VideoTarget
 import anystream.service.stream.encoding.encodedSize
 import org.slf4j.LoggerFactory
@@ -344,6 +345,8 @@ class HardwareConversions(
             HardwareStatus(
                 isEnabled = options.isEnabled && detector.isHardwareEnabled,
                 isDetecting = detector.isDetecting,
+                efficientCodecsEnabled = allowsEfficientCodecs && options.usesEfficientCodecs,
+                enabledDecoders = options.decodedCodecs,
                 ffmpegVersion = detector.build?.version,
                 devices = devices.filter { it.isWorking || it.device.isFound }.map { it.toStatus(loads[it.device.card], options) },
                 failures = failures.asReversed().map { failure ->
@@ -366,6 +369,12 @@ class HardwareConversions(
     ) = HardwareDeviceStatus(
         id = device.id,
         name = device.name,
+        isIntegrated = when (encoder) {
+            VideoEncoder.NVENC -> false
+            VideoEncoder.ROCKCHIP -> true
+            VideoEncoder.VIDEO_TOOLBOX -> true.takeIf { device.name.startsWith("Apple M") }
+            else -> device.isIntegrated
+        },
         driver = device.driver,
         isWorking = isWorking,
         encoders = VideoTarget.entries

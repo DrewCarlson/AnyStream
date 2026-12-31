@@ -28,13 +28,21 @@ import anystream.models.Permission
 import anystream.models.api.HardwareDeviceStatus
 import anystream.models.api.HardwareFailure
 import anystream.models.api.HardwareStatus
+import anystream.presentation.server.CodecRow
+import anystream.presentation.server.CodecState
+import anystream.presentation.server.codecNotes
+import anystream.presentation.server.codecRows
 import anystream.waitUntil
 import kotlinx.browser.document
 import kotlinx.coroutines.test.TestResult
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
 import org.jetbrains.compose.web.renderComposable
+import org.w3c.dom.EventInit
 import org.w3c.dom.HTMLButtonElement
+import org.w3c.dom.HTMLSelectElement
+import org.w3c.dom.HTMLTextAreaElement
+import org.w3c.dom.events.Event
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContains
@@ -50,12 +58,13 @@ class HardwareCardsTest {
     private var composition: Composition? = null
     private val card = device(
         name = "NVIDIA card",
+        isIntegrated = false,
         encoders = listOf("h264_nvenc", "hevc_nvenc"),
         decoders = listOf("h264", "h264 interlaced", "hevc", "hevc 10 bit", "vp9 10 bit"),
         steps = setOf(HardwareStep.DECODE, HardwareStep.SCALE, HardwareStep.ENCODE),
-        problems = mapOf("Draw subtitles" to "No such filter"),
+        problems = mapOf("Draw subtitles" to "No such filter", "Decode h264 10 bit" to "line one\nline two"),
     )
-    private val broken = device(name = "Intel card", isWorking = false, hint = "The server may not use it.")
+    private val broken = device(name = "Intel chip", isIntegrated = true, isWorking = false, hint = "The server may not use it.")
 
     @AfterTest
     fun cleanUp() {
@@ -65,6 +74,7 @@ class HardwareCardsTest {
 
     private fun device(
         name: String,
+        isIntegrated: Boolean? = null,
         encoders: List<String> = emptyList(),
         decoders: List<String> = emptyList(),
         steps: Set<HardwareStep> = emptySet(),
@@ -73,6 +83,7 @@ class HardwareCardsTest {
         hint: String? = null,
     ) = HardwareDeviceStatus(
         id = name,
+        isIntegrated = isIntegrated,
         name = name,
         driver = null,
         isWorking = isWorking,
@@ -91,9 +102,13 @@ class HardwareCardsTest {
         isEnabled: Boolean = true,
         isDetecting: Boolean = false,
         ffmpegVersion: String? = "8.1",
+        efficient: Boolean = true,
+        decoders: Set<String> = setOf("h264", "hevc", "vp9"),
     ) = HardwareStatus(
         isEnabled = isEnabled,
         isDetecting = isDetecting,
+        efficientCodecsEnabled = efficient,
+        enabledDecoders = decoders,
         ffmpegVersion = ffmpegVersion,
         devices = devices,
         failures = listOf(failure(setOf(HardwareStep.TONE_MAP))),
@@ -105,7 +120,7 @@ class HardwareCardsTest {
     private fun check(block: suspend () -> Unit): TestResult =
         runTest {
             server.session.writePermissions(setOf(Permission.ConfigureSystem))
-            server.bodies[PATH] = json.encodeToString(status())
+            server.bodies[PATH] = json.encodeToString(status(efficient = false))
             composition = renderComposable(root) { FakeApp(server.client, FakeRouter()) { HardwareCards() } }
             waitUntil { "film.mkv" in text() }
             block()
@@ -119,14 +134,29 @@ class HardwareCardsTest {
     fun devicesTellWhatTheyDo() =
         check {
             assertContains(text(), "Transcoding 2 videos of 8 max · 25% busy")
+            assertContains(text(), "HEVC encoding requires “Use efficient codecs”.")
+            assertEquals(1, root.all(".bi-cpu").size)
+            assertEquals(1, root.all(".bi-gpu-card").size)
+            assertContains(text(), "Video engine built into the processor")
+            assertContains(text(), "Graphics card")
             assertContains(text(), "Also handles: Scaling")
             assertContains(text(), "Handled by the CPU: Deinterlacing, tone mapping, subtitles")
             assertContains(text(), "The server may not use it.")
             assertContains(text(), "Turned off for now: Tone mapping")
             assertFalse("No such filter" in text())
-            button("Unsupported features (1)").click()
-            waitUntil { "No such filter" in text() }
-            assertContains(text(), "No such filter")
+            button("Check details (2)").click()
+            waitUntil { root.querySelector("dialog textarea") != null }
+            val output = root.querySelector("dialog textarea") as HTMLTextAreaElement
+            assertEquals("No such filter", output.value)
+            assertContains(text(), "Draw subtitles")
+            val select = root.querySelector("dialog select") as HTMLSelectElement
+            select.selectedIndex = 1
+            select.dispatchEvent(Event("change", EventInit(bubbles = true)))
+            waitUntil { (root.querySelector("dialog textarea") as? HTMLTextAreaElement)?.value == "line one\nline two" }
+            button("Close").click()
+            waitUntil { root.querySelector("dialog") == null }
+            button("Check details (2)").click()
+            waitUntil { (root.querySelector("dialog textarea") as? HTMLTextAreaElement)?.value == "No such filter" }
         }
 
     @Test
@@ -144,18 +174,28 @@ class HardwareCardsTest {
     fun formatsAreListedByCodec() {
         assertEquals(
             listOf(
-                CodecRow("H.264", "8 bit, interlaced", isEncoded = true),
-                CodecRow("HEVC", "8 and 10 bit", isEncoded = true),
-                CodecRow("VP9", "10 bit", isEncoded = false),
+                CodecRow("H.264", "8 bit, interlaced", CodecState.ENABLED, CodecState.ENABLED),
+                CodecRow("HEVC", "8 and 10 bit", CodecState.ENABLED, CodecState.ENABLED),
+                CodecRow("VP9", "10 bit", CodecState.ENABLED, CodecState.UNSUPPORTED),
             ),
-            card.codecRows(),
+            status().codecRows(card),
         )
+    }
+
+    @Test
+    fun disabledCodecsKeepTheirCapabilities() {
+        val hardware = status(efficient = false, decoders = setOf("h264"))
+        val rows = hardware.codecRows(card)
+        assertEquals(CodecRow("HEVC", "8 and 10 bit", CodecState.DISABLED, CodecState.DISABLED), rows[1])
+        assertEquals(CodecState.UNSUPPORTED, rows[2].encoding)
+        assertContains(hardware.codecNotes(rows).first(), "Use efficient codecs")
+        assertEquals(CodecState.CHECKING, status(isDetecting = true).codecRows(card).first().encoding)
     }
 
     @Test
     fun theSummaryTellsWhyTheCpuTranscodes() {
         assertEquals(null, status().summary(isTurnedOn = true))
-        assertContains(status(devices = listOf(broken)).summary(isTurnedOn = true).orEmpty(), "No supported graphics hardware found")
+        assertContains(status(devices = listOf(broken)).summary(isTurnedOn = true).orEmpty(), "No supported video accelerator found")
         assertContains(status(isEnabled = false).summary(isTurnedOn = true).orEmpty(), "server configuration")
         assertContains(status(isEnabled = false).summary(isTurnedOn = false).orEmpty(), "Hardware acceleration is off.")
         assertContains(status(ffmpegVersion = null).summary(isTurnedOn = true).orEmpty(), "FFmpeg didn't start")

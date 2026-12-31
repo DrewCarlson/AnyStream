@@ -114,6 +114,11 @@ internal class QuickSyncWindowsPlatform : HardwarePlatform {
                 card = id,
                 address = "$index",
                 maker = INTEL,
+                isIntegrated = when {
+                    "UHD Graphics" in name || "HD Graphics" in name || "Iris" in name -> true
+                    "Arc(TM) A" in name || "Arc(TM) B" in name -> false
+                    else -> null
+                },
                 interfaces = if (hasOpenCl) setOf(OPENCL) else emptySet(),
             )
         }

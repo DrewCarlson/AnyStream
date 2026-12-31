@@ -37,6 +37,9 @@ class HardwareStatus(
     val devices: List<HardwareDeviceStatus>,
     /** What went wrong lately, newest first. */
     val failures: List<HardwareFailure>,
+    /** Null on servers that only report capabilities. */
+    val efficientCodecsEnabled: Boolean? = null,
+    val enabledDecoders: Set<String>? = null,
 )
 
 @Poko
@@ -64,6 +67,8 @@ class HardwareDeviceStatus(
     val load: Float?,
     /** What can be done when it doesn't work, null when only [problems] can tell. */
     val hint: String? = null,
+    /** True for a media engine built into the processor, false for a separate card, null when unknown. */
+    val isIntegrated: Boolean? = null,
 )
 
 @Poko

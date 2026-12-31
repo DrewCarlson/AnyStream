@@ -32,8 +32,8 @@ private val HINTS = listOf(
         "The driver's limit for simultaneous encodes is reached. Close other programs that encode video, then check again.",
     "No usable encoding profile found" to
         "The driver can't encode H.264. Some Linux distributions remove it from Mesa. Install the full driver, or use Docker.",
-    "No VA display found" to "The VAAPI driver for this GPU is missing.",
-    "Failed to initialise VAAPI connection" to "The VAAPI driver for this GPU is missing or too old.",
+    "No VA display found" to "The VAAPI driver for this device is missing.",
+    "Failed to initialise VAAPI connection" to "The VAAPI driver for this device is missing or too old.",
 )
 
 /** What administrators can do when this doesn't work, null when only ffmpeg can explain it. */

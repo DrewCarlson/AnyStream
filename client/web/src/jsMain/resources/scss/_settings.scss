@@ -76,8 +76,46 @@ a.as-setting-row {
 
 .as-text-warning { color: #ffb347; }
 
+.as-dialog.as-hardware-dialog {
+  max-width: 760px;
+  .as-dialog-field { margin-top: var(--as-space-12); }
+  .as-check-output {
+    display: block;
+    width: 100%;
+    height: clamp(96px, 80dvh - 300px, 460px);
+    margin: var(--as-space-16) 0;
+    padding: var(--as-space-12);
+    border: 1px solid var(--as-border);
+    border-radius: var(--as-radius-small);
+    background: #0b0c0f;
+    color: var(--as-color-text);
+    font: 13px/1.55 var(--bs-font-monospace);
+    overflow-wrap: anywhere;
+    resize: vertical;
+  }
+}
+
 .as-codec-table {
   font-size: var(--as-text-detail);
+  th, td { padding-block: var(--as-space-8); vertical-align: middle; }
+  th:first-child { width: 23%; }
+  th:last-child { width: 35%; }
+  td { overflow-wrap: anywhere; }
+}
+
+.as-codec-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
+  color: #b6bac3;
+  &::before { content: ""; flex: none; width: 0.58em; height: 0.58em; border-radius: 50%; background: currentColor; }
+  &.is-enabled { color: #7cdbb8; }
+  &.is-disabled { color: #efc686; }
+  &.is-disabled::before { background: transparent; border: 1.5px solid currentColor; }
+  &.is-unsupported::before { height: 1px; border-radius: 0; }
+  &.is-failed { color: #ff989e; }
+  &.is-checking::before { background: transparent; border: 1px dotted currentColor; }
+  @media (max-width: 400px) { &::before { display: none; } }
 }
 
 // ── Storage ─────────────────────────────────────────────────────

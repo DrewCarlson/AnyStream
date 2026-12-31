@@ -30,9 +30,9 @@ import kotlin.time.Instant
 val HardwareStatus.summary: String?
     get() = when {
         !isEnabled -> "Hardware acceleration is off. Your CPU transcodes all videos."
-        isDetecting -> "Checking your graphics hardware…"
+        isDetecting -> "Checking your hardware…"
         ffmpegVersion == null -> "FFmpeg didn't start, so videos can't be transcoded. Check the path to FFmpeg."
-        devices.isEmpty() -> "No graphics hardware found. Your CPU transcodes all videos."
+        devices.none { it.isWorking } -> "No supported video accelerator found. Your CPU transcodes all videos."
         else -> null
     }
 

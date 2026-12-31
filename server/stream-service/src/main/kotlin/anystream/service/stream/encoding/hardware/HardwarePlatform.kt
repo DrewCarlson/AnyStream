@@ -59,6 +59,7 @@ internal data class HardwareDevice(
     val interfaces: Set<String> = emptySet(),
     /** The number that the maker gave this kind of card, as others can have the same [id] and [driver]. */
     val model: String? = null,
+    val isIntegrated: Boolean? = null,
 )
 
 /** What a [HardwarePlatform] can decide with. */

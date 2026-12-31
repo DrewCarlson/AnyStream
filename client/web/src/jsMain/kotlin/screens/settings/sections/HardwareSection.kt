@@ -25,16 +25,26 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
+import anystream.components.DialogFrame
 import anystream.components.LocalToaster
 import anystream.components.ToastLevel
+import anystream.components.activity.BiIcon
 import anystream.models.HardwareStep
 import anystream.models.api.HardwareDeviceStatus
 import anystream.models.api.HardwareFailure
 import anystream.models.api.HardwareStatus
+import anystream.presentation.server.CodecRow
+import anystream.presentation.server.CodecState
+import anystream.presentation.server.acceleratorLabel
+import anystream.presentation.server.codecNotes
+import anystream.presentation.server.codecRows
+import anystream.presentation.server.hardwareCheckLabel
 import anystream.presentation.server.hardwareStepsLabel
-import anystream.presentation.server.videoCodecLabel
+import anystream.presentation.server.usesCpu
+import anystream.screens.DialogSelect
 import anystream.screens.settings.SettingsSubheading
 import anystream.util.relativeTimeAgo
+import kotlinx.browser.document
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.web.css.backgroundColor
@@ -43,7 +53,8 @@ import org.jetbrains.compose.web.css.gap
 import org.jetbrains.compose.web.css.px
 import org.jetbrains.compose.web.css.rgba
 import org.jetbrains.compose.web.dom.Div
-import org.jetbrains.compose.web.dom.Li
+import org.jetbrains.compose.web.dom.H2
+import org.jetbrains.compose.web.dom.H3
 import org.jetbrains.compose.web.dom.P
 import org.jetbrains.compose.web.dom.Section
 import org.jetbrains.compose.web.dom.Span
@@ -51,27 +62,19 @@ import org.jetbrains.compose.web.dom.Table
 import org.jetbrains.compose.web.dom.Tbody
 import org.jetbrains.compose.web.dom.Td
 import org.jetbrains.compose.web.dom.Text
+import org.jetbrains.compose.web.dom.TextArea
 import org.jetbrains.compose.web.dom.Th
 import org.jetbrains.compose.web.dom.Thead
 import org.jetbrains.compose.web.dom.Tr
 import org.jetbrains.compose.web.dom.Ul
+import org.w3c.dom.HTMLTextAreaElement
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.seconds
 
 private val REFRESH_INTERVAL = 5.seconds
 private const val ENABLED = "hardware.enabled"
 
-/** By the name that ffmpeg has for them, the most common first. */
-private val CODEC_DESCRIPTIONS = mapOf(
-    "h264" to "Most videos",
-    "hevc" to "H.265, most 4K videos",
-    "av1" to "Newer web videos",
-    "vp9" to "Web videos",
-    "mpeg2video" to "DVDs and TV recordings",
-    "vc1" to "Some older Blu-ray discs",
-)
-
-/** The graphics cards, what they can do and what they couldn't. The settings for them are next to it. */
+/** Video accelerators, their capabilities and recent failures. */
 @Composable
 internal fun HardwareCards() {
     val client = LocalAnyStreamClient.current
@@ -109,8 +112,19 @@ private fun Devices(
     isBusy: Boolean,
     onCheckAgain: () -> Unit,
 ) {
-    hardware.summary(isTurnedOn)?.let { P({ attr("role", "status") }) { Text(it) } }
-    hardware.devices.forEach { device -> key(device.id) { DeviceCard(device) } }
+    hardware.summary(isTurnedOn)?.let { summary ->
+        P({
+            attr("role", "status")
+            classes("d-flex", "align-items-center", "gap-2")
+        }) {
+            if (hardware.usesCpu) {
+                BiIcon("bi-cpu")
+            }
+            Text(summary)
+        }
+    }
+    if (!hardware.isEnabled) return
+    hardware.devices.forEach { device -> key(device.id) { DeviceCard(hardware, device) } }
     SettingsButton(
         text = if (hardware.isDetecting) "Checking…" else "Check again",
         isEnabled = hardware.isEnabled && !hardware.isDetecting && !isBusy,
@@ -125,13 +139,16 @@ internal fun HardwareStatus.summary(isTurnedOn: Boolean): String? =
         !isEnabled -> "Hardware acceleration is off. Your CPU transcodes all videos."
         isDetecting -> "Checking your hardware. This can take a minute, and you can keep watching."
         ffmpegVersion == null -> "FFmpeg didn't start, so videos can't be transcoded. Check the path to FFmpeg."
-        devices.none { it.isWorking } -> "No supported graphics hardware found. Your CPU transcodes all videos."
+        devices.none { it.isWorking } -> "No supported video accelerator found. Your CPU transcodes all videos."
         else -> null
     }
 
 @Composable
-private fun DeviceCard(device: HardwareDeviceStatus) {
-    var showsProblems by remember { mutableStateOf(false) }
+private fun DeviceCard(
+    hardware: HardwareStatus,
+    device: HardwareDeviceStatus,
+) {
+    var showsProblems by remember(device.id) { mutableStateOf(false) }
     Section({
         classes("rounded-3", "p-3", "mb-3")
         attr("aria-label", device.name)
@@ -141,10 +158,24 @@ private fun DeviceCard(device: HardwareDeviceStatus) {
             classes("d-flex", "flex-wrap", "align-items-center")
             style { gap(8.px) }
         }) {
+            val icon = when (device.isIntegrated) {
+                true -> "bi-cpu"
+                false -> "bi-gpu-card"
+                null -> "bi-camera-video"
+            }
+            BiIcon(icon, listOf("fs-5", "text-secondary"))
             Span({ style { fontWeight(600) } }) { Text(device.name) }
             if (!device.isWorking) Span({ classes("badge", "text-bg-warning") }) { Text("Not working") }
+            if (device.problems.isNotEmpty()) {
+                Div({ classes("ms-auto") }) {
+                    SettingsButton("Check details (${device.problems.size})", label = "Check details for ${device.name}") {
+                        showsProblems = true
+                    }
+                }
+            }
         }
         val state = listOfNotNull(
+            device.acceleratorLabel,
             device.conversionsLabel().takeIf { device.isWorking },
             device.load?.let { "${(it * 100).roundToInt()}% busy" },
             device.driver?.let { "driver $it" },
@@ -152,18 +183,17 @@ private fun DeviceCard(device: HardwareDeviceStatus) {
         Div({ classes("as-setting-hint") }) { Text(state.joinToString(" · ")) }
         device.hint?.let { P({ classes("mt-2", "mb-0") }) { Text(it) } }
         if (device.isWorking) {
-            CodecTable(device.codecRows())
-            val (hardware, processor) = OTHER_STEPS.partition { it in device.steps }
-            if (hardware.isNotEmpty()) StepLine("Also handles", hardware)
+            val rows = hardware.codecRows(device)
+            CodecTable(rows)
+            hardware.codecNotes(rows).forEach { note ->
+                P({ classes("as-setting-hint", "mb-2") }) { Text(note) }
+            }
+            val (accelerated, processor) = OTHER_STEPS.partition { it in device.steps }
+            if (accelerated.isNotEmpty()) StepLine("Also handles", accelerated)
             if (processor.isNotEmpty()) StepLine("Handled by the CPU", processor)
         }
-        if (device.problems.isNotEmpty()) {
-            Div({ classes("mt-3") }) {
-                SettingsButton(
-                    text = if (showsProblems) "Hide unsupported features" else "Unsupported features (${device.problems.size})",
-                ) { showsProblems = !showsProblems }
-            }
-            if (showsProblems) ProblemList(device.problems)
+        if (showsProblems && device.problems.isNotEmpty()) {
+            HardwareCheckDialog(device) { showsProblems = false }
         }
     }
 }
@@ -181,20 +211,48 @@ private fun StepLine(
     }
 }
 
-/** What FFmpeg reported, for those who look for the cause. */
 @Composable
-private fun ProblemList(problems: Map<String, String>) {
-    Ul({ classes("list-unstyled", "mt-2", "mb-0") }) {
-        problems.forEach { (name, problem) ->
-            Li({ classes("small", "mb-2") }) {
-                Div { Text(name) }
-                Div({
-                    classes("text-secondary")
-                    style {
-                        property("overflow-wrap", "anywhere")
-                        property("white-space", "pre-line")
+private fun HardwareCheckDialog(
+    device: HardwareDeviceStatus,
+    onClose: () -> Unit,
+) {
+    val checks = device.problems.keys.map { it to hardwareCheckLabel(it) }
+    var selected by remember(device.id) { mutableStateOf(checks.first().first) }
+    val check = selected.takeIf { it in device.problems } ?: checks.first().first
+    val output = device.problems.getValue(check)
+    var field by remember { mutableStateOf<HTMLTextAreaElement?>(null) }
+    var copyResult by remember(check, output) { mutableStateOf<String?>(null) }
+
+    DialogFrame("Hardware check details", onClose, attrs = { classes("as-hardware-dialog") }) {
+        Div({ classes("as-dialog-content") }) {
+            H2({ classes("mb-1") }) { Text("Hardware check details") }
+            Div({ classes("as-setting-hint") }) { Text(device.name) }
+            if (checks.size > 1) {
+                DialogSelect("Check", checks, check) { selected = it }
+            } else {
+                H3 { Text(checks.first().second) }
+            }
+            key(check) {
+                TextArea(output) {
+                    classes("as-check-output")
+                    attr("aria-label", "FFmpeg output")
+                    attr("readonly", "")
+                    ref { element ->
+                        field = element
+                        onDispose { field = null }
                     }
-                }) { Text(problem) }
+                }
+            }
+            Div({ classes("d-flex", "align-items-center", "flex-wrap", "gap-2") }) {
+                SettingsButton("Copy output") {
+                    field?.let {
+                        it.focus()
+                        it.select()
+                        copyResult = if (document.execCommand("copy")) "Copied" else "Select and copy the text above."
+                    }
+                }
+                copyResult?.let { result -> Span({ attr("role", "status") }) { Text(result) } }
+                Div({ classes("ms-auto") }) { SettingsButton("Close", onClick = onClose) }
             }
         }
     }
@@ -217,36 +275,25 @@ private fun CodecTable(rows: List<CodecRow>) {
             rows.forEach { row ->
                 Tr {
                     Th({ attr("scope", "row") }) { Text(row.name) }
-                    Td { Text(row.decodes ?: "No") }
-                    Td { Text(if (row.isEncoded) "Yes" else "No") }
+                    Td { CodecLabel(row.decoding, row.depths) }
+                    Td { CodecLabel(row.encoding) }
                 }
             }
         }
     }
 }
 
-internal data class CodecRow(
-    val name: String,
-    /** With how many bits, null when it can't be decoded. */
-    val decodes: String?,
-    val isEncoded: Boolean,
-)
-
-internal fun HardwareDeviceStatus.codecRows(): List<CodecRow> {
-    val decoded = decoders.groupBy({ it.substringBefore(' ') }, { it.substringAfter(' ', missingDelimiterValue = "") })
-    val encoded = encoders.map { it.substringBefore('_') }.toSet()
-    return (CODEC_DESCRIPTIONS.keys + decoded.keys).filter { it in decoded || it in encoded }.map { codec ->
-        CodecRow(videoCodecLabel(codec), decoded[codec]?.let(::decodedLabel), codec in encoded)
+@Composable
+private fun CodecLabel(
+    state: CodecState,
+    depths: String? = null,
+) {
+    if (depths != null && (state == CodecState.ENABLED || state == CodecState.SUPPORTED)) {
+        Text(depths)
+        return
     }
-}
-
-/** @param variants empty for the usual one with 8 bits, as the server names them. */
-private fun decodedLabel(variants: List<String>): String {
-    val depths = listOfNotNull("8".takeIf { "" in variants }, "10".takeIf { "10 bit" in variants })
-    return listOfNotNull(
-        depths.takeIf { it.isNotEmpty() }?.let { "${it.joinToString(" and ")} bit" },
-        "interlaced".takeIf { it in variants },
-    ).joinToString()
+    Span({ classes("as-codec-state", "is-${state.name.lowercase()}") }) { Text(state.label) }
+    if (depths != null && state == CodecState.DISABLED) Div({ classes("as-setting-hint") }) { Text(depths) }
 }
 
 private fun HardwareDeviceStatus.conversionsLabel(): String {

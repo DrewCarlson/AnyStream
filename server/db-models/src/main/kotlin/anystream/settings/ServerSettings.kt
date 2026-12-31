@@ -279,14 +279,14 @@ object ServerSettings {
     val UseHardware = switch(
         key = "hardware.enabled",
         title = "Use hardware acceleration",
-        help = "Transcodes videos on your graphics card instead of the CPU.",
+        help = "Use a dedicated video engine to reduce CPU usage.",
         default = true,
         words = listOf("gpu"),
     )
     val EfficientCodecs = switch(
         key = "hardware.efficient_codecs",
         title = "Use efficient codecs",
-        help = "Use HEVC or AV1 to save bandwidth when the graphics card and player support it. Applies to new streams.",
+        help = "Use HEVC or AV1 to save bandwidth when the server and player support it. Applies to new streams.",
         default = true,
         words = listOf("h.265", "hevc", "av1"),
     )
@@ -386,8 +386,8 @@ object ServerSettings {
         SettingField(
             id = "hardware.preferred_device",
             type = SettingFieldType.CHOICE,
-            title = "Preferred graphics card",
-            help = "Other cards help when it's busy.",
+            title = "Preferred video accelerator",
+            help = "Other accelerators help when it's busy.",
             named = listOf(option("", "Least busy")),
             words = listOf("gpu"),
         ),
@@ -396,8 +396,8 @@ object ServerSettings {
     )
     val TranscodesPerCard = wholeNumber(
         key = "hardware.max_conversions",
-        title = "Simultaneous transcodes per graphics card",
-        help = "Extra videos use another card or the CPU.",
+        title = "Simultaneous transcodes per accelerator",
+        help = "Extra videos use another accelerator or the CPU.",
         range = 1..100,
         default = 0,
         zero = NO_LIMIT,

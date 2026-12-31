@@ -67,6 +67,19 @@ class HardwareConversionsTest :
             options: HardwareOptions = HardwareOptions(),
         ) = HardwareConversions(fakeDetector(*devices), clock) { options }
 
+        test("processor graphics and separate cards keep their identity and capabilities when codecs are disabled") {
+            integratedGraphics(INTEL, "0000:00:02.0") shouldBe true
+            integratedGraphics(INTEL, "0000:03:00.0") shouldBe false
+            integratedGraphics(INTEL, null) shouldBe null
+            val integrated = intel.copy(device = intel.device.copy(isIntegrated = true))
+            val options = HardwareOptions(usesEfficientCodecs = false, decodedCodecs = setOf("h264"))
+            val status = conversions(integrated, nvidia, options = options).getStatus()
+            status.devices.map { it.isIntegrated } shouldBe listOf(true, false)
+            status.devices.last().encoders shouldBe listOf("h264_nvenc", "hevc_nvenc")
+            status.efficientCodecsEnabled shouldBe false
+            status.enabledDecoders shouldBe setOf("h264")
+        }
+
         test("the card with the least to do is used, and the first one when they are equal") {
             val conversions = conversions(nvidia, intel, intelVaapi)
             val first = conversions.start(createJob())

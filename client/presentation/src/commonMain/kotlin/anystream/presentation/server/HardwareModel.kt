@@ -34,7 +34,7 @@ import kotlin.time.Duration.Companion.seconds
 
 private val CHECK_INTERVAL = 3.seconds
 
-/** The graphics cards of the server. The settings for them are described by the server. */
+/** The server’s video accelerators. The settings for them are described by the server. */
 data class HardwareModel(
     /** Null until it is loaded. */
     val hardware: HardwareStatus? = null,
@@ -50,7 +50,7 @@ fun hardware(client: AnyStreamClient): HardwareModel {
     val scope = rememberCoroutineScope()
     val content = remember(client) { ServerContent(client.admin::getHardware) }
     var problem by remember(client) { mutableStateOf<String?>(null) }
-    KeepUpToDate(client, content) { it is Notification.PlaybackSessionsUpdate }
+    KeepUpToDate(client, content) { it is Notification.PlaybackSessionsUpdate || it == Notification.SettingsChanged }
     val isDetecting = content.value?.isDetecting == true
     LaunchedEffect(isDetecting) {
         while (isDetecting) {

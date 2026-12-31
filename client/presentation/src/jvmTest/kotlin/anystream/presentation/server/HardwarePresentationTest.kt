@@ -38,7 +38,7 @@ class HardwarePresentationTest :
                 name = "Graphics card",
                 driver = null,
                 isWorking = true,
-                encoders = emptyList(),
+                encoders = listOf("h264_nvenc", "hevc_nvenc"),
                 decoders = emptyList(),
                 steps = emptySet(),
                 problems = emptyMap(),
@@ -57,6 +57,8 @@ class HardwarePresentationTest :
                 val loaded = models.awaitModel<HardwareModel> { it.hardware != null }
                 loaded.hardware.shouldNotBeNull().run {
                     summary.shouldBeNull()
+                    codecRows(devices.single()).last().encoding shouldBe CodecState.SUPPORTED
+                    devices.single().acceleratorLabel shouldBe "Video accelerator"
                     devices.single().summary shouldBe "Transcoding 1 video of 3 max · 40% busy"
                 }
                 loaded.onCheckAgain()

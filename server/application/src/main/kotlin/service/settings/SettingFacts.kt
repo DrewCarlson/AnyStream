@@ -111,7 +111,7 @@ class SettingFacts(
         when {
             value.isEmpty() -> null
             id == DlnaRow.field.id && !dlnaSettings.canWatch(value) -> "This user doesn't exist or can't watch anything, so it's off."
-            id == ServerSettings.PreferredCard.key && isMissingCard(value) -> "This graphics card isn't available."
+            id == ServerSettings.PreferredCard.key && isMissingCard(value) -> "This video accelerator isn't available."
             else -> null
         }
 
@@ -149,7 +149,7 @@ class SettingFacts(
             }
 
             ServerSettings.PreferredCard.key -> {
-                problem(NOT_AVAILABLE, "The server doesn't have this graphics card.").takeIf { isMissingCard(value) }
+                problem(NOT_AVAILABLE, "The server doesn't have this video accelerator.").takeIf { isMissingCard(value) }
             }
 
             DlnaRow.field.id -> {
