@@ -24,6 +24,7 @@ import anystream.FakeRouter
 import anystream.FakeServer
 import anystream.all
 import anystream.client.json
+import anystream.components.media.PersonImage
 import anystream.models.Library
 import anystream.models.LibraryId
 import anystream.models.MediaKind
@@ -143,6 +144,22 @@ class WatchedScreensTest {
         val person = PersonResponse(Person(id, "Person", null), tvShows = listOf(show), userStates = states)
         return checkCard("/api/people/person", json.encodeToString(person)) { PersonScreen(id) }
     }
+
+    @Test
+    fun aPersonWithoutPictureHasInitials() =
+        runTest {
+            fun images() = root.all(".as-media-person-image img").size
+            composition = renderComposable(root) {
+                FakeApp(server.client, FakeRouter()) { PersonImage(Person(TagId("a"), "Ann Bell", null, hasPicture = false)) }
+            }
+            assertEquals("AB", root.textContent)
+            assertEquals(0, images())
+            composition?.dispose()
+            // Older servers don't tell.
+            composition =
+                renderComposable(root) { FakeApp(server.client, FakeRouter()) { PersonImage(Person(TagId("a"), "Ann Bell", null)) } }
+            assertEquals(1, images())
+        }
 
     @Test
     fun theSearchShowsWhatTheServerKnows(): TestResult {

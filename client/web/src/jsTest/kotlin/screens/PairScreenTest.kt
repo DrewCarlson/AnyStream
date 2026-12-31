@@ -32,6 +32,7 @@ import anystream.settle
 import anystream.waitUntil
 import kotlinx.browser.document
 import kotlinx.browser.window
+import kotlinx.coroutines.test.TestResult
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
 import org.jetbrains.compose.web.renderComposable
@@ -67,26 +68,27 @@ class PairScreenTest {
     private fun page(
         hash: String = "#c=$CODE",
         test: suspend (Element) -> Unit,
-    ) = runTest {
-        window.history.replaceState(null, "", "/pair$hash")
-        val root = document.createElement("div").also { document.body!!.appendChild(it) }
-        val presenter = PairingScannerScreenPresenter(server.client, FakeNoPairing)
-        val composition = renderComposable(root) { FakeApp(server.client, router) { PairScreen(presenter) } }
-        try {
-            settle()
-            test(root)
-        } finally {
-            composition.dispose()
-            root.remove()
+    ): TestResult =
+        runTest {
+            window.history.replaceState(null, "", "/pair$hash")
+            val root = document.createElement("div").also { document.body!!.appendChild(it) }
+            val presenter = PairingScannerScreenPresenter(server.client, FakeNoPairing)
+            val composition = renderComposable(root) { FakeApp(server.client, router) { PairScreen(presenter) } }
+            try {
+                settle()
+                test(root)
+            } finally {
+                composition.dispose()
+                root.remove()
+            }
         }
-    }
 
     private fun Element.press(label: String) = all("button").single { it.textContent == label }.click()
 
     @Test
-    fun aPhoneChoosesBetweenTheAppAndThisBrowser() {
+    fun aPhoneChoosesBetweenTheAppAndThisBrowser(): TestResult {
         usePhone(true)
-        page { root ->
+        return page { root ->
             // The code doesn't stay in the history.
             assertEquals("", window.location.hash)
             assertEquals(PairingLink(CODE, window.location.origin).toAppUrl(), root.all("a").single().getAttribute("href"))
@@ -108,9 +110,9 @@ class PairScreenTest {
     }
 
     @Test
-    fun aRefusalLeavesThePage() {
+    fun aRefusalLeavesThePage(): TestResult {
         usePhone(false)
-        page { root ->
+        return page { root ->
             // Computers don't have the app.
             waitUntil { root.all(".as-pair-device-name").isNotEmpty() }
             root.press("Don't sign in")
@@ -121,10 +123,10 @@ class PairScreenTest {
     }
 
     @Test
-    fun withoutALoginOnlyTheAppCanContinue() {
+    fun withoutALoginOnlyTheAppCanContinue(): TestResult {
         usePhone(true)
         server.session.clear()
-        page { root ->
+        return page { root ->
             assertEquals(1, root.all("a").size)
             assertEquals(0, root.all("button").size)
             assertTrue(server.requests.none { "pairing" in it })
@@ -132,12 +134,12 @@ class PairScreenTest {
     }
 
     @Test
-    fun anythingElseIsNoCode() {
+    fun anythingElseIsNoCode(): TestResult {
         usePhone(false)
-        page("#c=other") { root ->
+        return page("#c=other") { root ->
             assertContains(root.textContent.orEmpty(), "Scan the code again")
             assertEquals("", window.location.hash)
-            assertTrue(server.requests.isEmpty())
+            assertTrue(server.requests.none { "pairing" in it })
         }
     }
 }

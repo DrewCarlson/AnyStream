@@ -137,10 +137,16 @@ class LogoSchedulerTest :
             addMovies("a", "b")
             runScheduler { logos ->
                 awaitAsked("a", "b")
-                addMovies("new", age = 5.minutes)
+                // As long as it's that new, only the request asks for it.
+                addMovies("new", age = ZERO)
                 logos.request(MetadataId("new"))
                 logos.request(MetadataId("a"))
                 eventually(5.seconds) { asked.drop(2).toSet() shouldBe setOf("new", "a") }
+                db
+                    .update(METADATA)
+                    .set(METADATA.CREATED_AT, Clock.System.now() - 5.minutes)
+                    .where(METADATA.ID.eq(MetadataId("new")))
+                    .execute()
                 continually(150.milliseconds) { asked.size shouldBe 4 }
             }
         }

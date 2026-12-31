@@ -30,11 +30,18 @@ import anystream.presentation.player.StillWatching
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executors
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
@@ -43,8 +50,17 @@ import kotlin.time.TestTimeSource
 
 private fun episode(number: Int) = PlayNext(MediaLinkId("$number"), "S1 E$number · Episode $number")
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class PlayerViewModelTest :
     FunSpec({
+        // Like in the app, everything uses the model on the same thread.
+        val mainThread = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+        beforeSpec { Dispatchers.setMain(mainThread) }
+        afterSpec {
+            Dispatchers.resetMain()
+            mainThread.close()
+        }
+
         class Fixture(
             reloadEpisodes: (suspend (MediaLinkId, PlayedMedia) -> AdjacentEpisodes)?,
             private val lastEpisode: Int,
@@ -112,12 +128,14 @@ class PlayerViewModelTest :
             reloadEpisodes: (suspend (MediaLinkId, PlayedMedia) -> AdjacentEpisodes)? = null,
             lastEpisode: Int = 100,
             block: suspend Fixture.() -> Unit,
-        ) = Fixture(reloadEpisodes, lastEpisode).run {
-            try {
-                start(isInBackground)
-                withTimeout(10.seconds) { block() }
-            } finally {
-                clear()
+        ) = withContext(mainThread) {
+            Fixture(reloadEpisodes, lastEpisode).run {
+                try {
+                    start(isInBackground)
+                    withTimeout(10.seconds) { block() }
+                } finally {
+                    clear()
+                }
             }
         }
 
