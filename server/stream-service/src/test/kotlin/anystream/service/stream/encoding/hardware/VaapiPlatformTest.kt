@@ -208,14 +208,14 @@ class VaapiPlatformTest :
             }
         }
 
-        test("without filters, large video is still decoded and everything is encoded") {
+        test("hardware decodes both H.264 and HEVC when scaling runs on the CPU") {
             val build = FFmpegBuild("8.0")
             platform.plan(createJob("hevc", 3840, 2160, limit = hd), amd, build).run {
                 inputArguments shouldBe open + listOf("-hwaccel", "vaapi", "-hwaccel_device", "va")
                 filters() shouldBe listOf("scale=1280:720", "format=nv12,hwupload")
             }
             platform.plan(createJob(limit = hd), amd, build).run {
-                inputArguments shouldBe open
+                inputArguments shouldBe open + listOf("-hwaccel", "vaapi", "-hwaccel_device", "va")
                 filters() shouldBe listOf("scale=1280:720", "format=nv12,hwupload")
             }
         }

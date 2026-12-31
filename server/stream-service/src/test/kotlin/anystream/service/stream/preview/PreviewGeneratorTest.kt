@@ -21,6 +21,7 @@ import anystream.service.stream.FFMPEG_DIR
 import anystream.service.stream.FFmpegInstalled
 import anystream.service.stream.MediaFileProbe
 import anystream.service.stream.encoding.EncoderDetector
+import anystream.service.stream.encoding.hardware.FramePipeline
 import anystream.service.stream.encoding.hardware.HardwareConversions
 import anystream.util.BifFileReader
 import com.github.kokorin.jaffree.ffprobe.FFprobe
@@ -135,7 +136,9 @@ class PreviewGeneratorTest :
 
         test("software takes over when the hardware hangs") {
             // Reads so slowly that it doesn't get to the end.
-            val hanging = mockk<HardwareConversions> { coEvery { findDecoder(any()) } returns listOf("-readrate", "0.01") }
+            val hanging = mockk<HardwareConversions> {
+                coEvery { planFrames(any(), any()) } returns FramePipeline(listOf("-readrate", "0.01"))
+            }
             val fallback = PreviewGenerator(FFMPEG_DIR.resolve("ffmpeg"), MediaFileProbe { FFprobe.atPath(FFMPEG_DIR) }, hanging)
             fallback.hardwareTimeout = 1.seconds
             val target = dir.resolve("hanging").createDirectories().resolve("index.bif")

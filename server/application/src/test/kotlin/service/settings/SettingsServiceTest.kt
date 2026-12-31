@@ -31,6 +31,7 @@ import anystream.models.api.SettingOption
 import anystream.models.api.SettingProblemReason
 import anystream.service.dlna.DlnaSettings
 import anystream.service.stream.encoding.hardware.HardwareConversions
+import anystream.service.stream.readHardwareOptions
 import anystream.settings.ServerSettings
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
@@ -59,6 +60,7 @@ class SettingsServiceTest :
 
         class Fixture(
             isHardwareAllowed: Boolean = true,
+            efficientCodecsAllowed: Boolean = true,
             devices: Map<String, String>? = emptyMap(),
         ) {
             val dao = SettingsDao(db)
@@ -73,6 +75,7 @@ class SettingsServiceTest :
                 dlna,
                 mockk<HardwareConversions> {
                     every { isAllowed } returns isHardwareAllowed
+                    every { allowsEfficientCodecs } returns efficientCodecsAllowed
                     every { workingDevices } returns devices
                 },
                 FileSystems.getDefault(),
@@ -101,8 +104,9 @@ class SettingsServiceTest :
 
         suspend fun fixture(
             isHardwareAllowed: Boolean = true,
+            efficientCodecsAllowed: Boolean = true,
             devices: Map<String, String>? = emptyMap(),
-        ) = Fixture(isHardwareAllowed, devices).also { it.dao.createSettings(ServerSettings.all) }
+        ) = Fixture(isHardwareAllowed, efficientCodecsAllowed, devices).also { it.dao.createSettings(ServerSettings.all) }
 
         fun problemOf(result: SettingsService.Result) =
             result
@@ -214,6 +218,24 @@ class SettingsServiceTest :
             fixture.service.updateOld("hardware.enabled", "false").shouldBeInstanceOf<OldSettings.Result.Rejected>()
             fixture.service.resetOld("hardware.enabled").shouldBeInstanceOf<OldSettings.Result.Rejected>()
             fixture.dao.get(ServerSettings.UseHardware) shouldBe true
+        }
+
+        test("the server can disable efficient output without disabling hardware acceleration") {
+            val fixture = fixture(efficientCodecsAllowed = false)
+            fixture.value("hardware.enabled").value shouldBe "true"
+            val id = ServerSettings.EfficientCodecs.key
+            fixture.value(id).value shouldBe "false"
+            problemOf(fixture.save(SettingChange(id, "true"))).reason shouldBe SettingProblemReason.LOCKED
+        }
+
+        test("efficient codecs can be turned off and reset to on") {
+            val fixture = fixture()
+            val id = ServerSettings.EfficientCodecs.key
+            fixture.value(id).value shouldBe "true"
+            fixture.save(SettingChange(id, "false")).shouldBeInstanceOf<SettingsService.Result.Saved>()
+            fixture.dao.readHardwareOptions().usesEfficientCodecs shouldBe false
+            fixture.save(SettingChange(id, null)).shouldBeInstanceOf<SettingsService.Result.Saved>()
+            fixture.dao.readHardwareOptions().usesEfficientCodecs shouldBe true
         }
 
         test("the preferred card is one of the server, by its id or name") {

@@ -21,11 +21,17 @@ import anystream.db.SettingsDao
 import anystream.service.stream.encoding.hardware.HardwareOptions
 import anystream.service.stream.encoding.hardware.LowPowerMode
 import anystream.settings.ServerSettings
+import anystream.settings.Setting
 
 internal suspend fun SettingsDao.readHardwareOptions(): HardwareOptions {
+    val values = readGroup("hardware")
+
+    fun <T : Any> get(setting: Setting<T>): T = values[setting.key]?.let(setting::read) ?: setting.default
+
     val lowPower = get(ServerSettings.LowPowerEncoding)
     return HardwareOptions(
         isEnabled = get(ServerSettings.UseHardware),
+        usesEfficientCodecs = get(ServerSettings.EfficientCodecs),
         preferredDevice = get(ServerSettings.PreferredCard),
         decodedCodecs = get(ServerSettings.HardwareDecoding),
         mapsTones = get(ServerSettings.HardwareToneMapping),

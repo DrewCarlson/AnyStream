@@ -32,10 +32,6 @@ import anystream.service.stream.encoding.encodedSize
 import anystream.service.stream.encoding.overlaySize
 import java.nio.file.Path
 
-/** Decoding smaller video in software costs less than copying its pictures from the hardware saves. */
-private const val EASY_PIXELS = 1920 * 1088
-private val DEMANDING_CODECS = setOf("hevc", "av1", "vp9")
-
 /** What the server reports about an ffmpeg that does nothing anymore. ffmpeg has a message of its own that begins like this. */
 internal const val STALLED_PROBLEM = "Nothing was written for"
 
@@ -137,8 +133,7 @@ internal fun planPipeline(
     // Hardware filters need the pictures there, and ffmpeg only rotates them in the memory.
     val canKeepSurfaces = video.rotation % 360 == 0 && (steps.isEmpty() || steps.first().hardware != null)
     val surfaceDecoder = if (canKeepSurfaces) usable?.findDecoder(video, keepsSurfaces = true) else null
-    val decoderArguments = surfaceDecoder
-        ?: if (video.isDemanding) usable?.findDecoder(video, keepsSurfaces = false) else null
+    val decoderArguments = surfaceDecoder ?: usable?.findDecoder(video, keepsSurfaces = false)
 
     val usedSteps = mutableSetOf<HardwareStep>()
     if (decoderArguments != null) usedSteps += HardwareStep.DECODE
@@ -261,8 +256,48 @@ private fun UsableDevice.createOverlay(job: VideoJob): HardwareOverlay? {
     return if (HardwareStep.OVERLAY in steps && !needsBars && job.target.bitDepth == 8) platform.overlay(context) else null
 }
 
-/** Whether it is worth copying the pictures from the hardware. */
-internal val MediaInfo.VideoTrack.isDemanding: Boolean
-    get() = (width ?: 0) * (height ?: 0) > EASY_PIXELS && codec in DEMANDING_CODECS && dynamicRange != DynamicRange.DOLBY_VISION
+/** Input options and filters for a job that reads individual frames into system memory. */
+internal data class FramePipeline(
+    val inputArguments: List<String>,
+    val filters: List<String> = emptyList(),
+    val scaled: Boolean = false,
+    val toneMapped: Boolean = false,
+)
+
+internal fun UsableDevice.planFrames(
+    video: MediaInfo.VideoTrack,
+    size: FrameSize?,
+    mapsTones: Boolean,
+): FramePipeline? {
+    val range = video.dynamicRange
+    val canKeepFrames = video.rotation % 360 == 0
+    val toneMap = if (canKeepFrames && mapsTones && range != DynamicRange.SDR) toneMapFilters(range) else null
+    // Preserve Dolby Vision color information when the hardware can't convert it.
+    if (range == DynamicRange.DOLBY_VISION && toneMap == null) return null
+    val scale = if (canKeepFrames && HardwareStep.SCALE in steps && size != null && video.width != null && video.height != null) {
+        platform.scaleFilters(context, FrameSize(video.width, video.height), size, video.surfaceBitDepth)
+    } else {
+        null
+    }
+    val keepsFrames = scale != null || toneMap != null
+    val decoder = findDecoder(video, keepsSurfaces = keepsFrames) ?: return null
+    val used = mutableSetOf(HardwareStep.DECODE)
+    val filters = buildList {
+        if (scale != null) {
+            used += HardwareStep.SCALE
+            addAll(scale.filters)
+        }
+        if (toneMap != null) {
+            used += HardwareStep.TONE_MAP
+            addAll(toneMap)
+            addAll(ToneMapper.REMOVE_HDR_METADATA)
+        }
+        if (keepsFrames) {
+            val depth = if (toneMap != null) 8 else scale?.bitDepth ?: video.surfaceBitDepth
+            addAll(platform.downloadFilters(context, depth))
+        }
+    }
+    return FramePipeline(platform.deviceArguments(context, used) + decoder, filters, scale != null, toneMap != null)
+}
 
 private fun List<String>.filterNames(): Set<String> = flatMap { it.split(',') }.map { it.substringBefore('=') }.toSet() - COMMON_FILTERS

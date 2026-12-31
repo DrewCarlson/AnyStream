@@ -283,6 +283,13 @@ object ServerSettings {
         default = true,
         words = listOf("gpu"),
     )
+    val EfficientCodecs = switch(
+        key = "hardware.efficient_codecs",
+        title = "Use efficient codecs",
+        help = "Use HEVC or AV1 to save bandwidth when the graphics card and player support it. Applies to new streams.",
+        default = true,
+        words = listOf("h.265", "hevc", "av1"),
+    )
     val MaxTranscodes = wholeNumber(
         key = "streaming.max_video_encodings",
         title = "Simultaneous transcodes",

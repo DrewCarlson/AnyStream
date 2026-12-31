@@ -79,18 +79,18 @@ class EfficientEncodingTest :
             return file
         }
 
-        test("nothing is looked for unless it is wanted") {
+        test("server configuration can disable efficient output") {
             EncoderDetector(ffmpeg).run {
                 detectCapabilities()
-                HardwareConversions(this).efficientEncoders.shouldBeEmpty()
+                HardwareConversions(this, allowsEfficientCodecs = false).findEfficientEncoders().shouldBeEmpty()
             }
         }
 
         test("segments start with a keyframe at the right time, also after seeking") {
-            val detector = EncoderDetector(ffmpeg, usesEfficientCodecs = true)
+            val detector = EncoderDetector(ffmpeg)
             detector.detectCapabilities()
             val conversions = HardwareConversions(detector)
-            conversions.efficientEncoders.forEach { (target, encoder) ->
+            conversions.findEfficientEncoders().forEach { (target, encoder) ->
                 val isHdr = target.dynamicRange == DynamicRange.HDR10
                 val file = createSource(isHdr)
                 val info = probe.probeFile(file).shouldNotBeNull()

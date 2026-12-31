@@ -65,7 +65,9 @@ internal class FakeEncoder(
 
     /** How often a failure leads to another way of using the hardware. */
     var otherWays = 0
-    override var efficientEncoders = emptyList<EfficientEncoder>()
+    var efficientEncoders = emptyList<EfficientEncoder>()
+
+    override suspend fun findEfficientEncoders() = efficientEncoders
 
     /** Whether mp4 segments are real ones. */
     var writesMp4 = false

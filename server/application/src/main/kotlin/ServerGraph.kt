@@ -222,7 +222,6 @@ interface ServerGraph {
         EncoderDetector(
             ffmpeg = config.paths.ffmpeg.resolve("ffmpeg"),
             isHardwareEnabled = config.transcoding.hardwareEncoding,
-            usesEfficientCodecs = config.transcoding.efficientCodecs,
             cacheFile = config.paths.data.resolve("hardware.json"),
         )
 
@@ -231,7 +230,11 @@ interface ServerGraph {
     fun provideHardwareConversions(
         encoderDetector: EncoderDetector,
         settings: SettingsDao,
-    ): HardwareConversions = HardwareConversions(encoderDetector) { settings.readHardwareOptions() }
+        config: AnyStreamConfig,
+    ): HardwareConversions =
+        HardwareConversions(encoderDetector, allowsEfficientCodecs = config.transcoding.efficientCodecs) {
+            settings.readHardwareOptions()
+        }
 
     @SingleIn(ServerScope::class)
     @Provides
@@ -246,7 +249,8 @@ interface ServerGraph {
     fun provideMarkerDetector(
         config: AnyStreamConfig,
         probe: MediaFileProbe,
-    ): MarkerDetector = MarkerDetector(config.paths.ffmpeg.resolve("ffmpeg"), probe)
+        hardware: HardwareConversions,
+    ): MarkerDetector = MarkerDetector(config.paths.ffmpeg.resolve("ffmpeg"), probe, hardware)
 
     @SingleIn(ServerScope::class)
     @Provides

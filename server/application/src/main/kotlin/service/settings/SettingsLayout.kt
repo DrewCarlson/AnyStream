@@ -197,7 +197,12 @@ internal object SettingsLayout {
                 "Transcoding",
                 help = "Hardware acceleration, limits",
                 words = listOf("gpu", "graphics card", "hdr", "nvenc"),
-                group("transcoding.hardware", "Hardware acceleration", ServerSettings.UseHardware),
+                group(
+                    "transcoding.hardware",
+                    "Hardware acceleration",
+                    ServerSettings.UseHardware,
+                    ServerSettings.EfficientCodecs,
+                ),
                 screen("transcoding.cards", null, permissions = configure, shownIf = whenHardwareIsUsed()),
                 group("transcoding.limits", "Limits", ServerSettings.MaxTranscodes, ServerSettings.DownloadStorage),
                 groupOf(

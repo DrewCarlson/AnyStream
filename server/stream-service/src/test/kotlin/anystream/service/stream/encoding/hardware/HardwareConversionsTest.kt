@@ -23,6 +23,7 @@ import anystream.models.HardwareStep.ENCODE
 import anystream.models.HardwareStep.SCALE
 import anystream.models.HardwareStep.TONE_MAP
 import anystream.models.VideoLimit
+import anystream.service.stream.encoding.FrameSize
 import anystream.service.stream.encoding.VideoEncoder
 import anystream.service.stream.encoding.VideoTarget
 import io.kotest.assertions.throwables.shouldThrow
@@ -83,7 +84,7 @@ class HardwareConversionsTest :
             val conversions = conversions(nvidia, intel, options = HardwareOptions(preferredDevice = "quick_sync card", maxConversions = 1))
             conversions.start(createJob()).pipeline.encoder shouldBe VideoEncoder.QUICK_SYNC
             conversions.start(createJob()).pipeline.encoder shouldBe VideoEncoder.NVENC
-            conversions.efficientEncoders.shouldBeEmpty()
+            conversions.findEfficientEncoders().shouldBeEmpty()
             conversions.start(createJob()).run {
                 pipeline.encoder shouldBe VideoEncoder.SOFTWARE
                 deviceId shouldBe null
@@ -159,7 +160,7 @@ class HardwareConversionsTest :
                 .avoidedSteps
                 .shouldBeEmpty()
             conversions.start(hdr).pipeline.encoder shouldBe VideoEncoder.SOFTWARE
-            conversions.efficientEncoders.shouldBeEmpty()
+            conversions.findEfficientEncoders().shouldBeEmpty()
             clock.time += 20.minutes
             conversions.start(hdr).pipeline.steps shouldBe setOf(DECODE, SCALE, TONE_MAP, ENCODE)
         }
@@ -202,10 +203,33 @@ class HardwareConversionsTest :
             conversions.start(createJob(), deviceId = id).pipeline.encoder shouldBe VideoEncoder.NVENC
         }
 
+        test("efficient output changes for the next stream without changing detection") {
+            var options = HardwareOptions()
+            val hardware = HardwareConversions(fakeDetector(nvidia)) { options }
+            hardware.findEfficientEncoders() shouldHaveSize 1
+            options = options.copy(usesEfficientCodecs = false)
+            hardware.findEfficientEncoders().shouldBeEmpty()
+            options = options.copy(usesEfficientCodecs = true)
+            hardware.findEfficientEncoders() shouldHaveSize 1
+        }
+
+        test("background jobs download small frames and require a compatible Dolby Vision tone mapper") {
+            val size = FrameSize(320, 180)
+            val hardware = conversions(nvidia)
+            val video = createJob("h264", 640, 360).video
+            hardware.planFrames(video, size)?.filters shouldBe listOf("scale_hw=640x360:320x180:8", "hwdownload", "format=nv12")
+            hardware.planFrames(hdr.video, size)?.toneMapped shouldBe true
+            val dolby = hdr.video.copy(dynamicRange = DynamicRange.DOLBY_VISION)
+            hardware.planFrames(dolby, size) shouldBe null
+            val compatible = nvidia.copy(toneMappedRanges = setOf(DynamicRange.DOLBY_VISION))
+            conversions(compatible).planFrames(dolby, size)?.toneMapped shouldBe true
+            conversions(compatible, options = HardwareOptions(mapsTones = false)).planFrames(dolby, size) shouldBe null
+        }
+
         test("hardware that is turned off isn't offered after the start") {
             val conversions = conversions(nvidia, options = HardwareOptions(isEnabled = false))
             conversions.detectCapabilities()
-            conversions.efficientEncoders.shouldBeEmpty()
+            conversions.findEfficientEncoders().shouldBeEmpty()
         }
 
         test("a card that is too slow for a video isn't used only because it has nothing to do") {
@@ -240,7 +264,7 @@ class HardwareConversionsTest :
 
         test("other codecs stay on hardware that can encode them, as nothing else can continue") {
             val conversions = conversions(intel, nvidia)
-            conversions.efficientEncoders.map { it.target to it.encoder } shouldBe listOf(VideoTarget.HEVC to VideoEncoder.NVENC)
+            conversions.findEfficientEncoders().map { it.target to it.encoder } shouldBe listOf(VideoTarget.HEVC to VideoEncoder.NVENC)
             val job = createJob(target = VideoTarget.HEVC)
             conversions.start(job, allowHardware = false).run {
                 pipeline.steps shouldBe setOf(DECODE, ENCODE)
@@ -255,7 +279,7 @@ class HardwareConversionsTest :
             conversions(nvidia, options = HardwareOptions(isEnabled = false)).run {
                 start(createJob()).pipeline.encoder shouldBe VideoEncoder.SOFTWARE
                 getStatus().isEnabled shouldBe false
-                efficientEncoders.shouldBeEmpty()
+                findEfficientEncoders().shouldBeEmpty()
                 // Only streams that are running already go on.
                 val hevc = createJob(target = VideoTarget.HEVC)
                 shouldThrow<IOException> { start(hevc) }
@@ -265,8 +289,8 @@ class HardwareConversionsTest :
                 setOf(DECODE, SCALE, ENCODE)
             conversions(nvidia, options = HardwareOptions(decodedCodecs = setOf("hevc"))).run {
                 start(createJob()).pipeline.steps shouldBe setOf(ENCODE)
-                findDecoder(hdr.video) shouldBe listOf("-device", "NVENC-id", "-decoder", "copied")
-                findDecoder(createJob("hevc").video).shouldBeEmpty()
+                planFrames(createJob().video, null) shouldBe null
+                planFrames(createJob("hevc").video, null)?.inputArguments shouldBe listOf("-device", "NVENC-id", "-decoder", "copied")
             }
         }
     })

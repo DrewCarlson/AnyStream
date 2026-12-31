@@ -31,6 +31,8 @@ import io.kotest.matchers.maps.shouldContainKey
 import io.kotest.matchers.shouldBe
 import java.nio.file.Path
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.io.path.readText
+import kotlin.io.path.writeText
 
 /** Answers like an ffmpeg with working hardware, except for commands that contain one of the [broken] words. */
 private class FakeRunner(
@@ -97,7 +99,7 @@ class DetectionTest :
             runner: FFmpegRunner,
             cache: String? = null,
             used: List<HardwarePlatform> = platforms,
-        ) = EncoderDetector(runner, used, isHardwareEnabled = true, usesEfficientCodecs = true, cacheFile = cache?.let(dir::resolve))
+        ) = EncoderDetector(runner, used, isHardwareEnabled = true, cacheFile = cache?.let(dir::resolve))
 
         test("everything that works is found") {
             val detector = detector(FakeRunner())
@@ -158,6 +160,16 @@ class DetectionTest :
             val updated = FakeRunner(version = "9.0")
             detector(updated, "cache.json").findDevices()
             (updated.testCount > 0) shouldBe true
+        }
+
+        test("old results without efficient encoder tests are refreshed") {
+            val name = "h264-only.json"
+            detector(FakeRunner(), name).detectCapabilities()
+            val cache = dir.resolve(name)
+            cache.writeText(cache.readText().replace("\"hasEfficientCodecs\":true", "\"hasEfficientCodecs\":false"))
+            val runner = FakeRunner()
+            detector(runner, name).detectCapabilities()
+            runner.testCount shouldBeGreaterThan 0
         }
 
         test("other hardware is tested again, and always what doesn't tell when it changed") {

@@ -47,7 +47,13 @@ class SettingFacts(
 ) {
     /** Why nobody can change the setting, null when they can. */
     internal fun findLock(id: String): String? =
-        "Turned off in the server configuration".takeIf { id == ServerSettings.UseHardware.key && !hardware.isAllowed }
+        "Turned off in the server configuration".takeIf {
+            when (id) {
+                ServerSettings.UseHardware.key -> !hardware.isAllowed
+                ServerSettings.EfficientCodecs.key -> !hardware.isAllowed || !hardware.allowsEfficientCodecs
+                else -> false
+            }
+        }
 
     /** What it does have when it is locked. */
     internal fun findLockedValue(id: String): String? = if (findLock(id) == null) null else "false"

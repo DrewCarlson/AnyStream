@@ -333,14 +333,15 @@ videos before version 530, 5 from 530, 8 from 550, and 12 from 590.
 
 ### HEVC and AV1
 
-Transcoded videos use H.264, which every device supports. Newer hardware can also encode HEVC or AV1, which look the
-same at a lower bitrate. To use them, set the environment variable `EFFICIENT_CODECS` to `true`, or `efficient_codecs`
-under `transcoding` in the config file. This is off by default because it hasn't been tested on much hardware yet.
+**Settings > Transcoding > Use efficient codecs** is on by default. It lets the server use HEVC or AV1 to
+save bandwidth on compatible players. Changes apply to new streams. To keep this setting off, set
+`EFFICIENT_CODECS=false` or set `transcoding.efficient_codecs` to `false` in the server configuration.
 
-AnyStream then tests the encoders when it starts and lists them with their speed in the log as `Available encoders for
-efficient codecs`. It only uses them if the player supports the codec and the hardware is fast enough for the video
-size. Everything else is still transcoded to H.264. HDR10 videos stay in HDR with HEVC if the player supports it, and
-keep their size unless you choose a lower quality. The CPU never encodes these codecs. [Automatic
+With hardware acceleration available, AnyStream tests HEVC and AV1 encoding even when the setting is off.
+The hardware table shows what each card can do. The server log shows its measured speed in frames per second
+at 1080p. For playback, the server looks for an encoder with enough capacity for 1.5 times the requested
+pixel rate, leaving room for other work. Otherwise it uses H.264. HDR10 videos stay in HDR with HEVC if the
+player supports it, and keep their size unless you choose a lower quality. The CPU only encodes H.264. [Automatic
 quality](#automatic-quality) and [optimized versions](#optimized-versions) always use H.264.
 
 If the encoder fails during a video, the player shows an error. Start the video again to use H.264 if the hardware still

@@ -25,6 +25,7 @@ import anystream.service.stream.MediaInfo
 import anystream.service.stream.encodedFrameRate
 import anystream.service.stream.encoding.EfficientEncoder
 import anystream.service.stream.encoding.EncoderDetector
+import anystream.service.stream.encoding.FrameSize
 import anystream.service.stream.encoding.VideoTarget
 import anystream.service.stream.encoding.encodedSize
 import org.slf4j.LoggerFactory
@@ -65,6 +66,7 @@ private const val DISK_FULL_PROBLEM = "No space left on device"
 class HardwareConversions(
     private val detector: EncoderDetector,
     private val clock: Clock = Clock.System,
+    val allowsEfficientCodecs: Boolean = true,
     private val readOptions: suspend () -> HardwareOptions = { HardwareOptions() },
 ) {
     /** What videos have in common that fail for the same reason. */
@@ -116,9 +118,6 @@ class HardwareConversions(
 
     private val logger = LoggerFactory.getLogger(this::class.java)
 
-    @Volatile
-    private var lastOptions = HardwareOptions()
-
     /** Guards all of the following. */
     private val lock = Any()
 
@@ -130,17 +129,18 @@ class HardwareConversions(
     private val failures = ArrayDeque<Failure>()
 
     /** Those that can be used now for each target other than H.264, best first. */
-    val efficientEncoders: List<EfficientEncoder>
-        get() {
-            val options = lastOptions
-            if (!options.isEnabled) return emptyList()
-            val devices = detector.detectedDevices
-            return synchronized(lock) {
-                devices.filter { hasCapacity(it.device.card, options) }.flatMap { device ->
-                    device.pixelRates.map { (target, pixelRate) -> EfficientEncoder(target, device.encoder, pixelRate) }
-                }
+    suspend fun findEfficientEncoders(): List<EfficientEncoder> {
+        if (!allowsEfficientCodecs) return emptyList()
+        val devices = detector.detectedDevices
+        if (devices.all { it.pixelRates.isEmpty() }) return emptyList()
+        val options = readOptions()
+        if (!options.isEnabled || !options.usesEfficientCodecs) return emptyList()
+        return synchronized(lock) {
+            devices.filter { hasCapacity(it.device.card, options) }.flatMap { device ->
+                device.pixelRates.map { (target, pixelRate) -> EfficientEncoder(target, device.encoder, pixelRate) }
             }
         }
+    }
 
     /** False when the configuration of the server turns it off, whatever the settings say. */
     val isAllowed: Boolean get() = detector.isHardwareEnabled
@@ -170,7 +170,7 @@ class HardwareConversions(
     ): Conversion {
         val needsHardware = job.target != VideoTarget.H264 || deviceId != null
         if (!allowHardware && !needsHardware) return Conversion(planPipeline(job))
-        val options = readOptions().also { lastOptions = it }
+        val options = readOptions()
         // A stream that belongs to a device goes on after the hardware was turned off, as nothing else can continue it.
         val devices = if (options.isEnabled || deviceId != null) detector.findDevices() else emptyList()
         val choice = Choice(job, devices, options, deviceId)
@@ -203,21 +203,20 @@ class HardwareConversions(
         }
     }
 
-    /**
-     * Arguments that decode [video] on the hardware and copy the pictures to the memory, empty when that isn't worth it.
-     * They go before the input.
-     */
-    internal suspend fun findDecoder(video: MediaInfo.VideoTrack): List<String> {
+    /** Decode keyframes for previews and film credits, downloading only the smaller pictures when possible. */
+    internal suspend fun planFrames(
+        video: MediaInfo.VideoTrack,
+        size: FrameSize?,
+    ): FramePipeline? {
         val options = readOptions()
-        if (!options.isEnabled || !video.isDemanding || video.codec !in options.decodedCodecs) return emptyList()
+        if (!options.isEnabled || video.codec !in options.decodedCodecs) return null
         return detector
             .findDevices()
+            .sortedByDescending { it.device.isPreferred(options) }
             .firstNotNullOfOrNull { detected ->
                 val device = detected.createUsable(detected.steps, options)
-                device?.findDecoder(video, keepsSurfaces = false)?.let { decoder ->
-                    device.platform.deviceArguments(device.context, setOf(HardwareStep.DECODE)) + decoder
-                }
-            }.orEmpty()
+                device?.planFrames(video, size, options.mapsTones)
+            }
     }
 
     private val UsableDevice.id: String get() = detected.device.id
@@ -336,7 +335,7 @@ class HardwareConversions(
 
     /** For administrators. */
     suspend fun getStatus(): HardwareStatus {
-        val options = readOptions().also { lastOptions = it }
+        val options = readOptions()
         val devices = detector.findDevices()
         val loads = devices
             .mapNotNull { found -> detector.findPlatform(found.encoder)?.readLoad(found.device)?.let { found.device.card to it } }
@@ -383,11 +382,7 @@ class HardwareConversions(
     )
 
     /** Find out what the hardware can do. Has to be called once at the start. */
-    suspend fun detectCapabilities() {
-        // Otherwise the first player would get a codec that only hardware can encode, even if that is turned off.
-        lastOptions = readOptions()
-        detector.detectCapabilities()
-    }
+    suspend fun detectCapabilities() = detector.detectCapabilities()
 
     /** Find out again what the hardware can do, and forget what failed. */
     suspend fun detectAgain() {

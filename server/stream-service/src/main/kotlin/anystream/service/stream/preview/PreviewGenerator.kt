@@ -21,7 +21,9 @@ import anystream.disc.discInputArguments
 import anystream.service.stream.INTERRUPTED_EXIT_CODES
 import anystream.service.stream.MediaFileProbe
 import anystream.service.stream.MediaInfo
+import anystream.service.stream.encoding.FrameSize
 import anystream.service.stream.encoding.ToneMapper
+import anystream.service.stream.encoding.hardware.FramePipeline
 import anystream.service.stream.encoding.hardware.HardwareConversions
 import anystream.service.stream.isFFmpegAvailable
 import anystream.service.stream.probeInBackground
@@ -34,8 +36,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.nio.file.Path
 import kotlin.io.path.createDirectories
+import kotlin.io.path.deleteIfExists
 import kotlin.io.path.deleteRecursively
-import kotlin.io.path.extension
 import kotlin.io.path.fileStore
 import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.name
@@ -94,24 +96,16 @@ class PreviewGenerator(
             try {
                 if (directory.fileStore().usableSpace < MIN_FREE_SPACE) throw IOException("Not enough free space in ${target.parent}")
                 val input = info.discScript ?: mediaFile
-                val decoder = hardware.findDecoder(video)
-                val hardwareResult = if (decoder.isEmpty()) {
-                    null
-                } else {
-                    withTimeoutOrNull(hardwareTimeout) { run(createCommand(input, video, decoder, directory)) }
+                val pipeline = hardware.planFrames(video, video.previewSize())
+                val minimum = maxOf(1, (info.runtime / INTERVAL).toInt() / 2)
+                val accelerated = pipeline?.let {
+                    try {
+                        withTimeoutOrNull(hardwareTimeout) { generateFrames(input, video, it, directory, minimum) }
+                    } catch (_: PreviewException) {
+                        null
+                    }
                 }
-                val (exitCode, message) = hardwareResult?.takeIf { (code) -> code == 0 || code in INTERRUPTED_EXIT_CODES }
-                    ?: run(createCommand(input, video, emptyList(), directory))
-                if (exitCode in INTERRUPTED_EXIT_CODES) throw PreviewInterruptedException("ffmpeg was ended with exit code $exitCode")
-                if (exitCode != 0) throw PreviewException(message ?: "ffmpeg failed with exit code $exitCode")
-                val frames = directory
-                    .listDirectoryEntries()
-                    .filter { it.extension == "jpg" }
-                    .sortedBy { it.name }
-                // Without enough keyframes the same picture would be shown for most of the video.
-                if (frames.isEmpty() || frames.size < (info.runtime / INTERVAL).toInt() / 2) {
-                    throw PreviewException("Only ${frames.size} images were created")
-                }
+                val frames = accelerated ?: generateFrames(input, video, null, directory, minimum)
                 writeBifFile(target, frames, INTERVAL)
             } finally {
                 ignoreFailure { directory.deleteRecursively() }
@@ -119,26 +113,55 @@ class PreviewGenerator(
         }
     }
 
+    private suspend fun generateFrames(
+        input: Path,
+        video: MediaInfo.VideoTrack,
+        pipeline: FramePipeline?,
+        directory: Path,
+        minimum: Int,
+    ): List<Path> {
+        // A failed hardware attempt can leave partial files that would also block the software retry.
+        if (pipeline == null) directory.listDirectoryEntries("*.jpg").forEach { it.deleteIfExists() }
+        val (exitCode, message) = run(createCommand(input, video, pipeline, directory))
+        if (exitCode in INTERRUPTED_EXIT_CODES) throw PreviewInterruptedException("ffmpeg was ended with exit code $exitCode")
+        if (exitCode != 0) throw PreviewException(message ?: "ffmpeg failed with exit code $exitCode")
+        val frames = directory.listDirectoryEntries("*.jpg").sortedBy { it.name }
+        if (frames.size < minimum) throw PreviewException("Only ${frames.size} images were created")
+        return frames
+    }
+
     private fun createCommand(
         mediaFile: Path,
         video: MediaInfo.VideoTrack,
-        decoder: List<String>,
+        pipeline: FramePipeline?,
         directory: Path,
     ): List<String> {
-        val filters = listOfNotNull(
-            ToneMapper.createInputFilter(video.dynamicRange),
-            "fps=1/${INTERVAL.inWholeSeconds}:start_time=0",
-            // Images have no pixel aspect ratio.
-            "scale=w=${fitSize("$MAX_SIZE*dar")}:h=${fitSize("$MAX_SIZE/dar")},setsar=1",
-        ) + ToneMapper.createFilters(video.dynamicRange, directory) +
-            // Unlike in video, colors of JPEG files are always stored like this.
-            "scale=out_color_matrix=bt601:out_range=pc" + "format=yuvj420p"
+        val filters = buildList {
+            val range = video.dynamicRange
+            val mapped = pipeline?.toneMapped == true
+            val colors = if (mapped) ToneMapper.createHardwareFilter(range) else ToneMapper.createInputFilter(range)
+            colors?.let { add(it) }
+            add("fps=1/${INTERVAL.inWholeSeconds}:start_time=0")
+            addAll(pipeline?.filters.orEmpty())
+            if (pipeline?.scaled != true) add("scale=w=${fitSize("$MAX_SIZE*dar")}:h=${fitSize("$MAX_SIZE/dar")}")
+            add("setsar=1")
+            if (!mapped) addAll(ToneMapper.createFilters(range, directory))
+            add("scale=out_color_matrix=bt601:out_range=pc")
+            add("format=yuvj420p")
+        }
         return listOf(ffmpeg.toString(), "-nostdin", "-loglevel", "error", "-threads", "2", "-skip_frame", "nokey") +
-            decoder +
+            pipeline?.inputArguments.orEmpty() +
             discInputArguments(mediaFile) +
             listOf("-i", mediaFile.toString(), "-map", "0:${video.index}", "-vf", filters.joinToString(",")) +
             listOf("-c:v", "mjpeg", "-q:v", "$JPEG_QUALITY", "-threads", "2") +
             listOf("-f", "image2", "${directory.toString().replace("%", "%%")}/%06d.jpg")
+    }
+
+    private fun MediaInfo.VideoTrack.previewSize(): FrameSize? {
+        val aspect = (width ?: return null) * pixelAspect / (height ?: return null)
+
+        fun even(value: Double) = (value.coerceAtMost(MAX_SIZE.toDouble()).toInt() / 2 * 2).coerceAtLeast(2)
+        return FrameSize(even(MAX_SIZE * aspect), even(MAX_SIZE / aspect))
     }
 
     private fun fitSize(size: String) = "max(2\\,trunc(min($MAX_SIZE\\,$size)/2)*2)"

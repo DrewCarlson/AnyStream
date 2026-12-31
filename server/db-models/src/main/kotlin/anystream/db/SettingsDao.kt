@@ -20,6 +20,7 @@ package anystream.db
 import anystream.db.tables.references.SETTING
 import anystream.db.util.awaitFirstOrNull
 import anystream.db.util.awaitInto
+import anystream.db.util.awaitRows
 import anystream.di.ServerScope
 import anystream.settings.Setting
 import dev.zacsweers.metro.Inject
@@ -60,6 +61,14 @@ class SettingsDao(
 ) {
     /** The default when it is missing or can't be read. */
     suspend fun <T : Any> get(setting: Setting<T>): T = read(setting.key)?.let(setting::read) ?: setting.default
+
+    /** Read related options together so a concurrent settings change can't split them across two versions. */
+    suspend fun readGroup(group: String): Map<String, String> =
+        db
+            .select(SETTING.KEY, SETTING.VALUE)
+            .from(SETTING)
+            .where(SETTING.KEY.startsWith("$group."))
+            .awaitRows { rows -> rows.associate { (key, value) -> requireNotNull(key) to requireNotNull(value) } }
 
     suspend fun getMatchingVersion(): Int = read(MATCHING_VERSION_SETTING)?.toIntOrNull() ?: 0
 

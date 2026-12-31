@@ -26,12 +26,16 @@ goes through what a video needs in this order:
   there. Otherwise it uses the filter of the processor.
 - `hwdownload` and the filters of `uploadFilters` are added between the two, so each happens once at most.
 - Pictures stay on the hardware after decoding when the first step is done there. Otherwise they are decoded in the
-  hardware and copied to the memory, but only for HEVC, AV1 and VP9 above 1080p, as it isn't worth it for others.
+  hardware and copied to system memory. All enabled, tested decoder formats qualify at any resolution.
 - Rotated video is never decoded on the hardware with pictures that stay there, as ffmpeg only rotates them in the memory.
 - Subtitles that need black bars around the video are drawn by the processor.
 - Dolby Vision without a base layer is only encoded, unless the platform converts its colors.
 
 Without a device, the arguments are those of the processor alone.
+
+Preview thumbnails and movie credit detection use the same decoder settings. They keep keyframes on the GPU for
+supported scaling and tone mapping, then download the frames for JPEG encoding or grayscale analysis. A hardware
+failure or timeout triggers a software retry. Episode fingerprints and music loudness measurements use audio only.
 
 ## Write a Platform
 
@@ -186,7 +190,7 @@ platforms at the same time. Videos can be converted from then on. `detectCapabil
   software encoder are trusted.
 - **Filters**: grey pictures are uploaded, filtered and downloaded. They have to be grey afterwards. After
   tone mapping and drawing half transparent white, the brightness has to be right as well.
-- **HEVC and AV1**: only with `EFFICIENT_CODECS`, together with the speed.
+- **HEVC and AV1** are tested for support and speed even when the administrator disables their use for playback.
 
 Cards are tested at the same time, everything on the same card one after the other. The result is in `hardware.json` in the
 data folder. It is used again when the version, encoders and filters of ffmpeg, and the device with its driver are the

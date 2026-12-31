@@ -281,7 +281,7 @@ class StreamService(
         val subtitleFiles = findSubtitleFiles(mediaLink, file, access)
         val subtitles = info.subtitleTracks + subtitleFiles.keys
         // Older clients don't tell when they can't play something after all.
-        val encoders = if (request.capabilities == null) emptyList() else transcodeSessionManager.efficientEncoders
+        val encoders = if (request.capabilities == null) emptyList() else transcodeSessionManager.findEfficientEncoders()
 
         fun chooseSubtitle(isVideoEncoded: Boolean) =
             wishes.chooseSubtitle(

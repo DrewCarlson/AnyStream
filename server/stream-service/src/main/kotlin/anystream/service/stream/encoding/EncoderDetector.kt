@@ -57,6 +57,7 @@ private const val FULL_HD_PIXELS = 1920.0 * 1080
 private class Detection(
     val build: FFmpegBuild? = null,
     val devices: List<DetectedDevice> = emptyList(),
+    // Older caches may have skipped HEVC and AV1.
     val hasEfficientCodecs: Boolean = false,
 )
 
@@ -68,17 +69,14 @@ class EncoderDetector internal constructor(
     private val runner: FFmpegRunner,
     private val platforms: List<HardwarePlatform>,
     internal val isHardwareEnabled: Boolean,
-    /** Whether to look for encoders for HEVC and AV1. */
-    private val usesEfficientCodecs: Boolean,
     /** Where the results are kept, as the tests take a while. */
     private val cacheFile: Path?,
 ) {
     constructor(
         ffmpeg: Path,
         isHardwareEnabled: Boolean = true,
-        usesEfficientCodecs: Boolean = false,
         cacheFile: Path? = null,
-    ) : this(FFmpegProcessRunner(ffmpeg), HARDWARE_PLATFORMS, isHardwareEnabled, usesEfficientCodecs, cacheFile)
+    ) : this(FFmpegProcessRunner(ffmpeg), HARDWARE_PLATFORMS, isHardwareEnabled, cacheFile)
 
     private val logger = LoggerFactory.getLogger(this::class.java)
     private val mutex = Mutex()
@@ -143,7 +141,7 @@ class EncoderDetector internal constructor(
         if (!isHardwareEnabled) return Detection()
         val build = runner.readBuild(platforms.flatMap { it.inspectedFilters }.toSet()) ?: return Detection()
         val known = cached
-            ?.takeIf { it.build == build && it.hasEfficientCodecs == usesEfficientCodecs }
+            ?.takeIf { it.build == build && it.hasEfficientCodecs }
             ?.devices
             .orEmpty()
             .filter { device -> device.problems.values.none { TIMED_OUT_PROBLEM in it } }
@@ -164,7 +162,7 @@ class EncoderDetector internal constructor(
         val found = test(special)
         val devices = if (found.any { it.isWorking }) found else found + test(generic)
         logger.info("Available video encoders: {}", (devices.filter { it.isWorking }.map { it.describe() } + "SOFTWARE").joinToString())
-        return Detection(build, devices, usesEfficientCodecs)
+        return Detection(build, devices)
     }
 
     private fun DetectedDevice.describe(): String = "$encoder on ${device.name}"
@@ -191,13 +189,13 @@ class EncoderDetector internal constructor(
             }
         }
         // One after the other, as the speed is measured.
-        val withTargets = if (usesEfficientCodecs) withSteps.map { createTests(build, it)?.testTargets(it) ?: it } else withSteps
+        val withTargets = withSteps.map { createTests(build, it)?.testTargets(it) ?: it }
         val tested = withTargets.map { it.copy(isComplete = true) }.associateBy { it.device.id }
         tested.values.forEach { device ->
             device.logProblems()
             logger.info("{} supports {}, decodes {}{}", device.describe(), device.steps, device.decoders, device.describeTargets())
         }
-        return Detection(build, current.devices.map { tested[it.device.id] ?: it }, usesEfficientCodecs)
+        return Detection(build, current.devices.map { tested[it.device.id] ?: it }, hasEfficientCodecs = true)
     }
 
     private fun createTests(

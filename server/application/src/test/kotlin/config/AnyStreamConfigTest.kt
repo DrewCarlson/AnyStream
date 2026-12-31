@@ -205,8 +205,12 @@ class AnyStreamConfigTest {
     }
 
     @Test
-    fun `efficient codecs are only used when they are turned on`() {
-        assertFalse(AnyStreamConfig().transcoding.efficientCodecs)
+    fun `efficient codecs default to on and can be disabled`() {
+        assertTrue(AnyStreamConfig().transcoding.efficientCodecs)
+        listOf("false", "OFF", "no", "0").forEach {
+            fakeEnv["EFFICIENT_CODECS"] = it
+            assertFalse(AnyStreamConfig().transcoding.efficientCodecs)
+        }
         listOf("true", "ON", "1").forEach {
             fakeEnv["EFFICIENT_CODECS"] = it
             assertTrue(AnyStreamConfig().transcoding.efficientCodecs)

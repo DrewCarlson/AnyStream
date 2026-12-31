@@ -88,7 +88,7 @@ class HardwareCheck internal constructor(
     ) : this(
         ffmpeg = ffmpeg,
         runner = FFmpegProcessRunner(ffmpeg, TIMEOUT),
-        detector = EncoderDetector(ffmpeg, usesEfficientCodecs = true),
+        detector = EncoderDetector(ffmpeg),
         probe = MediaFileProbe { FFprobe.atPath(ffmpeg.parent) },
         report = report,
     )

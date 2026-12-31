@@ -150,7 +150,8 @@ class QuickSyncPlatformTest :
                 // It loses pictures while there is no subtitle.
                 windows.plan(createJob(subtitle = subtitle), card, ORIGINAL_BUILD).run {
                     overlay shouldBe null
-                    steps shouldBe setOf(ENCODE)
+                    steps shouldBe setOf(DECODE, ENCODE)
+                    inputArguments shouldBe open + listOf("-hwaccel", "d3d11va", "-hwaccel_device", "dx")
                 }
             }
 

@@ -32,6 +32,7 @@ enum class LowPowerMode {
 /** What administrators choose, read again for every conversion. */
 data class HardwareOptions(
     val isEnabled: Boolean = true,
+    val usesEfficientCodecs: Boolean = true,
     /** The id or name of the device that is used first, empty for the least busy one. */
     val preferredDevice: String = "",
     val decodedCodecs: Set<String> = DECODED_CODECS,

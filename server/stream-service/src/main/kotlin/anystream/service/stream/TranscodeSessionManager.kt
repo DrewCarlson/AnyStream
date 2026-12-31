@@ -187,7 +187,7 @@ class TranscodeSessionManager(
     private val usedDirs = mutableSetOf<Path>()
 
     /** What sessions can encode to instead of H.264. */
-    val efficientEncoders: List<EfficientEncoder> get() = segmentEncoder.efficientEncoders
+    suspend fun findEfficientEncoders(): List<EfficientEncoder> = segmentEncoder.findEfficientEncoders()
 
     // The collections change while they are copied, which toList() can't handle.
     fun allSessionIds(): List<PlaybackSessionId> = ArrayList(streams.keys)

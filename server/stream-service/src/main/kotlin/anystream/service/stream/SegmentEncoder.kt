@@ -194,7 +194,7 @@ class KillableFFmpeg(
 
 fun interface SegmentEncoder {
     /** What can be used for a [StreamPlan.videoTarget] other than H.264. */
-    val efficientEncoders: List<EfficientEncoder> get() = emptyList()
+    suspend fun findEfficientEncoders(): List<EfficientEncoder> = emptyList()
 
     /** Write segments to [SegmentJob.outputDir] until the end of the file. */
     suspend fun start(job: SegmentJob): SegmentProcess
@@ -206,7 +206,7 @@ class FFmpegSegmentEncoder(
     private val ffmpeg: () -> KillableFFmpeg,
     private val conversions: HardwareConversions,
 ) : SegmentEncoder {
-    override val efficientEncoders: List<EfficientEncoder> get() = conversions.efficientEncoders
+    override suspend fun findEfficientEncoders(): List<EfficientEncoder> = conversions.findEfficientEncoders()
 
     override suspend fun start(job: SegmentJob): SegmentProcess {
         val conversion = if (job.plan.encodesVideo) conversions.start(createVideoJob(job), job.allowHardware, job.deviceId) else null

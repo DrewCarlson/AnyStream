@@ -169,7 +169,7 @@ class AnyStreamConfig(
         val hardwareEncoding: Boolean = env("HARDWARE_ENCODING")?.trim()?.lowercase() !in setOf("false", "off", "no", "0"),
         /** Encode to HEVC and AV1 when the player supports them and the hardware is fast enough, instead of always to H.264. */
         @SerialName("efficient_codecs")
-        val efficientCodecs: Boolean = env("EFFICIENT_CODECS")?.trim()?.lowercase() in setOf("true", "on", "yes", "1"),
+        val efficientCodecs: Boolean = env("EFFICIENT_CODECS")?.trim()?.lowercase() !in setOf("false", "off", "no", "0"),
     )
 
     @Poko

@@ -24,6 +24,8 @@ import anystream.models.MediaMarkerType.INTRO
 import anystream.service.stream.FFMPEG_DIR
 import anystream.service.stream.FFmpegInstalled
 import anystream.service.stream.MediaFileProbe
+import anystream.service.stream.encoding.hardware.FramePipeline
+import anystream.service.stream.encoding.hardware.HardwareConversions
 import com.github.kokorin.jaffree.ffprobe.FFprobe
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.throwables.shouldThrow
@@ -39,6 +41,9 @@ import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -396,6 +401,13 @@ class MarkerDetectorTest :
             // The last keyframe can be earlier, players only need to know that nothing follows.
             (untilEnd.end <= 600.seconds) shouldBe true
             untilEnd.end.shouldBeAround(600, tolerance = 2.0)
+
+            val hardware = mockk<HardwareConversions> {
+                coEvery { planFrames(any(), any()) } returns FramePipeline(listOf("-hwaccel", "missing"))
+            }
+            val fallback = MarkerDetector(ffmpeg, MediaFileProbe { FFprobe.atPath(FFMPEG_DIR) }, hardware)
+            fallback.findFilmCredits(whole) shouldBe untilEnd
+            coVerify(exactly = 1) { hardware.planFrames(any(), any()) }
 
             // Nothing of the scene after them may be skipped.
             val scene = detector.findFilmCredits(withScene).shouldNotBeNull()

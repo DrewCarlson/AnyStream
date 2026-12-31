@@ -93,17 +93,18 @@ class VideoPipelineTest :
                 listOf("bwdif=mode=send_frame:deint=interlaced", "scale=1280:720", "format=nv12,hwupload")
         }
 
-        test("frames are only copied after decoding when that saves enough") {
+        test("software filters can follow hardware decoding at any resolution") {
             plan(createJob("hevc", 3840, 2160, limit = hd), setOf(DECODE, ENCODE)).run {
                 inputArguments shouldBe listOf("-device", "VAAPI-id", "-decoder", "copied")
                 filters() shouldBe listOf("scale=1280:720", "format=nv12,hwupload")
             }
-            plan(createJob("hevc", limit = hd), setOf(DECODE, ENCODE)).steps shouldBe setOf(ENCODE)
+            plan(createJob("hevc", limit = hd), setOf(DECODE, ENCODE)).steps shouldBe setOf(DECODE, ENCODE)
+            plan(createJob("h264", limit = hd), setOf(DECODE, ENCODE)).steps shouldBe setOf(DECODE, ENCODE)
         }
 
         test("rotated video is turned in the memory first") {
             plan(createJob(rotation = 90, limit = hd)).run {
-                steps shouldBe setOf(SCALE, ENCODE)
+                steps shouldBe setOf(DECODE, SCALE, ENCODE)
                 videoFilters.last() shouldBe "scale_hw=1080x1920:720x1280:8"
             }
         }

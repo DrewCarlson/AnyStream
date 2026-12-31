@@ -159,7 +159,7 @@ AnyStream works without any configuration.
     | `TRANSCODE_PATH`  | `/tmp`                                                                                                           | The directory used for temporary transcode output files.                                                                |
     | `WEB_PATH`        | (none)                                                                                                           | The folder containing the web client files to serve. By default these files are provided by the server binary.         |
     | `HARDWARE_ENCODING` | `true`                                                                                                           | Set to `false` to turn off [hardware acceleration](hardware.md).                                       |
-    | `EFFICIENT_CODECS` | `false`                                                                                                          | Set to `true` to transcode to [HEVC and AV1](../6-streaming.md#hevc-and-av1) where possible.                           |
+    | `EFFICIENT_CODECS` | `true`                                                                                                           | Set to `false` to disable [HEVC and AV1](../6-streaming.md#hevc-and-av1) encoding.                           |
     | `TRUSTED_PROXIES` | private addresses                                                                                                | Trusted reverse proxies. See [Reverse Proxy](configure-server.md#reverse-proxy).                     |
 
     Each environment variable above maps to its corresponding key in the YAML config file. Values set in the

@@ -23,9 +23,14 @@ import anystream.models.MediaMarkerType
 import anystream.service.stream.INTERRUPTED_EXIT_CODES
 import anystream.service.stream.MediaFileProbe
 import anystream.service.stream.MediaInfo
+import anystream.service.stream.encoding.FrameSize
+import anystream.service.stream.encoding.ToneMapper
+import anystream.service.stream.encoding.hardware.FramePipeline
+import anystream.service.stream.encoding.hardware.HardwareConversions
 import anystream.service.stream.isFFmpegAvailable
 import anystream.service.stream.probeInBackground
 import anystream.service.stream.runInBackground
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.io.InputStream
 import java.nio.ByteBuffer
@@ -87,6 +92,7 @@ class EpisodeSound(
 class MarkerDetector(
     private val ffmpeg: Path,
     private val probe: MediaFileProbe,
+    private val hardware: HardwareConversions? = null,
 ) {
     /** Whether ffmpeg and ffprobe can be started, nothing is known about a file otherwise. */
     suspend fun isAvailable(): Boolean = isFFmpegAvailable(ffmpeg)
@@ -136,19 +142,37 @@ class MarkerDetector(
         val info = probe(file)
         val video = info.video ?: throw MarkerException("The file has no video")
         val offset = maxOf(info.runtime * EARLIEST_FILM_CREDITS, info.runtime - FILM_END)
-        val pictures = decode(
-            file = info.discScript ?: file,
-            start = info.start + offset,
-            offset = offset,
-            length = info.runtime - offset,
-            inputOptions = listOf("-threads", "2", "-skip_frame", "nokey"),
-            outputOptions = { reset ->
-                val filter = "$reset,fps=1:start_time=0:round=up,scale=$PICTURE_WIDTH:$PICTURE_HEIGHT:flags=area,format=gray"
-                listOf("-map", "0:${video.index}", "-vf", filter, "-f", "rawvideo")
-            },
-            read = ::readPictures,
-        )
-        val credits = findCredits(pictures) ?: return null
+
+        suspend fun pictures(pipeline: FramePipeline?) =
+            decode(
+                file = info.discScript ?: file,
+                start = info.start + offset,
+                offset = offset,
+                length = info.runtime - offset,
+                inputOptions = listOf("-threads", "2", "-skip_frame", "nokey") + pipeline?.inputArguments.orEmpty(),
+                outputOptions = { reset ->
+                    val filters = buildList {
+                        if (pipeline?.toneMapped == true) ToneMapper.createHardwareFilter(video.dynamicRange)?.let { add(it) }
+                        add(reset)
+                        add("fps=1:start_time=0:round=up")
+                        addAll(pipeline?.filters.orEmpty())
+                        if (pipeline?.scaled != true) add("scale=$PICTURE_WIDTH:$PICTURE_HEIGHT:flags=area")
+                        add("format=gray")
+                    }
+                    listOf("-map", "0:${video.index}", "-vf", filters.joinToString(","), "-f", "rawvideo")
+                },
+                read = ::readPictures,
+            )
+
+        val pipeline = hardware?.planFrames(video, FrameSize(PICTURE_WIDTH, PICTURE_HEIGHT))
+        val frames = pipeline?.let {
+            try {
+                withTimeoutOrNull(FILM_END) { pictures(it) }?.takeIf { frames -> frames.isNotEmpty() }
+            } catch (_: MarkerException) {
+                null
+            }
+        } ?: pictures(null)
+        val credits = findCredits(frames) ?: return null
         return MediaMarker(MediaMarkerType.CREDITS, offset + credits.start, minOf(offset + credits.endInclusive, info.runtime))
     }
 
