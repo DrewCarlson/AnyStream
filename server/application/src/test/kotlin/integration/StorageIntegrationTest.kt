@@ -35,6 +35,7 @@ import anystream.models.api.StorageTitles
 import anystream.models.api.StorageVersionsResponse
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
 import io.ktor.client.call.body
 import io.ktor.client.request.delete
@@ -109,7 +110,10 @@ class StorageIntegrationTest :
                     .flatMap { it.folders }
                     .single { it.libraryId == movies }
                     .run { path to sizeBytes } shouldBe ("/movie" to 100L)
-                (overview.disks.single { it.hasServerFiles }.totalBytes == null) shouldBe false
+                // The folder of the library is on the same disk as the data of the server.
+                val disk = overview.disks.single { it.totalBytes != null }
+                disk.hasServerFiles shouldBe true
+                disk.folders.map { it.path } shouldContain "/movie"
                 overview.downloads shouldBe StorageFiles(0, 0)
                 overview.arePreviewsEnabled shouldBe true
             }

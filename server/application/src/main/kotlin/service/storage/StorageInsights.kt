@@ -28,6 +28,7 @@ import anystream.db.StorageDao
 import anystream.di.DATA_PATH
 import anystream.di.ServerScope
 import anystream.jobs.PreviewStore
+import anystream.library.files.findDisks
 import anystream.models.ContentAccess
 import anystream.models.LibraryId
 import anystream.models.MediaLink
@@ -49,10 +50,8 @@ import dev.zacsweers.metro.Named
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.withContext
-import java.nio.file.FileStore
 import java.nio.file.FileSystem
 import java.nio.file.Path
-import kotlin.io.path.fileStore
 import kotlin.time.Instant
 
 /** Tells what takes space on the server, for those who manage the libraries. */
@@ -79,7 +78,7 @@ class StorageInsights(
             StorageLibrary(library.id, library.name, library.mediaKind, folders.sumOf { it.sizeBytes }, folders.sumOf { it.files })
         }
         val folders = findLibraryFolders(sizes, access)
-        val (disks, previews) = withContext(IO) { findDisks(folders) to previewStore.findSizes() }
+        val (disks, previews) = withContext(IO) { groupByDisk(folders) to previewStore.findSizes() }
         return StorageOverview(
             libraries = libraries.sortedByDescending { it.sizeBytes },
             disks = disks,
@@ -111,21 +110,23 @@ class StorageInsights(
         return roots.map { root -> StorageFolder(root.first, "${root.second}", sizeByRoot[root] ?: 0) }
     }
 
-    private fun findDisks(folders: List<StorageFolder>): List<StorageDisk> {
-        val foldersByDisk = folders.groupBy { fs.getPath(it.path).diskOrNull() }
-        val serverDisk = dataPath.diskOrNull()
-        return (foldersByDisk.keys + serverDisk).map { disk ->
+    private fun groupByDisk(folders: List<StorageFolder>): List<StorageDisk> {
+        val paths = folders.groupBy { fs.getPath(it.path) }
+        // A path is also a list of its parts, which plus would add.
+        val disks = findDisks(paths.keys.plusElement(dataPath))
+        val found = disks.map { disk ->
             StorageDisk(
-                folders = foldersByDisk[disk].orEmpty(),
-                hasServerFiles = disk == serverDisk,
-                totalBytes = disk?.let { runCatching { it.totalSpace }.getOrNull() },
-                freeBytes = disk?.let { runCatching { it.usableSpace }.getOrNull() },
+                folders = disk.folders.flatMap { paths[it].orEmpty() },
+                hasServerFiles = dataPath in disk.folders,
+                totalBytes = disk.totalBytes,
+                freeBytes = disk.freeBytes,
             )
         }
+        val readable = disks.flatMap { it.folders }.toSet()
+        val missing = paths.filterKeys { it !in readable }.values.flatten()
+        val isServerMissing = dataPath !in readable
+        return if (missing.isEmpty() && !isServerMissing) found else found + StorageDisk(missing, isServerMissing)
     }
-
-    /** Null when the folder is missing or can't be read. */
-    private fun Path.diskOrNull(): FileStore? = runCatching { fileStore() }.getOrNull()
 
     /** @param unusedSince only titles that nobody watched and that got no video since then. */
     suspend fun findTitles(

@@ -27,6 +27,7 @@ import anystream.db.SettingsDao
 import anystream.db.WantedTitleDao
 import anystream.di.ServerScope
 import anystream.library.files.LibraryFiles
+import anystream.library.files.findDiskId
 import anystream.models.AcquisitionRow
 import anystream.models.AcquisitionState
 import anystream.models.ChosenBy
@@ -41,7 +42,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import java.io.IOException
 import java.nio.file.FileSystem
-import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.isDirectory
 
@@ -229,7 +229,7 @@ class SpaceCheck(
         }
         val disk = folder?.takeIf { files.isConnected(it) }?.let { connected ->
             try {
-                SpaceSnapshot.Disk(findDiskId(connected), operations.findFreeBytes(connected))
+                SpaceSnapshot.Disk(runInterruptible(Dispatchers.IO) { findDiskId(connected) }, operations.findFreeBytes(connected))
             } catch (_: IOException) {
                 SpaceSnapshot.Disk(connected.toString(), freeBytes = null)
             }
@@ -237,13 +237,4 @@ class SpaceCheck(
         snapshot.disks[place.folder] = disk
         return disk
     }
-
-    private suspend fun findDiskId(folder: Path): String =
-        runInterruptible(Dispatchers.IO) {
-            val store = Files.getFileStore(folder)
-            // All file systems of a pool share its space.
-            val name = if (store.type() == "zfs") store.name().substringBefore('/') else store.name()
-            // On Windows, two disks can have the same name.
-            "${folder.toAbsolutePath().root}$name"
-        }
 }
