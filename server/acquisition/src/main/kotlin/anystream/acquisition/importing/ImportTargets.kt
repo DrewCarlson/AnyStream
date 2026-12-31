@@ -17,15 +17,22 @@
  */
 package anystream.acquisition.importing
 
+import anystream.acquisition.decision.PreferenceSubject
+import anystream.acquisition.decision.PresentFile
 import anystream.acquisition.decision.QualityProfile
 import anystream.acquisition.decision.Replacement
-import anystream.acquisition.decision.countPoints
+import anystream.acquisition.decision.canBeReplacedAsOwn
+import anystream.acquisition.decision.grading
 import anystream.acquisition.decision.isFromServer
+import anystream.acquisition.decision.isPickedByPerson
+import anystream.acquisition.decision.isReplaceableIn
 import anystream.acquisition.decision.isSameAs
+import anystream.acquisition.decision.ownFilesSince
 import anystream.acquisition.decision.refusalsFor
 import anystream.acquisition.decision.toLanguage
 import anystream.acquisition.decision.toPresentFile
 import anystream.acquisition.files.FileNameValues
+import anystream.acquisition.wanted.SeasonGroups
 import anystream.acquisition.wanted.isRenumbered
 import anystream.db.AcquisitionDao
 import anystream.db.LibraryDao
@@ -52,6 +59,7 @@ import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.MediaLinkReleaseRow
 import anystream.models.MetadataId
+import anystream.models.StreamEncoding
 import anystream.models.SuggestReason
 import anystream.models.WantedFileState
 import anystream.models.WantedItemRow
@@ -72,6 +80,8 @@ import kotlin.io.path.getLastModifiedTime
 import kotlin.io.path.isDirectory
 import kotlin.io.path.listDirectoryEntries
 import kotlin.time.Clock
+import kotlin.time.Duration
+import kotlin.time.Instant
 
 /** Where the files of a movie or show go. */
 class TitleLocation(
@@ -125,6 +135,8 @@ class FileInPlace(
     val version: FileVersion,
     /** What it has and the download doesn't bring. */
     val lostItems: List<MetadataId> = emptyList(),
+    /** The name of the version whose file it is, when that isn't the one of the download. */
+    val otherVersion: String? = null,
 ) {
     fun isSameAs(link: MediaLink): Boolean =
         path.toString() == link.filePath && version.sizeBytes == link.sizeBytes && version.modifiedAt == link.modifiedAt
@@ -143,6 +155,9 @@ class NewVideo(
     val presentItems: Set<MetadataId>,
     /** The file that a person wants to have replaced by it. */
     val confirmed: FileInPlace? = null,
+    /** What was measured in it. Empty when that isn't known. */
+    val streams: List<StreamEncoding> = emptyList(),
+    val runtime: Duration? = null,
 ) {
     val replacesFile: Boolean get() = confirmed != null
 }
@@ -161,6 +176,7 @@ class ImportTargets(
     private val mediaLinkDao: MediaLinkDao,
     private val releaseDao: MediaLinkReleaseDao,
     private val searchDao: TitleSearchDao,
+    private val seasonGroups: SeasonGroups,
     private val downloadFiles: DownloadFiles,
     private val operations: FileOperations,
     private val fs: FileSystem,
@@ -283,6 +299,9 @@ class ImportTargets(
         return if (isFlat) location.folder else location.folder.resolveBelow(names.nameSeasonFolder(values))
     }
 
+    /** An ISO 639-2/T code, null when the metadata doesn't know it. */
+    internal suspend fun findOriginalLanguage(title: ImportTitle): String? = toLanguage(searchDao.findInfo(title.id)?.originalLanguage)
+
     /** Finds out what is at the [path] and which files of the title the new one replaces. */
     internal suspend fun findTarget(
         acquisition: AcquisitionRow,
@@ -292,7 +311,9 @@ class ImportTargets(
         path: Path,
         profile: QualityProfile?,
     ): ImportTarget {
-        val versions = wantedTitleDao.find(title.id)?.versions.orEmpty()
+        val wanted = wantedTitleDao.find(title.id)
+        val versions = wanted?.versions.orEmpty()
+        val ownFilesSince = wanted?.title?.ownFilesSince?.takeIf { profile?.policy != null }
         val isUnasked = acquisition.chosenBy == ChosenBy.SERVER && !video.replacesFile
         if (isUnasked && versions.find { it.id == acquisition.versionId }?.managedBy != null) {
             return ImportTarget(path, null, emptyList(), ImportObstacle.MANAGED_ELSEWHERE)
@@ -313,13 +334,13 @@ class ImportTargets(
             .filterNot { file -> file.path?.let { downloadFiles.isOneOf(ownFiles, it) } == true }
         val hasAll = video.file.metadataIds.all { id -> candidates.any { id in it.titleIds } }
         val asGood = if (hasAll) ImportObstacle.AS_GOOD else ImportObstacle.PARTLY_AS_GOOD
-        if (!video.replacesFile && acquisition.hasToLeave(candidates, video.file.metadataIds)) {
+        if (!video.replacesFile && acquisition.hasToLeave(candidates, video.file.metadataIds, ownFilesSince)) {
             val isRenumbered = candidates.isNotEmpty() && findItems(acquisition, video.file.metadataIds).any { it.isRenumbered }
             return ImportTarget(path, null, emptyList(), if (isRenumbered) ImportObstacle.PARTLY_AS_GOOD else asGood)
         }
         val covered = candidates.filter { file ->
             video.broughtItems.containsAll(file.titleIds) &&
-                acquisition.mayReplace(file.link, file.release, findItems(acquisition, file.titleIds.toList()))
+                acquisition.mayReplace(file.link, file.release, findItems(acquisition, file.titleIds.toList()), ownFilesSince)
         }
         val replaced = if (acquisition.keepsOthers) {
             emptyList()
@@ -329,8 +350,27 @@ class ImportTargets(
                 it.release?.versionId != null && it.release?.versionId == acquisition.versionId &&
                     video.confirmed?.isSameAs(it.link) != true
             }
-            val language = toLanguage(searchDao.findInfo(title.id)?.originalLanguage)
-            val isAsGood = bound.any { !it.isWorseThan(video, profile, language) }
+            val language = findOriginalLanguage(title)
+            val groups = seasonGroups.find(versions.find { it.id == acquisition.versionId }, profile)
+            val brought = video.file.metadataIds.toSet()
+            val isAsGood = bound.any { file ->
+                val season = file.titleIds.firstNotNullOfOrNull(title::findEpisode)?.season
+                val requestedAt = findItems(acquisition, file.titleIds.toList()).mapNotNull { it.replaceRequestedAt }.minOrNull()
+                val present = file.toPresentFile(
+                    versionId = file.release?.versionId,
+                    profile = profile ?: return@any true,
+                    originalLanguage = language,
+                    isShow = title.kind != MediaKind.MOVIE,
+                    followed = groups?.find(season),
+                    replaceRequestedAt = requestedAt,
+                    ownFilesSince = ownFilesSince,
+                    // Another number of episodes says nothing about the length.
+                    usualRuntime = if (file.titleIds == brought) video.runtime else title.findRuntime(file.titleIds),
+                )
+                // The next one after what a person has picked still is what that person wants instead.
+                (acquisition.chosenBy != ChosenBy.PERSON && present.isPickedByPerson(profile)) ||
+                    !present.isWorseThan(video, profile, language, isShow = title.kind != MediaKind.MOVIE, acquisition.createdAt)
+            }
             if (isAsGood) return ImportTarget(path, null, emptyList(), asGood)
             agreed + bound
         }
@@ -400,17 +440,30 @@ class ImportTargets(
     /**
      * Whether one of the [files] may only be replaced by a person: it can have come since the release was chosen, or was restored
      * from the recycle bin meanwhile. One that somebody has exchanged stays anyway, and so does the new one next to it.
+     *
+     * @param ownFilesSince see [MediaLinkReleaseRow.isReplaceableIn].
      */
     private suspend fun AcquisitionRow.hasToLeave(
         files: List<ReplaceableFile>,
         items: List<MetadataId>,
+        ownFilesSince: Instant?,
     ): Boolean {
         if (files.isEmpty() || keepsOthers || chosenBy == null || chosenBy == ChosenBy.PERSON) return false
         val isOther = files.filterNot { isExchanged(it) }.any {
-            it.release?.versionId == null || it.release?.versionId != versionId || !it.isFromServer
+            it.release?.versionId == null || it.release?.versionId != versionId ||
+                !(it.isFromServer || isOwnReplaceable(it.link, it.release, ownFilesSince))
         }
         return isOther || findItems(this, items).any { it.keepsFile || it.isRenumbered }
     }
+
+    /** Whether a file that the server hasn't downloaded may go: the title allows that, and it's still the one that was compared. */
+    private fun AcquisitionRow.isOwnReplaceable(
+        link: MediaLink,
+        release: MediaLinkReleaseRow?,
+        ownFilesSince: Instant?,
+    ): Boolean =
+        isPickedByServer && ownFilesSince != null && link.canBeReplacedAsOwn && release.isReplaceableIn(versionId, ownFilesSince) &&
+            presentFiles?.any { it.isSameAs(link) } == true
 
     /** Whether somebody has put another file at the place of one that was there when the download was started. */
     private fun AcquisitionRow.isExchanged(file: ReplaceableFile): Boolean =
@@ -426,7 +479,8 @@ class ImportTargets(
 
     /**
      * Whether the present file may go for this download, also asked right before it does. Copying takes long enough for a person to
-     * put another file there or to choose the present one, or for the metadata to count the episodes differently.
+     * put another file there, to choose the present one or to turn off that files of others are replaced, or for the metadata to count
+     * the episodes differently.
      *
      * @param confirmed the file that a person wants to have replaced.
      */
@@ -437,20 +491,25 @@ class ImportTargets(
     ): Boolean {
         if (confirmed?.isSameAs(link) == true) return true
         if (acquisition.keepsOthers) return false
-        return acquisition.mayReplace(link, releaseDao.find(link.id), findItems(acquisition, mediaLinkDao.findTitles(link)))
+        val ownFilesSince = acquisition.metadataId
+            ?.let { wantedTitleDao.find(it) }
+            ?.title
+            ?.ownFilesSince
+        return acquisition.mayReplace(link, releaseDao.find(link.id), findItems(acquisition, mediaLinkDao.findTitles(link)), ownFilesSince)
     }
 
-    /** Only what the server has put there itself, or what a person has agreed to lose. */
+    /** Only what the server has put there itself, what a person has agreed to lose, or what the title allows. */
     private fun AcquisitionRow.mayReplace(
         link: MediaLink,
         release: MediaLinkReleaseRow?,
         items: List<WantedItemRow>,
+        ownFilesSince: Instant?,
     ): Boolean {
         val isKept = items.any { it.keepsFile }
         val present = presentFiles?.find { it.isSameAs(link) }
         return when {
             isChosenByPerson && present != null -> present.isAgreed && (present.wasKept || !isKept)
-            isKept || !release.isFromServer -> false
+            isKept || !(release.isFromServer || isOwnReplaceable(link, release, ownFilesSince)) -> false
             isPickedByServer -> items.none { it.isRenumbered }
             else -> true
         }
@@ -498,26 +557,52 @@ class ImportTargets(
             val path = file.targetPath?.let(fs::getPath) ?: return@mapNotNull null
             val version = path.versionOrNull() ?: return@mapNotNull null
             val lost = findTitlesAt(path) - brought
-            FileInPlace(file.fileIndex, path, version, lost)
+            FileInPlace(file.fileIndex, path, version, lost, findOtherVersion(acquisition, path))
         }
     }
 
-    private fun ReplaceableFile.isWorseThan(
+    private suspend fun findOtherVersion(
+        acquisition: AcquisitionRow,
+        path: Path,
+    ): String? {
+        val release = mediaLinkDao.findByFilePath(path.toString())?.let { releaseDao.find(it.id) } ?: return null
+        val id = release.versionId?.takeIf { it != acquisition.versionId } ?: return null
+        val label = acquisition.metadataId
+            ?.let { wantedTitleDao.find(it) }
+            ?.versions
+            ?.find { it.id == id }
+            ?.label
+        return label ?: release.release
+            ?.let(::decodeRelease)
+            ?.quality
+            ?.resolution
+            ?.let { "${it.height}p" }
+    }
+
+    private fun PresentFile.isWorseThan(
         video: NewVideo,
-        profile: QualityProfile?,
+        profile: QualityProfile,
         originalLanguage: String?,
+        isShow: Boolean,
+        startedAt: Instant,
     ): Boolean {
-        if (profile == null) return false
         val name = video.release.release?.let(::decodeRelease) ?: return false
-        val new = Replacement(
-            release = name,
-            tier = video.release.tier,
-            // Like those of the present file, as the profile can have changed since the download was chosen.
-            points = profile.countPoints(name, video.file.sizeBytes, originalLanguage),
-            items = video.broughtItems,
+        // Like that of the present file, as the profile can have changed since the download was chosen.
+        val grade = profile.grading.grade(
+            PreferenceSubject(
+                release = name,
+                sizeBytes = video.file.sizeBytes,
+                originalLanguage = originalLanguage,
+                runtime = video.runtime,
+                streams = video.streams,
+                isShow = isShow,
+                followedGroup = followedGroup,
+            ),
         )
-        val present = toPresentFile(release?.versionId, profile, originalLanguage)
-        return present.refusalsFor(new, profile, clock.now()).isEmpty()
+        val new = Replacement(name, video.release.tier, grade.points, video.broughtItems, grade.score)
+        // What was started in time isn't lost because the download took long.
+        val now = if (profile.policy == null) clock.now() else minOf(clock.now(), startedAt)
+        return refusalsFor(new, profile, now).isEmpty()
     }
 
     /** The record of the same file, whatever title it has. */

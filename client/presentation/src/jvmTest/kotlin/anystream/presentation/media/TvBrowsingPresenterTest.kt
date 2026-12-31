@@ -21,11 +21,14 @@ import anystream.client.json
 import anystream.models.Episode
 import anystream.models.MetadataId
 import anystream.models.UserMediaState
+import anystream.models.WantedState
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.SeasonResponse
+import anystream.models.api.SeasonWanted
 import anystream.models.api.TvShowResponse
 import anystream.models.api.UpNext
+import anystream.models.api.WantedStatus
 import anystream.presentation.FakeServer
 import anystream.presentation.awaitModel
 import anystream.presentation.changes
@@ -86,6 +89,31 @@ class TvBrowsingPresenterTest :
                 val kept = models.awaitModel<MediaScreenModel.Loaded>().seasonEpisodes.shouldNotBeNull()
                 kept.season.id shouldBe season(1).id
                 kept.episodes?.size shouldBe 3
+            }
+        }
+
+        test("the listed season says which of its episodes wait") {
+            val server = FakeServer()
+            val show = TvShowResponse(show("show"), listOf(season(1)))
+            val waiting = WantedStatus(WantedState.WAITING)
+            val season = seasonResponse(1).run {
+                SeasonResponse(
+                    this.show,
+                    this.season,
+                    episodes,
+                    wanted = SeasonWanted(mapOf(episodes[1].id to waiting), isMonitored = true),
+                )
+            }
+            server.bodies["/api/media/id"] = { json.encodeToString<MediaLookupResponse>(show) }
+            server.bodies["/api/media/s1"] = { json.encodeToString<MediaLookupResponse>(season) }
+            val presenter = MediaScreenPresenter(server.client())
+            val props = MediaScreenProps(MetadataId("id"), server.changes(), LastLoaded())
+            present({ presenter.model(props) }) { models ->
+                val listed = models.awaitModel<MediaScreenModel.Loaded>().seasonEpisodes.shouldNotBeNull()
+                listed.statuses shouldBe emptyMap()
+                listed.onShown()
+                val loaded = models.awaitModel<MediaScreenModel.Loaded> { it.seasonEpisodes?.episodes != null }
+                loaded.seasonEpisodes?.statuses shouldBe mapOf(season.episodes[1].id to waiting)
             }
         }
 

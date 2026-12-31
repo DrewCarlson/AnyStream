@@ -110,7 +110,7 @@ internal fun numberingChoice(
 
 /** What becomes of episodes that have aired already when they are turned on. */
 class MissingEpisodesModel(
-    /** Like "62 episodes have aired, about 90 GB. 1.1 TB is free." */
+    /** Like "62 aired episodes are missing, about 90 GB. 1.1 TB is free." */
     val text: String?,
     /** Like "3 deleted episodes stay away." */
     val others: List<String>,

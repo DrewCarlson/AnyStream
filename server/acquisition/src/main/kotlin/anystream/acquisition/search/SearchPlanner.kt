@@ -130,6 +130,7 @@ class SearchPlanner(
     private val titles: TitleLoader,
     private val showCheck: ShowCheck,
     private val automationDao: AutomationStateDao,
+    private val statistics: GroupStatistics,
     private val storedDao: StoredReleaseDao,
     private val wantedDao: WantedTitleDao,
     private val itemDao: WantedItemDao,
@@ -225,6 +226,7 @@ class SearchPlanner(
      */
     suspend fun run(): Boolean =
         rounds.withLock {
+            items.refreshImproved()
             downloads.run()
             val now = clock.now()
             retryAt.values.removeIf { it <= now || it > now + ERROR_WAIT }
@@ -436,7 +438,10 @@ class SearchPlanner(
             val offered = downloads.offerEpisodes(version, searched.items, locations, AcquisitionStart.PLANNED_SEARCH, isAwaited)
             releases = offered.releases.ifEmpty { releases }
             if (searched.isSeason) missingIds = searched.itemIds - offered.items
+            statistics.addDelays(releases, searched.items.associate { it.metadataId to it.availableAt })
         }
+        releases.forEach { release -> release.name?.let(statistics::add) }
+        statistics.save()
         val requestedAt = searched.items.associate { it.metadataId to it.searchRequestedAt }
         searched.update { present ->
             val isMissing = present.metadataId in missingIds

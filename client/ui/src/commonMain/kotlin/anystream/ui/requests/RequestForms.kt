@@ -119,7 +119,7 @@ internal fun RequestReview(model: RequestReviewModel) {
             if (isTelevision) SecondaryText(RequestsToReviewModel.CHOOSE_ELSEWHERE)
         }
         model.library?.let { Choice("Library", it) }
-        model.quality?.let { Choice("Quality", it) }
+        model.quality?.let { Choice("Policy", it) }
         model.error?.let { error ->
             FormProblem(
                 text = error,

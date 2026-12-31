@@ -46,6 +46,7 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.comparables.shouldBeGreaterThan
+import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
@@ -233,10 +234,25 @@ class ReplacedFilesImportTest :
                     seen.single().run {
                         path shouldBe at(PATH)
                         version.sizeBytes shouldBe at(PATH).fileSize()
+                        otherVersion.shouldBeNull()
                     }
                     replace(id, seen)
                     present() shouldContainExactly listOf("new")
                     recycledFiles().map { markOf(it.path) } shouldContainExactly listOf("seen")
+                }
+            }
+
+            for (label in listOf(null, "Small one")) {
+                test("tells which version it belongs to, with the name $label") {
+                    with(create()) {
+                        val other = addVersion("movie") { it.copy(label = label) }
+                        val version = addVersion("movie", index = 2)
+                        addManaged(other, PATH)
+                        val id = addMovieDownload { byPerson(it).copy(versionId = version.id) }
+                        run(id)
+                        row(id).reason shouldBe AcquisitionReason.FILE_EXISTS
+                        targets.findInPlace(row(id)).single().otherVersion shouldBe (label ?: "720p")
+                    }
                 }
             }
 

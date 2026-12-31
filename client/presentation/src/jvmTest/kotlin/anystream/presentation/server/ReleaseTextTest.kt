@@ -42,7 +42,7 @@ class ReleaseTextTest :
         }
 
         test("reasons tell what the release has and what it should have") {
-            Refusal(RefusalReason.QUALITY_NOT_WANTED, "720p WEB-DL").text shouldBe "720p WEB-DL isn't in the quality profile"
+            Refusal(RefusalReason.QUALITY_NOT_WANTED, "720p WEB-DL").text shouldBe "720p WEB-DL isn't in the policy"
             Refusal(RefusalReason.TOO_SMALL, "300000000", "1500000000").text shouldBe
                 "It's too small for its quality (300 MB, at least 1.5 GB)"
             Refusal(RefusalReason.TOO_LARGE, "60000000000").text shouldBe "It's too large (60.0 GB)"

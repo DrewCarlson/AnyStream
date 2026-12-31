@@ -179,6 +179,7 @@ internal object RetryDelaysFormat : SettingFormat<List<Duration>>("string") {
 /**
  * @param emptyValue is meant by an empty text.
  * @param hasQuotes false when quotes around it never belong to it, even if the rest isn't JSON.
+ * @param isJson whether it's stored with quotes.
  */
 internal class TextFormat(
     private val emptyValue: String = "",
@@ -186,6 +187,7 @@ internal class TextFormat(
     oldType: String = "string",
     /** Null when it can be anything. */
     private val allowed: Set<String>? = null,
+    private val isJson: Boolean = false,
 ) : SettingFormat<String>(oldType) {
     override fun read(stored: String): String? {
         val text = unquote(stored, onlyJson = hasQuotes).ifEmpty { emptyValue }
@@ -193,7 +195,7 @@ internal class TextFormat(
     }
 
     /** A quote at the start would be taken for JSON. */
-    override fun write(value: String) = value.ifEmpty { emptyValue }.let { if (it.startsWith('"')) quote(it) else it }
+    override fun write(value: String) = value.ifEmpty { emptyValue }.let { if (isJson || it.startsWith('"')) quote(it) else it }
 
     override fun show(value: String) = listOf(value)
 

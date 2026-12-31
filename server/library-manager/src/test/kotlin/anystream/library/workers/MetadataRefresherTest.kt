@@ -19,6 +19,7 @@ package anystream.library.workers
 
 import anystream.commands.CommandAcceptance
 import anystream.commands.LibraryCommand
+import anystream.commands.LifecycleEvent
 import anystream.commands.WorkerOutcome
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
@@ -53,6 +54,7 @@ import anystream.metadata.core.api.ProviderImageSource
 import anystream.metadata.core.api.ProviderMatch
 import anystream.metadata.core.api.ProviderQuery
 import anystream.metadata.core.api.ProviderRecord
+import anystream.models.ContentAccess
 import anystream.models.Descriptor
 import anystream.models.Directory
 import anystream.models.ImageType
@@ -78,9 +80,14 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
+import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.future.await
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import kotlin.io.path.readBytes
 import kotlin.time.Clock
 import kotlin.time.Duration
@@ -772,6 +779,37 @@ class MetadataRefresherTest :
             val (state, outcome) = refreshMovie { error("unexpected") }
             state shouldBe LifecycleState.READY
             outcome.shouldBeInstanceOf<WorkerOutcome.Failure.ProviderFailure>()
+        }
+
+        test("a new cast is told once for the whole show and written to its file") {
+            val library = TestLibrary(db)
+            val show = library.addShow("show", mapOf(1 to 3))
+            mediaLinkDao.findByRootMetadataIds(listOf(show), ContentAccess.All).forEach {
+                mediaLinkDao.setLifecycleState(it.id, LifecycleState.READY)
+            }
+            val publisher = LifecyclePublisher()
+            val exporter = mockk<NfoExporter>(relaxed = true)
+            val refresher = MetadataRefresher(
+                coreMetadataService = mockk(),
+                imageStore = imageStore,
+                metadataDao = metadataDao,
+                mediaLinkDao = mediaLinkDao,
+                queue = mockk(),
+                lifecycle = publisher,
+                nfoExporter = exporter,
+                bookDetails = mockk(),
+                musicDetails = mockk(),
+                logos = mockk(),
+            )
+            val events = mutableListOf<LifecycleEvent>()
+            val job = launch(start = CoroutineStart.UNDISPATCHED) { publisher.events.collect { events += it } }
+            refresher.publishCast(show)
+            // Its title is gone.
+            refresher.publishCast(MetadataId("gone"))
+            yield()
+            job.cancelAndJoin()
+            events.single().shouldBeInstanceOf<LifecycleEvent.Refreshed>()
+            coVerify(exactly = 1) { exporter.writeEdited(match { it.id == show }) }
         }
 
         test("a refresh that is cancelled is no failure") {

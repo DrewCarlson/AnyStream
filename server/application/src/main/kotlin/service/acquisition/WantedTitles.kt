@@ -24,6 +24,7 @@ import anystream.acquisition.wanted.EpisodeOfShow
 import anystream.acquisition.wanted.ShowChange
 import anystream.acquisition.wanted.WantedItems
 import anystream.acquisition.wanted.WantedStatuses
+import anystream.acquisition.wanted.createSecondVersion
 import anystream.acquisition.wanted.toChoices
 import anystream.db.ImportSourceDao
 import anystream.db.LibraryDao
@@ -43,6 +44,7 @@ import anystream.models.Metadata
 import anystream.models.MetadataId
 import anystream.models.Namesake
 import anystream.models.QualityProfileId
+import anystream.models.QualityProfileRow
 import anystream.models.RemoteId
 import anystream.models.UserId
 import anystream.models.WantedTitleRow
@@ -130,8 +132,10 @@ class WantedTitles(
         val stored = findStored(body.remoteId, requester.access)
         val kind = findKind(stored, body)
         // Before the import, so that nothing is left behind when it's wrong.
-        val version = body.version.toRow(kind, requester.access)
+        body.version.toRow(kind, requester.access, usual = profileDao.findFor(kind.use))
         val store: suspend (MetadataId) -> WantedTitleInfo = { id ->
+            // Only now it's known whether it's anime.
+            val version = createVersion(id, kind, body, requester)
             if (kind == MediaKind.TV) {
                 storeShow(id, version, body, requester)
             } else {
@@ -149,23 +153,36 @@ class WantedTitles(
     ): MonitoringPreview {
         val stored = findStored(body.remoteId, requester.access)
         val kind = findKind(stored, body)
-        val version = body.version.toRow(kind, requester.access)
-        val expected = when {
-            stored == null -> {
-                val record = lookup.load(RemoteId.parseOrThrow(body.remoteId))
-                previews.expectNew(record, version, body.rule, body.seasons)
-            }
-
-            kind == MediaKind.TV -> {
-                previews.expectShows(listOf(findAddedShow(stored.id, version, body, requester).change))
-            }
-
-            else -> {
-                expectAddedMovie(stored.id, version, body, requester)
-            }
+        if (stored == null) {
+            body.version.toRow(kind, requester.access, usual = profileDao.findFor(kind.use))
+            val record = lookup.load(RemoteId.parseOrThrow(body.remoteId))
+            val version = body.version.toRow(kind, requester.access, usual = profileDao.findFor(record.policyUse))
+            val second = profileDao.createSecondVersion(version, isShow = kind == MediaKind.TV)
+            val expected = listOfNotNull(version, second).map { previews.expectNew(record, it, body.rule, body.seasons) }
+            return previews.describe(expected.reduce { sum, other -> sum + other })
+        }
+        val version = createVersion(stored.id, kind, body, requester)
+        val expected = if (kind == MediaKind.TV) {
+            previews.expectShows(listOf(findAddedShow(stored.id, version, body, requester).change))
+        } else {
+            expectAddedMovie(stored.id, version, body, requester)
         }
         return previews.describe(expected)
     }
+
+    private suspend fun createVersion(
+        id: MetadataId,
+        kind: MediaKind,
+        body: AddWantedBody,
+        requester: Requester,
+    ): WantedVersionRow = body.version.toRow(kind, requester.access, usual = profileDao.findForTitle(id)).copy(metadataId = id)
+
+    /** Never for a title that the server has or wants already. */
+    private suspend fun findSecond(
+        first: WantedVersionRow,
+        isShow: Boolean,
+    ): WantedVersionRow? =
+        if (first.metadataId in wantedDao.findNew(listOf(first.metadataId))) profileDao.createSecondVersion(first, isShow) else null
 
     private fun findKind(
         stored: Metadata?,
@@ -187,6 +204,7 @@ class WantedTitles(
         qualityProfileId = body.version.qualityProfileId,
         wish = ShowWish(body.rule, body.seasons, body.numbering, body.includesMissing),
         requester = requester,
+        second = findSecond(version, isShow = true),
     )
 
     private suspend fun storeShow(
@@ -213,9 +231,11 @@ class WantedTitles(
         val added = old?.copy(
             isMonitored = version.isMonitored,
             qualityProfileId = body.version.qualityProfileId ?: old.qualityProfileId,
-        ) ?: version.copy(metadataId = id)
+        ) ?: version
+        val second = if (old == null) findSecond(version, isShow = false) else null
         val row = present?.title ?: createMovieRow(id, body, requester.userId)
-        return previews.expectMovies(listOf(WantedTitle(row, versions.filter { it.id != added.id } + added))) { it.id == added.id }
+        val new = listOfNotNull(added, second)
+        return previews.expectMovies(listOf(WantedTitle(row, versions.filter { it.id != added.id } + new))) { it in new }
     }
 
     private fun createMovieRow(
@@ -231,8 +251,14 @@ class WantedTitles(
         requester: Requester,
     ) {
         previews.check(body.expected) { expectAddedMovie(id, version, body, requester) }
-        val added = wantedDao.add(createMovieRow(id, body, requester.userId), version.copy(metadataId = id))
-        if (added.id != version.id) monitorPresent(added, body, requester.access, clock.now())
+        val row = createMovieRow(id, body, requester.userId)
+        val second = findSecond(version, isShow = false)
+        val added = wantedDao.add(row, version)
+        if (added.id != version.id) {
+            monitorPresent(added, body, requester.access, clock.now())
+        } else if (second != null) {
+            wantedDao.addVersion(row, second)
+        }
         wantedItems.refresh(listOf(id))
     }
 
@@ -321,7 +347,8 @@ class WantedTitles(
         val hidden = all.versions.filter { it.id !in present }
         val versions = body.versions.map { version ->
             val old = version.id?.let { present[it] ?: throw InvalidWantedTitleException("Unknown version") }
-            version.toRow(kind, access, old).copy(metadataId = id)
+            val usual = if (version.qualityProfileId == null) profileDao.findForTitle(id) else null
+            version.toRow(kind, access, old, usual).copy(metadataId = id)
         }
         if (versions.map { it.id }.toSet().size != versions.size) throw InvalidWantedTitleException("The same version twice")
         if (versions.isEmpty() && hidden.isEmpty()) throw InvalidWantedTitleException("No version")
@@ -428,11 +455,18 @@ class WantedTitles(
         return parseTitleId(id)?.let { metadataDao.findByRemoteId(it.canonical) }
     }
 
-    /** Without the title. @param old the version that is replaced. */
+    /**
+     * Without the title.
+     *
+     * @param old the version that is replaced.
+     * @param usual what the title gets when nobody has chosen something else. Older apps send the default for each new title before
+     *   anybody has looked at it, so that means the same. Null for the one of its kind.
+     */
     private suspend fun WantedVersion.toRow(
         kind: MediaKind,
         access: ContentAccess,
         old: WantedVersionRow? = null,
+        usual: QualityProfileRow? = null,
     ): WantedVersionRow {
         checkLibrary(libraryId, kind, access)
         val folderId = directoryId
@@ -450,7 +484,7 @@ class WantedTitles(
             directoryId = folderId,
             // Only an import names it, a request could point anywhere.
             folder = old?.folder?.takeIf { old.libraryId == libraryId && old.directoryId == folderId },
-            qualityProfileId = findProfile(qualityProfileId),
+            qualityProfileId = findProfile(usual, kind),
             label = text,
             createdAt = old?.createdAt ?: clock.now(),
             isMonitored = isMonitored,
@@ -468,9 +502,13 @@ class WantedTitles(
         if (!isAllowed) throw AcquisitionException(AcquisitionProblem.LIBRARY_NOT_ALLOWED)
     }
 
-    private suspend fun findProfile(id: QualityProfileId?): QualityProfileId {
-        val profile = if (id == null) profileDao.findDefault() else profileDao.find(id)
-        return profile?.id ?: throw InvalidWantedTitleException("Unknown quality profile")
+    private suspend fun WantedVersion.findProfile(
+        usual: QualityProfileRow?,
+        kind: MediaKind,
+    ): QualityProfileId {
+        val id = qualityProfileId ?: return (usual ?: profileDao.findFor(kind.use)).id
+        val chosen = profileDao.find(id) ?: throw InvalidWantedTitleException("Unknown quality profile")
+        return if (chosen.isDefault && usual != null && !isProfileChosen) usual.id else chosen.id
     }
 }
 

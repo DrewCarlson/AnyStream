@@ -106,11 +106,14 @@ class DownloadProvider(
         val mediaLink = queries.fetchMediaLink(mediaLinkId, access) ?: return null
         val metadataId = mediaLink.metadataId ?: return null
         val path = mediaLink.filePath?.run(fs::getPath) ?: return null
+        val titleId = mediaLink.rootMetadataId ?: metadataId
+        val preferences = queries.fetchTrackPreferences(userId)
         val wishes = TrackWishes(
             mediaLinkId = mediaLinkId,
             choice = TrackChoice(),
-            remembered = queries.fetchTitleTracks(userId, mediaLink.rootMetadataId ?: metadataId),
-            preferences = queries.fetchTrackPreferences(userId),
+            remembered = queries.fetchTitleTracks(userId, titleId),
+            preferences = preferences,
+            originalLanguage = queries.fetchOriginalLanguage(titleId, preferences),
         )
         val info = try {
             mediaFileProbe.probeFile(path, wishes::chooseAudio)

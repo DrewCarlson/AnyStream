@@ -64,13 +64,18 @@ class ShowChanges(
     private val wantedItems: WantedItems,
     private val clock: Clock,
 ) {
-    /** The change of a show that somebody adds to a library, also when it's wanted already. */
+    /**
+     * The change of a show that somebody adds to a library, also when it's wanted already.
+     *
+     * @param second another version of a show that is new, see [anystream.acquisition.wanted.createSecondVersion].
+     */
     suspend fun findAdded(
         showId: MetadataId,
         version: WantedVersionRow,
         qualityProfileId: QualityProfileId?,
         wish: ShowWish,
         requester: Requester,
+        second: WantedVersionRow? = null,
     ): AddedShow {
         val present = wantedDao.find(showId)
         val versions = present?.versions.orEmpty()
@@ -89,12 +94,13 @@ class ShowChanges(
         val (rule, choices) = if (takesSettings) decide(title, wish, requester.userId) else title.rule to MonitoringChange()
         val changedTitle = WantedTitle(
             title = changeRule(title, rule).let { if (takesSettings) it.copy(numbering = wish.numbering ?: it.numbering) else it },
-            versions = versions.filter { it.id != old?.id } + changedVersion,
+            versions = versions.filter { it.id != old?.id } + listOfNotNull(changedVersion, second),
         )
         return AddedShow(
             title = title,
             version = changedVersion,
             isNewVersion = old == null,
+            second = second,
             change = createChange(present, changedTitle, choices, wish.includesMissing),
         )
     }
@@ -117,7 +123,11 @@ class ShowChanges(
         for (show in added) {
             val version = show.version
             if (show.isNewVersion) {
-                wantedDao.add(show.title, version.copy(isMonitored = false, monitoredAt = null))
+                val stored = wantedDao.add(show.title, version.copy(isMonitored = false, monitoredAt = null))
+                // Somebody else can have added the show meanwhile.
+                if (stored.id == version.id) {
+                    show.second?.let { wantedDao.addVersion(show.title, it.copy(isMonitored = false, monitoredAt = null)) }
+                }
             } else {
                 wantedDao.changeAll(
                     ids = listOf(version.id),
@@ -240,11 +250,13 @@ class ShowChanges(
  *
  * @property title as it is before.
  * @property version as it is afterwards.
+ * @property second a new one next to it, null for none.
  */
 class AddedShow(
     val title: WantedTitleRow,
     val version: WantedVersionRow,
     val isNewVersion: Boolean,
+    val second: WantedVersionRow?,
     val change: ShowChange,
 )
 

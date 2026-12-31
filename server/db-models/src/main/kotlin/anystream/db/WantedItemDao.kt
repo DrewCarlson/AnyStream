@@ -26,6 +26,7 @@ import anystream.db.tables.references.MEDIA_LINK_RELEASE
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.RELEASE_SEARCH
 import anystream.db.tables.references.WANTED_ITEM
+import anystream.db.tables.references.WANTED_TITLE
 import anystream.db.tables.references.WANTED_VERSION
 import anystream.db.util.awaitFirstOrNull
 import anystream.db.util.awaitFirstOrNullInto
@@ -51,9 +52,11 @@ import kotlinx.coroutines.future.await
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.impl.DSL.count
+import org.jooq.impl.DSL.exists
 import org.jooq.impl.DSL.field
 import org.jooq.impl.DSL.min
 import org.jooq.impl.DSL.select
+import org.jooq.impl.DSL.selectOne
 import org.jooq.impl.DSL.`when`
 import kotlin.time.Instant
 
@@ -255,6 +258,64 @@ class WantedItemDao(
             .limit(1)
             .awaitFirstOrNull()
             ?.value1()
+
+    /**
+     * The movies, and the shows of the episodes, whose files aren't replaced anymore since a while ago. Each time is only given once, so
+     * whoever asks has to find out what is searched from then on.
+     */
+    suspend fun takeImproved(now: Instant): Set<MetadataId> =
+        db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            val titleIds = tx
+                .selectDistinct(WANTED_VERSION.METADATA_ID)
+                .from(WANTED_ITEM)
+                .join(WANTED_VERSION)
+                .on(WANTED_VERSION.ID.eq(WANTED_ITEM.VERSION_ID))
+                .where(WANTED_ITEM.IMPROVES_UNTIL.le(now))
+                .awaitInto<MetadataId>()
+                .toSet()
+            if (titleIds.isNotEmpty()) {
+                tx
+                    .update(WANTED_ITEM)
+                    .setNull(WANTED_ITEM.IMPROVES_UNTIL)
+                    .where(WANTED_ITEM.IMPROVES_UNTIL.le(now))
+                    .awaitFirstOrNull()
+            }
+            titleIds
+        }
+
+    /** The movies and shows with a file that can be replaced by a better one, which got it or allowed that after the given time. */
+    suspend fun findImprovableSince(time: Instant): Set<MetadataId> =
+        db
+            .selectDistinct(WANTED_VERSION.METADATA_ID)
+            .from(WANTED_VERSION)
+            .where(
+                exists(
+                    selectOne()
+                        .from(WANTED_ITEM)
+                        .where(
+                            WANTED_ITEM.VERSION_ID.eq(WANTED_VERSION.ID),
+                            WANTED_ITEM.FILE_STATE.eq(WantedFileState.BELOW_TARGET),
+                            WANTED_ITEM.IMPROVES_UNTIL.isNotNull,
+                        ),
+                ),
+                exists(
+                    selectOne()
+                        .from(MEDIA_LINK_RELEASE)
+                        .where(MEDIA_LINK_RELEASE.VERSION_ID.eq(WANTED_VERSION.ID), MEDIA_LINK_RELEASE.IMPORTED_AT.ge(time)),
+                ).or(
+                    exists(
+                        selectOne()
+                            .from(WANTED_TITLE)
+                            .where(
+                                WANTED_TITLE.METADATA_ID.eq(WANTED_VERSION.METADATA_ID),
+                                WANTED_TITLE.REPLACES_OWN_FILES.isTrue,
+                                WANTED_TITLE.REPLACES_OWN_FILES_AT.ge(time),
+                            ),
+                    ),
+                ),
+            ).awaitInto<MetadataId>()
+            .toSet()
 
     /** Those that are there already stay as they are. */
     suspend fun add(items: Collection<WantedItemRow>) {

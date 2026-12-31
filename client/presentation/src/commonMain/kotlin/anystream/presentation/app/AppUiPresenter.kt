@@ -390,7 +390,7 @@ class AppUiPresenter(
             MainMenuModel(onListBeside = { isListBeside = it })
         } else {
             key(userId) { mainMenu(client, signOut, downloads, router::pushRoute, internalRouter::openSettings) }.copy(
-                selected = MenuEntry.DOWNLOADS.takeIf { currentRoute == Routes.Downloads },
+                selected = MenuEntry.DOWNLOADS.takeIf { currentRoute == Routes.Downloads || currentRoute == Routes.RequestsToReview },
                 settingsPage = if (settingsPages == null) null else currentRoute.settingsPage(screens),
                 leaveTitle = screens.leaveTitle { tab -> libraries.find { it.id == tab.libraryId }?.name },
                 onLeaveSettings = internalRouter::leaveSettings,
@@ -603,6 +603,7 @@ class AppUiPresenter(
                         // The web page loads its title and season on its own.
                         hasStatus = props.externalRoute == null,
                         onRequestSent = props.onRequestSent,
+                        onSetUpFileNames = { router.pushRoute(Routes.SettingsPage(ThingKind.FILE_NAMES.page)) },
                     ),
                 )
             }
@@ -858,6 +859,7 @@ class AppUiPresenter(
                             router.replaceTop(Routes.Details(title.mediaId))
                         },
                         onRequestSent = props.onRequestSent,
+                        onSetUpFileNames = { router.pushRoute(Routes.SettingsPage(ThingKind.FILE_NAMES.page)) },
                     ),
                 )
             }
@@ -880,7 +882,11 @@ class AppUiPresenter(
 
             Routes.RequestsToReview -> {
                 requestsToReviewPresenter.model(
-                    RequestsToReviewProps(lastLoaded, onShowDownload = { router.pushRoute(Routes.Downloads) }),
+                    RequestsToReviewProps(
+                        lastLoaded = lastLoaded,
+                        onShowDownload = { router.pushRoute(Routes.Downloads) },
+                        onSetUpFileNames = { router.pushRoute(Routes.SettingsPage(ThingKind.FILE_NAMES.page)) },
+                    ),
                 )
             }
 

@@ -82,9 +82,10 @@ class RequestedDownloads(
     /**
      * Stores the version that these requests are downloaded for. A new one isn't monitored, and a present one stays as it is.
      *
-     * What loads for another version already stays there.
+     * What loads for another version already stays there. When the server looks for the chosen quality in another version already, it's
+     * that one. A new title gets a second version as well when that's set.
      *
-     * @param qualityProfileId null for the default one, see [canChooseQuality].
+     * @param qualityProfileId null for the one of its kind, see [canChooseQuality].
      * @return those that have it now, none when somebody has removed the title meanwhile.
      */
     suspend fun prepare(
@@ -99,7 +100,8 @@ class RequestedDownloads(
         val prepared = judges.decide(titleId) {
             val movable = requestDao.findAll(ids).filterNot { isLoadingElsewhere(it, libraryId) }
             val userId = movable.firstOrNull()?.userId ?: return@decide emptyList()
-            requestDao.prepare(movable.map { it.id!! }, addVersion(titleId, libraryId, qualityProfileId, userId).id, clock.now())
+            val version = addVersion(titleId, libraryId, qualityProfileId, userId, isShow = type == MediaType.TV_SHOW)
+            requestDao.prepare(movable.map { it.id!! }, version.id, clock.now())
         }
         if (prepared.isNotEmpty()) items.refresh(listOf(titleId))
         return prepared
@@ -111,33 +113,52 @@ class RequestedDownloads(
         libraryId: LibraryId,
     ): Boolean {
         val version = request.versionId?.let { wantedDao.findVersion(it) } ?: return false
-        return version.libraryId != libraryId &&
-            acquisitionDao.findByVersion(version.id).any { (download, _) ->
-                !download.state.isFinal && download.state != AcquisitionState.SEEDING
-            }
+        if (version.libraryId == libraryId) return false
+        return isLoading(version.id)
     }
+
+    /** Whether something loads for the version or for the one that was added with it. It has to stay in its library then. */
+    suspend fun isLoading(versionId: WantedVersionId): Boolean =
+        findWithSecond(versionId).any { id ->
+            acquisitionDao.findByVersion(id).any { (download, _) -> !download.state.isFinal && download.state != AcquisitionState.SEEDING }
+        }
+
+    private suspend fun findWithSecond(versionId: WantedVersionId): List<WantedVersionId> =
+        listOf(versionId) + wantedDao.findSecondVersions(listOf(versionId)).map { it.id }
 
     private suspend fun addVersion(
         titleId: MetadataId,
         libraryId: LibraryId,
         qualityProfileId: QualityProfileId?,
         userId: UserId,
+        isShow: Boolean,
     ): WantedVersionRow {
         val now = clock.now()
+        val isNew = titleId in wantedDao.findNew(listOf(titleId))
         val chosen = qualityProfileId?.let { profileDao.find(it) }
-        val profile = chosen ?: profileDao.findDefault() ?: profileDao.findAll().first()
-        val version = wantedDao.add(
-            WantedTitleRow(metadataId = titleId, addedBy = userId, addedAt = now),
-            WantedVersionRow(
-                id = WantedVersionId(ObjectId.next()),
-                metadataId = titleId,
-                libraryId = libraryId,
-                qualityProfileId = profile.id,
-                createdAt = now,
-                isMonitored = false,
-            ),
+        val profile = chosen ?: profileDao.findForTitle(titleId)
+        val title = WantedTitleRow(metadataId = titleId, addedBy = userId, addedAt = now)
+        val new = WantedVersionRow(
+            id = WantedVersionId(ObjectId.next()),
+            metadataId = titleId,
+            libraryId = libraryId,
+            qualityProfileId = profile.id,
+            createdAt = now,
+            isMonitored = false,
         )
-        if (chosen != null && chosen.id != version.qualityProfileId && canChooseQuality(version.id)) {
+        val version = wantedDao.add(title, new)
+        // Somebody else can have added the title meanwhile.
+        if (isNew && version.id == new.id) profileDao.createSecondVersion(version, isShow)?.let { wantedDao.addVersion(title, it) }
+        if (chosen == null || chosen.id == version.qualityProfileId) return version
+        // It would be downloaded twice when both looked for it.
+        val sought = wantedDao
+            .find(titleId)
+            ?.versions
+            .orEmpty()
+            .find { it.isMonitored == true && it.libraryId == libraryId && it.qualityProfileId == chosen.id }
+        if (sought != null) return sought
+        // A second version that is like this one then isn't downloaded for requests, see MediaRequestDao.
+        if (canChooseQuality(version.id)) {
             wantedDao.changeAll(
                 ids = listOf(version.id),
                 titleIds = emptyList(),
@@ -150,14 +171,15 @@ class RequestedDownloads(
         return version
     }
 
-    /** Whether nothing depends on the quality of the version yet. */
+    /** Whether nothing depends on the quality of the version yet, or of the one that was added with it. */
     suspend fun canChooseQuality(versionId: WantedVersionId): Boolean {
         val version = wantedDao.findVersion(versionId) ?: return false
+        val ids = findWithSecond(versionId)
         return version.isMonitored != true &&
             version.managedBy == null &&
             requestDao.findGrants(listOf(versionId)).isEmpty() &&
-            itemDao.findByVersions(listOf(versionId)).all { it.fileState in MISSING_STATES } &&
-            acquisitionDao.findByVersion(versionId).all { it.acquisition.state in LOST_STATES }
+            itemDao.findByVersions(ids).all { it.fileState in MISSING_STATES } &&
+            ids.all { id -> acquisitionDao.findByVersion(id).all { it.acquisition.state in LOST_STATES } }
     }
 
     /**

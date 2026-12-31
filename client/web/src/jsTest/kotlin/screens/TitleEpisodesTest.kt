@@ -38,14 +38,19 @@ import anystream.models.TvSeason
 import anystream.models.TvShow
 import anystream.models.WantedState
 import anystream.models.WantedVersionId
+import anystream.models.api.EpisodeGroup
 import anystream.models.api.EpisodeOrderKind
 import anystream.models.api.EpisodeOrderOption
 import anystream.models.api.EpisodeOrderSource
 import anystream.models.api.EpisodeOrdersResponse
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MonitoringPreview
+import anystream.models.api.SeasonGroup
+import anystream.models.api.SeasonGroupVersion
+import anystream.models.api.SeasonGroupsResponse
 import anystream.models.api.SeasonResponse
 import anystream.models.api.SeasonWanted
+import anystream.models.api.TitlePolicy
 import anystream.models.api.TvShowResponse
 import anystream.models.api.WantedStatus
 import anystream.models.api.WantedTitleInfo
@@ -71,6 +76,10 @@ import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 class TitleEpisodesTest {
@@ -238,6 +247,180 @@ class TitleEpisodesTest {
             root.all("dialog button").single { it.textContent == "Search and download" }.click()
             waitUntil { server.changes.isNotEmpty() }
             assertContains(server.changes.single(), "\"downloadsAgain\":true")
+        }
+
+    private suspend fun openWithGroup(labels: List<String?> = listOf(null)) {
+        val versions = listOf(WantedVersion(WantedVersionId("v"), LibraryId("shows"), isMonitored = true))
+        server.bodies["/api/wanted/show"] = json.encodeToString(WantedTitleInfo(show.id, rule = MonitoringRule.ALL, versions = versions))
+        val season = json.decodeFromString<MediaLookupResponse>(server.bodies.getValue("/api/media/s1")) as SeasonResponse
+        val group = SeasonGroup(
+            season = 1,
+            group = "FOX",
+            labels = listOf("1080p WEB"),
+            learnedFromEpisode = 1,
+            episodes = listOf(
+                EpisodeGroup(season.episodes[0].id, "FOX"),
+                EpisodeGroup(season.episodes[1].id, "LYNX", searchesUntil = Clock.System.now() + 5.days),
+                EpisodeGroup(season.episodes[2].id, null, waitsForGroup = true),
+            ),
+            otherGroups = listOf("LYNX", "HERON"),
+        )
+        val groups = SeasonGroupsResponse(
+            labels.mapIndexed {
+                index,
+                label,
+                ->
+                SeasonGroupVersion(WantedVersionId("v".repeat(index + 1)), LibraryId("shows"), label, group)
+            },
+        )
+        val waiting = WantedStatus(WantedState.WAITING, waitsUntil = Clock.System.now() + 5.minutes + 30.seconds)
+        server.bodies["/api/media/s1"] = json.encodeToString<MediaLookupResponse>(
+            SeasonResponse(
+                show = show,
+                season = season.season,
+                episodes = season.episodes,
+                mediaLinkMap = season.mediaLinkMap,
+                wanted = SeasonWanted(mapOf(season.episodes[2].id to waiting), isMonitored = true),
+            ),
+        )
+        server.bodies["/api/wanted/show/groups"] = json.encodeToString(groups)
+        server.session.writePermissions(setOf(Permission.ManageTorrents))
+        open()
+        waitUntil { root.querySelector(".as-season-group") != null }
+    }
+
+    @Test
+    fun aSeasonFollowsAnotherGroup() =
+        runTest {
+            openWithGroup()
+            assertContains(root.querySelector(".as-season-group")?.textContent.orEmpty(), "FOX")
+            assertEquals(listOf<String?>("FOX", "LYNX"), root.all(".as-media-episode-actions .as-label").map { it.textContent })
+            // Only what is still expected stands out.
+            assertEquals(2, root.all("article .as-text-warning").size)
+            assertEquals("Waiting for FOX, 6 minutes left.", root.all("article .as-text-warning").last().textContent)
+
+            val path = "/api/wanted/versions/v/seasons/1/group"
+            server.results[path] = ""
+            root.all("button").single { it.textContent == "Change group" }.click()
+            waitUntil { root.all("dialog .as-option").isNotEmpty() }
+            assertEquals(1, root.all("dialog [aria-pressed=true]").size)
+            root.all("dialog .as-option").single { it.textContent == "HERON" }.click()
+            waitUntil { "PUT $path" in server.requests }
+            assertContains(server.changes.single(), "HERON")
+            assertTrue(root.all("dialog").isEmpty())
+        }
+
+    private fun button(name: String) = root.all("button").single { it.textContent == name }
+
+    @Test
+    fun aGroupIsEnteredByHand() =
+        runTest {
+            openWithGroup()
+            val path = "/api/wanted/versions/v/seasons/1/group"
+            server.results[path] = ""
+            button("Change group").click()
+            waitUntil { root.all("dialog input[type=text]").isNotEmpty() }
+            assertTrue(button("Follow this group").hasAttribute("disabled"))
+            val field = root.all("dialog input[type=text]").single()
+            field.asDynamic().value = " OTTER "
+            field.dispatchEvent(Event("input", EventInit(bubbles = true)))
+            waitUntil { !button("Follow this group").hasAttribute("disabled") }
+            button("Follow this group").click()
+            waitUntil { "PUT $path" in server.requests }
+            assertContains(server.changes.single(), "\"OTTER\"")
+            assertTrue(root.all("dialog").isEmpty())
+        }
+
+    @Test
+    fun otherEpisodesAreReplacedAfterAQuestion() =
+        runTest {
+            openWithGroup()
+            val path = "/api/wanted/versions/v/seasons/1/group/replace"
+            button("Replace other episodes").click()
+            waitUntil { root.all("dialog").isNotEmpty() }
+            assertContains(root.all("dialog").single().textContent!!, "Replace 1 episode of another group?")
+            button("Cancel").click()
+            waitUntil { root.all("dialog").isEmpty() }
+            assertTrue(server.changes.isEmpty())
+            server.results[path] = ""
+            button("Replace other episodes").click()
+            waitUntil { root.all("dialog").isNotEmpty() }
+            button("Replace 1 episode").click()
+            waitUntil { "POST $path" in server.requests && root.all("dialog").isEmpty() }
+            assertEquals(1, server.requests.count { it == "POST $path" })
+        }
+
+    @Test
+    fun aGroupThatIsNotSavedStays() =
+        runTest {
+            openWithGroup()
+            val path = "/api/wanted/versions/v/seasons/1/group"
+            server.refused = setOf(path)
+            button("Change group").click()
+            waitUntil { root.all("dialog .as-option").isNotEmpty() }
+            root.all("dialog .as-option").single { it.textContent == "HERON" }.click()
+            waitUntil { "PUT $path" in server.requests }
+            settle()
+            assertContains(document.body!!.textContent!!, "Couldn't change the group")
+            assertContains(root.querySelector(".as-season-group")?.textContent.orEmpty(), "Following FOX")
+        }
+
+    @Test
+    fun eachVersionFollowsItsOwnGroup() =
+        runTest {
+            openWithGroup(listOf("HD", "4K"))
+            assertEquals(listOf<String?>("Following FOX HD", "Following FOX 4K"), root.all(".as-season-group h3").map { it.textContent })
+            assertEquals(
+                listOf<String?>("HD · FOX", "4K · FOX", "HD · LYNX", "4K · LYNX"),
+                root.all(".as-media-episode-actions .as-label").map { it.textContent },
+            )
+            assertEquals("4K: Waiting for FOX, 6 minutes left.", root.all("article .as-text-warning").last().textContent)
+            val path = "/api/wanted/versions/vv/seasons/1/group"
+            server.results[path] = ""
+            root.all("button").last { it.textContent == "Change group" }.click()
+            waitUntil { root.all("dialog .as-option").isNotEmpty() }
+            root.all("dialog .as-option").single { it.textContent == "LYNX" }.click()
+            waitUntil { "PUT $path" in server.requests }
+            assertContains(server.changes.single(), "LYNX")
+        }
+
+    @Test
+    fun anOptionThatIsNotSavedSaysSo() =
+        runTest {
+            val path = "/api/wanted/show/policy"
+            server.bodies[path] = json.encodeToString(TitlePolicy())
+            server.refused = setOf(path)
+            openWithGroup()
+            root.all("[aria-label='More']").single().click()
+            waitUntil { root.all("[role=menuitem]").any { it.textContent == "Download options" } }
+            root.all("[role=menuitem]").single { it.textContent == "Download options" }.click()
+            waitUntil { root.all("dialog input[type=checkbox]").isNotEmpty() }
+            root.all("dialog input[type=checkbox]").single().click()
+            waitUntil { "Couldn't save this" in root.textContent!! }
+            assertEquals(
+                false,
+                root
+                    .all("dialog input[type=checkbox]")
+                    .single()
+                    .asDynamic()
+                    .checked as Boolean,
+            )
+        }
+
+    @Test
+    fun aTitleHasItsOwnDownloadOptions() =
+        runTest {
+            val path = "/api/wanted/show/policy"
+            server.bodies[path] = json.encodeToString(TitlePolicy(isAnimeByMetadata = true))
+            server.results[path] = ""
+            openWithGroup()
+            root.all("[aria-label='More']").single().click()
+            waitUntil { root.all("[role=menuitem]").any { it.textContent == "Download options" } }
+            root.all("[role=menuitem]").single { it.textContent == "Download options" }.click()
+            waitUntil { root.all("dialog select").isNotEmpty() }
+            root.all("dialog input[type=checkbox]").single().click()
+            waitUntil { "PUT $path" in server.requests }
+            assertContains(server.changes.single(), "\"replacesOwnFiles\":true")
         }
 
     @Test

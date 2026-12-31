@@ -20,6 +20,7 @@ package anystream.di
 import anystream.client.AnyStreamClient
 import anystream.presentation.app.AppPresenter
 import anystream.presentation.auth.OidcLauncher
+import anystream.presentation.policies.PolicyPresenters
 import anystream.presentation.settings.pages.SettingFormPresenter
 import anystream.presentation.settings.things.StepsPresenter
 import anystream.presentation.settings.things.ThingKind
@@ -44,6 +45,7 @@ interface AppGraph {
     val things: Map<ThingKind, ThingsPresenter>
     val formPresenter: SettingFormPresenter
     val stepsPresenter: StepsPresenter
+    val policyPresenters: PolicyPresenters
 
     /** Null on televisions and desktops. */
     val mobileData: MobileData?

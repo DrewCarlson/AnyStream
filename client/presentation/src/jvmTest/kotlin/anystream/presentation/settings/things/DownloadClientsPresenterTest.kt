@@ -208,7 +208,7 @@ class DownloadClientsPresenterTest :
             val server = server(info(seedMinutesGoal = 1000))
             showThings(server.presenter(), openId = "qb") {
                 awaitPage().topic("seeding").onOpen()
-                awaitForm().rows.map { it.id } shouldContainExactly listOf("seeds", "ratio", "seed-days")
+                awaitForm().rows.map { it.id } shouldContainExactly listOf("seeds", "ratio", "seed-time")
                 enter("seeds", "false")
                 awaitForm { it.rows.size == 2 }.rows.map { it.id } shouldContainExactly listOf("seeds", "unseeded-private")
                 awaitForm().onSave()
@@ -314,7 +314,7 @@ class DownloadClientsPresenterTest :
                 await { it.items != null }
                 val form = awaitSteps { steps -> steps.form.rows.any { it.id == "on" } }.form
                 form.rows.map { it.id } shouldContainExactly
-                    listOf("type", "on", "url", "login", "username", "secret.password", "seeds", "ratio", "seed-days", "removes") +
+                    listOf("type", "on", "url", "login", "username", "secret.password", "seeds", "ratio", "seed-time", "removes") +
                     listOf("name", "category", "folder") + LIMITS + listOf("mapping-0.client", "mapping-0.server")
                 form.row("on").help shouldBe "Adding it turns off qBittorrent, as only one client for torrents can be on."
                 form.sections.map { it.title to it.isAdvanced } shouldContainExactly

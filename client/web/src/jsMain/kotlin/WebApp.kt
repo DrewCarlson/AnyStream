@@ -451,7 +451,7 @@ private fun RouteBuilder.AppContent(appGraph: JsAppGraph) {
             // Always the same page, so that it stays while its dialogs are opened and closed.
             noMatch {
                 isWebExclusiveRoute = true
-                if (!isOld) SettingsScreen(appGraph.things)
+                if (!isOld) SettingsScreen(appGraph.things, appGraph.policyPresenters)
             }
         }
         route("media") {

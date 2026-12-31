@@ -96,6 +96,8 @@ import anystream.ui.components.SkeletonText
 import anystream.ui.components.WatchedProgress
 import anystream.ui.components.opensMenu
 import anystream.ui.components.scrimColor
+import anystream.ui.policies.EpisodeGroupLine
+import anystream.ui.server.WarningColor
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.util.LocalImageProvider
@@ -127,6 +129,7 @@ internal fun EpisodeRow(
     isWide: Boolean,
     actions: EpisodeActions,
     modifier: Modifier = Modifier,
+    groups: List<EpisodeGroupLine> = emptyList(),
 ) {
     val episode = item.episode
     var isMenuOpen by remember { mutableStateOf(false) }
@@ -164,6 +167,7 @@ internal fun EpisodeRow(
                 overflow = TextOverflow.Ellipsis,
             )
             EpisodeFacts(item, maxLines = 2)
+            groups.forEach { GroupText(it) }
             if (episode.overview.isNotBlank()) {
                 Text(
                     text = episode.overview,
@@ -184,12 +188,13 @@ internal fun EpisodeCard(
     item: EpisodeModel,
     actions: EpisodeActions,
     modifier: Modifier = Modifier,
+    groups: List<EpisodeGroupLine> = emptyList(),
 ) {
     var isMenuOpen by remember { mutableStateOf(false) }
     val onMenu = remember { { isMenuOpen = true } }
     val mediaLinkId = item.mediaLinkId
-    val description = remember(item) {
-        listOfNotNull(item.title, item.facts().ifEmpty { null }, item.download?.label).joinToString()
+    val description = remember(item, groups) {
+        (listOfNotNull(item.title, item.facts().ifEmpty { null }, item.download?.label) + groups.map { it.text }).joinToString()
     }
     Column(
         modifier = modifier.width(windowSize.stillWidth).alpha(if (mediaLinkId == null) MISSING_ALPHA else 1f),
@@ -216,6 +221,7 @@ internal fun EpisodeCard(
                 overflow = TextOverflow.Ellipsis,
             )
             EpisodeFacts(item)
+            groups.forEach { GroupText(it) }
         }
     }
     if (isMenuOpen) EpisodeMenu(item, actions, onDismiss = { isMenuOpen = false })
@@ -289,6 +295,17 @@ private fun EpisodeMenu(
             actions.onOpen(id)
         }
     }
+}
+
+@Composable
+private fun GroupText(line: EpisodeGroupLine) {
+    Text(
+        text = line.text,
+        style = MaterialTheme.typography.bodySmall,
+        color = if (line.isPending) WarningColor else SecondaryTextColor,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 /** How long it is and whether it is on this device. */

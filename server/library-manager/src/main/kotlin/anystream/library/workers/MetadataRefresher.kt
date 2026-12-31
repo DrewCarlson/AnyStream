@@ -172,6 +172,17 @@ class MetadataRefresher(
             .filter { it.lifecycleState == LifecycleState.READY.name }
             .forEach { lifecycle.emit(LifecycleEvent.Refreshed(it.id)) }
 
+    /** The voice actors of the movie or show [id] only come after its refresh. */
+    suspend fun publishCast(id: MetadataId) {
+        val title = metadataDao.find(id) ?: return
+        // One file is enough to tell about the whole show.
+        mediaLinkDao
+            .findByRootMetadataIds(listOf(id), ContentAccess.All)
+            .firstOrNull { it.lifecycleState == LifecycleState.READY.name }
+            ?.let { lifecycle.emit(LifecycleEvent.Refreshed(it.id)) }
+        nfoExporter.writeEdited(title)
+    }
+
     /** Files can be in the library before the provider knows their episode. */
     private suspend fun retryMissingEpisodes(
         showId: MetadataId,

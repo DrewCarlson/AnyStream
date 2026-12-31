@@ -22,6 +22,7 @@ import anystream.acquisition.release.QualityModifier
 import anystream.acquisition.release.ReleaseEpisodes
 import anystream.acquisition.release.ReleaseName
 import anystream.acquisition.release.ReleaseSource
+import anystream.models.ChosenBy
 import anystream.models.MetadataId
 import anystream.models.Refusal
 import anystream.models.RefusalReason
@@ -37,11 +38,14 @@ private val CORRECTION_TIME = 14.days
 data class Replacement(
     val release: ReleaseName,
     /** Null when the profile doesn't have its quality. */
-    val tier: Int?,
-    val points: Int,
+    override val tier: Int?,
+    override val points: Int,
     /** Everything that comes with the same download. */
     val items: Set<MetadataId>,
-)
+    override val score: PolicyScore? = null,
+) : Graded {
+    constructor(release: ReleaseName, grade: Grade, items: Set<MetadataId>) : this(release, grade.tier, grade.points, items, grade.score)
+}
 
 /** False when an episode of the file would be lost. Also checked again right before a file is replaced. */
 fun PresentFile.isCoveredBy(broughtItems: Set<MetadataId>): Boolean = broughtItems.containsAll(items)
@@ -71,22 +75,26 @@ fun PresentFile.refusalsFor(
         if (present != null && present.edition.comparable() != replacement.release.edition.comparable()) {
             add(Refusal(RefusalReason.FILE_HAS_OTHER_EDITION, replacement.release.edition, present.edition))
         }
-        if (present == null || !present.quality.isKnown) {
+        if (profile.policy != null && present?.is3d == true && !replacement.release.is3d) {
+            add(Refusal(RefusalReason.FILE_HAS_OTHER_EDITION, actual = null, expected = "3D"))
+        }
+        if (present == null || !isQualityKnown(profile)) {
             add(Refusal(RefusalReason.FILE_SOURCE_UNKNOWN))
             return@buildList
         }
-        if (profile.targetTier == null) {
+        val grading = profile.grading
+        if (!grading.replacesFiles) {
             add(Refusal(RefusalReason.UPGRADES_OFF))
             return@buildList
         }
-        when (findCorrection(replacement, now)) {
+        when (findCorrection(replacement, grading, now)) {
             Correction.YES -> return@buildList
             Correction.OF_OTHER_GROUP -> add(correctionOfOtherGroup(replacement))
             Correction.NO -> Unit
         }
-        val isTargetReached = profile.isTargetReached(tier, points)
+        val isTargetReached = grading.isFinished(this@refusalsFor, comparedSince, now)
         if (isTargetReached) add(Refusal(RefusalReason.TARGET_REACHED, expected = present.quality.toText()))
-        if (!isImprovedBy(replacement)) {
+        if (!grading.improves(replacement, this@refusalsFor)) {
             // The reason that it's another group says more.
             if (none { it.reason == RefusalReason.CORRECTION_OF_OTHER_GROUP }) {
                 add(Refusal(RefusalReason.FILE_AS_GOOD, replacement.release.quality.toText(), present.quality.toText()))
@@ -103,15 +111,19 @@ private val SOURCES_WITHOUT_RESOLUTION = setOf(ReleaseSource.DVD, ReleaseSource.
 internal val Quality.isKnown: Boolean
     get() = source != null && (resolution != null || source.isPreRelease || source in SOURCES_WITHOUT_RESOLUTION)
 
+/** For a policy, the resolution says enough about what the server has picked itself. */
+internal fun PresentFile.isQualityKnown(profile: QualityProfile): Boolean {
+    val quality = release?.quality ?: return false
+    val isPickedByServer = chosenBy == ChosenBy.SERVER || chosenBy == ChosenBy.SEARCH_NOW
+    return quality.isKnown ||
+        (profile.policy != null && isBound && isPickedByServer && ownSince == null && quality.resolution != null)
+}
+
+/** With a policy, what a person has picked stays until a person picks something else. */
+internal fun PresentFile.isPickedByPerson(profile: QualityProfile): Boolean = profile.policy != null && chosenBy == ChosenBy.PERSON
+
 private fun PresentFile.correctionOfOtherGroup(replacement: Replacement): Refusal =
     Refusal(RefusalReason.CORRECTION_OF_OTHER_GROUP, replacement.release.group, release?.group)
-
-private fun PresentFile.isImprovedBy(replacement: Replacement): Boolean {
-    val newTier = replacement.tier ?: return false
-    // The profile has no place for the present file, so the qualities themselves are compared.
-    val oldTier = tier ?: return release != null && compareQualities(replacement.release.quality, release.quality) > 0
-    return if (points == null) newTier < oldTier else isBetter(newTier, replacement.points, oldTier, points)
-}
 
 /** Whether a release is better than another one by enough to download it as well. */
 internal fun isBetter(
@@ -121,7 +133,7 @@ internal fun isBetter(
     thanPoints: Int,
 ): Boolean = tier < thanTier || (tier == thanTier && points >= thanPoints + MINIMUM_POINTS_STEP)
 
-private fun compareQualities(
+internal fun compareQualities(
     first: Quality,
     second: Quality,
 ): Int =
@@ -138,14 +150,16 @@ private enum class Correction { YES, OF_OTHER_GROUP, NO }
 /** A proper or repack of the same quality, soon after the import. */
 private fun PresentFile.findCorrection(
     replacement: Replacement,
+    grading: Grading,
     now: Instant,
 ): Correction {
     val present = release ?: return Correction.NO
+    // Nobody knows whether it's really from there.
+    if (ownSince != null) return Correction.NO
     val new = replacement.release
     val isCorrection = new.revision > present.revision &&
         new.quality == present.quality &&
-        tier != null &&
-        (points == null || replacement.points >= points) &&
+        grading.canCorrect(replacement, this) &&
         importedAt != null &&
         now - importedAt <= CORRECTION_TIME
     return when {

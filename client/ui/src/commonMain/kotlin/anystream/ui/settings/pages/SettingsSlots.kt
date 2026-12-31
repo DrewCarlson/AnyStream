@@ -35,9 +35,13 @@ import anystream.presentation.settings.HomeSettingsScreenModel
 import anystream.presentation.settings.HomeSettingsScreenPresenter
 import anystream.presentation.settings.HomeSettingsScreenProps
 import anystream.presentation.settings.things.ThingKind
+import anystream.routing.Routes
 import anystream.ui.LocalAppGraph
 import anystream.ui.forms.FormServer
 import anystream.ui.forms.rememberFormServer
+import anystream.ui.policies.PolicyPageState
+import anystream.ui.policies.PolicySlot
+import anystream.ui.policies.rememberPolicySlot
 import kotlinx.coroutines.CancellationException
 
 /** What the screens on a page show that the apps draw themselves. Everything is null on pages that don't need it. */
@@ -58,12 +62,19 @@ internal class SettingsSlots(
     val backups: BackupDownload? = null,
     /** For the fields of all forms on the page. */
     val formServer: FormServer? = null,
+    /** For the screen of [ThingKind.QUALITY]. */
+    val policies: PolicySlot? = null,
 )
 
 /** Loads only what is on the [page]. */
 @Composable
-internal fun rememberSettingsSlots(page: String): SettingsSlots {
-    val client = LocalAppGraph.current.client
+internal fun rememberSettingsSlots(
+    page: String,
+    onOpen: (Routes) -> Unit,
+    policyPages: PolicyPageState = remember { PolicyPageState() },
+): SettingsSlots {
+    val graph = LocalAppGraph.current
+    val client = graph.client
     val serverUrl by client.core.serverUrlFlow.collectAsState()
     return SettingsSlots(
         account = if (page == "account") remember(client) { AccountScreenPresenter(client) }.model(AccountScreenProps) else null,
@@ -74,6 +85,7 @@ internal fun rememberSettingsSlots(page: String): SettingsSlots {
         hardware = if (page == "transcoding") hardware(client) else null,
         backups = if (page == ThingKind.BACKUP.page) rememberBackupDownload(client) else null,
         formServer = rememberFormServer(client, serverUrl, "settings/$page"),
+        policies = if (page == ThingKind.QUALITY.page) rememberPolicySlot(graph.policyPresenters, policyPages, onOpen) else null,
     )
 }
 

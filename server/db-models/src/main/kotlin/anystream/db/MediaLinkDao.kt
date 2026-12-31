@@ -62,6 +62,7 @@ import anystream.models.MetadataId
 import anystream.models.PlaybackState
 import anystream.models.PreparedVersionState
 import anystream.models.ProblemCode
+import anystream.models.ReleaseOrigin
 import anystream.models.Stage
 import anystream.models.StreamEncoding
 import anystream.models.StreamEncodingType
@@ -1183,7 +1184,8 @@ class MediaLinkDao(
     }
 
     /**
-     * Another file took the place of the old one. The title and positions stay, everything read from it is forgotten.
+     * Another file took the place of the old one. The title and positions stay, everything read from it is forgotten. Somebody who
+     * does that with a file that the server has downloaded wants to keep the new one, see [MediaLink.exchangedAt].
      *
      * @return false when it's known already, like from an import that ended during the scan.
      */
@@ -1191,9 +1193,27 @@ class MediaLinkDao(
         db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()
             val isOther = !tx.hasVersion(version)
-            if (isOther) tx.replaceFile(version)
+            if (isOther) {
+                val isOfServer = tx.isFromServer(version.mediaLinkId)
+                tx.replaceFile(version)
+                if (isOfServer) {
+                    tx
+                        .update(MEDIA_LINK)
+                        .set(MEDIA_LINK.EXCHANGED_AT, System.currentTimeMillis())
+                        .where(MEDIA_LINK.ID.eq(version.mediaLinkId))
+                        .awaitFirstOrNull()
+                }
+            }
             isOther
         }
+
+    private suspend fun DSLContext.isFromServer(id: MediaLinkId): Boolean =
+        selectOne()
+            .from(MEDIA_LINK_RELEASE)
+            .where(
+                MEDIA_LINK_RELEASE.MEDIA_LINK_ID.eq(id),
+                MEDIA_LINK_RELEASE.ORIGIN.`in`(ReleaseOrigin.IMPORTED, ReleaseOrigin.PRESENT),
+            ).awaitFirstOrNull() != null
 
     private suspend fun DSLContext.hasVersion(version: MediaLinkVersion): Boolean =
         selectOne()
@@ -1273,6 +1293,7 @@ class MediaLinkDao(
                 .set(MEDIA_LINK.EDITION, link.edition)
                 .set(MEDIA_LINK.VERSION_LABEL, link.versionLabel)
                 .setNull(MEDIA_LINK.MISSING_SINCE)
+                .setNull(MEDIA_LINK.EXCHANGED_AT)
                 .where(MEDIA_LINK.ID.eq(id))
                 .awaitFirstOrNull()
             file.release?.let { release ->
@@ -1448,6 +1469,13 @@ class MediaLinkDao(
                 .awaitFirstOrNull()
             title.metadataId?.let { tx.moveReadingStates(new, it) }
             tx.movePreparedVersions(old, new)
+            if (from.exchangedAt != null && to.exchangedAt == null) {
+                tx
+                    .update(MEDIA_LINK)
+                    .set(MEDIA_LINK.EXCHANGED_AT, from.exchangedAt)
+                    .where(MEDIA_LINK.ID.eq(new))
+                    .awaitFirstOrNull()
+            }
             tx.moveRelease(old, new)
             tx.deleteFrom(MEDIA_LINK).where(MEDIA_LINK.ID.eq(old)).awaitFirstOrNull() == 1
         }

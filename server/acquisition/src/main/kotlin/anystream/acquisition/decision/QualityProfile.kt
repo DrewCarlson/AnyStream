@@ -26,6 +26,7 @@ import anystream.acquisition.release.Resolution
 import anystream.acquisition.release.VideoCodec
 import anystream.models.DownloadProtocol
 import anystream.models.QualityProfileId
+import anystream.models.api.ReleasePolicy
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -34,6 +35,9 @@ import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
+import kotlin.time.Instant
+
+internal const val DEFAULT_SERVER_LANGUAGE = "eng"
 
 /** What is accepted and preferred. Its parts are stored as JSON, so their names can't change. */
 @Serializable
@@ -58,9 +62,32 @@ data class QualityProfile(
     val protocolWaitMinutes: Int = 0,
     val sizes: List<SizeLimit> = emptyList(),
     val preferences: List<Preference> = emptyList(),
+    /** Decides instead of all above except the [sizes]. Those are what comes closest, for whoever doesn't know policies. */
+    val policy: ReleasePolicy? = null,
+    /** Files from before are only replaced by corrections, null when there is no such time. */
+    val policySavedAt: Instant? = null,
+    /** When somebody asked to have older files compared too. The days to look for better ones start again then. */
+    val policyReplacedAt: Instant? = null,
+    /** An ISO 639-2/T code, for policies. */
+    val serverLanguage: String = DEFAULT_SERVER_LANGUAGE,
 ) {
     /** The place of the tier with the [quality], the lowest is the best. Null when it isn't accepted. */
     fun tierOf(quality: Quality): Int? = tiers.indexOfFirst { quality in it.qualities }.takeIf { it >= 0 }
+
+    /** What it looks for, null when that isn't stated. */
+    internal val bestResolution: Resolution?
+        get() {
+            // Without a picture in the policy, the tiers have all there are.
+            val isStated = policy?.items?.any { item ->
+                item.type == PolicyType.PICTURE && item.points > 0 && item.choices.any { !it.isNever }
+            } ?: (targetTier != null)
+            if (!isStated) return null
+            return tiers
+                .getOrNull(targetTier ?: 0)
+                ?.qualities
+                ?.mapNotNull { it.resolution }
+                ?.maxByOrNull { it.height }
+        }
 }
 
 /** Qualities that are equally good. */

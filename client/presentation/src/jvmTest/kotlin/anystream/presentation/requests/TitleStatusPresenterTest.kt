@@ -33,6 +33,7 @@ import anystream.models.RequestProblem
 import anystream.models.RequestProgress
 import anystream.models.RequestScope
 import anystream.models.ShowStatus
+import anystream.models.WantedState
 import anystream.models.api.AwaitedEpisode
 import anystream.models.api.AwaitedState
 import anystream.models.api.CreateRequestBody
@@ -43,8 +44,11 @@ import anystream.models.api.RequestError
 import anystream.models.api.RequestOptions
 import anystream.models.api.SeasonOffer
 import anystream.models.api.SeenRequestsBody
+import anystream.models.api.ShowWanted
 import anystream.models.api.TitleAcquisition
 import anystream.models.api.TvShowResponse
+import anystream.models.api.WantedCount
+import anystream.models.api.WantedStatus
 import anystream.presentation.FakeServer
 import anystream.presentation.awaitModel
 import anystream.presentation.changes
@@ -374,6 +378,52 @@ class TitleStatusPresenterTest :
             }
             requests.show(Permission.ManageTorrents, props = props(AcquisitionState.NEEDS_ATTENTION)) { models ->
                 models.awaitModel<TitleStatusModel>().isPlayExpected shouldBe false
+            }
+        }
+
+        test("whoever manages downloads is told that a problem also stops the search") {
+            val requests = FakeRequests()
+            requests.server.answer("$REQUESTS/titles/m/options", RequestOptions(true))
+
+            fun props(id: AcquisitionId?) =
+                TitleStatusProps(
+                    "m",
+                    MovieResponse(
+                        movie("m").movie,
+                        acquisition = TitleAcquisition(AcquisitionState.NEEDS_ATTENTION, acquisitionId = id, isComplete = true),
+                        wanted = WantedStatus(WantedState.NEEDS_ATTENTION, isSearchPaused = true),
+                    ),
+                    canPlay = false,
+                    hasOwnDownloads = true,
+                )
+            requests.show(Permission.ManageTorrents, props = props(AcquisitionId("a"))) { models ->
+                models.awaitModel<TitleStatusModel>().progress?.note shouldBe "The search is paused until it's fixed"
+            }
+            requests.show(props = props(null)) { models ->
+                models
+                    .awaitModel<TitleStatusModel>()
+                    .progress
+                    ?.note
+                    .shouldBeNull()
+            }
+        }
+
+        for (state in listOf(WantedState.NEEDS_ATTENTION, WantedState.NOT_MONITORED)) {
+            test("a show also tells that the search is paused, with an episode that is $state") {
+                val requests = FakeRequests()
+                requests.server.answer("$REQUESTS/titles/s/options", RequestOptions(true))
+                val download = TitleAcquisition(AcquisitionState.NEEDS_ATTENTION, acquisitionId = AcquisitionId("a"), isComplete = true)
+                val wanted = ShowWanted(listOf(WantedCount(state, 1)))
+                val page = TvShowResponse(show("s"), seasons = emptyList(), acquisition = download, wanted = wanted)
+                val props = TitleStatusProps("s", page, canPlay = true, hasOwnDownloads = true)
+                requests.show(Permission.ManageTorrents, props = props) { models ->
+                    models
+                        .awaitModel<TitleStatusModel>()
+                        .progress
+                        .shouldNotBeNull()
+                        .note shouldBe
+                        "The search is paused until it's fixed".takeIf { state == WantedState.NEEDS_ATTENTION }
+                }
             }
         }
 

@@ -31,6 +31,17 @@ val MediaRequestRow.activeGrant: Instant? get() = appliedAt.takeIf { grantedAt !
 val MediaRequestRow.isGrantedByServer: Boolean get() = !needsApproval && decidedBy == null
 
 /**
+ * Whether what was deleted stays away. A movie that was here because of the request had what a person has said yes to, so its other
+ * version doesn't come either once somebody has deleted it.
+ */
+val MediaRequestRow.leavesDeleted: Boolean
+    get() {
+        val since = grantedAt ?: return isGrantedByServer
+        val wasHere = mediaKind == MediaKind.MOVIE && readyAt?.let { it >= since } == true
+        return isGrantedByServer || wasHere
+    }
+
+/**
  * Whether the request asks for this movie or episode, never for specials.
  *
  * @param season of the episode in the order that is shown. Ignored for movies.
@@ -76,7 +87,7 @@ class RequestGrants(
         if (item.fileState != WantedFileState.NONE) return null
         return requests
             .filter { it.versionId == item.versionId && it.covers(season, order) }
-            .filterNot { it.isGrantedByServer && item.metadataId in deleted }
+            .filterNot { it.leavesDeleted && item.metadataId in deleted }
             .filterNot { it.refuses(item.metadataId, season) }
             .mapNotNull { it.activeGrant }
             .maxOrNull()

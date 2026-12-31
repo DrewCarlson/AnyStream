@@ -36,16 +36,14 @@ class AvailabilityTest :
 
         fun day(text: String) = Instant.parse("${text}T00:00:00Z")
 
+        fun rowsOf(vararg dates: Pair<ReleaseDateType, String>) =
+            dates.mapIndexed { index, (type, date) -> TitleReleaseDateRow(MetadataId("movie"), type, "C$index", LocalDate.parse(date)) }
+
         fun find(
             vararg dates: Pair<ReleaseDateType, String>,
             rule: TitleAvailability? = null,
             year: Int? = null,
-        ): Availability {
-            val rows = dates.mapIndexed { index, (type, date) ->
-                TitleReleaseDateRow(MetadataId("movie"), type, "C$index", LocalDate.parse(date))
-            }
-            return Availability.find(rule, rows, year, addedAt, now)
-        }
+        ): Availability = Availability.find(rule, rowsOf(*dates), year, addedAt, now)
 
         test("an episode is available from the start of its day in UTC on") {
             val expected = Availability(day("2026-03-01"), AvailabilityBasis.AIR_DATE)
@@ -88,6 +86,25 @@ class AvailabilityTest :
                 Availability(addedAt, AvailabilityBasis.ANY_TIME, Availability(day("2027-04-01"), AvailabilityBasis.HOME_RELEASE))
             find(ReleaseDateType.DIGITAL to "2010-04-01", rule = TitleAvailability.ANY_TIME).at shouldBe day("2010-04-01")
             find(rule = TitleAvailability.ANY_TIME).at shouldBe addedAt
+        }
+
+        test("uploads aren't only from cinemas since about the home release, and of old movies since long before it") {
+            fun start(
+                vararg dates: Pair<ReleaseDateType, String>,
+                year: Int? = null,
+            ) = Availability.findHomeStart(rowsOf(*dates), year, now)
+            start(ReleaseDateType.CINEMA to "2026-02-01", ReleaseDateType.DIGITAL to "2026-04-01") shouldBe day("2026-03-31")
+            // An edition of 2019 is the only date that is known.
+            start(ReleaseDateType.DIGITAL to "2019-04-01", year = 1994) shouldBe day("1995-12-30")
+            start(ReleaseDateType.CINEMA to "1994-01-01", ReleaseDateType.DISC to "2019-04-01") shouldBe day("1994-12-31")
+            // It was at a festival two years before.
+            start(
+                ReleaseDateType.PREMIERE to "2024-01-01",
+                ReleaseDateType.CINEMA to "2026-02-01",
+                ReleaseDateType.DIGITAL to "2026-04-01",
+                year = 2024,
+            ) shouldBe day("2026-03-31")
+            start() shouldBe null
         }
 
         test("impossible dates are ignored") {

@@ -18,11 +18,15 @@
 package anystream.acquisition.importing
 
 import anystream.acquisition.decision.AudioLanguage
+import anystream.acquisition.decision.PolicyType
+import anystream.acquisition.decision.PreferenceSubject
 import anystream.acquisition.decision.QualityProfile
+import anystream.acquisition.decision.grading
 import anystream.acquisition.release.ReleaseName
 import anystream.library.files.MeasuredFile
 import anystream.models.AcquisitionFileRow
 import anystream.models.AcquisitionReason
+import anystream.models.MediaKind
 import anystream.models.isSameLanguage
 import anystream.models.normalizeLanguage
 
@@ -36,6 +40,7 @@ private val UNKNOWN_LANGUAGES = setOf("und", "mis", "mul", "zxx")
  * Compares what was measured in a video with what was expected.
  *
  * @param profile of the wanted version, null when it's gone.
+ * @param originalLanguage an ISO 639-2/T code, null when nobody knows it.
  * @return why it can't be imported, null when it's fine.
  */
 internal fun inspectVideo(
@@ -44,6 +49,7 @@ internal fun inspectVideo(
     release: ReleaseName,
     measured: MeasuredFile,
     profile: QualityProfile?,
+    originalLanguage: String?,
 ): AcquisitionReason? =
     when {
         measured.mainVideo == null -> AcquisitionReason.BROKEN_FILE
@@ -58,12 +64,45 @@ internal fun inspectVideo(
 
         profile == null -> null
 
+        profile.policy != null -> findBrokenPromise(title, release, measured, profile, originalLanguage)
+
         isWorseThanStated(release, measured, profile) -> AcquisitionReason.WRONG_QUALITY
 
         isInOtherLanguage(measured, profile.audioLanguage) -> AcquisitionReason.WRONG_LANGUAGE
 
         else -> null
     }
+
+/**
+ * What a policy refuses in the measured file, although the name said something else. One that was chosen as it is stays that way, and
+ * what is only preferred doesn't matter here.
+ */
+private fun findBrokenPromise(
+    title: ImportTitle,
+    release: ReleaseName,
+    measured: MeasuredFile,
+    profile: QualityProfile,
+    originalLanguage: String?,
+): AcquisitionReason? {
+    val stated = PreferenceSubject(release, originalLanguage = originalLanguage, isShow = title.kind != MediaKind.MOVIE)
+    val actual = stated.copy(release = release.measuredBy(measured), streams = measured.streams)
+    val promised = profile.grading
+        .grade(stated)
+        .score
+        ?.parts
+        .orEmpty()
+    val refused = profile.grading
+        .grade(actual)
+        .score
+        ?.parts
+        .orEmpty()
+        .filter { part -> part.isRefused && promised.none { it.item == part.item && it.isRefused } }
+    return when {
+        refused.any { it.item.type == PolicyType.LANGUAGE } -> AcquisitionReason.WRONG_LANGUAGE
+        refused.isNotEmpty() -> AcquisitionReason.WRONG_QUALITY
+        else -> null
+    }
+}
 
 private fun isTooShort(
     file: AcquisitionFileRow,

@@ -37,6 +37,9 @@ import anystream.models.api.DownloadLibrariesResponse
 import anystream.models.api.DownloadLibrary
 import anystream.models.api.LeftOutItem
 import anystream.models.api.MonitoringPreview
+import anystream.models.api.PoliciesResponse
+import anystream.models.api.PolicyAssignment
+import anystream.models.api.PolicyUse
 import anystream.models.api.QualityProfileInfo
 import anystream.models.api.QualityProfilesResponse
 import anystream.models.api.SearchNowResponse
@@ -161,7 +164,8 @@ class NewTitlesPresenterTest :
             }
             val body = server.sent<AddWantedBody>(HttpMethod.Post, "/api/wanted").single()
             body.remoteId shouldBe "wire:movie:77"
-            body.version shouldBe WantedVersion(libraryId = movies.id, qualityProfileId = hd.id, isMonitored = true)
+            // Nobody has picked one, so the server chooses it.
+            body.version shouldBe WantedVersion(libraryId = movies.id, isMonitored = true)
             body.rule.shouldBeNull()
         }
 
@@ -271,7 +275,7 @@ class NewTitlesPresenterTest :
                     .map { it.first } shouldContainExactly
                     listOf(EpisodeSelection.ALL, EpisodeSelection.NEW, EpisodeSelection.NONE)
                 form.missing.shouldNotBeNull().includesMissing shouldBe true
-                form.missing.shouldNotBeNull().text shouldBe "62 episodes have aired, about 90 GB."
+                form.missing.shouldNotBeNull().text shouldBe "62 aired episodes are missing, about 90 GB."
                 form.onSave()
                 models.awaitModel<VersionFormModel> { !it.isSaving && server.count(HttpMethod.Post, "/api/wanted") == 1 }
             }
@@ -305,13 +309,43 @@ class NewTitlesPresenterTest :
                     .onChange(true)
                 models.awaitModel<VersionFormModel> { it.canSave && it.missing?.includesMissing != null }.onSave()
                 val refused = models.awaitModel<VersionFormModel> { it.error != null && !it.isSaving }
-                refused.missing.shouldNotBeNull().text shouldBe "12 episodes have aired."
+                refused.missing.shouldNotBeNull().text shouldBe "12 aired episodes are missing."
             }
             server.sent<AddWantedBody>(HttpMethod.Post, "/api/wanted").single().run {
                 rule shouldBe MonitoringRule.NONE
                 this.seasons shouldBe setOf(2)
                 expected shouldBe MonitoringPreview(missingCount = 10)
             }
+        }
+
+        test("the form shows the policy of the kind, and only sends one that a person has picked") {
+            val server = server(movies, shows)
+            server.answer(PROFILES, QualityProfilesResponse(listOf(hd, uhd)))
+            server.answer(
+                "/api/policies",
+                PoliciesResponse(
+                    assignments = listOf(PolicyAssignment(PolicyUse.MOVIES, hd.id), PolicyAssignment(PolicyUse.SHOWS, uhd.id)),
+                ),
+            )
+            server.answer("/api/wanted", wanted)
+            server.answer("/api/wanted/preview", MonitoringPreview())
+            val picks = listOf(null to uhd.id, hd.id to hd.id, uhd.id to uhd.id)
+            for ((picked, shown) in picks) {
+                val count = server.count(HttpMethod.Post, "/api/wanted")
+                server.showForm(VersionForm.NewTitle(MediaKind.TV, "wire:tv:5")) { models ->
+                    val form = models.awaitModel<VersionFormModel> { it.quality != null }
+                    form.quality?.selected shouldBe uhd.id
+                    if (picked != null) form.quality?.onSelect?.invoke(picked)
+                    models.awaitModel<VersionFormModel> { it.canSave && it.quality?.selected == shown }.onSave()
+                    models.awaitModel<VersionFormModel> { !it.isSaving && server.count(HttpMethod.Post, "/api/wanted") > count }
+                }
+            }
+            server
+                .sent<AddWantedBody>(
+                    HttpMethod.Post,
+                    "/api/wanted",
+                ).map { it.version.qualityProfileId to it.version.isProfileChosen } shouldBe
+                listOf(null to false, hd.id to true, uhd.id to true)
         }
 
         test("another version starts with another quality, and the first one stays as it is") {
@@ -328,6 +362,15 @@ class NewTitlesPresenterTest :
             val body = server.sent<UpdateWantedBody>(HttpMethod.Put, "/api/wanted/m").single()
             body.versions shouldBe wanted.versions +
                 WantedVersion(libraryId = movies.id, qualityProfileId = uhd.id, label = "2160p", isMonitored = true)
+        }
+
+        test("another version of a movie is monitored, also when the first one was only requested") {
+            val server = server(movies)
+            server.answer(PROFILES, QualityProfilesResponse(listOf(hd, uhd)))
+            val requested = WantedTitleInfo(MetadataId("m"), versions = listOf(WantedVersion(WantedVersionId("v"), movies.id)))
+            server.showForm(VersionForm.NewVersion(MediaKind.MOVIE, requested)) { models ->
+                models.awaitModel<VersionFormModel> { it.canSave }.monitor?.isOn shouldBe true
+            }
         }
 
         test("a version stays monitored when it's changed") {

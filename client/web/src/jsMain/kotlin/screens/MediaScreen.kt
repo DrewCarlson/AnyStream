@@ -32,6 +32,8 @@ import anystream.models.api.*
 import anystream.presentation.core.LastLoaded
 import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.media.toPlayModel
+import anystream.presentation.policies.SeasonGroupPresenter
+import anystream.presentation.policies.SeasonGroupProps
 import anystream.presentation.requests.TitleStatusPresenter
 import anystream.presentation.requests.TitleStatusProps
 import anystream.state.PlaybackEndEffect
@@ -156,6 +158,11 @@ private fun MediaDetailsPage(
         ),
     )
     val downloads = rememberTitleDownloads(details, selectedSeason, season) { reloads++ }
+    val groups = season?.season?.let { shown ->
+        remember(client) { SeasonGroupPresenter(client) }.model(
+            SeasonGroupProps(details.rootId, shown.seasonNumber, season.wanted?.episodes.orEmpty()),
+        )
+    }
     val hasEpisodes = response is TvShowResponse || season != null
     model.playlistPicker?.let { PlaylistPicker(it) }
     model.collectionPicker?.let { CollectionPicker(it) }
@@ -192,6 +199,7 @@ private fun MediaDetailsPage(
                 hasFailed = seasonFailed,
                 states = states,
                 downloads = downloads,
+                groups = groups,
                 onSelectSeason = { selectedSeason = it },
                 onWatchedChange = onWatchedChange,
                 onRetry = { retry++ },

@@ -167,7 +167,9 @@ internal class ShowSimulation(
     suspend fun addSite(
         id: String = "site",
         hasLatest: Boolean = true,
-    ): TimelineSite = base.addSite(id, hasLatest).also { sites += it }
+        needsThanks: Boolean = false,
+        allowsThanks: Boolean = false,
+    ): TimelineSite = base.addSite(id, hasLatest, needsThanks = needsThanks, allowsThanks = allowsThanks).also { sites += it }
 
     fun restart() {
         base.restart()

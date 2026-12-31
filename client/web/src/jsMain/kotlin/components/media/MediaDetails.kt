@@ -19,6 +19,8 @@ package anystream.components.media
 
 import anystream.models.*
 import anystream.models.api.*
+import anystream.presentation.media.PersonModel
+import anystream.presentation.media.people
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlin.math.roundToInt
@@ -91,11 +93,7 @@ internal class MediaDetails(
         extras.showStatus?.label,
     )
 
-    /** Everyone once with all their parts and jobs, the cast first. */
-    val people: List<Pair<Person, String>> =
-        (item.cast.map { it.person to it.character } + item.crew.map { it.person to it.job.label })
-            .groupBy({ it.first }, { it.second })
-            .map { (person, parts) -> person to parts.filter(String::isNotBlank).distinct().joinToString() }
+    val people: List<PersonModel> = people(item.cast, item.crew)
 
     /** The page of the title on the site of [rating]. */
     fun ratingUrl(rating: Rating): String? {

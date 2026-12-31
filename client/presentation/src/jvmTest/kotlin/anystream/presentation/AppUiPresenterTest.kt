@@ -55,6 +55,7 @@ import anystream.presentation.app.AppUiModel
 import anystream.presentation.app.AppUiPresenter
 import anystream.presentation.app.AppUiProps
 import anystream.presentation.app.AuthState
+import anystream.presentation.app.MenuEntry
 import anystream.presentation.app.SettingsListScreenModel
 import anystream.presentation.app.SettingsPageScreenModel
 import anystream.presentation.app.SettingsThingScreenModel
@@ -340,6 +341,15 @@ class AppUiPresenterTest :
                 server.session.writePermissions(setOf(Permission.ViewCollection, Permission.ManageTorrents))
                 val downloads = models.awaitModel<AppUiModel> { it.menu.onDownloadsClicked != null }
                 downloads.menu.onServerClicked.shouldBeNull()
+                listOf(Routes.Downloads, Routes.RequestsToReview).forEach { route ->
+                    downloads.navigate(route)
+                    models.awaitModel<AppUiModel> { it.screenKeys.size > 1 }.menu.selected shouldBe MenuEntry.DOWNLOADS
+                    downloads.onSelectTab(Routes.Home)
+                    models
+                        .awaitModel<AppUiModel> { it.screenKeys.size == 1 }
+                        .menu.selected
+                        .shouldBeNull()
+                }
 
                 server.session.writePermissions(setOf(Permission.ViewCollection, Permission.ManageCollection))
                 val manager = models.awaitModel<AppUiModel> { it.menu.onServerClicked != null }

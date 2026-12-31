@@ -602,7 +602,7 @@ private fun ActionButton(
         Div({ classes("as-download-action") }) { SettingsButton(text, label, isEnabled, onClick = onSolve) }
     } else if (canConfigure) {
         Div({ classes("as-download-action") }) {
-            CardLink(DOWNLOAD_SETTINGS_PAGE, {
+            CardLink(FILE_NAMES_ADDRESS, {
                 classes("as-btn-secondary")
                 attr("aria-label", label)
             }) { Text(text) }
@@ -760,6 +760,7 @@ private fun ReplaceFilesDialog(
                     files.forEach { file ->
                         Li {
                             Text("${file.name} · ${formatBytes(file.sizeBytes)}")
+                            file.otherVersion?.let { Div { Text("It belongs to your $it version") } }
                             file.lostEpisodesText?.let { Div { Text(it) } }
                         }
                     }

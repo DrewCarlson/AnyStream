@@ -286,7 +286,7 @@ private fun ReviewContent(model: RequestReviewModel) {
     model.release?.let { P { Text(it) } }
     Div({ classes("as-release-target") }) {
         ChoiceField("Library", model.library, !model.isBusy)
-        ChoiceField("Quality", model.quality, !model.isBusy)
+        ChoiceField("Policy", model.quality, !model.isBusy)
     }
     model.notes.forEach { P({ classes("as-setting-hint", "mt-3", "mb-0") }) { Text(it) } }
 }

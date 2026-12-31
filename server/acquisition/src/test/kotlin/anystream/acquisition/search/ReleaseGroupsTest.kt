@@ -24,6 +24,8 @@ import anystream.acquisition.decision.episodeRelease
 import anystream.acquisition.decision.seasonPack
 import anystream.models.DownloadProtocol
 import anystream.models.MetadataId
+import anystream.models.Refusal
+import anystream.models.RefusalReason
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
@@ -91,6 +93,28 @@ class ReleaseGroupsTest :
             split(ids(1, 2, 3), pack("pack", 1..6, protocol = DownloadProtocol.USENET)).shouldBeEmpty()
             split(ids(1, 2, 3, 4), pack("pack", 1..6, protocol = DownloadProtocol.USENET)) shouldBe
                 listOf(ids(1, 2, 3, 4) to listOf("pack"))
+        }
+
+        test("a pack that somebody has to be asked about doesn't hold up single episodes") {
+            val unsure = pack("pack", 1..3).withRefusals(listOf(Refusal(RefusalReason.UNKNOWN_FOR_POLICY)))
+            split(ids(1, 2, 3), unsure) shouldBe listOf(ids(1, 2, 3) to listOf("pack"))
+            split(ids(1, 2, 3), unsure, single("a1", 1)) shouldBe listOf(ids(1) to listOf("a1", "pack"))
+        }
+
+        test("nor single episodes that only wait") {
+            val refusals = { reason: RefusalReason -> listOf(Refusal(reason)) }
+            val unsure = pack("pack", 1..3).withRefusals(refusals(RefusalReason.UNKNOWN_FOR_POLICY))
+            val waiting = single("a1", 1).withRefusals(refusals(RefusalReason.WAITING_FOR_BETTER))
+            split(ids(1, 2, 3), unsure, waiting) shouldBe listOf(ids(1) to listOf("a1", "pack"))
+        }
+
+        test("nor a smaller pack or single episodes when it's one that brings more") {
+            val refusals = { reason: RefusalReason -> listOf(Refusal(reason)) }
+            val thanked = pack("both", 1..4).withRefusals(refusals(RefusalReason.THANKS_NEEDED))
+            val waiting = pack("pack", 1..2).withRefusals(refusals(RefusalReason.WAITING_FOR_BETTER))
+            split(ids(1, 2, 3, 4), thanked, waiting) shouldBe listOf(ids(1, 2) to listOf("pack", "both"))
+            val double = single("double", 1, 2).withRefusals(refusals(RefusalReason.THANKS_NEEDED))
+            split(ids(1, 2), double, single("a1", 1), single("a2", 2)) shouldBe listOf(ids(1) to listOf("a1"), ids(2) to listOf("a2"))
         }
 
         test("a file with two episodes counts for both") {

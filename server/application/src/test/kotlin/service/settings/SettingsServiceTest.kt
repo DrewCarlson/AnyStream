@@ -18,6 +18,7 @@
 package anystream.service.settings
 
 import anystream.db.SettingsDao
+import anystream.db.TitleCastDao
 import anystream.db.UserDao
 import anystream.db.bindTestDatabase
 import anystream.library.observability.NotificationBus
@@ -62,6 +63,7 @@ class SettingsServiceTest :
         ) {
             val dao = SettingsDao(db)
             val actions = mockk<SettingActions> { coEvery { run(any(), any()) } returns SettingActionResult(true, "Works") }
+            val casts = mockk<TitleCastDao>(relaxed = true)
             private val dlna = mockk<DlnaSettings> {
                 coEvery { canWatch(any()) } answers { arg<String>(0).lowercase() == "kim" }
                 coEvery { findRejection(any(), any()) } returns null
@@ -83,6 +85,7 @@ class SettingsServiceTest :
                     OldSettings(facts, dlna),
                     NotificationBus(),
                     mockk(relaxed = true),
+                    casts,
                     mockk(relaxed = true),
                 )
 
@@ -106,6 +109,16 @@ class SettingsServiceTest :
                 .shouldBeInstanceOf<SettingsService.Result.Rejected>()
                 .rejection.problems
                 .single()
+
+        test("another language asks for the voice actors of its dubs") {
+            fixture().run {
+                save(SettingChange(ServerSettings.Language.key, "en"))
+                save(SettingChange("libraries.scan_interval", "86400"))
+                coVerify(exactly = 0) { casts.requestAll(any()) }
+                save(SettingChange(ServerSettings.Language.key, "de")).shouldBeInstanceOf<SettingsService.Result.Saved>()
+                coVerify(exactly = 1) { casts.requestAll(any()) }
+            }
+        }
 
         test("each setting is on exactly one page") {
             val rows = SettingsLayout.groups.flatMap { it.rows }

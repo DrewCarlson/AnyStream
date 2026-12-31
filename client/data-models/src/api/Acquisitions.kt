@@ -322,6 +322,8 @@ class FileInTheWay(
     val modifiedAt: Long,
     /** Those that it has and the download doesn't bring, so they would be gone. */
     val lostEpisodes: List<AcquisitionEpisode> = emptyList(),
+    /** The name of the version that it belongs to, like "1080p". Null when that's the one of the download, or when nobody knows. */
+    val otherVersion: String? = null,
 )
 
 /** Both the question and the answer: only files that are still the same are replaced. */

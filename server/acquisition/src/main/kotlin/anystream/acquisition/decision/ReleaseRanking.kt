@@ -17,6 +17,7 @@
  */
 package anystream.acquisition.decision
 
+import anystream.acquisition.release.ReleaseName
 import anystream.models.DownloadProtocol
 import anystream.models.MetadataId
 import kotlin.math.abs
@@ -51,19 +52,7 @@ class ReleaseRanking(
 
     private val order: Comparator<ReleaseDecision> =
         compareByDescending<ReleaseDecision> { if (isOfPerson) it.isSuitable else it.isAccepted }
-            .thenBy { it.tier ?: Int.MAX_VALUE }
-            .thenByDescending { it.candidate.isReliable() }
-            .thenByDescending {
-                it.candidate.name
-                    ?.revision
-                    ?.real ?: 0
-            }.thenByDescending {
-                it.candidate.name
-                    ?.revision
-                    ?.version ?: 0
-            }.thenByDescending { it.hasLanguage() }
-            .thenByDescending { it.statesLanguage() }
-            .thenByDescending { it.points }
+            .then(profile.grading.compareReleases(wanted))
             .thenBy { profile.preferredProtocol != null && it.candidate.protocol != profile.preferredProtocol }
             .thenByDescending { it.countWantedItems() }
             .thenByDescending { it.candidate.sourceStep() }
@@ -81,11 +70,71 @@ class ReleaseRanking(
         second: ReleaseDecision,
     ): Int = order.compare(first, second)
 
-    private fun ReleaseCandidate.isReliable(): Boolean =
-        when (protocol) {
-            DownloadProtocol.TORRENT -> (seeders ?: 0) >= RELIABLE_SEEDERS
-            DownloadProtocol.USENET -> true
-        }
+    /** The best one first. Of several by the group of the season, that is the one like the present files. */
+    fun <T> sort(
+        releases: Collection<T>,
+        decisionOf: (T) -> ReleaseDecision,
+    ): List<T> {
+        val sorted = releases.sortedWith { first, second -> compare(decisionOf(first), decisionOf(second)) }.toMutableList()
+        if (profile.groupItem == null) return sorted
+        sorted
+            .filter { release -> decisionOf(release).let { it.isAccepted && it.isOfFollowedGroup() } }
+            .groupBy { decisionOf(it).items }
+            .values
+            .filter { it.size > 1 }
+            .forEach { ofGroup ->
+                val first = ofGroup.first()
+                val usual = findUsual(decisionOf(first), ofGroup.map(decisionOf)) ?: return@forEach
+                val best = ofGroup.first { decisionOf(it) === usual }
+                if (best === first) return@forEach
+                sorted.remove(best)
+                sorted.add(sorted.indexOf(first), best)
+            }
+        return sorted
+    }
+
+    private fun ReleaseDecision.isOfFollowedGroup(): Boolean {
+        val group = candidate.name?.group ?: return false
+        val followed = wanted.items.filter { it.id in items }.mapNotNull { it.followedGroup }
+        return followed.isNotEmpty() && followed.all { it.equals(group, ignoreCase = true) }
+    }
+
+    /** Not one that the [first] would replace soon after, or that nobody has. */
+    private fun findUsual(
+        first: ReleaseDecision,
+        others: List<ReleaseDecision>,
+    ): ReleaseDecision? {
+        val group = first.candidate.name?.group
+        val seasons = wanted.items
+            .filter { it.id in first.items }
+            .map { it.seasonId }
+            .toSet()
+        val present = wanted.items
+            .filter { it.seasonId in seasons }
+            .mapNotNull { it.file?.release }
+            .filter { it.group.equals(group, ignoreCase = true) }
+        val resolution = present.findMostCommon { it.quality.resolution }
+        val source = present.findMostCommon { it.quality.source }
+        val codec = present.findMostCommon { it.videoCodec }
+        return others
+            .filter { it.candidate.isReliable() || !first.candidate.isReliable() }
+            .filter { other -> other.score?.let { first.score?.improves(it) } == false }
+            .maxByOrNull { other ->
+                val name = other.candidate.name
+                listOf(
+                    resolution != null && name?.quality?.resolution == resolution,
+                    source != null && name?.quality?.source == source,
+                    codec != null && name?.videoCodec == codec,
+                ).count { it }
+            }
+    }
+
+    private fun <T : Any> List<ReleaseName>.findMostCommon(value: (ReleaseName) -> T?): T? =
+        mapNotNull(value)
+            .groupingBy { it }
+            .eachCount()
+            .maxByOrNull { it.value }
+            ?.key
 
     /** From 0 to 4, comparable between the protocols. */
     private fun ReleaseCandidate.sourceStep(): Int =
@@ -101,12 +150,6 @@ class ReleaseRanking(
             }
         }
 
-    private fun ReleaseDecision.hasLanguage(): Boolean =
-        candidate.name?.languages?.has(profile.audioLanguage, wanted.originalLanguage, candidate.provider.multiLanguages) == true
-
-    private fun ReleaseDecision.statesLanguage(): Boolean =
-        candidate.name?.languages?.states(profile.audioLanguage, wanted.originalLanguage, candidate.provider.multiLanguages) == true
-
     private fun ReleaseDecision.countWantedItems(): Int = (items - skippedItems).size
 
     /** Half and double the size are equally far away. Unknown sizes come last. */
@@ -118,3 +161,9 @@ class ReleaseRanking(
         return abs(ln(size.toDouble() / preferred))
     }
 }
+
+internal fun ReleaseCandidate.isReliable(): Boolean =
+    when (protocol) {
+        DownloadProtocol.TORRENT -> (seeders ?: 0) >= RELIABLE_SEEDERS
+        DownloadProtocol.USENET -> true
+    }

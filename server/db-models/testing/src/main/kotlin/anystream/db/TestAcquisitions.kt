@@ -106,7 +106,8 @@ fun createAcquisitionFile(
         step = step,
     )
 
-fun createWantedTitle(metadataId: MetadataId): WantedTitleRow = WantedTitleRow(metadataId = metadataId, addedAt = ACQUISITION_TIME)
+fun createWantedTitle(metadataId: MetadataId): WantedTitleRow =
+    WantedTitleRow(metadataId = metadataId, addedAt = ACQUISITION_TIME, replacesOwnFiles = false)
 
 /** @param index later ones are newer. */
 fun createWantedVersion(

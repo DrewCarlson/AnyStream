@@ -93,9 +93,13 @@ enum class SubtitleMode {
     ALWAYS,
 }
 
+/** In [TrackPreferences.audioLanguages], for the language that a title was made in. */
+const val ORIGINAL_LANGUAGE = "original"
+
 /** Languages are ISO 639 codes, the first is preferred most. */
 @Serializable
 data class TrackPreferences(
+    /** Can also have [ORIGINAL_LANGUAGE]. */
     val audioLanguages: List<String> = emptyList(),
     val subtitleLanguages: List<String> = emptyList(),
     val subtitleMode: SubtitleMode = SubtitleMode.FORCED,
@@ -162,6 +166,14 @@ private fun knownLanguageName(code: String?): String? = findLanguage(code)?.name
 val KNOWN_LANGUAGES: Map<String, String> by lazy {
     IsoLanguageCodes.codes
         .map { it.iso639_2T to it.name.substringBefore(',') }
+        .sortedBy { (_, name) -> name }
+        .toMap()
+}
+
+/** The same with ISO 639-1 codes, without those that have none. */
+val LANGUAGES_WITH_SHORT_CODE: Map<String, String> by lazy {
+    IsoLanguageCodes.codes
+        .mapNotNull { language -> language.iso639_1.ifEmpty { null }?.let { it to language.name.substringBefore(',') } }
         .sortedBy { (_, name) -> name }
         .toMap()
 }

@@ -65,7 +65,7 @@ class SubtitleService(
         val preferences = trackPreferencesDao.find(userId)
         return SubtitleDownloads(
             problem = providers.findProblem(),
-            language = (preferences.subtitleLanguages + preferences.audioLanguages).firstOrNull()?.let(::normalizeLanguage)
+            language = (preferences.subtitleLanguages + preferences.audioLanguages).firstNotNullOfOrNull(::normalizeLanguage)
                 ?: DEFAULT_LANGUAGE,
             subtitles = store.find(mediaLinkId),
         )

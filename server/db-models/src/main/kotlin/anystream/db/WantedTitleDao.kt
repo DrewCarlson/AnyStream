@@ -19,6 +19,7 @@ package anystream.db
 
 import anystream.db.tables.records.WantedTitleRecord
 import anystream.db.tables.records.WantedVersionRecord
+import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.RELEASE_SEARCH
 import anystream.db.tables.references.SHOW_ORDER
@@ -32,6 +33,7 @@ import anystream.db.util.fetchCountAsync
 import anystream.di.ServerScope
 import anystream.models.ChosenBy
 import anystream.models.ContentAccess
+import anystream.models.Descriptor
 import anystream.models.LibraryId
 import anystream.models.MediaType
 import anystream.models.MetadataId
@@ -52,8 +54,10 @@ import kotlinx.coroutines.future.await
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Field
+import org.jooq.impl.DSL.coalesce
 import org.jooq.impl.DSL.noCondition
 import org.jooq.impl.DSL.select
+import org.jooq.impl.DSL.value
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
@@ -169,6 +173,27 @@ class WantedTitleDao(
                 }
         }
 
+    /** Of these movies and the episodes of these shows. An episode without one gets the usual one of its show, and 0 is none. */
+    suspend fun findRuntimes(titleIds: Collection<MetadataId>): Map<MetadataId, Duration> =
+        titleIds
+            .distinct()
+            .chunked(WANTED_QUERY_IDS)
+            .flatMap { ids ->
+                val show = METADATA.`as`("show")
+                db
+                    .select(METADATA.ID, METADATA.RUNTIME, show.RUNTIME)
+                    .from(METADATA)
+                    .leftJoin(show)
+                    .on(show.ID.eq(METADATA.ROOT_ID))
+                    .where(METADATA.ID.`in`(ids).or(METADATA.ROOT_ID.`in`(ids).and(METADATA.MEDIA_TYPE.eq(MediaType.TV_EPISODE))))
+                    .fetchAsync()
+                    .await()
+                    .mapNotNull { record ->
+                        val runtime = listOfNotNull(record.value2(), record.value3()).firstOrNull(Duration::isPositive)
+                        runtime?.let { record.value1()!! to it }
+                    }
+            }.toMap()
+
     /** The orders that the seasons of these shows have, without those in the usual one. */
     suspend fun findAppliedOrders(showIds: Collection<MetadataId>): Map<MetadataId, String> =
         showIds
@@ -194,6 +219,33 @@ class WantedTitleDao(
         ids.distinct().chunked(WANTED_QUERY_IDS).flatMap { chunk ->
             db.selectFrom(WANTED_VERSION).where(WANTED_VERSION.ID.`in`(chunk)).awaitInto<WantedVersionRow>()
         }
+
+    /** Those that were added together with one of these, like a copy in 4K. */
+    suspend fun findSecondVersions(ids: Collection<WantedVersionId>): List<WantedVersionRow> =
+        ids.distinct().chunked(WANTED_QUERY_IDS).flatMap { chunk ->
+            db.selectFrom(WANTED_VERSION).where(WANTED_VERSION.FOLLOWS_ID.`in`(chunk)).awaitInto<WantedVersionRow>()
+        }
+
+    /** Those that nobody has wanted yet and that have no file, so that they can get a second version. */
+    suspend fun findNew(ids: Collection<MetadataId>): Set<MetadataId> {
+        val present = ids.distinct().chunked(WANTED_QUERY_IDS).flatMap { some ->
+            val isTitle = MEDIA_LINK.METADATA_ID.`in`(some).or(MEDIA_LINK.ROOT_METADATA_ID.`in`(some))
+            val withFile = db
+                .select(MEDIA_LINK.METADATA_ID, MEDIA_LINK.ROOT_METADATA_ID)
+                .from(MEDIA_LINK)
+                .where(isTitle, MEDIA_LINK.DESCRIPTOR.eq(Descriptor.VIDEO))
+                .fetchAsync()
+                .await()
+                .flatMap { listOfNotNull(it.value1(), it.value2()) }
+            val wanted = db
+                .select(WANTED_TITLE.METADATA_ID)
+                .from(WANTED_TITLE)
+                .where(WANTED_TITLE.METADATA_ID.`in`(some))
+                .awaitInto<MetadataId>()
+            withFile + wanted
+        }
+        return ids.toSet() - present.toSet()
+    }
 
     /**
      * Adds the title when it isn't wanted yet, and the version when the title has none in its library.
@@ -233,12 +285,39 @@ class WantedTitleDao(
         insertInto(WANTED_TITLE).set(WantedTitleRecord(title)).onConflictDoNothing().awaitFirstOrNull()
     }
 
-    /** Returns false when it isn't wanted. */
+    /**
+     * Whether files are replaced that the server didn't download. The time stays when that was already so.
+     *
+     * @return false when it isn't wanted.
+     */
+    suspend fun setReplacesOwnFiles(
+        metadataId: MetadataId,
+        replacesOwnFiles: Boolean,
+        now: Instant = Clock.System.now(),
+    ): Boolean {
+        val time = value(now.takeIf { replacesOwnFiles }, WANTED_TITLE.REPLACES_OWN_FILES_AT)
+        return db
+            .update(WANTED_TITLE)
+            .set(WANTED_TITLE.REPLACES_OWN_FILES, replacesOwnFiles)
+            .set(WANTED_TITLE.REPLACES_OWN_FILES_AT, if (replacesOwnFiles) coalesce(WANTED_TITLE.REPLACES_OWN_FILES_AT, time) else time)
+            .where(WANTED_TITLE.METADATA_ID.eq(metadataId))
+            .awaitFirstOrNull() == 1
+    }
+
+    /**
+     * Everything but what [setReplacesOwnFiles] sets, as the title can have been read before somebody turned that off.
+     *
+     * @return false when it isn't wanted.
+     */
     suspend fun update(title: WantedTitleRow): Boolean =
         db
             .update(WANTED_TITLE)
-            .set(WantedTitleRecord(title))
-            .where(WANTED_TITLE.METADATA_ID.eq(title.metadataId))
+            .set(
+                WantedTitleRecord(title).apply {
+                    reset(WANTED_TITLE.REPLACES_OWN_FILES)
+                    reset(WANTED_TITLE.REPLACES_OWN_FILES_AT)
+                },
+            ).where(WANTED_TITLE.METADATA_ID.eq(title.metadataId))
             .awaitFirstOrNull() == 1
 
     /**
@@ -293,6 +372,7 @@ class WantedTitleDao(
                 .deleteFrom(WANTED_VERSION)
                 .where(WANTED_VERSION.METADATA_ID.eq(metadataId), WANTED_VERSION.ID.notIn(versions.map { it.id }))
                 .awaitFirstOrNull()
+            val left = versions.map { it.id }.toSet()
             versions.forEach { version ->
                 val old = present[version.id]
                 if (old == null) {
@@ -304,6 +384,7 @@ class WantedTitleDao(
                         createdAt = old.createdAt,
                         folder = if (hasMoved) version.folder else version.folder ?: old.folder,
                         managedBy = old.managedBy,
+                        followsId = old.followsId?.takeIf { it in left },
                         isMonitored = old.isMonitored,
                         monitoredAt = old.monitoredAt,
                         takesOldUntil = old.takesOldUntil,

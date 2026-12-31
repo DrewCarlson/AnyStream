@@ -93,7 +93,7 @@ internal fun BookAuthorScreen(
 @Composable
 private fun AuthorHeader(author: BookAuthorResponse) {
     // Without a picture there are the initials.
-    val person = Person(author.about?.id ?: TagId(author.name), author.name, tmdbId = null)
+    val person = Person(author.about?.id ?: TagId(author.name), author.name, tmdbId = null, hasPicture = author.about?.hasPicture == true)
     HeaderLayout(
         coverRatio = 1f,
         height = roundCoverHeight,

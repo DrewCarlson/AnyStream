@@ -53,6 +53,7 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
@@ -63,6 +64,9 @@ private val COLLECTING_TIME = 1.seconds
 
 /** What nobody tells is found then, like a new client, a library that was set up, or an episode that airs. */
 private val FULL_INTERVAL = 1.minutes
+
+/** Somebody who replaces a file by hand deletes the old one first, and the new one can take long to copy. */
+private val REPLACING_TIME = 1.hours
 
 /** They count for the limit of a day until then, and are of no use afterwards. */
 private val WITHDRAWN_FOR = 30.days
@@ -127,6 +131,9 @@ class RequestFollower(
     /** As it was the last time. */
     private val shown = ConcurrentHashMap<Int, Shown>()
 
+    /** Since when the movies of requests are gone. After a restart it starts again. */
+    private val deletedSince = ConcurrentHashMap<Int, Instant>()
+
     /** @param fullInterval how long all requests aren't looked at after the last time. */
     fun start(
         scope: CoroutineScope,
@@ -188,7 +195,11 @@ class RequestFollower(
      */
     internal suspend fun lookAtAll(titleIds: Set<MetadataId>? = null): Set<Int> {
         val active = dao.findActive()
-        if (titleIds == null) shown.keys.retainAll(active.map { it.id!! }.toSet())
+        if (titleIds == null) {
+            val ids = active.map { it.id!! }.toSet()
+            shown.keys.retainAll(ids)
+            deletedSince.keys.retainAll(ids)
+        }
         // One that isn't prepared yet only knows its title by the id of the provider.
         val changed = if (titleIds == null) active else active.filter { (it.metadataId ?: findTitleId(it)) in titleIds }
         if (changed.isEmpty()) return emptySet()
@@ -267,11 +278,21 @@ class RequestFollower(
     private suspend fun follow(id: Int) {
         repeat(MAX_STEPS) {
             val situation = load(id) ?: return
-            val step = situation.findStep() ?: return
+            val step = situation.findStep(staysDeleted(situation)) ?: return
             take(step, situation.request)
             // It stays when a download is just being added.
             if (step == RequestStep.Reopen) return
         }
+    }
+
+    private fun staysDeleted(situation: RequestSituation): Boolean {
+        val id = situation.request.id!!
+        if (!situation.isDeletedAgain) {
+            deletedSince.remove(id)
+            return false
+        }
+        val now = clock.now()
+        return now - deletedSince.getOrPut(id) { now } >= REPLACING_TIME
     }
 
     private suspend fun take(

@@ -111,6 +111,7 @@ import anystream.ui.music.MusicSheet
 import anystream.ui.music.MusicSheetState
 import anystream.ui.music.hasMusicSheet
 import anystream.ui.music.rememberMusicSheetState
+import anystream.ui.policies.PolicyPageState
 import anystream.ui.theme.AppTheme
 import anystream.ui.theme.Motion
 import anystream.ui.together.InvitationDialog
@@ -226,6 +227,7 @@ fun App(
         Unit
     }
 
+    val policyPages = remember(appUiModel.userId) { PolicyPageState() }
     CompositionLocalProvider(
         LocalImageProvider provides imageProvider,
         LocalAppGraph provides appGraph,
@@ -427,6 +429,7 @@ fun App(
                                             onShowDevices = showDevices.takeIf { isConnected },
                                             user = user,
                                             isBesideList = shown.isBesideList,
+                                            policyPages = policyPages,
                                         )
                                     }
                                 }

@@ -600,6 +600,35 @@ class RequestListsTest :
             }
         }
 
+        test("missing file names are told with the way to set them up, for those who can") {
+            val requests = FakeRequests()
+            requests.server.answer("$REQUESTS/target", RequestError(RequestProblem.NOT_REQUESTABLE, RequestIssue.LIBRARY_NOT_SET_UP))
+            requests.server.statuses["$REQUESTS/target"] = HttpStatusCode.Conflict
+            val events = mutableListOf<String>()
+
+            suspend fun openWith(vararg permissions: Permission): RequestReleasesModel {
+                val client = requests.client(*permissions)
+                val presenter = RequestReleasesPresenter(client, ReleaseListPresenter(client))
+                val props = RequestReleasesProps(
+                    ids = setOf(1),
+                    title = "Dune",
+                    onClose = { events += "closed" },
+                    onSetUpFileNames = { events += "opened" },
+                )
+                lateinit var failed: RequestReleasesModel
+                present({ presenter.model(props) }) { models ->
+                    failed = models.awaitModel { it.failure != null }
+                    failed.onSetUpFileNames?.invoke()
+                }
+                failed.failure shouldBe "Set up file names for this library first."
+                return failed
+            }
+            openWith(Permission.ManageTorrents).onSetUpFileNames.shouldBeNull()
+            events.shouldBeEmpty()
+            openWith(Permission.ManageTorrents, Permission.ConfigureSystem)
+            events shouldBe listOf("closed", "opened")
+        }
+
         test("the server can look for the rest already") {
             val requests = FakeRequests()
             requests.targets(RequestedSeason(1, missingCount = 8), RequestedSeason(2, missingCount = 10))

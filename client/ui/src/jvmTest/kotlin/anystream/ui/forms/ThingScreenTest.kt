@@ -207,8 +207,11 @@ class ThingScreenTest :
                 screen.names shouldContainAll listOf("Lights", "Phone", "Add webhook", "Look for new ones", "Cancel restore")
                 screen.click("Lights")
                 screen.node("Invite").config.getOrNull(SemanticsProperties.Role) shouldBe null
+                val named = screen.names.count { it == "Lights" }
                 screen.click("More for Lights")
                 screen.names shouldContain "Send a test"
+                // The menu says whose it is.
+                screen.names.count { it == "Lights" } shouldBe named + 1
             }
             events shouldBe listOf("lights")
         }

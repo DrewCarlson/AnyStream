@@ -18,9 +18,11 @@
 package anystream.acquisition.decision
 
 import anystream.acquisition.release.ReleaseEpisodes
+import anystream.acquisition.release.ReleaseName
 import anystream.models.ChosenBy
 import anystream.models.DownloadProtocol
 import anystream.models.RefusalReason
+import anystream.models.api.PolicyMissing
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
@@ -83,6 +85,56 @@ class EpisodeRulesTest :
             // The server itself never gets it that way.
             decide(episodeRelease(3), show, state = searchNow.copy(agreedFiles = setOf(own(3).id))).reasons shouldContain
                 RefusalReason.FILE_NOT_BOUND
+        }
+
+        context("a pack for a season with files of several groups") {
+            val policy = policyOf(
+                item(PolicyType.PICTURE, "1080p", "720p", missing = PolicyMissing.REPLACE_LATER),
+                item(PolicyType.GROUP_BEFORE, "same", "other", points = 5, missing = PolicyMissing.WAIT),
+            )
+
+            fun fileOf(
+                number: Int,
+                group: String,
+                followedGroup: String,
+            ): PresentFile {
+                val name = ReleaseName(name = "present", quality = web1080, group = group)
+                val grade = policy.grading.grade(PreferenceSubject(name, isShow = true, followedGroup = followedGroup))
+                return episodeFile(number, quality = web1080).copy(
+                    release = name,
+                    points = grade.points,
+                    score = grade.score,
+                    followedGroup = followedGroup,
+                )
+            }
+
+            /** From before, a stand-in and a missing one. */
+            val show = wantedShow(
+                episode(1, fileOf(1, "LYNX", followedGroup = "LYNX")).copy(followedGroup = "LYNX"),
+                episode(2, fileOf(2, "OWL", followedGroup = "FOX")).copy(followedGroup = "FOX"),
+                episode(3).copy(followedGroup = "FOX"),
+            )
+
+            fun decideFor(group: String): ReleaseDecision {
+                val pack = seasonPack(1..3).run { copy(name = name!!.copy(group = group)) }
+                return decide(pack, show, policy, state.copy(firstFoundAt = now))
+            }
+
+            test("the followed group brings what is missing and replaces the stand-in, but not what is from before") {
+                decideFor("FOX").run {
+                    refusals.shouldBeEmpty()
+                    skippedItems shouldBe setOf(episodeId(1))
+                }
+            }
+
+            test("the group from before is another one for what is missing") {
+                for (group in listOf("LYNX", "OWL")) {
+                    decideFor(group).run {
+                        refusals.map { it.reason } shouldContain RefusalReason.WAITING_FOR_BETTER
+                        skippedItems shouldBe setOf(episodeId(1), episodeId(2))
+                    }
+                }
+            }
         }
 
         test("a file that is as good and a release that had it before count for each episode") {

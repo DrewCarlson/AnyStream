@@ -25,6 +25,8 @@ data class Person(
     val id: TagId,
     val name: String,
     val tmdbId: Int?,
+    /** Whether there is a picture to load. Null when it isn't known, as from older servers. */
+    val hasPicture: Boolean? = null,
 )
 
 @Poko
@@ -33,6 +35,10 @@ class CastCredit(
     val person: Person,
     val character: String,
     val order: Int,
+    /** The ISO 639-1 code of what the person speaks in it. Null when it isn't known, as for most titles. */
+    val language: String? = null,
+    /** Those with a value in common play the same character, each in another language. */
+    val characterIds: List<String> = emptyList(),
 )
 
 @Poko

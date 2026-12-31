@@ -62,7 +62,7 @@ fun forcedTypes(): List<ForcedType> =
     listOf(
         ForcedType().apply {
             includeTypes = "TEXT"
-            includeExpression = ".*_at|takes_old_until"
+            includeExpression = ".*_at|takes_old_until|improves_until"
             userType = "kotlin.time.Instant"
             binding = "anystream.db.converter.JooqInstantBinding"
         },
@@ -335,11 +335,13 @@ fun forcedTypes(): List<ForcedType> =
                 "release_search.metadata_id",
                 "title_alias.metadata_id",
                 "title_search_info.metadata_id",
+                "title_cast_request.metadata_id",
                 "wanted_item.metadata_id",
                 "title_release_date.metadata_id",
                 "recycled_file.root_metadata_id",
                 "media_request.metadata_id",
                 "deleted_title.metadata_id",
+                "season_group.episode_id",
             ).joinToString("|"),
             converter = "anystream.db.converter.MetadataIdConverter",
         ),
@@ -423,6 +425,7 @@ fun forcedTypes(): List<ForcedType> =
                 "quality_profile.id",
                 "wanted_version.quality_profile_id",
                 "media_request.profile_id",
+                "policy_assignment.profile_id",
             ).joinToString("|"),
             converter = "anystream.db.converter.QualityProfileIdConverter",
         ),
@@ -430,11 +433,13 @@ fun forcedTypes(): List<ForcedType> =
             userType = "anystream.models.WantedVersionId",
             includeExpression = listOf(
                 "wanted_version.id",
+                "wanted_version.follows_id",
                 "acquisition.version_id",
                 "media_link_release.version_id",
                 "release_search.version_id",
                 "wanted_item.version_id",
                 "media_request.version_id",
+                "season_group.version_id",
             ).joinToString("|"),
             converter = "anystream.db.converter.WantedVersionIdConverter",
         ),
@@ -458,6 +463,7 @@ fun forcedTypes(): List<ForcedType> =
                 "release_provider.id",
                 "release_provider_status.provider_id",
                 "release_provider_request.provider_id",
+                "release_thanks.provider_id",
                 "release_search_result.provider_id",
                 "acquisition.provider_id",
                 "blocked_release.provider_id",

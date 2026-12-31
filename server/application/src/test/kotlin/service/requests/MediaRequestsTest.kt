@@ -20,6 +20,7 @@ package anystream.service.requests
 import anystream.acquisition.AcquisitionException
 import anystream.acquisition.wanted.RequestChoiceException
 import anystream.db.ACQUISITION_TIME
+import anystream.db.TEST_PROFILE
 import anystream.db.bindFileSystem
 import anystream.db.bindForTest
 import anystream.db.bindPooledTestDatabase
@@ -28,6 +29,7 @@ import anystream.models.AcquisitionState
 import anystream.models.MediaKind
 import anystream.models.MediaRequestRow
 import anystream.models.MetadataId
+import anystream.models.QualityProfileId
 import anystream.models.RequestFilter
 import anystream.models.RequestIssue
 import anystream.models.RequestMode
@@ -642,6 +644,17 @@ class MediaRequestsTest :
                 }
             }
 
+            test("the real reason is told when the library has no file names") {
+                with(fixture) {
+                    db.execute("DELETE FROM library_import")
+                    val id = ask(lea, offerMovie(1)).request.id
+                    shouldThrow<RequestException> { requests.findTarget(RequestTargetBody(setOf(id)), requester(admin)) }.run {
+                        problem shouldBe RequestProblem.NOT_REQUESTABLE
+                        serverIssue shouldBe RequestIssue.LIBRARY_NOT_SET_UP
+                    }
+                }
+            }
+
             test("the first season with something missing, and nothing that is here") {
                 with(fixture) {
                     addShow("show")
@@ -840,6 +853,38 @@ class MediaRequestsTest :
                     limit(admin, setOf(movies()))
                     problemOf { reviews.review(id, requester(admin), libraryId = other) } shouldBe RequestProblem.NO_LIBRARY
                     problemOf { reviews.review(999, requester(admin)) } shouldBe RequestProblem.REQUEST_NOT_FOUND
+                }
+            }
+
+            test("the size counts a second version that was prepared, unless it has the same quality") {
+                with(fixture) {
+                    val movie = addMovie("movie")
+                    val id = ask(lea, "tmdb:movie:movie").request.id
+                    val first = want(movie, movies())
+                    val alone = reviews.review(id, requester(admin)).missingBytes
+                    val in4k = QualityProfileId("000000000000000000000002")
+                    want(movie, movies(), index = 2) { it.copy(isMonitored = false, followsId = first.id, qualityProfileId = in4k) }
+                    (reviews.review(id, requester(admin)).missingBytes > alone) shouldBe true
+                    val expected = reviews.review(id, requester(admin), qualityProfileId = in4k).missingBytes
+                    val both = reviews.review(id, requester(admin)).missingBytes
+                    expected shouldBe both - alone
+                }
+            }
+
+            test("another quality can still be chosen when the present one is looked for in a second version") {
+                with(fixture) {
+                    val movie = addMovie("movie")
+                    val id = ask(lea, "tmdb:movie:movie").request.id
+                    want(movie, movies())
+                    val in4k = QualityProfileId("000000000000000000000002")
+                    val second = want(movie, movies(), index = 2) { it.copy(isMonitored = true, qualityProfileId = in4k) }
+                    coEvery { downloads.canChooseQuality(second.id) } returns false
+                    dao.prepare(listOf(id), second.id, now)
+                    reviews.review(id, requester(admin)).run {
+                        canChooseQuality shouldBe true
+                        qualityProfileId shouldBe in4k
+                    }
+                    reviews.review(id, requester(admin), qualityProfileId = TEST_PROFILE).qualityProfileId shouldBe TEST_PROFILE
                 }
             }
 

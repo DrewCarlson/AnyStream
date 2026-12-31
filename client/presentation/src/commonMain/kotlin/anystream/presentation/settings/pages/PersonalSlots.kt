@@ -46,6 +46,7 @@ import anystream.client.mobileQualityOptions
 import anystream.models.KNOWN_LANGUAGES
 import anystream.models.LoudnessMode
 import anystream.models.MusicPreferences
+import anystream.models.ORIGINAL_LANGUAGE
 import anystream.models.SubtitleMode
 import anystream.models.TrackPreferences
 import anystream.models.VideoQuality
@@ -318,16 +319,24 @@ private fun watchingRows(
     )
 }
 
+/** What most people look for comes first, the way through all of them is long with a remote control. */
+private val COMMON_LANGUAGES =
+    listOf("eng", "spa", "fra", "deu", "ita", "por", "nld", "pol", "rus", "tur", "ara", "hin", "zho", "jpn", "kor")
+
+private fun languageOptions(): List<Pair<String, String>> =
+    KNOWN_LANGUAGES.toList().sortedBy { (code, _) -> COMMON_LANGUAGES.indexOf(code).let { if (it < 0) COMMON_LANGUAGES.size else it } }
+
 private fun languageChoice(
     id: String,
     title: String,
     none: String,
     languages: List<String>?,
+    others: List<Pair<String, String>> = emptyList(),
     onSave: suspend (List<String>) -> Unit,
 ) = choice(
     id = id,
     title = title,
-    options = listOf(NONE to none) + KNOWN_LANGUAGES.toList(),
+    options = listOf(NONE to none) + others + languageOptions(),
     selected = languages?.let { it.firstOrNull().orEmpty() },
     default = NONE,
     idOf = { it },
@@ -339,7 +348,14 @@ private fun audioRow(
     tracks: Stored<TrackPreferences>,
 ): Row? =
     tracks.row { saved ->
-        languageChoice("account.audio-language", "Audio language", none = "File default", saved?.audioLanguages) { languages ->
+        languageChoice(
+            "account.audio-language",
+            "Audio language",
+            none = "File default",
+            saved?.audioLanguages,
+            // Older servers refuse it, which is shown like any other setting that isn't saved.
+            others = listOf(ORIGINAL_LANGUAGE to "Original language"),
+        ) { languages ->
             tracks.save { client.user.updateTrackPreferences(it.copy(audioLanguages = languages)) }
         }
     }

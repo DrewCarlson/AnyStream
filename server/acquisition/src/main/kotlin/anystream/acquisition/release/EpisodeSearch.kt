@@ -58,7 +58,7 @@ private val NUMBER_WORDS = mapOf(
 private val ORDINALS = mapOf("first" to 1, "second" to 2, "third" to 3, "fourth" to 4, "fifth" to 5)
 private const val SEASON_WORD = "(?:season|staffel|saison|temporada|stagione|seizoen|sezon|series|сезон)"
 private const val EPISODE_WORD =
-    "(?:episodes?|épisodes?|episodios?|episódios?|folgen?|capitulos?|capítulos?|aflevering|odcinek|серия|eps?|afl)"
+    "(?:episodes?|épisodes?|episodios?|episódios?|folgen?|capitulos?|capítulos?|aflevering|odcinek|сери[ияй]|eps?|afl)"
 
 /** Between two episodes, for a list or a range. */
 private const val AND_OR_TO = """(?: ?[-~+&,] ?| (?:to|and) )"""
@@ -94,9 +94,9 @@ private val SEASON_DASH_EPISODE = anyCase(
     """<A>(?:s|$SEASON_WORD ?)(\d{1,2})(?: - | ?[\[(])(\d{1,4})$MORE_EPISODES(?:v\d)?$NUMBER_END""",
 )
 
-/** `(01-10)`, `[E01-E10]` and `01-10 of 24` behind a season. */
+/** `(01-10)`, `[E01-E10]`, `01-10 of 24` and `/ Серии: 1-4 из 10` behind a season. */
 private val EPISODES_OF_SEASON = anyCase(
-    """^[ ,-]*[\[(]?(?:($EPISODE_WORD|e)[ .-]*)?[\[(]?(\d{1,4})$MORE_EPISODES(?: ?(?:of|von|de|из|/) ?(\d{1,4}))?<Z>[ \])]*""",
+    """^[ ,:/-]*[\[(]?(?:($EPISODE_WORD|e)[ .:-]*)?[\[(]?(\d{1,4})$MORE_EPISODES(?: ?(?:of|von|de|из|/) ?(\d{1,4}))?<Z>[ \])]*""",
 )
 private val SEASON_ORDINAL_EPISODE = anyCase(
     """<A>(\d{1,2})(?:st|nd|rd|th) season(?: - |[ ]?[\[(]|[ ]e?)(\d{1,4})$MORE_EPISODES(?:v\d)?$NUMBER_END""",
@@ -142,7 +142,13 @@ private val EPISODE = anyCase(
     """<A>(?:$EPISODE_WORD[ .#-]*|e)(\d{1,4})$MORE_EPISODES(?:v\d)?(?: (\d{6}))?<Z>""",
 )
 private val PART = anyCase("""<A>(?:part|pt|teil|parte|partie)[ ]?(\d{1,2}|$NUMBER_WORD)(?: ?(?:&|-|and) ?(\d{1,2}))?<Z>""")
-private val PART_OF_TOTAL = anyCase("""<A>(\d{1,2})(?: ?- ?(\d{1,2}))? ?(?:of|von|de) ?(\d{1,2})<Z>""")
+private val PART_OF_TOTAL = anyCase("""<A>(\d{1,2})(?: ?- ?(\d{1,2}))? ?(of|von|de|из) ?(\d{1,2})<Z>""")
+
+/** The season that Russian names have in front of the episodes, like `Сезон: 2 / Серии: 1-10 из 10` and `ТВ-2`. */
+private val RUSSIAN_SEASON = anyCase("""<A>(?:сезон(?:ы|а|ов)? ?:? ?|(?:тв|tv)[ -]?)(\d{1,2})<Z>( ?[-,&+] ?\d)?""")
+
+/** Between that season and the episodes, everything else is the other half of the title. */
+private val BEFORE_RUSSIAN_EPISODES = anyCase("""^(?:[^\p{L}\d]|сери[ияй]|эпизод(?:ы|ов)?)*$""")
 private val WORD_BEFORE_PART = anyCase("""<A>(?:part|pt|episode|ep|teil|folge) *$""")
 private val NUMBERED_EXTRA = anyCase(
     """<A>(?:ova|oad|ona|special|sp|ncop|nced|op|ed|pv|menu)(?: ?- ?| )?(\d{1,2})?(?:v\d)?(?= *(?:$|[\[(]))""",
@@ -482,9 +488,29 @@ internal class EpisodeSearch(
 
     private fun findPartOfTotal(): FoundEpisodes? {
         val match = PART_OF_TOTAL.find(front)?.takeIf { it.range.first > 0 } ?: return null
-        val (first, last, total) = match.destructured
-        val parts = readRange(first, last)?.takeIf { it.last() <= total.toInt() } ?: return null
+        val (first, last, word, total) = match.destructured
+        val isRussian = word.withoutCase() == "из"
+        val parts = when {
+            !isRussian || last.isNotEmpty() || first.toInt() == 1 -> readRange(first, last)
+
+            // Russian sites count what is there, so "08 из 08" has all of them.
+            first.toInt() == total.toInt() -> readRange("1", total)
+
+            // One episode, or the first ones up to it.
+            else -> return match.found(null)
+        }?.takeIf { it.last() <= total.toInt() } ?: return null
         val start = match.range.first
+        val season = RUSSIAN_SEASON.findAll(front.take(start)).lastOrNull { it.range.first > 0 }?.takeIf { isRussian }
+        if (season != null) {
+            val (number, others) = season.destructured
+            val isTogether = BEFORE_RUSSIAN_EPISODES.matches(front.substring(season.range.last + 1, start))
+            return FoundEpisodes(
+                start = if (isTogether) season.range.first else start,
+                end = match.range.last + 1,
+                // Nobody knows which episode of several seasons they are.
+                episodes = if (others.isEmpty()) ReleaseEpisodes.Numbers(number.toInt(), parts) else null,
+            )
+        }
         return FoundEpisodes(
             start = WORD_BEFORE_PART
                 .find(front.take(start))
@@ -493,7 +519,7 @@ internal class EpisodeSearch(
                 ?.takeIf { it > 0 } ?: start,
             end = match.range.last + 1,
             episodes = ReleaseEpisodes.Parts(parts, total.toInt()),
-            isTitleBeforeYear = true,
+            isTitleBeforeYear = !isRussian,
         )
     }
 

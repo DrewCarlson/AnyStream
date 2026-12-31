@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
 import anystream.client.AnyStreamClientException
 import anystream.client.api.MediaEditApiClient
+import anystream.models.CastCredit
 import anystream.models.MetadataId
 import anystream.models.api.DEFAULT_EPISODE_ORDER
 import anystream.models.api.EpisodeOrderOption
@@ -237,6 +238,12 @@ private fun count(
     count: Int,
     noun: String,
 ): String = if (count == 1) "1 $noun" else "$count ${noun}s"
+
+private val voiceActorSource = EpisodeOrderSource("anilist", "Voice actors from AniList", "https://anilist.co")
+
+/** Where the voice actors of a cast come from, which has to be shown with them. Null when it has none. */
+fun List<CastCredit>.findVoiceSource(): EpisodeOrderSource? =
+    voiceActorSource.takeIf { any { it.language != null || it.characterIds.isNotEmpty() } }
 
 /** What the source asks for, or just its name. */
 val EpisodeOrderSource.label: String get() = text ?: nameOfSource(source)

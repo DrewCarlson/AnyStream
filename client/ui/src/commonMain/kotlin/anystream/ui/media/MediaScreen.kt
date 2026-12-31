@@ -42,9 +42,13 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -59,6 +63,9 @@ import anystream.models.api.SeasonResponse
 import anystream.models.api.TvShowResponse
 import anystream.presentation.media.EpisodeModel
 import anystream.presentation.media.MediaScreenModel
+import anystream.presentation.model.MenuOptionIcon
+import anystream.presentation.model.MenuOptionModel
+import anystream.presentation.policies.SeasonGroupsModel
 import anystream.ui.collection.CollectionPicker
 import anystream.ui.components.BackButton
 import anystream.ui.components.EmptyState
@@ -66,6 +73,11 @@ import anystream.ui.components.ErrorState
 import anystream.ui.components.SectionHeader
 import anystream.ui.manage.ManagementSheets
 import anystream.ui.playlist.PlaylistPicker
+import anystream.ui.policies.EpisodeGroupLine
+import anystream.ui.policies.SeasonGroupCard
+import anystream.ui.policies.TitlePolicies
+import anystream.ui.policies.TitlePolicyFrame
+import anystream.ui.policies.episodeLines
 import anystream.ui.prepared.PreparedVersions
 import anystream.ui.problem.ProblemDialog
 import anystream.ui.requests.RequestDialogs
@@ -106,6 +118,7 @@ fun MediaScreen(
     onSceneClick: (mediaLinkId: MediaLinkId, start: Duration) -> Unit = { _, _ -> },
     onRequestsClick: () -> Unit = {},
     onPlayWhenReady: () -> Unit = {},
+    policies: TitlePolicies = TitlePolicies(),
 ) {
     // What was open before is there at once.
     val hadSkeleton = remember { model !is MediaScreenModel.Loaded }
@@ -114,7 +127,7 @@ fun MediaScreen(
             // A new title must not inherit the scroll position of the previous one, an update keeps it.
             key(model.details.mediaId) {
                 MediaDetails(
-                    model = model,
+                    loaded = model,
                     onPlayClick = onPlayClick,
                     onMetadataClick = onMetadataClick,
                     onPersonClick = onPersonClick,
@@ -124,6 +137,7 @@ fun MediaScreen(
                     onSceneClick = onSceneClick,
                     onRequestsClick = onRequestsClick,
                     onPlayWhenReady = onPlayWhenReady,
+                    policies = policies,
                     modifier = modifier.fadesIn(hadSkeleton),
                 )
             }
@@ -167,7 +181,7 @@ internal fun MediaStatus(
 
 @Composable
 private fun MediaDetails(
-    model: MediaScreenModel.Loaded,
+    loaded: MediaScreenModel.Loaded,
     onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
     onMetadataClick: (metadataId: MetadataId) -> Unit,
     onPersonClick: (personId: TagId) -> Unit,
@@ -177,14 +191,27 @@ private fun MediaDetails(
     onSceneClick: (mediaLinkId: MediaLinkId, start: Duration) -> Unit,
     onRequestsClick: () -> Unit,
     onPlayWhenReady: () -> Unit,
+    policies: TitlePolicies,
     modifier: Modifier = Modifier,
 ) {
+    var isPolicyOpen by rememberSaveable { mutableStateOf(false) }
+    val policyOption = MenuOptionModel("Download policy", MenuOptionIcon.VERSIONS) { isPolicyOpen = true }
+    val model = if (policies.title == null) loaded else loaded.copy(menuOptions = loaded.menuOptions + policyOption)
+    policies.title?.takeIf { isPolicyOpen }?.let { TitlePolicyFrame(it, onClose = { isPolicyOpen = false }) }
     val details = model.details
     val snackbarState = remember { SnackbarHostState() }
     LaunchedEffect(model.feedback) {
         val feedback = model.feedback ?: return@LaunchedEffect
         snackbarState.showSnackbar(listOfNotNull(feedback.title, feedback.detail).joinToString("\n"))
         model.onFeedbackShown()
+    }
+    policies.season?.feedback?.let { feedback ->
+        LaunchedEffect(feedback.message) {
+            feedback.message?.let {
+                snackbarState.showSnackbar(it)
+                feedback.onShown()
+            }
+        }
     }
     model.status?.let { RequestDialogs(it, model.releases, snackbarState) }
     val scope = rememberCoroutineScope()
@@ -262,15 +289,17 @@ private fun MediaDetails(
             }
 
             val upNextId = model.play?.mediaLinkId
+            val groups = policies.season?.episodeLines().orEmpty()
             if (seasonEpisodes != null) {
                 item(key = "season") {
                     SeasonHeader(seasonEpisodes, model.seasons, model.userStates, model.onSetWatched, onMetadataClick, contentModifier)
                 }
+                groupItems(policies.season, contentModifier)
                 val episodes = seasonEpisodes.episodes
                 when {
                     episodes != null -> {
                         val seasonId = seasonEpisodes.season.id
-                        episodeItems(seasonId, episodes, upNextId, isWide, isTelevision, hasMotion, actions, contentModifier)
+                        episodeItems(seasonId, episodes, upNextId, isWide, isTelevision, hasMotion, actions, contentModifier, groups)
                     }
 
                     seasonEpisodes.hasFailed -> {
@@ -289,7 +318,8 @@ private fun MediaDetails(
                 if (model.episodes.isNotEmpty()) {
                     item(key = "season") { SectionHeader(episodesLabel(model.episodes), contentModifier) }
                 }
-                episodeItems(details.mediaId, model.episodes, upNextId, isWide, isTelevision, hasMotion, actions, contentModifier)
+                groupItems(policies.season, contentModifier)
+                episodeItems(details.mediaId, model.episodes, upNextId, isWide, isTelevision, hasMotion, actions, contentModifier, groups)
             }
 
             val sections = sections(model, onPlayClick, onMetadataClick, onPersonClick, onCollectionClick, onSceneClick)
@@ -385,6 +415,14 @@ private fun sections(
     }
 }
 
+/** The release group of the season, for each version. */
+private fun LazyListScope.groupItems(
+    season: SeasonGroupsModel?,
+    modifier: Modifier = Modifier,
+) = items(season?.versions.orEmpty(), key = { "group ${it.versionId.value}" }, contentType = { "group" }) { version ->
+    SeasonGroupCard(version, modifier.padding(start = screenMargin, end = screenEndMargin))
+}
+
 /**
  * The episodes of a season. On TVs they are next to each other and start at the one that is up next.
  *
@@ -399,6 +437,7 @@ private fun LazyListScope.episodeItems(
     hasMotion: Boolean,
     actions: EpisodeActions,
     modifier: Modifier = Modifier,
+    groups: Map<MetadataId, List<EpisodeGroupLine>> = emptyMap(),
 ) {
     if (episodes.isEmpty()) {
         item(key = "no episodes") { EmptyState("No episodes in your library yet.", Icons.Rounded.VideoLibrary) }
@@ -411,7 +450,7 @@ private fun LazyListScope.episodeItems(
                 key = { it.episode.id.value },
                 modifier = modifier,
                 state = rememberLazyListState(upNext.coerceAtLeast(0)),
-            ) { EpisodeCard(it, actions) }
+            ) { EpisodeCard(it, actions, groups = groups[it.episode.id].orEmpty()) }
         }
     } else {
         items(episodes, key = { it.episode.id.value }, contentType = { "episode" }) { item ->
@@ -420,7 +459,7 @@ private fun LazyListScope.episodeItems(
             } else {
                 Modifier
             }
-            EpisodeRow(item, isWide, actions, fade.then(modifier))
+            EpisodeRow(item, isWide, actions, fade.then(modifier), groups[item.episode.id].orEmpty())
         }
     }
 }

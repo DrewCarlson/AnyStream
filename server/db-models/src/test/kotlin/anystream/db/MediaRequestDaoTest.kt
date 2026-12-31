@@ -41,6 +41,7 @@ import anystream.models.MediaLinkReleaseRow
 import anystream.models.MediaRequestRow
 import anystream.models.MetadataId
 import anystream.models.MonitoredSeasonRow
+import anystream.models.QualityProfileId
 import anystream.models.ReleaseOrigin
 import anystream.models.ReleaseSearchId
 import anystream.models.RequestFilter
@@ -106,6 +107,27 @@ private class Requests(
         titles.add(createWantedTitle(movie), version)
         items.add(listOf(createWantedItem(version)))
         return version
+    }
+
+    /** Like a copy in 4K that was added together with the [first] one. */
+    suspend fun addSecond(first: WantedVersionRow): WantedVersionRow {
+        val version = createWantedVersion(first.metadataId, first.libraryId, 2)
+            .copy(isMonitored = false, followsId = first.id, qualityProfileId = QualityProfileId("000000000000000000000002"))
+        titles.addVersion(createWantedTitle(first.metadataId), version)
+        items.add(items.findByVersions(listOf(first.id)).map { it.copy(versionId = version.id) })
+        return version
+    }
+
+    /** Its first file is here. */
+    suspend fun setReady(
+        request: MediaRequestRow,
+        version: WantedVersionRow,
+    ): MediaRequestRow {
+        change(version, version.metadataId.value) { it.copy(fileState = WantedFileState.COMPLETE) }
+        return dao
+            .move(listOf(request.id!!), setOf(RequestState.OPEN, RequestState.STARTING, RequestState.APPROVED), NOW + 1.minutes) {
+                it.copy(state = RequestState.AVAILABLE, readyAt = NOW + 1.minutes)
+            }.single()
     }
 
     /** With two episodes in each of the seasons 0 to 2, `show-s1e2` is the second one of the first. */
@@ -984,6 +1006,103 @@ class MediaRequestDaoTest :
                     end(first, RequestState.DENIED).failures.shouldBeEmpty()
                     dao.move(listOf(second.id!!), setOf(RequestState.STARTING), NOW) { it.copy(readyAt = NOW) }
                     end(second, RequestState.DENIED).failures shouldBe mapOf(second.id to RequestProblem.DOWNLOAD_STARTED)
+                }
+            }
+
+            test("nothing is denied that loads for the second version") {
+                with(requests) {
+                    val version = addShow()
+                    val second = addSecond(version)
+                    val request = add(forShow(1))
+                    approve(request, version)
+                    val download = addDownload(second, "show-s2e1")
+                    val other = addDownload(second, "show-s1e1", id = "other")
+                    listOf(RequestState.DENIED, RequestState.WITHDRAWN).forEach {
+                        end(request, it).failures shouldBe mapOf(request.id to RequestProblem.DOWNLOAD_STARTED)
+                    }
+                    setState(other, AcquisitionState.FAILED)
+                    acquisitions.find(download.id)?.state shouldBe AcquisitionState.DOWNLOADING
+                    end(request, RequestState.DENIED).failures.shouldBeEmpty()
+                    findGranted(second).shouldBeEmpty()
+                }
+            }
+
+            test("the search for the second version of a movie can be stopped, for everybody on their own") {
+                with(requests) {
+                    val version = addMovie()
+                    val second = addSecond(version)
+                    val both = listOf(USER_1, USER_2).map { add(createMediaRequest(it)) }
+                    both.forEach {
+                        approve(it, version)
+                        setReady(it, version)
+                    }
+                    findGranted(version).shouldBeEmpty()
+                    findGranted(second) shouldBe listOf("movie")
+                    both.forEachIndexed { index, request ->
+                        findGranted(second) shouldHaveSize 1
+                        end(request, RequestState.AVAILABLE).ended.single().news shouldBe RequestNews.READY
+                        end(request, RequestState.AVAILABLE).failures shouldBe mapOf(request.id to RequestProblem.ALREADY_DECIDED)
+                        findGranted(second) shouldHaveSize 1 - index
+                    }
+                    item(second, "movie").nextSearchAt.shouldBeNull()
+                }
+            }
+
+            test("nothing is stopped once the second version of a movie has a file") {
+                with(requests) {
+                    val version = addMovie()
+                    val second = addSecond(version)
+                    val request = add(createMediaRequest(USER_1))
+                    approve(request, version)
+                    setReady(request, version)
+                    change(second, "movie") { it.copy(fileState = WantedFileState.COMPLETE) }
+                    end(request, RequestState.AVAILABLE).failures shouldBe mapOf(request.id to RequestProblem.ALREADY_DECIDED)
+                }
+            }
+
+            test("the second version of a movie isn't looked for when nobody has granted the first one") {
+                with(requests) {
+                    val version = addMovie()
+                    val second = addSecond(version)
+                    val request = add(createMediaRequest(USER_1))
+                    dao.prepare(listOf(request.id!!), version.id, NOW)
+                    setReady(request, version)
+                    items.findByVersions(listOf(second.id)).size shouldBe 1
+                    dao
+                        .findGrants(listOf(second.id))
+                        .values
+                        .flatten()
+                        .mapNotNull { it.activeGrant }
+                        .shouldBeEmpty()
+                    end(request, RequestState.AVAILABLE).failures shouldBe mapOf(request.id to RequestProblem.ALREADY_DECIDED)
+                }
+            }
+
+            test("nothing more comes of the second version once the user can't have the movie anymore") {
+                with(requests) {
+                    val version = addMovie()
+                    val second = addSecond(version)
+                    val request = add(createMediaRequest(USER_1))
+                    approve(request, version)
+                    setReady(request, version)
+                    findGranted(second) shouldHaveSize 1
+                    dao.suspend(listOf(request.id!!), NOW + 1.hours).single().run {
+                        state shouldBe RequestState.AVAILABLE
+                        suspendedAt shouldBe NOW + 1.hours
+                    }
+                    findGranted(second).shouldBeEmpty()
+                    dao.suspend(listOf(request.id!!), NOW + 2.hours).shouldBeEmpty()
+                }
+            }
+
+            test("turning the first version off ends an open grant for both") {
+                with(requests) {
+                    val version = addShow()
+                    val second = addSecond(version)
+                    approve(add(forShow(1)), version)
+                    listOf(version, second).forEach { findGranted(it) shouldHaveSize 2 }
+                    titles.setMonitored(listOf(version.id), false, NOW)
+                    listOf(version, second).forEach { findGranted(it).shouldBeEmpty() }
                 }
             }
 

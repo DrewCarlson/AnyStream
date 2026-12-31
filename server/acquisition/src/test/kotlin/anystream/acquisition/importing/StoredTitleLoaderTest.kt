@@ -35,6 +35,8 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 
 class StoredTitleLoaderTest :
     FunSpec({
@@ -64,6 +66,17 @@ class StoredTitleLoaderTest :
                 }
                 titles.load(MetadataId("movie"))?.run { year to collection } shouldBe (2024 to null)
             }
+        }
+
+        test("a length of 0 is an unknown one") {
+            val episodes = listOf(Duration.ZERO, null, 50.minutes).mapIndexed { index, runtime ->
+                ImportEpisode(MetadataId("e$index"), season = 1, number = index + 1, runtime = runtime)
+            }
+            val show = ImportTitle(MetadataId("show"), MediaKind.TV, "Show", runtime = 40.minutes, episodes = episodes)
+            show.findRuntime(episodes.map { it.id }) shouldBe 130.minutes
+            ImportTitle(MetadataId("movie"), MediaKind.MOVIE, "Movie", runtime = Duration.ZERO)
+                .findRuntime(listOf(MetadataId("movie")))
+                .shouldBeNull()
         }
 
         test("only movies and shows can be downloaded") {

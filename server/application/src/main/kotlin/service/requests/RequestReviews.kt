@@ -24,12 +24,14 @@ import anystream.acquisition.wanted.Availability
 import anystream.acquisition.wanted.DeletedTitles
 import anystream.acquisition.wanted.RequestedDownloads
 import anystream.acquisition.wanted.WantedStatuses
+import anystream.acquisition.wanted.createSecondVersion
 import anystream.db.LibraryDao
 import anystream.db.MediaRequestDao
 import anystream.db.MetadataDao
 import anystream.db.QualityProfileDao
 import anystream.db.UserDao
 import anystream.db.WantedTitleDao
+import anystream.db.hasGrantForSecond
 import anystream.di.ServerScope
 import anystream.models.ContentAccess
 import anystream.models.LibraryId
@@ -45,6 +47,7 @@ import anystream.models.UserPublic
 import anystream.models.WantedFileState
 import anystream.models.WantedVersionId
 import anystream.models.WantedVersionRow
+import anystream.models.api.PolicyUse
 import anystream.models.api.RequestLibrary
 import anystream.models.api.RequestReview
 import anystream.models.api.RequestToReview
@@ -54,6 +57,7 @@ import anystream.models.api.WantedStatus
 import anystream.models.toPublic
 import anystream.routes.RequestException
 import anystream.service.acquisition.MonitoringPreviews
+import anystream.service.acquisition.use
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlin.time.Clock
@@ -173,12 +177,18 @@ class RequestReviews(
             earlierAnswer = denied?.answer,
             deniedAt = denied?.decidedAt,
             canDeny = !situation.isDownloading && group.any { it.state in WAITING_STATES && it.readyAt == null },
-            canStop = group.any { if (it.state == RequestState.AVAILABLE) it.grantedAt != null else it.isStarted && it.readyAt != null },
+            canStop = group.any { it.canStop(situation.second) },
             libraryName = situation.version?.takeIf { canSeeVersion }?.let { version -> names[version.libraryId] },
         )
     }
 
-    private val MediaRequestRow.isStarted: Boolean get() = state == RequestState.STARTING || state == RequestState.APPROVED
+    /** The same rule as [MediaRequestDao.end]. */
+    private fun MediaRequestRow.canStop(second: SecondVersion?): Boolean =
+        when (state) {
+            RequestState.AVAILABLE -> grantedAt != null || (hasGrantForSecond && second?.isSought == true)
+            RequestState.STARTING, RequestState.APPROVED -> readyAt != null
+            else -> false
+        }
 
     /** Of the movie, or of the first episode that is missing. Null when the [approver] can't see its library. */
     private fun RequestSituation.findKey(approver: ContentAccess): WantedKey? {
@@ -191,7 +201,7 @@ class RequestReviews(
      * What an approval would mean, for all requests that are one with this. Stores nothing.
      *
      * @param libraryId null for the usual one.
-     * @param qualityProfileId null for the one that it has already, or the default one.
+     * @param qualityProfileId null for the one that it has already, or the one of its kind.
      */
     suspend fun review(
         id: Int,
@@ -218,16 +228,26 @@ class RequestReviews(
         val versions = titleId?.let { wantedDao.find(it) }?.versions.orEmpty()
         val version = situation.version?.takeIf { libraryId == null || it.libraryId == libraryId }
             ?: versions.find { it.libraryId == (libraryId ?: usual) }
-        val canChooseQuality = version == null || downloads.canChooseQuality(version.id)
+        // Another quality is for the oldest one, also when this one has the quality that was chosen before.
+        val oldest = versions.filter { it.libraryId == version?.libraryId }.minByOrNull { it.createdAt } ?: version
+        val canChooseQuality = oldest == null || downloads.canChooseQuality(oldest.id)
         val present = version?.qualityProfileId
+        val outlook = findOutlook(situation, version?.id)
+        val isMovie = request.mediaKind == MediaKind.MOVIE
         val profileId = (if (canChooseQuality) qualityProfileId else null)
             ?: present
-            ?: profileDao.findDefault()?.id
-            ?: profileDao.findAll().firstOrNull()?.id
+            ?: (
+                if (titleId ==
+                    null
+                ) {
+                    profileDao.findFor(outlook.policyUse ?: request.mediaKind.use)
+                } else {
+                    profileDao.findForTitle(titleId)
+                }
+            ).id
 
-        val outlook = findOutlook(situation, version?.id)
         val target = libraryId ?: usual
-        val expected = if (target == null || profileId == null) {
+        val expected = if (target == null) {
             MonitoringPreviews.Expected()
         } else {
             val planned = version?.copy(qualityProfileId = profileId) ?: WantedVersionRow(
@@ -237,7 +257,15 @@ class RequestReviews(
                 qualityProfileId = profileId,
                 createdAt = clock.now(),
             )
-            previews.expectItems(planned, outlook.missing, isMovie = request.mediaKind == MediaKind.MOVIE)
+            val isNew = version == null && (titleId == null || titleId in wantedDao.findNew(listOf(titleId)))
+            val second = when {
+                version != null -> wantedDao.findSecondVersions(listOf(version.id)).firstOrNull { it.qualityProfileId != profileId }
+                isNew -> profileDao.createSecondVersion(planned, isShow = !isMovie)
+                else -> null
+            }
+            listOfNotNull(planned, second)
+                .map { previews.expectItems(it, outlook.missing, isMovie) }
+                .reduce { sum, other -> sum + other }
         }
         val canSeeSpace = target != null && approver.access.allowsLibrary(target)
         return RequestReview(
@@ -264,6 +292,8 @@ class RequestReviews(
         val missing: List<Duration?> = emptyList(),
         val goneCount: Int = 0,
         val upcomingCount: Int = 0,
+        /** Only set for a title that the server doesn't have. */
+        val policyUse: PolicyUse? = null,
     )
 
     private suspend fun findOutlook(
@@ -293,11 +323,15 @@ class RequestReviews(
         val now = clock.now()
         if (title.mediaKind == MediaKind.MOVIE) {
             val isUpcoming = title.releasedAt?.let { it > now } == true
-            return if (isUpcoming) Outlook(upcomingCount = 1) else Outlook(missing = listOf(null))
+            return if (isUpcoming) {
+                Outlook(upcomingCount = 1, policyUse = title.policyUse)
+            } else {
+                Outlook(missing = listOf(null), policyUse = title.policyUse)
+            }
         }
         val (due, upcoming) = title.episodes
             .filter { it.season > 0 && (request.season == null || it.season == request.season) }
             .partition { episode -> Availability.ofEpisode(episode.airsAt).at?.let { it <= now } == true }
-        return Outlook(due.map { null }, upcomingCount = upcoming.size)
+        return Outlook(due.map { null }, upcomingCount = upcoming.size, policyUse = title.policyUse)
     }
 }

@@ -106,7 +106,7 @@ internal fun VersionDialog(
 @Composable
 private fun VersionFields(model: VersionFormModel) {
     ChoiceField("Library", model.library, !model.isSaving)
-    ChoiceField("Quality", model.quality, !model.isSaving)
+    ChoiceField("Policy", model.quality, !model.isSaving)
     ChoiceField(WHICH_EPISODES, model.episodes, !model.isSaving)
     model.seasons?.let { SeasonFields(it, !model.isSaving) }
     SwitchField("Monitor", model.monitor, !model.isSaving)

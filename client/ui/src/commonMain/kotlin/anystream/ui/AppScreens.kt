@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import anystream.models.Library
@@ -67,6 +68,8 @@ import anystream.presentation.playlist.PlaylistScreenModel
 import anystream.presentation.playlist.PlaylistsScreenModel
 import anystream.presentation.podcast.PodcastScreenModel
 import anystream.presentation.podcast.PodcastsScreenModel
+import anystream.presentation.policies.PolicyEditorModel
+import anystream.presentation.policies.PolicyEditorProps
 import anystream.presentation.problem.ProblemReportsScreenModel
 import anystream.presentation.profile.ProfilesScreenModel
 import anystream.presentation.requests.NewTitleScreenModel
@@ -113,6 +116,9 @@ import anystream.ui.playlist.PlaylistScreen
 import anystream.ui.playlist.PlaylistsScreen
 import anystream.ui.podcast.PodcastScreen
 import anystream.ui.podcast.PodcastsScreen
+import anystream.ui.policies.PolicyPageState
+import anystream.ui.policies.PolicyScreen
+import anystream.ui.policies.rememberTitlePolicies
 import anystream.ui.profile.DevicePairingScannerScreen
 import anystream.ui.profile.HistoryScreen
 import anystream.ui.profile.ProblemReportsScreen
@@ -129,6 +135,7 @@ import anystream.ui.server.ServerDownloadsScreen
 import anystream.ui.settings.pages.SettingsListScreen
 import anystream.ui.settings.pages.SettingsPageScreen
 import anystream.ui.settings.pages.rememberBackupDownload
+import anystream.ui.settings.pages.rememberSettingsSlots
 import anystream.ui.statistics.StatsScreen
 import anystream.ui.util.LocalBottomSpace
 import anystream.ui.util.LocalKeyFocus
@@ -149,6 +156,7 @@ internal fun AppScreen(
     onShowDevices: ((MediaLinkId) -> Unit)?,
     user: UserPublic? = null,
     isBesideList: Boolean = false,
+    policyPages: PolicyPageState = remember { PolicyPageState() },
 ) {
     val musicPlayer = LocalAppGraph.current.musicPlayer
     // For screens that scroll behind the bars at the bottom.
@@ -306,11 +314,23 @@ internal fun AppScreen(
                         .padding(topPadding)
                         .consumeWindowInsets(topPadding),
                     place = appUiModel.settingsPlace,
+                    slots = rememberSettingsSlots(screenModel.page, appUiModel.navigate, policyPages),
                 )
             }
         }
 
         is SettingsThingScreenModel -> {
+            val policy = if (screenModel.kind == ThingKind.QUALITY) policyModel(screenModel.id, policyPages, appUiModel.goBack) else null
+            if (policy != null && policy != PolicyEditorModel.Unsupported) {
+                PolicyScreen(
+                    model = policy,
+                    onBackClick = appUiModel.goBack,
+                    modifier = Modifier
+                        .padding(topPadding)
+                        .consumeWindowInsets(topPadding),
+                )
+                return
+            }
             val client = LocalAppGraph.current.client
             val serverUrl by client.core.serverUrlFlow.collectAsState()
             val address = "settings/${screenModel.page}/${screenModel.kind.path}/${screenModel.id.encodeURLPathPart()}"
@@ -427,6 +447,7 @@ internal fun AppScreen(
                     if (id != null) appUiModel.navigate(Routes.PlayWhenReady(id.value, isStored = true))
                 },
                 onRequestsClick = { appUiModel.navigate(Routes.RequestsToReview) },
+                policies = rememberTitlePolicies(LocalAppGraph.current.policyPresenters, screenModel),
             )
         }
 
@@ -794,4 +815,23 @@ private fun allLibraries(): List<Library> {
     val libraries by LocalAppGraph.current.client.library.libraries
         .collectAsState()
     return libraries
+}
+
+/** The list, which is shown next, tells what has happened. */
+@Composable
+private fun policyModel(
+    id: String,
+    pages: PolicyPageState,
+    onClose: () -> Unit,
+): PolicyEditorModel {
+    val props = PolicyEditorProps(
+        id = id,
+        onDone = { message ->
+            pages.tell(message)
+            onClose()
+        },
+        drafts = pages.drafts,
+    )
+    return LocalAppGraph.current.policyPresenters.editor
+        .model(props)
 }

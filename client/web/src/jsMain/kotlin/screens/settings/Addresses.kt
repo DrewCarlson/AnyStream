@@ -24,6 +24,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import anystream.presentation.settings.things.ThingKind
 import anystream.routing.OverviewPage
+import anystream.screens.settings.policies.POLICIES_PAGE
+import anystream.screens.settings.policies.POLICIES_PATH
 import app.softwork.routingcompose.Router
 import io.ktor.http.decodeURLPart
 import io.ktor.http.encodeURLParameter
@@ -55,6 +57,11 @@ fun thingAddress(
     kind: ThingKind,
     id: String,
 ): String = thingAddress(kind.page, kind, id)
+
+fun policiesAddress(): String = "${settingsAddress(POLICIES_PAGE)}/$POLICIES_PATH"
+
+/** @param id of a policy, `NEW_THING` or `POLICY_SETUP`. */
+fun policyAddress(id: String): String = "${policiesAddress()}/${id.encodeURLPathPart()}"
 
 internal const val TASK_PARAMETER = "task"
 

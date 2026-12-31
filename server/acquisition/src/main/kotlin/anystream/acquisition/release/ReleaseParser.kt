@@ -506,14 +506,17 @@ private class LanguageSearch(
     private var hasOriginal = false
 
     fun find(): FoundLanguages {
+        // First, as other tags are removed from the text.
+        val listed = take(LISTED_SUBTITLES)
         for (source in SOURCE_TAGS) text = text.without(source)
         val burnedIn = take(BURNED_IN)
         if (burnedIn.any { it.groups[1] != null }) subtitles += "kor"
         val hasBurnedInSubtitles = take(SHORT_BURNED_IN).isNotEmpty() || burnedIn.isNotEmpty()
-        findSubtitles()
+        findSubtitles(listed)
 
         if (take(BRAZILIAN).isNotEmpty()) audio += "por"
-        val hasSeveral = take(SEVERAL_LANGUAGES).isNotEmpty()
+        val several = take(SEVERAL_LANGUAGES).map { it.value }
+        val hasSeveral = several.isNotEmpty()
         val dual = take(DUAL_LANGUAGE).map { it.value }
         val original = take(ORIGINAL_LANGUAGE) + take(SHORT_ORIGINAL_LANGUAGE)
         if (original.isNotEmpty()) hasOriginal = true
@@ -528,6 +531,7 @@ private class LanguageSearch(
                 audio = audio.toSet(),
                 hasOriginal = hasOriginal,
                 hasSeveral = hasSeveral || dual.isNotEmpty(),
+                isDual = several.all(TWO_LANGUAGES::containsMatchIn) && "ML" !in dual && (hasSeveral || dual.isNotEmpty()),
                 subtitles = subtitles.toSet(),
                 hasBurnedInSubtitles = hasBurnedInSubtitles,
             ),
@@ -543,7 +547,7 @@ private class LanguageSearch(
         return matches
     }
 
-    private fun findSubtitles() {
+    private fun findSubtitles(listed: List<MatchResult>) {
         if (take(ORIGINAL_WITH_FRENCH_SUBTITLES).isNotEmpty()) {
             subtitles += "fra"
             hasOriginal = true
@@ -551,7 +555,7 @@ private class LanguageSearch(
         take(SEVERAL_SUBTITLES)
         if (take(ENGLISH_SUBTITLES).isNotEmpty()) subtitles += "eng"
         if (take(NORDIC).isNotEmpty()) subtitles += listOf("dan", "fin", "nor", "swe")
-        for (match in take(LANGUAGES_WITH_SUBTITLES) + take(SUBTITLES_WITH_LANGUAGES)) {
+        for (match in listed + take(LANGUAGES_WITH_SUBTITLES) + take(SUBTITLES_WITH_LANGUAGES)) {
             LANGUAGE_WORD.findAll(match.groupValues[1]).mapNotNullTo(subtitles) { LANGUAGES[it.value.lowercase()] }
         }
         take(SUBTITLES)

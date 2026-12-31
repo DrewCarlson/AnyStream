@@ -30,6 +30,7 @@ import anystream.acquisition.search.ShowOrders
 import anystream.acquisition.tracking.ReversedSecrets
 import anystream.acquisition.tracking.TrackerFixture
 import anystream.acquisition.wanted.RequestFixture
+import anystream.acquisition.wanted.SeasonGroups
 import anystream.acquisition.wanted.WantedItems
 import anystream.commands.WorkerOutcome
 import anystream.db.LibraryDao
@@ -37,6 +38,7 @@ import anystream.db.MediaLinkDao
 import anystream.db.MediaLinkReleaseDao
 import anystream.db.MetadataDao
 import anystream.db.QualityProfileDao
+import anystream.db.SeasonGroupDao
 import anystream.db.TitleReleaseDateDao
 import anystream.db.TitleSearchDao
 import anystream.library.observability.NotificationBus
@@ -66,6 +68,7 @@ internal fun createWantedItems(
         libraryDao = LibraryDao(db),
         requestDao = requests.dao,
         deletedTitles = requests.deletedTitles,
+        seasonGroups = SeasonGroups(SeasonGroupDao(db), tracking.wantedDao),
         library = tracking.files,
         states = tracking.states,
         bus = NotificationBus(),

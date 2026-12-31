@@ -71,6 +71,7 @@ import anystream.ui.components.settingsNavigationWidth
 import anystream.ui.components.sideNavigationWidth
 import anystream.ui.home.HomeScreen
 import anystream.ui.media.MediaScreen
+import anystream.ui.media.SectionRow
 import anystream.ui.music.AlbumScreen
 import anystream.ui.profile.ProfilesScreen
 import anystream.ui.util.keepsFocus
@@ -250,6 +251,33 @@ class RemoteControlTest :
                 }
                 screen.press(Key.DirectionLeft, times = 7)
                 screen.focused shouldStartWith "Watching 1"
+            }
+        }
+
+        test("coming back to a row that has moved, the same card has the focus again") {
+            val cards = List(20) { "Card ${it + 1}" }
+            ScreenFixture(
+                screens = mapOf(
+                    "row" to {
+                        SectionRow("Cards", cards, key = { it }) { card ->
+                            Text(card, Modifier.width(140.dp).keepsFocus(isFirst = card == cards.first()).clickable {})
+                        }
+                    },
+                    "card" to { Content("Card page") },
+                ),
+            ).use { screen ->
+                screen.press(Key.DirectionRight, times = 9)
+                screen.focused shouldBe "Card 10"
+                val left = screen.leftOfFocus()
+                repeat(2) {
+                    screen.open("card")
+                    screen.focused shouldBe "Card page 1"
+                    screen.open("row")
+                    screen.focused shouldBe "Card 10"
+                    screen.leftOfFocus() shouldBe left
+                }
+                screen.press(Key.DirectionLeft)
+                screen.focused shouldBe "Card 9"
             }
         }
 

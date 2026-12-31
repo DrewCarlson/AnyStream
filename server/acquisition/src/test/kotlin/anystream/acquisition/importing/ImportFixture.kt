@@ -22,6 +22,7 @@ import anystream.acquisition.TestClock
 import anystream.acquisition.automation.ClockCheck
 import anystream.acquisition.download.ClientFile
 import anystream.acquisition.release.ReleaseParser
+import anystream.acquisition.wanted.SeasonGroups
 import anystream.db.AcquisitionDao
 import anystream.db.BlockedReleaseDao
 import anystream.db.LibraryDao
@@ -32,6 +33,7 @@ import anystream.db.MetadataDao
 import anystream.db.QualityProfileDao
 import anystream.db.RecycledFileDao
 import anystream.db.ReleaseOrderDao
+import anystream.db.SeasonGroupDao
 import anystream.db.ShowOrderDao
 import anystream.db.TestLibrary
 import anystream.db.TitleSearchDao
@@ -79,6 +81,7 @@ import kotlin.io.path.createParentDirectories
 import kotlin.io.path.isRegularFile
 import kotlin.io.path.writeBytes
 import kotlin.streams.asSequence
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
@@ -121,7 +124,20 @@ internal class ImportFixture(
     val planner = ImportPlanner(clock)
     private val downloadFiles = DownloadFiles(dao, contents, operations)
     val targets =
-        ImportTargets(dao, libraries, wanted, wantedItems, links, releases, TitleSearchDao(db), downloadFiles, operations, fs, clock)
+        ImportTargets(
+            acquisitionDao = dao,
+            libraryDao = libraries,
+            wantedTitleDao = wanted,
+            wantedItemDao = wantedItems,
+            mediaLinkDao = links,
+            releaseDao = releases,
+            searchDao = TitleSearchDao(db),
+            seasonGroups = SeasonGroups(SeasonGroupDao(db), wanted),
+            downloadFiles = downloadFiles,
+            operations = operations,
+            fs = fs,
+            clock = clock,
+        )
     val users = TestLibrary(db)
     lateinit var files: LibraryFiles
         private set
@@ -443,6 +459,12 @@ internal fun MediaLink.asPresent(
     isAgreed: Boolean = true,
     wasKept: Boolean = false,
 ) = PresentFileVersion(id, filePath, sizeBytes, modifiedAt, isAgreed, wasKept)
+
+/** Of a file that is in the library, when only its length is known. */
+internal fun createLengthOf(
+    link: MediaLink,
+    duration: Duration,
+) = createStream(link, height = 0).copy(codecName = "unknown", width = null, height = null, duration = duration)
 
 /** What was measured in a file that is in the library. */
 internal fun createStream(

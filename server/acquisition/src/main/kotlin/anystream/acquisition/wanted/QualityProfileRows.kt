@@ -20,12 +20,20 @@ package anystream.acquisition.wanted
 import anystream.acquisition.decision.AudioLanguage
 import anystream.acquisition.decision.QualityProfile
 import anystream.acquisition.decision.format
+import anystream.db.QualityProfileDao
 import anystream.models.QualityProfileRow
+import anystream.models.api.ReleasePolicy
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 private val profileJson = Json {
     ignoreUnknownKeys = true
+}
+
+/** With the language of the server, which only policies need. */
+suspend fun QualityProfileDao.read(row: QualityProfileRow): QualityProfile {
+    val profile = row.toProfile()
+    return if (profile.policy == null) profile else profile.copy(serverLanguage = findServerLanguage() ?: profile.serverLanguage)
 }
 
 fun QualityProfileRow.toProfile(): QualityProfile =
@@ -43,6 +51,9 @@ fun QualityProfileRow.toProfile(): QualityProfile =
         protocolWaitMinutes = protocolWaitMinutes,
         sizes = profileJson.decodeFromString(sizes),
         preferences = profileJson.decodeFromString(preferences),
+        policy = policy?.let { profileJson.decodeFromString<ReleasePolicy>(it) },
+        policySavedAt = policySavedAt,
+        policyReplacedAt = policyReplacedAt,
     )
 
 fun QualityProfile.toRow(): QualityProfileRow =
@@ -60,4 +71,7 @@ fun QualityProfile.toRow(): QualityProfileRow =
         protocolWaitMinutes = protocolWaitMinutes,
         sizes = profileJson.encodeToString(sizes),
         preferences = profileJson.encodeToString(preferences),
+        policy = policy?.let { profileJson.encodeToString(it) },
+        policySavedAt = policySavedAt,
+        policyReplacedAt = policyReplacedAt,
     )

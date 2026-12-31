@@ -21,6 +21,7 @@ import anystream.db.ASK_WIRE_FOR_BOOKS_SETTING
 import anystream.db.LOOK_UP_BOOKS_SETTING
 import anystream.db.LOOK_UP_MUSIC_SETTING
 import anystream.models.KNOWN_LANGUAGES
+import anystream.models.LANGUAGES_WITH_SHORT_CODE
 import anystream.models.ServerAnnouncement
 import anystream.models.api.ALL_OPTIONS
 import anystream.models.api.SettingCondition
@@ -194,6 +195,20 @@ object ServerSettings {
         key = "subtitles.opensubtitles_password",
         title = "Password",
         words = listOf("opensubtitles"),
+    )
+
+    /** An ISO 639-1 code, as older versions have stored it. */
+    val Language = declare(
+        SettingField(
+            id = "metadata.preferred_language",
+            type = SettingFieldType.CHOICE,
+            title = "Language",
+            help = "The language of your household. Policies prefer it for audio and subtitles.",
+            options = LANGUAGES_WITH_SHORT_CODE.map { (code, name) -> option(code, name) },
+            words = listOf("dubbed", "audio"),
+        ),
+        TextFormat(allowed = LANGUAGES_WITH_SHORT_CODE.keys, isJson = true),
+        default = "en",
     )
     val SubtitleLanguages = declare(
         SettingField(
@@ -717,7 +732,6 @@ private const val NO_LIMIT = "No limit"
 val SETTINGS_WITHOUT_EFFECT = setOf(
     "libraries.scan_on_add",
     "libraries.show_unmatched",
-    "metadata.preferred_language",
     "metadata.preferred_country",
     "metadata.refresh_enabled",
     "metadata.merge_policy",

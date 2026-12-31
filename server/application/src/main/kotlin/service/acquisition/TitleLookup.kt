@@ -20,6 +20,7 @@ package anystream.service.acquisition
 import anystream.acquisition.AcquisitionException
 import anystream.data.MetadataDbQueries
 import anystream.db.MetadataDao
+import anystream.db.isAnimeByMetadata
 import anystream.di.ServerScope
 import anystream.metadata.core.CoreMetadataService
 import anystream.metadata.core.api.ProviderImageSource
@@ -42,6 +43,7 @@ import anystream.models.TvShow
 import anystream.models.UserId
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MovieResponse
+import anystream.models.api.PolicyUse
 import anystream.models.api.TvShowResponse
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -150,6 +152,19 @@ internal fun Metadata.supportedKind(): MediaKind? =
         MediaType.MOVIE -> MediaKind.MOVIE
         MediaType.TV_SHOW -> MediaKind.TV
         else -> null
+    }
+
+/** What a title gets as long as nobody knows whether it's anime. */
+internal val MediaKind.use: PolicyUse get() = if (this == MediaKind.MOVIE) PolicyUse.MOVIES else PolicyUse.SHOWS
+
+internal val ProviderRecord.policyUse: PolicyUse
+    get() {
+        val isAnime = when (this) {
+            is ProviderRecord.Movie -> isAnimeByMetadata(isAnime, originalLanguage, genres)
+            is ProviderRecord.TvShow -> isAnimeByMetadata(isAnime, originalLanguage, genres)
+            is ProviderRecord.TvSeason, is ProviderRecord.TvEpisode -> false
+        }
+        return if (isAnime) PolicyUse.ANIME else remoteId.kind.use
     }
 
 /** Like the page of a title of the server, whose id is that of the provider. Its people only have ids once they are stored. */

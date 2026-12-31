@@ -141,7 +141,8 @@ class V81MigrationTest :
                     }
                     db.fetch("PRAGMA foreign_key_check").shouldBeEmpty()
 
-                    // The present code can use it.
+                    // The present code needs the newest tables.
+                    migrate("latest")
                     val version = WantedVersionId("show-version")
                     val request = createMediaRequest(UserId("user"), "tmdb:tv:1").copy(mediaKind = MediaKind.TV, season = 1)
                     val dao = MediaRequestDao(db)

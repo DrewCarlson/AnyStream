@@ -250,6 +250,9 @@ internal class FakeLibraryFiles(
         return AutoCloseable { held.remove(path) }
     }
 
+    /** Of the sound in all files. */
+    var channels: Int? = null
+
     /** Like without a working ffprobe. */
     var canMeasure = true
 
@@ -279,6 +282,7 @@ internal class FakeLibraryFiles(
                     id = id,
                     codecName = "aac",
                     language = words[2],
+                    channels = channels,
                     type = StreamEncodingType.AUDIO,
                     mediaLinkId = link,
                     default = true,

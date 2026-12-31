@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import anystream.client.LeaveAction
 import anystream.client.SkipMode
 import anystream.client.json
+import anystream.models.ORIGINAL_LANGUAGE
 import anystream.models.Permission
 import anystream.models.TrackPreferences
 import anystream.models.UserId
@@ -31,6 +32,7 @@ import anystream.models.api.SwitchProfileResponse
 import anystream.presentation.FakeServer
 import anystream.presentation.awaitModel
 import anystream.presentation.present
+import anystream.presentation.settings.pages.SettingControl
 import anystream.presentation.settings.pages.SettingGroupContent
 import anystream.presentation.settings.pages.SettingInput
 import anystream.presentation.settings.pages.SettingRow
@@ -47,6 +49,8 @@ import anystream.presentation.settings.things.ThingsProps
 import anystream.routing.OverviewPage
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -193,6 +197,26 @@ class AllSettingsPresenterTest :
                 await { it["account.audio-language"]?.text == "English" }["account.subtitle-language"]?.text shouldBe "French"
             }
             saved shouldBe TrackPreferences(audioLanguages = listOf("eng"), subtitleLanguages = listOf("fra"))
+        }
+
+        test("the original language can be chosen for the sound, but not for subtitles") {
+            val server = server()
+            var saved = TrackPreferences()
+            server.bodies[TRACKS] = {
+                (server.requests.last { it.url.encodedPath == TRACKS }.body as? TextContent)?.let { saved = json.decodeFromString(it.text) }
+                json.encodeToString(saved)
+            }
+            server.run {
+                val rows = await { it["account.audio-language"]?.text == "File default" }
+                val subtitles = rows.getValue("account.subtitle-language")
+                (subtitles.control as SettingControl.Choice).options.map { it.title } shouldNotContain "Original language"
+                val sound = rows.getValue("account.audio-language").control as SettingControl.Choice
+                sound.options.take(4).map { it.title } shouldContainExactly
+                    listOf("File default", "Original language", "English", "Spanish")
+                rows.getValue("account.audio-language").onSave(SettingInput.Values(ORIGINAL_LANGUAGE))
+                await { it["account.audio-language"]?.text == "Original language" }
+            }
+            saved.audioLanguages shouldBe listOf(ORIGINAL_LANGUAGE)
         }
 
         test("pages below the overview are found by those who can open them") {

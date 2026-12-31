@@ -469,3 +469,19 @@ Quiet River (2021) + Extras 1080p BluRay x264-FOX => title=Quiet River | year=20
 Trailer.Park.2006.1080p.BluRay.x264-FOX => title=Trailer Park | year=2006 | quality=P1080 BLURAY | codec=H264 | group=FOX
 Silver.Coast.S01E05.The.Trailer.Park.1080p.WEB-DL.x264-FOX => title=Silver Coast | episodes=S1E5 | named=The Trailer Park | quality=P1080 WEB_DL | codec=H264 | group=FOX
 Quiet.River.2021.iTALiAN.1080p.WEB-DL.x264-FOX => title=Quiet River | year=2021 | quality=P1080 WEB_DL | codec=H264 | languages=ita | group=FOX
+Соль и железо / Salt and Iron [01-02 из 08] (2026) WEB-DL 1080p => title=Соль и железо // Salt and Iron | episodes=part 1+2 of 8 | quality=P1080 WEB_DL
+Соль и железо / Salt and Iron [08 из 08] WEB-DL 1080p => title=Соль и железо // Salt and Iron | episodes=part 1-8 of 8 | quality=P1080 WEB_DL
+Соль и железо / Salt and Iron [05 из 08] WEB-DL 1080p => title=Соль и железо // Salt and Iron | quality=P1080 WEB_DL | unclear=EPISODES
+Соль и железо / Salt and Iron (Сезон: 3 / Серии: 1-10 из 10) WEB-DL 1080p => title=Соль и железо // Salt and Iron | episodes=S3E1-10 | quality=P1080 WEB_DL
+Соль и железо / Salt and Iron [ТВ-2] [04 из 12] WEB-DL 1080p => title=Соль и железо // Salt and Iron [ТВ-2] | quality=P1080 WEB_DL | unclear=EPISODES
+Соль и железо / Salt and Iron [ТВ-2] [01-04 из 12] WEB-DL 1080p => title=Соль и железо // Salt and Iron | episodes=S2E1-4 | quality=P1080 WEB_DL
+Соль и железо (ТВ-3) / Salt and Iron [01-08 из 08] WEB-DL 1080p => title=Соль и железо (ТВ-3) // Salt and Iron | episodes=S3E1-8 | quality=P1080 WEB_DL
+Соль и железо / Salt and Iron (Сезон: 1-2 / Серии: 1-20 из 20) WEB-DL 1080p => title=Соль и железо // Salt and Iron | quality=P1080 WEB_DL | unclear=EPISODES
+Соль и железо / Salt and Iron (Сезоны: 1-2 / Серии: 1-20 из 20) WEB-DL 1080p => title=Соль и железо // Salt and Iron | quality=P1080 WEB_DL | unclear=EPISODES
+Соль и железо / Salt and Iron (Сезон 3 / Серии 1-4 из 10) WEB-DL 1080p => title=Соль и железо // Salt and Iron | episodes=S3E1-4 | quality=P1080 WEB_DL
+Соль и железо / Salt and Iron (Сезон 3 / Серии: 1-10 из 10) WEB-DL 1080p => title=Соль и железо // Salt and Iron | episodes=S3 | quality=P1080 WEB_DL
+Соль и железо / Salt and Iron (2 сезон: 1-4 из 10) WEB-DL 1080p => title=Соль и железо // Salt and Iron | episodes=S2E1-4 | quality=P1080 WEB_DL
+[Foxes] Fate/stay night - 05 [1080p] => title=Fate/stay night | episodes=abs 5 | quality=P1080 | group=Foxes
+Судьба / Fate/stay night (2014) WEB-DL 1080p => title=Судьба // Fate/stay night | year=2014 | quality=P1080 WEB_DL
+[SubsPlease] Paper Lanterns - 02 (1080p) [ABCD1234].mkv => title=Paper Lanterns | episodes=abs 2 | quality=P1080 | group=SubsPlease | checksum=ABCD1234
+[Erai-raws] Paper Lanterns - 02 [1080p][Multiple Subtitle][ENG][POR-BR][SPA-LA][FRE] => title=Paper Lanterns | episodes=abs 2 | quality=P1080 | subtitles=eng+fra+por+spa | group=Erai-raws

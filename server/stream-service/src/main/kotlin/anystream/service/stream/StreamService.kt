@@ -260,11 +260,13 @@ class StreamService(
         val isAudiobook = mediaLink.mediaKind == MediaKind.AUDIOBOOK
         val isMusic = mediaLink.mediaKind == MediaKind.MUSIC
         val isRemembered = mediaLink.mediaKind !in AUDIO_KINDS
+        val preferences = queries.fetchTrackPreferences(userId)
         val wishes = TrackWishes(
             mediaLinkId = mediaLinkId,
             choice = request.tracks ?: TrackChoice(),
             remembered = queries.fetchTitleTracks(userId, titleId),
-            preferences = queries.fetchTrackPreferences(userId),
+            preferences = preferences,
+            originalLanguage = queries.fetchOriginalLanguage(titleId, preferences),
         )
         val info = try {
             mediaFileProbe.probeFile(file, wishes::chooseAudio)

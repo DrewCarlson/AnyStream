@@ -27,6 +27,7 @@ import anystream.db.ImportSourceDao
 import anystream.db.MediaLinkDao
 import anystream.db.MediaRequestDao
 import anystream.db.QualityProfileDao
+import anystream.db.SeasonGroupDao
 import anystream.db.TitleReleaseDateDao
 import anystream.db.TitleSearchDao
 import anystream.db.WantedItemDao
@@ -99,6 +100,7 @@ class WantedItemsTest :
                 libraryDao = files.libraries,
                 requestDao = MediaRequestDao(db),
                 deletedTitles = DeletedTitles(DeletedTitleDao(db), files.libraries, files.library, fs),
+                seasonGroups = SeasonGroups(SeasonGroupDao(db), files.wanted),
                 library = files.library,
                 states = files.states,
                 bus = bus,

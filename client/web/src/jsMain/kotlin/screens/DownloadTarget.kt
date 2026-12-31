@@ -176,7 +176,7 @@ internal fun DownloadTargetFields(
     state.library?.takeIf { !it.isSetUp }?.let { library ->
         P({ classes("as-setting-hint", "mt-3", "mb-0") }) {
             Text("File names aren't set up for ${library.name} yet. The download waits until you set them up. ")
-            if (canConfigure) LinkedText(DOWNLOAD_SETTINGS_PAGE, attrs = { classes("as-download-link") }) { Text("Set up file names") }
+            if (canConfigure) LinkedText(FILE_NAMES_ADDRESS, attrs = { classes("as-download-link") }) { Text("Set up file names") }
         }
     }
 }

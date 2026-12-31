@@ -347,7 +347,7 @@ class LibraryBrowsingTest :
             watchedMediaDao.markWatched(user, old.id)
             val response = queries.findPerson(person, ContentAccess.All, user).shouldNotBeNull()
             response.userStates.mapValues { it.value.isWatched } shouldBe mapOf(new.id to false, old.id to true, show.id to false)
-            response.person shouldBe Person(person, "Some One", 5)
+            response.person shouldBe Person(person, "Some One", 5, hasPicture = false)
             response.movies.map(Movie::id).shouldContainExactly(new.id, old.id)
             response.tvShows.map(TvShow::id).shouldContainExactly(show.id)
             response.characters shouldBe mapOf(old.id to listOf("Hero", "Twin"), show.id to listOf("Guest"))

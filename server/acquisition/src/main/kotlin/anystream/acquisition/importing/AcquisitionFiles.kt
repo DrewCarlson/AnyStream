@@ -147,6 +147,7 @@ class AcquisitionFiles(
                     sizeBytes = file.version.sizeBytes,
                     modifiedAt = file.version.modifiedAt,
                     lostEpisodes = lost.map { AcquisitionEpisode(it.id, it.season, it.number, it.title) },
+                    otherVersion = file.otherVersion,
                 )
             },
         )

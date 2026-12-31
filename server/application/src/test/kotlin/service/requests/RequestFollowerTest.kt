@@ -20,6 +20,8 @@ package anystream.service.requests
 import anystream.acquisition.AcquisitionException
 import anystream.db.ACQUISITION_TIME
 import anystream.db.CreateRequestResult
+import anystream.db.MediaLinkDao
+import anystream.db.MediaLinkReleaseDao
 import anystream.db.MediaRequestDao
 import anystream.db.QualityProfileDao
 import anystream.db.ReleaseSearchDao
@@ -33,11 +35,14 @@ import anystream.db.createReleaseSearch
 import anystream.models.AcquisitionState
 import anystream.models.ContentAccess
 import anystream.models.MediaKind
+import anystream.models.MediaLinkReleaseRow
 import anystream.models.MediaRequestRow
 import anystream.models.MetadataId
 import anystream.models.QualityProfileId
 import anystream.models.RefusalReason
+import anystream.models.ReleaseOrigin
 import anystream.models.ReleaseSearchId
+import anystream.models.RequestFilter
 import anystream.models.RequestIssue
 import anystream.models.RequestNews
 import anystream.models.RequestProgress
@@ -45,10 +50,13 @@ import anystream.models.RequestState
 import anystream.models.SuggestReason
 import anystream.models.UserId
 import anystream.models.WantedSearchResult
+import anystream.models.WantedVersionId
+import anystream.models.WantedVersionRow
 import anystream.models.api.AcquisitionProblem
 import anystream.models.api.ApproveRequestsBody
 import anystream.models.api.LoadingEpisodes
 import anystream.models.api.MediaRequest
+import anystream.models.api.StopRequestsBody
 import anystream.models.api.TitleAcquisition
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.withClue
@@ -320,6 +328,197 @@ class RequestFollowerTest :
                         grantedAt.shouldBeNull()
                         news shouldBe RequestNews.READY
                     }
+                }
+            }
+
+            /** A copy in 4K is wanted, too. */
+            suspend fun RequestFixture.grantBoth(): Pair<MediaRequestRow, WantedVersionRow> {
+                val movie = addMovie("movie")
+                val first = want(movie, movies())
+                val second = want(movie, movies(), index = 2) {
+                    it.copy(isMonitored = false, followsId = first.id, qualityProfileId = QualityProfileId("000000000000000000000002"))
+                }
+                val id = add(createMediaRequest(LEA, "tmdb:movie:movie").copy(state = RequestState.STARTING, grantedAt = now))
+                starts.start(setOf(id))
+                return stored(id).also { it.versionId shouldBe first.id } to second
+            }
+
+            suspend fun RequestFixture.isSought(versionId: WantedVersionId): Boolean =
+                items.find(versionId, MetadataId("movie")).shouldNotBeNull().requestGrantedAt != null
+
+            suspend fun RequestFixture.addFileOf(versionId: WantedVersionId) {
+                val file = addFile("movie")
+                MediaLinkReleaseDao(db).save(
+                    MediaLinkReleaseRow(file, versionId = versionId, origin = ReleaseOrigin.IMPORTED, importedAt = now),
+                )
+                refresh(MetadataId("movie"))
+            }
+
+            test("a movie whose second version came first is told once, and its own version is still looked for") {
+                with(fixture) {
+                    val (request, second) = grantBoth()
+                    val id = request.id!!
+                    now += 1.minutes
+                    val download = load(request.copy(versionId = second.id), listOf("movie"))
+                    follower.look(id)
+                    stored(id).state shouldBe RequestState.APPROVED
+                    see(id).run {
+                        progress shouldBe RequestProgress.DOWNLOADING
+                        canWithdraw shouldBe false
+                    }
+                    reviews
+                        .findAll(RequestFilter.ACTIVE, requester(LEA), cursor = null)
+                        .requests
+                        .single()
+                        .canDeny shouldBe false
+
+                    now += 1.minutes
+                    update(download.copy(state = AcquisitionState.FINISHED, completedAt = now, importedAt = now))
+                    addFileOf(second.id)
+                    follower.look(id)
+                    val readyAt = now
+                    stored(id).run {
+                        state shouldBe RequestState.APPROVED
+                        news shouldBe RequestNews.READY
+                        this.readyAt shouldBe readyAt
+                    }
+                    isSought(request.versionId!!) shouldBe true
+                    now += 5.minutes
+                    follower.look(id)
+                    stored(id).issue.shouldBeNull()
+                    see(id).progress shouldBe RequestProgress.READY
+
+                    now += 1.hours
+                    addFileOf(request.versionId!!)
+                    follower.look(id)
+                    stored(id).run {
+                        state shouldBe RequestState.AVAILABLE
+                        grantedAt.shouldBeNull()
+                        newsAt shouldBe readyAt
+                    }
+                    listOf(request.versionId!!, second.id).forEach { isSought(it) shouldBe false }
+                }
+            }
+
+            test("a movie that is deleted before its own version came is over") {
+                with(fixture) {
+                    val (request, second) = grantBoth()
+                    val id = request.id!!
+                    now += 1.minutes
+                    addFileOf(second.id)
+                    follower.look(id)
+                    follower.look(id)
+                    stored(id).readyAt.shouldNotBeNull()
+                    isSought(request.versionId!!) shouldBe true
+
+                    now += 1.hours
+                    val file = MediaLinkDao(db).findByMetadataId(MetadataId("movie"), ContentAccess.All).single()
+                    MediaLinkDao(db).deleteById(file.id)
+                    refresh(MetadataId("movie"))
+                    isSought(request.versionId!!) shouldBe false
+                    follower.look(id)
+                    now += 59.minutes
+                    follower.look(id)
+                    stored(id).state shouldBe RequestState.STARTING
+                    now += 1.minutes
+                    follower.look(id)
+                    stored(id).run {
+                        state shouldBe RequestState.AVAILABLE
+                        grantedAt.shouldBeNull()
+                        issue.shouldBeNull()
+                    }
+                    see(id).run {
+                        progress shouldBe RequestProgress.ENDED
+                        isActive shouldBe false
+                    }
+                    refresh(MetadataId("movie"))
+                    listOf(request.versionId!!, second.id).forEach { isSought(it) shouldBe false }
+                }
+            }
+
+            test("a movie whose file somebody replaces by hand is still looked for in its own version") {
+                with(fixture) {
+                    val (request, second) = grantBoth()
+                    val id = request.id!!
+                    now += 1.minutes
+                    addFileOf(second.id)
+                    follower.look(id)
+                    // Each time counts by itself.
+                    repeat(2) {
+                        now += 1.hours
+                        val file = MediaLinkDao(db).findByMetadataId(MetadataId("movie"), ContentAccess.All).single()
+                        MediaLinkDao(db).deleteById(file.id)
+                        refresh(MetadataId("movie"))
+                        follower.look(id)
+                        isSought(request.versionId!!) shouldBe false
+                        now += 40.minutes
+                        follower.lookAtAll()
+                        addFileOf(second.id)
+                        follower.look(id)
+                        stored(id).run {
+                            state shouldBe RequestState.STARTING
+                            grantedAt.shouldNotBeNull()
+                        }
+                        isSought(request.versionId!!) shouldBe true
+                    }
+                }
+            }
+
+            test("a second version with the same quality isn't waited for") {
+                with(fixture) {
+                    val movie = addMovie("movie")
+                    val first = want(movie, movies())
+                    val second = want(movie, movies(), index = 2) { it.copy(isMonitored = false, followsId = first.id) }
+                    val id = add(createMediaRequest(LEA, "tmdb:movie:movie").copy(state = RequestState.STARTING, grantedAt = now))
+                    starts.start(setOf(id))
+                    isSought(first.id) shouldBe true
+                    isSought(second.id) shouldBe false
+                    now += 1.minutes
+                    addFile("movie")
+                    follower.look(id)
+                    stored(id).state shouldBe RequestState.AVAILABLE
+                }
+            }
+
+            test("a request stays in its library while its second version loads") {
+                with(fixture) {
+                    val (request, second) = grantBoth()
+                    val other = checkNotNull(library.addDirectory(MediaKind.MOVIE).libraryId)
+                    setUp(other)
+                    val id = request.id!!
+                    load(request.copy(versionId = second.id), listOf("movie"))
+                    starts.prepare(setOf(id), other, qualityProfileId = null)
+                    stored(id).run {
+                        libraryId shouldBe movies()
+                        versionId shouldBe request.versionId
+                    }
+                }
+            }
+
+            test("the search for either version of a movie can be stopped") {
+                with(fixture) {
+                    val (request, second) = grantBoth()
+                    val id = request.id!!
+
+                    suspend fun canStop(): Boolean {
+                        val isHere = stored(id).state == RequestState.AVAILABLE
+                        val filter = if (isHere) RequestFilter.DONE else RequestFilter.ACTIVE
+                        return reviews
+                            .findAll(filter, requester(LEA), cursor = null)
+                            .requests
+                            .single()
+                            .canStop
+                    }
+                    canStop() shouldBe false
+                    now += 1.minutes
+                    addFileOf(request.versionId!!)
+                    follower.look(id)
+                    stored(id).state shouldBe RequestState.AVAILABLE
+                    isSought(second.id) shouldBe true
+                    canStop() shouldBe true
+                    requests.stop(StopRequestsBody(setOf(id)), requester(LEA)).failures.isEmpty() shouldBe true
+                    isSought(second.id) shouldBe false
+                    canStop() shouldBe false
                 }
             }
 

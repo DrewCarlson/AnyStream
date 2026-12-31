@@ -24,6 +24,7 @@ import anystream.db.PlaybackStatesDao
 import anystream.db.SettingsDao
 import anystream.db.TagsDao
 import anystream.db.TestLibrary
+import anystream.db.TitleSearchDao
 import anystream.db.UserLimitsDao
 import anystream.db.ViewingTimeDao
 import anystream.db.WatchedMediaDao
@@ -63,6 +64,7 @@ class StreamServiceQueriesTest :
                 MediaLinkDao(db),
                 mockk(),
                 mockk(),
+                TitleSearchDao(db),
                 SettingsDao(db),
                 mockk(),
                 UserLimitsDao(db),

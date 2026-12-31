@@ -21,6 +21,7 @@ import anystream.acquisition.AcquisitionStates
 import anystream.acquisition.decision.QualityProfile
 import anystream.acquisition.download.ClientFile
 import anystream.acquisition.download.withoutTags
+import anystream.acquisition.wanted.read
 import anystream.acquisition.wanted.toProfile
 import anystream.db.AcquisitionDao
 import anystream.db.LibraryImportDao
@@ -200,7 +201,7 @@ class DownloadImport(
                 val settings = importDao.find(libraryId) ?: attention(AcquisitionReason.IMPORT_NOT_SET_UP)
                 val title = titles.load(acquisition) ?: attention(AcquisitionReason.CLIENT_ERROR)
                 val version = acquisition.versionId?.let { wantedTitleDao.findVersion(it) }
-                val profile = version?.let { profileDao.find(it.qualityProfileId) }?.toProfile()
+                val profile = version?.let { profileDao.find(it.qualityProfileId) }?.let { profileDao.read(it) }
                 plan(title)
                 inspect(title, profile)
                 transfer(libraryId, settings, title, version, profile)
@@ -346,6 +347,7 @@ class DownloadImport(
             val videos = dao.findFiles(id).filter { it.kind == AcquisitionFileKind.VIDEO }
             val planned = videos.filter { it.step == ImportStep.PLANNED }
             val problems = mutableMapOf<AcquisitionFileRow, AcquisitionReason>()
+            val language = targets.findOriginalLanguage(title)
             for (file in planned) {
                 checkStopped()
                 val source = findSource(file)
@@ -355,7 +357,7 @@ class DownloadImport(
                     findSource(file)
                     attention(AcquisitionReason.NOT_CHECKED, file.sourcePath.shownName)
                 }
-                inspectVideo(file, title, release, values, profile)?.let { problems[file] = it }
+                inspectVideo(file, title, release, values, profile, language)?.let { problems[file] = it }
             }
             val isAnyUsable = planned.any { it !in problems } || videos.any { it.step in PRESENT_STEPS }
             val question = problems.entries.firstOrNull { (_, reason) ->
@@ -442,7 +444,16 @@ class DownloadImport(
                 .flatMap { it.metadataIds }
                 .toSet()
             val confirmed = replacedFiles.find { it.fileIndex == file.fileIndex }
-            val video = NewVideo(file, source, createRelease(file, source), brought + present, present, confirmed)
+            val video = NewVideo(
+                file = file,
+                source = source,
+                release = createRelease(file, source),
+                broughtItems = brought + present,
+                presentItems = present,
+                confirmed = confirmed,
+                streams = measure(file, source)?.streams.orEmpty(),
+                runtime = measure(file, source)?.duration,
+            )
             var target = targets.findTarget(acquisition, libraryId, title, video, path, profile)
             if (target.obstacle == ImportObstacle.UNKNOWN_FILE) {
                 // It can only be restored when the library knows it.

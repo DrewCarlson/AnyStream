@@ -23,6 +23,7 @@ import anystream.acquisition.tracking.Requester
 import anystream.acquisition.wanted.ShowChange
 import anystream.acquisition.wanted.WantedItems
 import anystream.acquisition.wanted.WantedStatuses
+import anystream.acquisition.wanted.createSecondVersion
 import anystream.acquisition.wanted.toStartOfDay
 import anystream.db.ImportSourceDao
 import anystream.db.LibraryDao
@@ -43,7 +44,6 @@ import anystream.models.Metadata
 import anystream.models.MetadataId
 import anystream.models.MonitoringRule
 import anystream.models.Namesake
-import anystream.models.QualityProfileId
 import anystream.models.RefusalReason
 import anystream.models.WantedFileState
 import anystream.models.WantedItemRow
@@ -377,7 +377,10 @@ class WantedLists(
         requester: Requester,
     ) {
         change.titles.forEach { title ->
-            title.versions.filter { it.id in change.added }.forEach { wantedDao.add(title.title, it) }
+            val added = title.versions.filter { it.id in change.added }
+            val (second, first) = added.partition { it.followsId != null }
+            val isNew = first.all { wantedDao.add(title.title, it).id == it.id }
+            if (isNew) second.forEach { wantedDao.addVersion(title.title, it) }
         }
         val ids = change.titles.map { it.title.metadataId }
         val visible = wantedDao.findAll(ids, requester.access).associate { it.title.metadataId to it.versions.size }
@@ -452,6 +455,7 @@ class WantedLists(
             body.isMonitored == true && title.id !in present && (title.mediaType == MediaType.MOVIE || (isShow && hasShowSettings))
         }
         val versions = createVersions(missing, body, requester)
+        val second = createSecondVersions(versions, movies.toSet())
         val wantedShows = present.filterKeys { it in shows }.values
         return AllChanges(
             movies = findMovieChange(
@@ -459,11 +463,12 @@ class WantedLists(
                 added = versions.filter { it.metadataId in movies },
                 body = body,
                 requester = requester,
+                second = second,
             ),
             shows = findShowChanges(wantedShows, body, requester),
             addedShows = versions.filter { it.metadataId in shows }.map { version ->
                 val wish = ShowWish(body.rule, body.seasons, includesMissing = body.includesMissing)
-                showChanges.findAdded(version.metadataId, version, profile, wish, requester)
+                showChanges.findAdded(version.metadataId, version, profile, wish, requester, second[version.metadataId])
             },
             wantedShows = wantedShows,
             turnedOff = if (body.isMonitored == false) wantedShows.flatMap { it.versions }.map { it.id } else emptyList(),
@@ -512,6 +517,7 @@ class WantedLists(
         added: List<WantedVersionRow>,
         body: UpdateMonitoringBody,
         requester: Requester,
+        second: Map<MetadataId, WantedVersionRow>,
     ): Change {
         val now = clock.now()
         val changed = present.map { title ->
@@ -529,9 +535,9 @@ class WantedLists(
         }
         val new = added.map { version ->
             val title = WantedTitleRow(version.metadataId, availability = body.availability, addedBy = requester.userId, addedAt = now)
-            WantedTitle(title, listOf(version))
+            WantedTitle(title, listOfNotNull(version, second[version.metadataId]))
         }
-        return Change(changed + new, added.map { it.id }.toSet())
+        return Change(changed + new, new.flatMap { it.versions }.map { it.id }.toSet())
     }
 
     /** Movies, shows, seasons and episodes. */
@@ -560,7 +566,9 @@ class WantedLists(
         }
         val chosen = body.libraryId
         if (chosen != null && libraries.none { it.id == chosen }) throw AcquisitionException(AcquisitionProblem.LIBRARY_NOT_ALLOWED)
-        val profile = findProfile(body.qualityProfileId)
+        val profiles = body.qualityProfileId
+            ?.let { profile -> titles.associate { it.id to profile } }
+            ?: profileDao.findForTitles(titles.map { it.id }).mapValues { it.value.id }
         val now = clock.now()
 
         suspend fun create(
@@ -584,7 +592,7 @@ class WantedLists(
                     id = WantedVersionId(ObjectId.next()),
                     metadataId = id,
                     libraryId = withFile[id] ?: usual ?: throw AcquisitionException(AcquisitionProblem.LIBRARY_REQUIRED),
-                    qualityProfileId = profile,
+                    qualityProfileId = profiles.getValue(id),
                     createdAt = now,
                     isMonitored = true,
                     monitoredAt = now,
@@ -598,8 +606,17 @@ class WantedLists(
         return create(movieIds, movieIds.associateWith { it }, MediaKind.MOVIE) + create(showIds, episodes, MediaKind.TV)
     }
 
-    private suspend fun findProfile(id: QualityProfileId?): QualityProfileId =
-        id ?: profileDao.findDefault()?.id ?: throw InvalidWantedTitleException("There is no quality profile")
+    /** By their titles, see [createSecondVersion]. */
+    private suspend fun createSecondVersions(
+        versions: List<WantedVersionRow>,
+        movies: Set<MetadataId>,
+    ): Map<MetadataId, WantedVersionRow> {
+        val new = wantedDao.findNew(versions.map { it.metadataId })
+        return versions
+            .filter { it.metadataId in new }
+            .mapNotNull { profileDao.createSecondVersion(it, isShow = it.metadataId !in movies) }
+            .associateBy { it.metadataId }
+    }
 
     /**
      * What it means when the server downloads movies and episodes by itself.

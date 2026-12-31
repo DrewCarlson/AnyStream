@@ -42,10 +42,15 @@ import anystream.presentation.settings.things.FakeThings
 import anystream.settle
 import anystream.waitUntil
 import kotlinx.browser.document
+import kotlinx.browser.window
 import kotlinx.coroutines.test.TestResult
 import kotlinx.coroutines.test.runTest
+import org.jetbrains.compose.web.css.height
+import org.jetbrains.compose.web.css.px
+import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.Text
 import org.jetbrains.compose.web.renderComposable
+import org.w3c.dom.events.Event
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContains
@@ -62,6 +67,7 @@ class SettingsPageViewTest {
     private var placeCount by mutableIntStateOf(0)
     private var feedback by mutableStateOf<SettingFeedback?>(null)
     private var problem by mutableStateOf<String?>(null)
+    private var slotHeight by mutableIntStateOf(20)
     private lateinit var toaster: Toaster
 
     private fun rows(vararg ids: String) =
@@ -116,7 +122,9 @@ class SettingsPageViewTest {
             composition = renderComposable(root) {
                 FakeApp(FakeServer().client, FakeRouter()) {
                     toaster = LocalToaster.current
-                    SettingsPageView(page, model(), place, placeCount) { name -> Text("Slot $name") }
+                    SettingsPageView(page, model(), place, placeCount) { name ->
+                        Div({ style { height(slotHeight.px) } }) { Text("Slot $name") }
+                    }
                 }
             }
             waitUntil { root.all("h1").isNotEmpty() }
@@ -175,6 +183,22 @@ class SettingsPageViewTest {
             placeCount += 1
             waitUntil { row("d").contains(document.activeElement) }
             assertTrue(row("d").contains(document.activeElement), "The same place works again")
+        }
+
+    @Test
+    fun aPlaceStaysOnTheScreenWhileListsAboveItLoad() =
+        check {
+            fun isShown() = row("d").getBoundingClientRect().run { top >= 0 && bottom <= window.innerHeight }
+            place = "d"
+            waitUntil { root.all("[data-row='d']").isNotEmpty() && row("d").contains(document.activeElement) }
+            slotHeight = 3000
+            waitUntil { document.body!!.scrollHeight > 3000 && isShown() }
+            assertTrue(isShown())
+            // From now on the page belongs to the user.
+            window.dispatchEvent(Event("wheel"))
+            slotHeight = 9000
+            settle(200)
+            assertFalse(isShown())
         }
 
     @Test

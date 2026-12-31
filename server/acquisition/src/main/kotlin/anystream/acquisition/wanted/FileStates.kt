@@ -109,6 +109,7 @@ internal fun WantedItemRow.refreshed(
             availableAt = availability.at,
             availabilityBasis = availability.basis,
             fileState = state,
+            improvesUntil = file.found.improvingTime?.end,
             // Whoever deleted the file since then doesn't want it back.
             searchRequestedAt = searchRequestedAt.takeUnless { isGone },
             searchRequestedBy = searchRequestedBy.takeUnless { isGone },
@@ -116,23 +117,23 @@ internal fun WantedItemRow.refreshed(
             suggestsBecause = suggestsBecause.takeUnless { it == SuggestReason.DELETED && state != WantedFileState.NONE },
         ),
     )
-    return changed.copy(nextSearchAt = findNextSearch(version, this, changed, availability, file.found.importedAt, now))
+    return changed.copy(nextSearchAt = findNextSearch(version, this, changed, availability, file.found, now))
 }
 
 /**
  * When an item is searched by itself, null when it isn't.
  *
  * @param item as it was, [changed] is how it is now.
- * @param importedAt when the server imported the present file, null for one from elsewhere.
  */
 private fun findNextSearch(
     version: WantedVersionRow,
     item: WantedItemRow,
     changed: WantedItemRow,
     availability: Availability,
-    importedAt: Instant?,
+    file: VersionFile,
     now: Instant,
 ): Instant? {
+    val importedAt = file.importedAt
     val isMissing = changed.fileState == WantedFileState.NONE
     val hasOwnFile = changed.fileState == WantedFileState.BELOW_TARGET && importedAt != null
     val isSearched = isWanted(version, changed) &&
@@ -148,11 +149,13 @@ private fun findNextSearch(
     val isJustRequested =
         grantedAt != null && changed.availableAt.let { it != null && it <= grantedAt } && (last == null || last < grantedAt)
     if (isJustRequested) return grantedAt
+    val replaceAt = changed.replaceRequestedAt?.coerceAtMost(now)
+    if (hasOwnFile && replaceAt != null && (last == null || last < replaceAt)) return replaceAt
     // Others choose an earlier time after a promising release, or a later one when no site could be asked.
     val chosen = item.nextSearchAt?.takeIf { next ->
         next <= now + LONGEST_PLAN && (last == null || next > last) && changed.copy(nextSearchAt = next) == item
     }
     if (chosen != null) return chosen
     val wantedAt = grantedAt ?: version.monitoredAt ?: version.createdAt
-    return SearchPlan.findNext(availability, wantedAt.coerceAtMost(now), changed.fileState, importedAt, last)
+    return SearchPlan.findNext(availability, wantedAt.coerceAtMost(now), changed.fileState, importedAt, last, file.improvingTime)
 }

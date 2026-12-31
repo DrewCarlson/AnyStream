@@ -61,7 +61,7 @@ internal val MeasuredFile.resolution: Resolution? get() = streams.resolution
 private val List<StreamEncoding>.videos: List<StreamEncoding> get() = filter { it.type == StreamEncodingType.VIDEO }
 
 /** Of the largest picture, as a cover can be a video stream too. */
-private val List<StreamEncoding>.mainVideo: StreamEncoding? get() = videos.maxByOrNull { (it.width ?: 0).toLong() * (it.height ?: 0) }
+internal val List<StreamEncoding>.mainVideo: StreamEncoding? get() = videos.maxByOrNull { (it.width ?: 0).toLong() * (it.height ?: 0) }
 
 /** See [MeasuredFile.resolution]. */
 internal val List<StreamEncoding>.resolution: Resolution?
@@ -114,14 +114,14 @@ internal fun MeasuredFile.toMediaValues(release: ReleaseName): MediaValues {
 }
 
 /** Of formats like `yuv420p10le`. */
-private fun findBitDepth(format: String): Int =
+internal fun findBitDepth(format: String): Int =
     when {
         "p10" in format || "p010" in format -> 10
         "p12" in format -> 12
         else -> 8
     }
 
-private fun nameSound(sound: StreamEncoding): String {
+internal fun nameSound(sound: StreamEncoding): String {
     val profile = sound.profile.orEmpty()
     val codec = when {
         sound.codecName.startsWith("pcm") -> "PCM"
@@ -132,7 +132,7 @@ private fun nameSound(sound: StreamEncoding): String {
     return if ("Atmos" in profile) "$codec Atmos" else codec
 }
 
-private fun nameChannels(sound: StreamEncoding): String? =
+internal fun nameChannels(sound: StreamEncoding): String? =
     CHANNEL_LAYOUT.find(sound.channelLayout.orEmpty())?.value
         ?: when (val channels = sound.channels ?: 0) {
             0 -> null

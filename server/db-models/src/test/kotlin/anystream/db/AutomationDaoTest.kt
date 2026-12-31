@@ -60,7 +60,7 @@ class AutomationDaoTest :
             val feed = ReleaseFeedRow(ReleaseProviderId("site"), SearchCategory.MOVIES, List(600) { "$it" }, now)
             dao.save(feed)
             dao.findAll() shouldBe listOf(feed.copy(knownIds = List(500) { "$it" }))
-            val changed = feed.copy(knownIds = listOf("a", "\"b\""), readAt = now + 1.hours)
+            val changed = feed.copy(knownIds = listOf("a", "\"b\""), readAt = now + 1.hours, startedAt = now)
             dao.save(changed)
             dao.save(feed.copy(category = SearchCategory.SHOWS, knownIds = emptyList()))
             dao.findAll().toSet() shouldBe setOf(changed, feed.copy(category = SearchCategory.SHOWS, knownIds = emptyList()))

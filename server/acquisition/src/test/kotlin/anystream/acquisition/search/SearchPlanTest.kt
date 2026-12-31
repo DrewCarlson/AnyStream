@@ -17,6 +17,7 @@
  */
 package anystream.acquisition.search
 
+import anystream.acquisition.decision.ImprovingTime
 import anystream.acquisition.wanted.Availability
 import anystream.db.ACQUISITION_TIME
 import anystream.models.AvailabilityBasis
@@ -27,6 +28,7 @@ import io.kotest.matchers.shouldBe
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
 class SearchPlanTest :
@@ -67,6 +69,13 @@ class SearchPlanTest :
             plan(14, aired(start), monitoredAt = start - 60.days) shouldBe expected
         }
 
+        test("an episode that aired some days before is searched at once, and then at the usual times") {
+            plan(4, aired(start - 50.hours)) shouldBe listOf(0.hours, 46.hours, 118.hours, 286.hours)
+            plan(3, aired(start - 2.hours)) shouldBe listOf(4.hours, 28.hours, 46.hours)
+            // The next one would follow only an hour later.
+            plan(2, aired(start - 29.hours)) shouldBe listOf(0.hours, 19.hours)
+        }
+
         test("an old episode is searched at once, and then rarely") {
             plan(4, aired(start - 31.days)) shouldBe listOf(0.days, 7.days, 37.days, 67.days)
         }
@@ -79,7 +88,7 @@ class SearchPlanTest :
             findNext(start - 900.days, start - 1.hours) shouldBe start - 1.hours + 7.days
             findNext(start - 900.days, start - 30.days) shouldBe start
             findNext(start - 2.days, start - 1.hours) shouldBe start + 23.hours
-            findNext(start - 2.days, start - 20.days) shouldBe start + 6.hours
+            findNext(start - 2.days, start - 20.days) shouldBe start
         }
 
         test("a movie without an exact date is searched every week for half a year") {
@@ -110,6 +119,23 @@ class SearchPlanTest :
             planBetter(start) shouldBe List(6) { 30.days * (it + 1) }
             planBetter(start, monitoredAt = start + 100.days) shouldBe listOf(120.days, 150.days, 180.days)
             planBetter(null) shouldBe emptyList()
+        }
+
+        test("with a policy, a better file is searched often at first and only for some days") {
+            fun planBetter(
+                time: ImprovingTime,
+                monitoredAt: Instant = start,
+            ) = generateSequence(
+                { SearchPlan.findNext(home(start), monitoredAt, WantedFileState.BELOW_TARGET, start, null, time) },
+            ) { last ->
+                SearchPlan.findNext(home(start), monitoredAt, WantedFileState.BELOW_TARGET, start, last, time)
+            }.map { it - start }.toList()
+            planBetter(ImprovingTime(start, start + 30.days, 60.minutes)) shouldBe
+                listOf(1.hours, 6.hours, 24.hours, 3.days, 7.days, 14.days, 21.days)
+            planBetter(ImprovingTime(start, start + 90.days, 60.minutes)).drop(7) shouldBe listOf(51.days, 81.days)
+            planBetter(ImprovingTime(start, start + 5.days, 24.hours)) shouldBe listOf(1.days, 3.days)
+            // Somebody has asked for it a year after the import.
+            planBetter(ImprovingTime(start + 365.days, start + 367.days, 60.minutes)) shouldBe listOf(1, 6, 24).map { 365.days + it.hours }
         }
 
         test("nothing is searched without a date or for other files") {

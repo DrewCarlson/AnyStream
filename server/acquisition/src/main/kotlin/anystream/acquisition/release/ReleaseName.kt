@@ -73,6 +73,8 @@ data class ReleaseLanguages(
     val hasOriginal: Boolean = false,
     /** Says that there are several without naming all of them, like `MULTI` and `DUAL`. */
     val hasSeveral: Boolean = false,
+    /** Whether [hasSeveral] means exactly two, like for `DUAL`. Most likely the original one and that of the people who made it. */
+    val isDual: Boolean = false,
     val subtitles: Set<String> = emptySet(),
     val hasBurnedInSubtitles: Boolean = false,
 ) {

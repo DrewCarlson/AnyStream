@@ -35,6 +35,8 @@ import anystream.models.TvSeason
 import anystream.models.api.AddWantedBody
 import anystream.models.api.DownloadLibrary
 import anystream.models.api.MonitoringPreview
+import anystream.models.api.PoliciesResponse
+import anystream.models.api.PolicyUse
 import anystream.models.api.QualityProfileInfo
 import anystream.models.api.SearchWantedBody
 import anystream.models.api.UpdateWantedBody
@@ -43,6 +45,7 @@ import anystream.models.api.WantedKey
 import anystream.models.api.WantedTitleInfo
 import anystream.models.api.WantedVersion
 import anystream.presentation.core.Presenter
+import anystream.presentation.policies.isUsed
 import anystream.presentation.server.acquisitionExplanation
 import anystream.presentation.server.text
 import anystream.presentation.settings.pages.startToFinish
@@ -141,6 +144,8 @@ class VersionFormPresenter(
     private class Options(
         val libraries: List<DownloadLibrary>,
         val profiles: List<QualityProfileInfo>,
+        /** What new titles of this kind get, null for the default one. */
+        val usualProfileId: QualityProfileId?,
         val canSearch: Boolean,
     )
 
@@ -158,7 +163,20 @@ class VersionFormPresenter(
             hasFailed = false
             try {
                 val libraries = client.acquisitions.getLibraries().filter { it.mediaKind == form.kind }
-                options = Options(libraries, client.acquisitions.getQualityProfiles(), canSearch = isNewMovie && client.canSearch())
+                val policies = client.findPolicies()
+                val used = policies
+                    ?.policies
+                    .orEmpty()
+                    .filter { it.isUsed }
+                    .map { it.id }
+                val use = if (form.kind == MediaKind.MOVIE) PolicyUse.MOVIES else PolicyUse.SHOWS
+                options = Options(
+                    libraries = libraries,
+                    // The ones that nothing uses are last.
+                    profiles = client.acquisitions.getQualityProfiles().sortedBy { it.id !in used },
+                    usualProfileId = policies?.assignments?.find { it.use == use }?.policyId,
+                    canSearch = isNewMovie && client.canSearch(),
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
@@ -167,14 +185,16 @@ class VersionFormPresenter(
         }
         var libraryId by remember { mutableStateOf(present?.libraryId) }
         var profileId by remember { mutableStateOf(present?.qualityProfileId) }
+        var isProfileChosen by remember { mutableStateOf(false) }
         var selection by remember { mutableStateOf(EpisodeSelection.ALL) }
         var seasons by remember { mutableStateOf(emptySet<Int>()) }
         var numbering by remember { mutableStateOf<ReleaseNumbering?>(null) }
         var name by remember { mutableStateOf(present?.label.orEmpty()) }
-        // Changing a version keeps it as it is, and another version is mostly wanted for the same reason as the first one.
+        // Changing a version keeps it as it is, and another one of a show is mostly wanted for the same reason as the first one. Without
+        // it nothing would come of another version of a movie, also when the first one was only requested.
         var isMonitored by remember {
             mutableStateOf(
-                isNewMovie || present?.isMonitored ?: (form as? VersionForm.NewVersion)
+                (form.kind == MediaKind.MOVIE && present == null) || present?.isMonitored ?: (form as? VersionForm.NewVersion)
                     ?.wanted
                     ?.versions
                     .orEmpty()
@@ -189,7 +209,7 @@ class VersionFormPresenter(
         val libraries = options?.libraries.orEmpty()
         val profiles = options?.profiles.orEmpty()
         val library = libraries.find { it.id == libraryId } ?: libraries.firstOrNull()
-        val profile = profiles.find { it.id == profileId } ?: profiles.suggested(form)
+        val profile = profiles.find { it.id == profileId } ?: profiles.suggested(form, options?.usualProfileId)
         val hasName = when (form) {
             is VersionForm.NewTitle -> false
             is VersionForm.NewVersion -> true
@@ -207,9 +227,11 @@ class VersionFormPresenter(
                 // Another library has other folders.
                 directoryId = present?.directoryId?.takeIf { library.id == present.libraryId },
                 folder = present?.folder?.takeIf { library.id == present.libraryId },
-                qualityProfileId = profile?.id,
+                // Only the server knows whether a new show is anime, which can have another one.
+                qualityProfileId = profile?.id?.takeIf { form !is VersionForm.NewTitle || isProfileChosen },
                 label = label,
                 isMonitored = if (newShow != null) selection != EpisodeSelection.NONE else isMonitored,
+                isProfileChosen = isProfileChosen,
             )
 
         fun newShowBody(
@@ -223,8 +245,8 @@ class VersionFormPresenter(
             seasons = seasons.takeIf { selection == EpisodeSelection.SEASONS },
         )
 
-        // A person who adds a show mostly wants to watch it from the start.
-        val turningOn = rememberTurningOn(includesMissing = newShow != null)
+        // A person who adds a show or another version of it mostly wants all of its episodes.
+        val turningOn = rememberTurningOn(includesMissing = form !is VersionForm.Change)
         val request = when {
             library == null || form.kind != MediaKind.TV -> {
                 null
@@ -282,7 +304,12 @@ class VersionFormPresenter(
         }
         return VersionFormModel(
             library = library?.let { VersionChoice(libraries.map { it.id to it.name }, it.id) { id -> libraryId = id } },
-            quality = profile?.let { VersionChoice(profiles.map { it.id to it.name }, it.id) { id -> profileId = id } },
+            quality = profile?.let {
+                VersionChoice(profiles.map { it.id to it.name }, it.id) { id ->
+                    profileId = id
+                    isProfileChosen = true
+                }
+            },
             episodes = newShow?.let { show ->
                 val options = EpisodeSelection.entries.filter { it != EpisodeSelection.SEASONS || show.seasons.isNotEmpty() }
                 VersionChoice(options.map { it to it.label }, selection) { selection = it }
@@ -304,6 +331,16 @@ class VersionFormPresenter(
             onRetry = { loads += 1 },
         )
     }
+
+    /** Null for older servers. The form also works without it, as it isn't sent unless a person has picked it. */
+    private suspend fun AnyStreamClient.findPolicies(): PoliciesResponse? =
+        try {
+            policies.getAll()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
+        }
 
     /** Without a site or client, nothing would come of it. When nobody knows, trying it tells. */
     private suspend fun AnyStreamClient.canSearch(): Boolean =
@@ -380,9 +417,16 @@ private fun UpdateWantedBody.with(
     expected: MonitoringPreview?,
 ): UpdateWantedBody = UpdateWantedBody(availability, rule, numbering, versions, includesMissing, keepsChoices, expected)
 
-/** Nobody needs another version with the quality of the first one. */
-private fun List<QualityProfileInfo>.suggested(form: VersionForm): QualityProfileInfo? {
-    val default = find { it.isDefault } ?: firstOrNull()
+/**
+ * Nobody needs another version with the quality of the first one.
+ *
+ * @param usualId what new titles of this kind get, null when it isn't known.
+ */
+private fun List<QualityProfileInfo>.suggested(
+    form: VersionForm,
+    usualId: QualityProfileId?,
+): QualityProfileInfo? {
+    val default = find { it.id == usualId } ?: find { it.isDefault } ?: firstOrNull()
     if (form !is VersionForm.NewVersion) return default
     val used = form.wanted.versions
         .mapNotNull { it.qualityProfileId ?: default?.id }

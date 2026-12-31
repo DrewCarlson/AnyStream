@@ -66,6 +66,7 @@ import anystream.presentation.server.needsChange
 import anystream.presentation.server.text
 import anystream.presentation.server.title
 import anystream.screens.admin.ActivityTab
+import anystream.screens.settings.navigateTo
 import anystream.screens.settings.sections.Loaded
 import anystream.screens.settings.sections.LoadingText
 import anystream.screens.settings.sections.rememberLoaded
@@ -98,6 +99,7 @@ private const val PAUSE_MENU = "Automatic downloads"
 private const val PAUSE_CONTROLS = ".as-automation-notice button, [aria-label='$PAUSE_MENU']"
 
 internal val DOWNLOAD_SETTINGS_PAGE = settingsAddress("downloads")
+internal val FILE_NAMES_ADDRESS = settingsAddress("downloads", "downloads.names")
 
 enum class DownloadsTab(
     val label: String,
@@ -252,6 +254,7 @@ fun DownloadsScreen(tab: DownloadsTab = DownloadsTab.QUEUE) {
                         lastLoaded = requestsPlace,
                         isVisible = rememberPageVisible(),
                         onShowDownload = { router.navigate(DownloadsTab.QUEUE.path) },
+                        onSetUpFileNames = { router.navigateTo(FILE_NAMES_ADDRESS) },
                     )
                     RequestsTab(presenter.model(props), canConfigure)
                 }

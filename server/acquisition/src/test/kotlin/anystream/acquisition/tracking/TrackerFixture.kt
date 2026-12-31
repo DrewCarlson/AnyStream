@@ -58,6 +58,7 @@ import anystream.acquisition.release.NumberedEpisode
 import anystream.acquisition.release.NumberedOrder
 import anystream.acquisition.release.ReleaseParser
 import anystream.acquisition.search.ReleaseJudges
+import anystream.acquisition.wanted.SeasonGroups
 import anystream.db.ACQUISITION_TIME
 import anystream.db.AcquisitionDao
 import anystream.db.BlockedReleaseDao
@@ -69,8 +70,8 @@ import anystream.db.MediaLinkReleaseDao
 import anystream.db.MetadataDao
 import anystream.db.QualityProfileDao
 import anystream.db.ReleaseSearchDao
+import anystream.db.SeasonGroupDao
 import anystream.db.SettingsDao
-import anystream.db.TagsDao
 import anystream.db.TestLibrary
 import anystream.db.TitleReleaseDateDao
 import anystream.db.TitleSearchDao
@@ -291,7 +292,7 @@ internal class TrackerFixture(
             blockedDao = BlockedReleaseDao(db),
             clients = clients,
             space = space,
-            tagsDao = TagsDao(db),
+            seasonGroups = SeasonGroups(SeasonGroupDao(db), wantedDao),
             unknownFiles = UnknownFiles(libraryDao, importDao, links, fs),
             unknownEpisodes = UnknownEpisodes(libraryDao, importDao, links, fs, clock),
             fs = fs,

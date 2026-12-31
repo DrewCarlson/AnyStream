@@ -20,6 +20,7 @@ package anystream.service.stream
 import anystream.db.TitleTracks
 import anystream.models.AudioTrack
 import anystream.models.MediaLinkId
+import anystream.models.ORIGINAL_LANGUAGE
 import anystream.models.SubtitleMode
 import anystream.models.SubtitleTrack
 import anystream.models.TrackChoice
@@ -49,7 +50,8 @@ class SessionTracksTest :
             choice: TrackChoice = TrackChoice(),
             remembered: TitleTracks = TitleTracks(),
             preferences: TrackPreferences = TrackPreferences(),
-        ) = TrackWishes(file, choice, remembered, preferences)
+            originalLanguage: String? = null,
+        ) = TrackWishes(file, choice, remembered, preferences, originalLanguage)
 
         fun TrackWishes.choose(
             tracks: List<SubtitleTrack> = subtitles.filterNot { it.isImage },
@@ -69,6 +71,14 @@ class SessionTracksTest :
             wishes(preferences = preferences).choose() shouldBe (0 to "german")
             wishes(remembered = remembered, preferences = preferences).choose() shouldBe (1 to "full")
             wishes(TrackChoice(2, "german"), remembered, preferences).choose() shouldBe (2 to "german")
+        }
+
+        test("the original language is the one of the title") {
+            val original = TrackPreferences(listOf(ORIGINAL_LANGUAGE, "deu"), listOf("eng"), SubtitleMode.FOREIGN_AUDIO)
+            // Somebody who wants to hear Japanese doesn't have to understand it.
+            wishes(preferences = original, originalLanguage = "ja").choose() shouldBe (1 to "full")
+            wishes(preferences = original).choose().first shouldBe 0
+            wishes(preferences = original, originalLanguage = "fr").choose().first shouldBe 0
         }
 
         test("hidden subtitles stay hidden until others are chosen") {

@@ -17,6 +17,8 @@
  */
 package anystream.acquisition.importing
 
+import anystream.acquisition.decision.UsualRuntimes
+import anystream.acquisition.decision.firstRuntimeOf
 import anystream.acquisition.release.EpisodeNumbers
 import anystream.models.AcquisitionRow
 import anystream.models.MediaKind
@@ -57,6 +59,10 @@ class ImportTitle(
     private val episodesById = episodes.associateBy { it.id }
 
     fun findEpisode(id: MetadataId): ImportEpisode? = episodesById[id]
+
+    /** Of a file with all of these movies or episodes, null when it isn't known for one of them. */
+    internal fun findRuntime(ids: Collection<MetadataId>): Duration? =
+        UsualRuntimes(ids.associateWith { firstRuntimeOf(listOf(findEpisode(it)?.runtime, runtime)) }).find(ids)
 
     internal fun withConfirmedOrder(id: String): ImportTitle =
         ImportTitle(

@@ -203,6 +203,30 @@ class ReleaseRankingTest :
             decision(base.copy(sizeBytes = 12 * GB)) shouldWinAgainst decision(base.copy(sizeBytes = null))
         }
 
+        test("for a policy, only subtitles in other languages are worse than fewer points, but not than no seeders") {
+            val foreign = "Alien.1979.VOSTFR.1080p.WEB-DL.x265-GROUP"
+            val usual = "Alien.1979.JAPANESE.1080p.WEB-DL.x264-GROUP"
+
+            fun best(
+                policy: QualityProfile,
+                seeders: Int = 20,
+                original: String? = "jpn",
+            ): String? {
+                val wanted = wantedMovie.copy(originalLanguage = original)
+                return listOf(base.copy(name = nameOf(foreign)), base.copy(name = nameOf(usual), seeders = seeders))
+                    .map { decide(it, wanted, policy) }
+                    .minWith(ReleaseRanking(policy, wanted, now))
+                    .candidate.name
+                    ?.name
+            }
+            val codec = item(PolicyType.CODEC, "hevc", "h264")
+            best(policyOf(codec)) shouldBe usual
+            best(policyOf(codec), seeders = 0) shouldBe foreign
+            best(policyOf(codec), original = null) shouldBe foreign
+            // Then its points say it.
+            best(policyOf(codec, item(PolicyType.SUBTITLES, "fra"))) shouldBe foreign
+        }
+
         test("equal releases have the same order each time") {
             decision(base.copy(releaseId = "a")) shouldWinAgainst decision(base.copy(releaseId = "b"))
             decision(base.copy(providerId = "a", releaseId = "b")) shouldWinAgainst decision(base.copy(providerId = "b", releaseId = "a"))

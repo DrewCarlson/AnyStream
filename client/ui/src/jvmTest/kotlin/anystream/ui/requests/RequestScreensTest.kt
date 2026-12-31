@@ -25,6 +25,8 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
+import anystream.models.Refusal
+import anystream.models.RefusalReason
 import anystream.models.RequestFilter
 import anystream.models.RequestProgress
 import anystream.models.RequestScope
@@ -299,7 +301,7 @@ class RequestScreensTest :
                 screen.names shouldContain "10 episodes · about 32 GB · 41 GB free"
                 screen.names shouldContain "4 deleted episodes come back"
                 screen.names shouldContain "Library"
-                screen.names shouldNotContain "Quality"
+                screen.names shouldNotContain "Policy"
                 screen.click("Choose a release")
                 screen.click("Find automatically")
                 model = model.copy(canApprove = false)
@@ -333,6 +335,16 @@ class RequestScreensTest :
                 screen.names shouldContain "Too few seeders"
                 screen.click("Download anyway")
                 downloads shouldBe listOf("a" to null, "d" to null)
+            }
+        }
+
+        test("when the file is as good, it is said first and nothing is called the best match") {
+            val asGood = release("a", refusals = listOf(Refusal(RefusalReason.FILE_AS_GOOD)))
+            val list = releaseList(asGood, noneBetterText = "No release is better than your file (1080p WEB-DL).")
+            phone { ReleaseListScreen(releases.copy(releases = list)) }.use { screen ->
+                screen.names shouldContain "No release is better than your file (1080p WEB-DL)."
+                screen.names.none { "Best match" in it } shouldBe true
+                screen.names.count { it.startsWith("Download ") } shouldBe 1
             }
         }
 
@@ -414,6 +426,15 @@ class RequestScreensTest :
             val empty = releaseList(null, emptyList(), emptyList(), EmptyReleases("No releases found", "Try again later."))
             phone { ReleaseListScreen(RequestReleasesModel("Releases for Dune", empty)) }.use { screen ->
                 screen.names shouldContain "No releases found\nTry again later."
+            }
+        }
+
+        test("the list of releases leads to the file names when they are missing") {
+            var opened = 0
+            val model = RequestReleasesModel("Releases for Dune", failure = "Set up file names first.", onSetUpFileNames = { opened++ })
+            phone { ReleaseListScreen(model) }.use { screen ->
+                screen.click("Set up file names")
+                opened shouldBe 1
             }
         }
 

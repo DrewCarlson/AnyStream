@@ -44,6 +44,7 @@ import anystream.client.api.NotificationsClient
 import anystream.client.api.PlaylistPeopleApiClient
 import anystream.client.api.PlaylistsApiClient
 import anystream.client.api.PodcastsApiClient
+import anystream.client.api.PoliciesApiClient
 import anystream.client.api.PreparedVersionsApiClient
 import anystream.client.api.ProblemsApiClient
 import anystream.client.api.ProgramImportsApiClient
@@ -109,6 +110,7 @@ class AnyStreamClient(
     val releaseProviders = ReleaseProvidersApiClient(core = core)
     val acquisitions = AcquisitionsApiClient(core = core, notifications = notifications.notifications)
     val automation = AutomationApiClient(core = core)
+    val policies = PoliciesApiClient(core = core)
     val programImports = ProgramImportsApiClient(core = core)
     val images = ImagesApiClient(core = core)
     val themes = ThemeApiClient(core = core)

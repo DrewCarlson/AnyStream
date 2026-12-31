@@ -32,6 +32,7 @@ import anystream.acquisition.tracking.Requester
 import anystream.acquisition.wanted.DeletedRequests
 import anystream.acquisition.wanted.DeletedTitles
 import anystream.acquisition.wanted.RequestedDownloads
+import anystream.acquisition.wanted.SeasonGroups
 import anystream.acquisition.wanted.WantedDownloads
 import anystream.acquisition.wanted.WantedItems
 import anystream.acquisition.wanted.WantedStatuses
@@ -46,6 +47,7 @@ import anystream.db.MediaLinkReleaseDao
 import anystream.db.MediaRequestDao
 import anystream.db.MetadataDao
 import anystream.db.QualityProfileDao
+import anystream.db.SeasonGroupDao
 import anystream.db.SettingsDao
 import anystream.db.TestLibrary
 import anystream.db.TitleReleaseDateDao
@@ -83,6 +85,7 @@ import anystream.models.RequestMode
 import anystream.models.RequestScope
 import anystream.models.RequestState
 import anystream.models.UserId
+import anystream.models.WantedVersionId
 import anystream.models.WantedVersionRow
 import anystream.models.api.CreateRequestBody
 import anystream.models.api.DownloadLibrary
@@ -200,6 +203,7 @@ class RequestFixture(
         wantedDao = wanted,
         requestDao = dao,
         deletedTitles = deleted,
+        seasonGroups = SeasonGroups(SeasonGroupDao(db), wanted),
         itemDao = items,
         dateDao = TitleReleaseDateDao(db),
         searchDao = TitleSearchDao(db),
@@ -242,6 +246,11 @@ class RequestFixture(
         }
         coEvery { suspend(any()) } coAnswers { dao.suspend(firstArg<Set<Int>>(), now) }
         coEvery { canChooseQuality(any()) } returns true
+        coEvery { isLoading(any()) } coAnswers {
+            val id = WantedVersionId(idOf(arg(0))!!)
+            val ids = listOf(id) + wanted.findSecondVersions(listOf(id)).map { it.id }
+            ids.any { acquisitions.findByVersion(it).any { (row, _) -> !row.state.isFinal } }
+        }
         coEvery { grant(any()) } coAnswers {
             val id = firstArg<Int>()
             val request = dao.find(id)
@@ -305,7 +314,6 @@ class RequestFixture(
         importer,
         metadata,
         wanted,
-        acquisitions,
         libraries,
         imports,
         releases,
@@ -613,6 +621,7 @@ private fun idOf(argument: Any?): String? =
         is LibraryId -> argument.value
         is QualityProfileId -> argument.value
         is UserId -> argument.value
+        is WantedVersionId -> argument.value
         is RemoteId -> argument.canonical
         else -> argument as String?
     }

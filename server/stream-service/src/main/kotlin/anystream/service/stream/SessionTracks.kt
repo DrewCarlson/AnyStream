@@ -20,6 +20,7 @@ package anystream.service.stream
 import anystream.db.TitleTracks
 import anystream.models.AudioTrack
 import anystream.models.MediaLinkId
+import anystream.models.ORIGINAL_LANGUAGE
 import anystream.models.SubtitleTrack
 import anystream.models.TrackChoice
 import anystream.models.TrackPreferences
@@ -63,17 +64,29 @@ class SessionTracks internal constructor(
     }
 }
 
-/** What a user wants to hear and see in [mediaLinkId], the [choice] in the player comes first and [preferences] last. */
+/**
+ * What a user wants to hear and see in [mediaLinkId], the [choice] in the player comes first and [preferences] last.
+ *
+ * @param originalLanguage of the title, null when it isn't known.
+ */
 internal class TrackWishes(
     private val mediaLinkId: MediaLinkId,
     private val choice: TrackChoice,
     private val remembered: TitleTracks,
     private val preferences: TrackPreferences,
+    private val originalLanguage: String? = null,
 ) {
+    private val audioPreferences = preferences.copy(
+        audioLanguages = preferences.audioLanguages.mapNotNull { if (it == ORIGINAL_LANGUAGE) originalLanguage else it },
+    )
+
+    /** Who wants to hear the original doesn't always understand it. */
+    private val subtitlePreferences = preferences.copy(audioLanguages = preferences.audioLanguages - ORIGINAL_LANGUAGE)
+
     fun chooseAudio(tracks: List<AudioTrack>): AudioTrack? =
         tracks.find { it.index == choice.audioTrack }
             ?: remembered.audio?.let { findSimilarAudio(tracks, it) }
-            ?: selectAudioTrack(tracks, preferences)
+            ?: selectAudioTrack(tracks, audioPreferences)
 
     /**
      * Images are only chosen for the user when there is no text.
@@ -91,7 +104,7 @@ internal class TrackWishes(
         if (choice.subtitleTrack == TrackChoice.NO_SUBTITLES || remembered.hidesSubtitles) return null
 
         findRememberedSubtitle(tracks, isVideoEncoded)?.let { return it }
-        val automatic = selectSubtitleTrack(tracks, audio?.language, preferences, isVideoEncoded)
+        val automatic = selectSubtitleTrack(tracks, audio?.language, subtitlePreferences, isVideoEncoded)
         // An image has to be drawn either way, so it can be the one in the remembered language.
         val image = if (automatic?.isImage == true) findRememberedSubtitle(tracks, isVideoEncoded = true) else null
         return image ?: automatic

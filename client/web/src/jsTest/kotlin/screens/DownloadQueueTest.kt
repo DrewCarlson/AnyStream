@@ -286,7 +286,7 @@ class DownloadQueueTest {
             val lost = AcquisitionEpisode(MetadataId("e2"), 1, 2)
             val files = listOf(
                 FileInTheWay(0, "my recording.mkv", sizeBytes = 5, modifiedAt = 7, lostEpisodes = listOf(lost)),
-                FileInTheWay(1, "other.mkv", sizeBytes = 6, modifiedAt = 8),
+                FileInTheWay(1, "other.mkv", sizeBytes = 6, modifiedAt = 8, otherVersion = "1080p"),
             )
             server.bodies["$QUEUE/b/files-in-the-way"] = json.encodeToString(FilesInTheWay(files))
             open(problem("b", AcquisitionReason.FILE_EXISTS, AcquisitionAction.REPLACE_FILE))
@@ -295,6 +295,7 @@ class DownloadQueueTest {
             waitUntil { "other.mkv" in text() }
             assertContains(text(), "my recording.mkv")
             assertContains(text(), "The download doesn't have S1 E2")
+            assertContains(text(), "It belongs to your 1080p version")
             assertTrue(server.requests.none { it.startsWith("POST $QUEUE/b") })
             server.failures["POST $QUEUE/b/replace"] = json.encodeToString(AcquisitionError(AcquisitionProblem.FILES_CHANGED))
             button("Replace").click()
@@ -318,7 +319,7 @@ class DownloadQueueTest {
             open(waiting, permissions = setOf(Permission.ManageTorrents, Permission.ConfigureSystem))
             waitUntil { root.all(".as-download-action a").isNotEmpty() }
             root.all(".as-download-action a").single().click()
-            assertEquals(listOf("/settings/downloads"), router.opened)
+            assertEquals(listOf("/settings/downloads#downloads.names"), router.opened)
         }
 
     @Test

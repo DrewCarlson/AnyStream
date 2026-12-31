@@ -46,6 +46,7 @@ import anystream.models.api.EpisodesOffer
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MediaRequest
 import anystream.models.api.MovieResponse
+import anystream.models.api.PolicyUse
 import anystream.models.api.RequestOptions
 import anystream.models.api.RequestTitle
 import anystream.models.api.SeasonOffer
@@ -54,6 +55,7 @@ import anystream.routes.RequestException
 import anystream.service.acquisition.FoundTitle
 import anystream.service.acquisition.TitleLookup
 import anystream.service.acquisition.parseTitleId
+import anystream.service.acquisition.policyUse
 import anystream.service.acquisition.supportedKind
 import anystream.settings.ServerSettings
 import dev.zacsweers.metro.Inject
@@ -120,6 +122,8 @@ class RequestLookup(
         /** The order that the seasons of the [episodes] belong to, empty for the usual one. */
         val episodeOrder: String = "",
         val releasedAt: Instant? = null,
+        /** Which policy it gets. Not set for a title of the server, which knows more about it. */
+        val policyUse: PolicyUse? = null,
     )
 
     private data class SearchKey(
@@ -136,6 +140,7 @@ class RequestLookup(
         val minAge: Int?,
         val page: MediaLookupResponse,
         val episodes: List<EpisodeDate>,
+        val policyUse: PolicyUse,
     )
 
     /** Null when the provider doesn't have it. That is kept as well, so that a hidden title isn't answered faster. */
@@ -378,6 +383,7 @@ class RequestLookup(
                     metadataId = title.metadataId,
                     episodes = new.episodes,
                     releasedAt = new.releasedAt,
+                    policyUse = new.policyUse,
                 )
             }
 
@@ -466,7 +472,16 @@ class RequestLookup(
         val page = titles.createPage(this) ?: return null
         return when (this) {
             is ProviderRecord.Movie -> {
-                ProviderTitle(id, title, releaseDate, year, findMinimumAge(certification, certificationCountry), page, emptyList())
+                ProviderTitle(
+                    id,
+                    title,
+                    releaseDate,
+                    year,
+                    findMinimumAge(certification, certificationCountry),
+                    page,
+                    emptyList(),
+                    policyUse,
+                )
             }
 
             is ProviderRecord.TvShow -> {
@@ -474,7 +489,7 @@ class RequestLookup(
                 val episodes = seasons.filter { it.seasonNumber > 0 }.flatMap { season ->
                     season.episodes.map { EpisodeDate(season.seasonNumber, it.airDate) }
                 }
-                ProviderTitle(id, title, firstAirDate, year = null, minAge, page, episodes)
+                ProviderTitle(id, title, firstAirDate, year = null, minAge, page, episodes, policyUse)
             }
 
             is ProviderRecord.TvSeason, is ProviderRecord.TvEpisode -> {

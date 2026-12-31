@@ -171,6 +171,8 @@ data class RequestReleasesModel(
     /** Set when it couldn't be loaded what to search for. */
     val failure: String? = null,
     val onRetry: () -> Unit = {},
+    /** Opens the settings of the file names, when they are missing and the user can set them up. */
+    val onSetUpFileNames: (() -> Unit)? = null,
     val error: String? = null,
     val isBusy: Boolean = false,
     /** The server looks for what is still missing, null when nothing is. */

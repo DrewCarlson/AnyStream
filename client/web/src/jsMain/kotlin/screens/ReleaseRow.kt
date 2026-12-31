@@ -26,8 +26,10 @@ import anystream.components.DialogFrame
 import anystream.components.IconButton
 import anystream.components.activity.BiIcon
 import anystream.components.settings.findWith
+import anystream.presentation.policies.ReleaseScoreModel
 import anystream.presentation.releases.KEPT_FILE_CHOICES
 import anystream.presentation.releases.ReleaseAction
+import anystream.presentation.releases.ReleaseLink
 import anystream.presentation.releases.ReleaseModel
 import anystream.presentation.releases.ReleaseOrder
 import anystream.presentation.releases.ReleaseSorting
@@ -64,9 +66,12 @@ internal fun ReleaseRow(
     onOpen: () -> Unit,
     onDownload: (() -> Unit)?,
 ) {
+    // In a list of all kinds of titles, the name says more.
+    val score = release.score.takeUnless { isNamed }
     Li({
         classes("as-release")
         if (isPrimary) classes("is-primary")
+        if (score != null) classes("has-score")
         attr(RELEASE_ID, release.id)
     }) {
         Div({ classes("as-release-text") }) {
@@ -76,11 +81,15 @@ internal fun ReleaseRow(
                 attr("aria-haspopup", "dialog")
                 onClick { onOpen() }
             }) {
-                Span({ classes("as-setting-label") }) { if (isNamed) ReleaseName(release.name) else Text(release.quality) }
-                Span({ classes("as-setting-hint") }) {
-                    val quality = release.quality.takeIf { isNamed && release.release.quality != null }
-                    val part = release.part.takeIf { !isNamed }
-                    Text((listOfNotNull(quality, part) + release.details).joinToString(" · "))
+                if (score == null) {
+                    Span({ classes("as-setting-label") }) { if (isNamed) ReleaseName(release.name) else Text(release.quality) }
+                    Span({ classes("as-setting-hint") }) {
+                        val quality = release.quality.takeIf { isNamed && release.release.quality != null }
+                        val part = release.part.takeIf { !isNamed }
+                        Text((listOfNotNull(quality, part) + release.details).joinToString(" · "))
+                    }
+                } else {
+                    ScoredHeading(release, score, isPrimary)
                 }
                 release.reasons.firstOrNull()?.let { Span({ classes("as-release-reason") }) { Text(it) } }
                 (release.hints + listOfNotNull(release.warning)).forEach { Span({ classes("as-setting-hint") }) { Text(it) } }
@@ -108,13 +117,53 @@ internal fun ReleaseRow(
                 attr("role", "status")
             }) { Text("Adding…") }
 
+            onDownload != null && score != null -> Button({
+                classes("as-btn-secondary", "is-short")
+                type(ButtonType.Button)
+                val label = release.action?.label ?: "Download"
+                attr("aria-label", "$label ${release.name}")
+                title(label)
+                onClick { onDownload() }
+            }) {
+                BiIcon("bi-download")
+                Span { Text(if (release.action == ReleaseAction.DOWNLOAD_ANYWAY) ReleaseAction.DOWNLOAD_ANYWAY.label else "Download") }
+            }
+
             onDownload != null -> IconButton(
                 icon = "bi-download",
                 label = "Download ${release.name}",
                 tooltip = "Download",
             ) { onDownload() }
         }
+        if (score != null && release.explanation != null) {
+            Div({ classes("as-release-why") }) {
+                H3 { Text("Why this one") }
+                P { Text(release.explanation.orEmpty()) }
+                ReleaseScoreParts(score)
+            }
+        }
     }
+}
+
+/** Who made it and how well it fits, then what is worth to know. */
+@Composable
+private fun ScoredHeading(
+    release: ReleaseModel,
+    score: ReleaseScoreModel,
+    isBest: Boolean,
+) {
+    Span({ classes("as-release-heading") }) {
+        Span({ classes("as-setting-label") }) { Text(release.heading) }
+        // Otherwise the reason below says it.
+        if (score.refused == null) {
+            Text(" ")
+            Span({
+                classes("as-score-text")
+                if (isBest) classes("is-best")
+            }) { Text(if (isBest) "${score.percentText} · Best match" else score.percentText) }
+        }
+    }
+    ReleaseLabels(listOfNotNull(release.part) + release.labels)
 }
 
 /** In lines that end after a dot or a space. Nothing is added to the text for that, so that it can be copied. */
@@ -133,7 +182,7 @@ internal fun Element.findRelease(id: String): HTMLElement? = findWith(RELEASE_ID
 
 /** The one that downloads it at once, if there is one. */
 internal fun Element.findReleaseDownload(id: String): HTMLElement? =
-    findWith(RELEASE_ID, id)?.querySelector(":scope > .as-btn-primary, .as-iconbtn") as? HTMLElement
+    findWith(RELEASE_ID, id)?.querySelector(":scope > .as-btn-primary, :scope > .as-btn-secondary, .as-iconbtn") as? HTMLElement
 
 /** Of the row that has [element]. */
 internal fun releaseIdAt(element: Element?): String? = element?.closest("[$RELEASE_ID]")?.getAttribute(RELEASE_ID)
@@ -222,23 +271,26 @@ internal fun ReleaseDetailsDialog(
                     if (downloadLabel != null) release.note?.let { P({ classes("as-setting-hint") }) { Text(it) } }
                     FileNames(release.replacedFiles)
                 }
+                release.score?.takeIf { it.parts.isNotEmpty() }?.let { score ->
+                    Div({ classes("as-release-why") }) {
+                        val refused = score.refused
+                        val title = when {
+                            refused != null -> "Not allowed: $refused"
+                            release.explanation != null -> "Why this one"
+                            else -> "Fits the policy: ${score.percentText}"
+                        }
+                        H3 { Text(title) }
+                        release.explanation?.let { P { Text(it) } }
+                        ReleaseScoreParts(score)
+                    }
+                }
                 release.facts.forEach { (name, value) ->
                     Div({ classes("as-setting-row") }) {
                         Div({ classes("as-setting-text", "as-setting-label") }) { Text(name) }
                         Span({ classes("as-setting-value") }) { Text(value) }
                     }
                 }
-                release.links.forEach { link ->
-                    A(link.url, {
-                        classes("as-setting-row")
-                        attr("target", "_blank")
-                        // The site doesn't have to know where this server is.
-                        attr("rel", "noopener noreferrer")
-                    }) {
-                        Div({ classes("as-setting-text", "as-setting-label") }) { Text("Open on ${link.siteName}") }
-                        BiIcon("bi-box-arrow-up-right")
-                    }
-                }
+                release.links.forEach { ReleaseSiteLink(it) }
                 if (choices.isNotEmpty() && downloadLabel != null) {
                     Div({ classes("as-dialog-part") }) {
                         DialogSelect(
@@ -259,7 +311,7 @@ internal fun ReleaseDetailsDialog(
                 }) { Text("Close") }
                 if (downloadLabel != null && !release.isAdded) {
                     Button({
-                        classes(if (release.isSuitable) "as-btn-primary" else "as-btn-secondary")
+                        classes(if (release.isAdvised) "as-btn-primary" else "as-btn-secondary")
                         type(ButtonType.Button)
                         if (choices.isNotEmpty() && order == null) disabled()
                         if (release.isAdding) attr("aria-disabled", "true")
@@ -280,5 +332,19 @@ internal fun ReleaseError(message: String) {
     }) {
         BiIcon("bi-exclamation-circle")
         Div { Text(message) }
+    }
+}
+
+/** To the page of the site about a release. */
+@Composable
+internal fun ReleaseSiteLink(link: ReleaseLink) {
+    A(link.url, {
+        classes("as-setting-row")
+        attr("target", "_blank")
+        // The site doesn't have to know where this server is.
+        attr("rel", "noopener noreferrer")
+    }) {
+        Div({ classes("as-setting-text", "as-setting-label") }) { Text("Open on ${link.siteName}") }
+        BiIcon("bi-box-arrow-up-right")
     }
 }

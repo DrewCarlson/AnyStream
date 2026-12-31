@@ -26,6 +26,7 @@ import anystream.db.PlaybackStatesDao
 import anystream.db.SettingsDao
 import anystream.db.TagsDao
 import anystream.db.TestLibrary
+import anystream.db.TitleSearchDao
 import anystream.db.UserAccessDao
 import anystream.db.UserLimitsDao
 import anystream.db.ViewingTimeDao
@@ -86,6 +87,7 @@ class DownloadProviderTest :
                 links,
                 markers,
                 mockk(),
+                TitleSearchDao(counted),
                 SettingsDao(counted),
                 UserAccessDao(counted),
                 UserLimitsDao(counted),

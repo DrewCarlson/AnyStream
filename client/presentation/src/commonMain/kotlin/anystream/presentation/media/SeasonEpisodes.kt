@@ -32,6 +32,7 @@ import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.TvSeason
 import anystream.models.api.SeasonResponse
+import anystream.models.api.WantedStatus
 import kotlinx.coroutines.CancellationException
 
 /** The season whose episodes are on the page of a show. */
@@ -39,6 +40,8 @@ data class SeasonEpisodesModel(
     val season: TvSeason,
     /** Null while they load, and when that failed. */
     val episodes: List<EpisodeModel>? = null,
+    /** Of its episodes, for those that wait for a release. */
+    val statuses: Map<MetadataId, WantedStatus> = emptyMap(),
     val hasFailed: Boolean = false,
     val onRetry: () -> Unit = {},
     val onSelect: (seasonId: MetadataId) -> Unit = {},
@@ -117,6 +120,11 @@ internal fun produceSeasonEpisodes(
         episodes = remember(loaded, pending, downloads) {
             loaded?.response?.run { toEpisodeModels(watchedStatesWith(pending), downloads) }
         },
+        statuses = loaded
+            ?.response
+            ?.wanted
+            ?.episodes
+            .orEmpty(),
         hasFailed = loaded == null && kept.failedId == season.id,
         onRetry = remember { { retries += 1 } },
         onSelect = remember(kept) { { seasonId: MetadataId -> kept.selectedId = seasonId } },

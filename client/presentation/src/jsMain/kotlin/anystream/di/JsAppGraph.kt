@@ -21,6 +21,7 @@ import anystream.client.AnyStreamClient
 import anystream.client.CoreBindings
 import anystream.presentation.app.AppPresenter
 import anystream.presentation.pairing.PairingScannerScreenPresenter
+import anystream.presentation.policies.PolicyPresenters
 import anystream.presentation.profile.StartScreenPresenter
 import anystream.presentation.settings.AllSettingsPresenter
 import anystream.presentation.settings.pages.SettingFormPresenter
@@ -53,6 +54,7 @@ interface JsAppGraph {
     val things: Map<ThingKind, ThingsPresenter>
     val formPresenter: SettingFormPresenter
     val stepsPresenter: StepsPresenter
+    val policyPresenters: PolicyPresenters
     val pairingPresenter: PairingScannerScreenPresenter
 
     @DependencyGraph.Factory

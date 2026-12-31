@@ -26,6 +26,7 @@ import anystream.db.MediaRequestDao
 import anystream.db.MonitoringChange
 import anystream.db.MonitoringChoiceDao
 import anystream.db.QualityProfileDao
+import anystream.db.SeasonGroupDao
 import anystream.db.TitleReleaseDateDao
 import anystream.db.TitleSearchDao
 import anystream.db.WantedItemDao
@@ -101,6 +102,7 @@ class ShowItemsTest :
                     libraryDao = files.libraries,
                     requestDao = MediaRequestDao(dsl),
                     deletedTitles = DeletedTitles(DeletedTitleDao(dsl), files.libraries, files.library, fs),
+                    seasonGroups = SeasonGroups(SeasonGroupDao(dsl), WantedTitleDao(dsl)),
                     library = files.library,
                     states = files.states,
                     bus = NotificationBus(),

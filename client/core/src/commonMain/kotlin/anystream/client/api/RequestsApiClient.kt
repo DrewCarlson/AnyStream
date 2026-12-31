@@ -20,6 +20,7 @@ package anystream.client.api
 import anystream.models.LibraryId
 import anystream.models.QualityProfileId
 import anystream.models.RequestFilter
+import anystream.models.RequestIssue
 import anystream.models.RequestProblem
 import anystream.models.UserId
 import anystream.models.api.ApproveRequestsBody
@@ -61,6 +62,8 @@ import kotlin.time.Instant
 class RequestsException(
     /** Null when only newer servers know it. */
     val problem: RequestProblem?,
+    /** See [RequestError.serverIssue]. */
+    val serverIssue: RequestIssue? = null,
 ) : Exception("Request: $problem")
 
 /** What the user has requested, as far as the lists and badges need it. */
@@ -258,7 +261,7 @@ class RequestsApiClient(
 /** Throws a [RequestsException] when the server knows why something isn't possible. */
 private suspend fun HttpResponse.checkRequest(): HttpResponse {
     if (status.isSuccess()) return this
-    bodyAsText().readOrNull<RequestError>()?.let { throw RequestsException(it.problem) }
+    bodyAsText().readOrNull<RequestError>()?.let { throw RequestsException(it.problem, it.serverIssue) }
     orThrow()
     return this
 }

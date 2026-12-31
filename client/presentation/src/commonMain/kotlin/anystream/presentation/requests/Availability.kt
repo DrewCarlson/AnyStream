@@ -17,6 +17,7 @@
  */
 package anystream.presentation.requests
 
+import anystream.models.AcquisitionState
 import anystream.models.WantedState
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.MediaLookupResponse
@@ -25,8 +26,10 @@ import anystream.models.api.SeasonResponse
 import anystream.models.api.TitleAcquisition
 import anystream.models.api.TvShowResponse
 import anystream.models.api.WantedStatus
+import anystream.presentation.server.SEARCH_PAUSED
 import anystream.presentation.server.availabilityText
 import anystream.presentation.server.goesOn
+import anystream.presentation.server.pausedText
 import anystream.presentation.server.text
 
 /** What is downloaded for the title of the page at the moment. The episodes of a season have their own. */
@@ -44,6 +47,15 @@ val MediaLookupResponse.wantedStatus: WantedStatus?
         is MovieResponse -> response.wanted
         is EpisodeResponse -> response.wanted
         is SeasonResponse, is TvShowResponse -> null
+    }
+
+/** That nothing else is looked for because of the download with a problem, for a show when that is so for one of its episodes. */
+internal val MediaLookupResponse.pausedText: String?
+    get() {
+        if (this !is TvShowResponse) return wantedStatus?.pausedText
+        val isPaused = acquisition?.state == AcquisitionState.NEEDS_ATTENTION &&
+            wanted?.counts.orEmpty().any { it.state == WantedState.NEEDS_ATTENTION }
+        return if (isPaused) SEARCH_PAUSED else null
     }
 
 /**

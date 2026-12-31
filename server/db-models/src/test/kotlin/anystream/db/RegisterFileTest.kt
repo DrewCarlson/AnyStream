@@ -115,8 +115,19 @@ class RegisterFileTest :
                 (old.id to 50.minutes)
 
             // Somebody else has changed the file afterwards.
+            stored.exchangedAt.shouldBeNull()
             links.replaceFile(MediaLinkVersion(old.id, 3_000, 30))
             MediaLinkReleaseDao(db).find(old.id).shouldBeNull()
+            links.findById(old.id)?.exchangedAt.shouldNotBeNull()
+            // It stays the choice of a person, until they let the server replace it.
+            links.replaceFile(MediaLinkVersion(old.id, 4_000, 40))
+            links.findById(old.id)?.exchangedAt.shouldNotBeNull()
+            val again =
+                FileRegistration(createLink(library, old.filePath!!, movie, null).copy(directoryId = old.directoryId), release = release)
+            links.registerFile(again).run {
+                id shouldBe old.id
+                exchangedAt.shouldBeNull()
+            }
         }
 
         test("everything made from the old content is forgotten, but its subtitles, positions and wanted qualities stay") {
@@ -147,6 +158,8 @@ class RegisterFileTest :
             countMarkers(otherId) shouldBe listOf(1, 1)
             versions.countByState() shouldBe mapOf(PreparedVersionState.QUEUED to 1)
             versions.fetchUsedBytes() shouldBe 0
+            // It didn't come from the server.
+            links.findById(id)?.exchangedAt.shouldBeNull()
         }
 
         test("a release stays with its file when a scan finds it somewhere else") {
@@ -168,6 +181,26 @@ class RegisterFileTest :
             releases.save(release.copy(mediaLinkId = newer, releaseTitle = "Newer"))
             links.mergeInto(copy, newer, RenamedTitle.KEEP) shouldBe true
             releases.find(newer)?.releaseTitle shouldBe "Newer"
+        }
+
+        test("a file that somebody has exchanged is still known as that after it was moved to another disk") {
+            val library = TestLibrary(db)
+            val links = MediaLinkDao(db)
+            val releases = MediaLinkReleaseDao(db)
+            val movie = library.addMovie("movie")
+            val old = links.findByMetadataId(movie, ContentAccess.All).single()
+            releases.save(release.copy(mediaLinkId = old.id))
+            links.replaceFile(MediaLinkVersion(old.id, 3_000, 30)) shouldBe true
+            val exchangedAt = links.findById(old.id)?.exchangedAt.shouldNotBeNull()
+
+            // The scan has seen the copy before it was complete.
+            val copy = library.addFile(movie)
+            links.mergeInto(old.id, copy, RenamedTitle.KEEP) shouldBe true
+            links.findById(copy)?.exchangedAt shouldBe exchangedAt
+
+            val other = library.addFile(movie)
+            links.mergeInto(other, copy, RenamedTitle.KEEP) shouldBe true
+            links.findById(copy)?.exchangedAt shouldBe exchangedAt
         }
 
         test("the titles and paths of imports are known at the right steps") {

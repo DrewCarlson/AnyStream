@@ -128,6 +128,15 @@ val ProgramPreviewGroup?.isSelectable: Boolean
 val ProgramPreviewItem.isSelectable: Boolean
     get() = group.isSelectable || (kind == null && key.startsWith(NAMES_KEY) && group == ProgramPreviewGroup.BOTH_CHANGED)
 
+/** Why it can't be chosen, null when it can be or its problem says it. Titles are below the name of their group instead. */
+val ProgramPreviewItem.notSelectableText: String?
+    get() = when {
+        isSelectable || problem != null -> null
+        group == ProgramPreviewGroup.UNCHANGED -> "AnyStream has it already."
+        group == ProgramPreviewGroup.BOTH_CHANGED -> "What you have set in AnyStream stays."
+        else -> null
+    }
+
 private const val NAMES_KEY = "names:"
 
 /** Who takes care of the titles after an import from it. */

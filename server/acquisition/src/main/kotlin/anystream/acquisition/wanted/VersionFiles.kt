@@ -17,10 +17,16 @@
  */
 package anystream.acquisition.wanted
 
+import anystream.acquisition.decision.BEST_FIRST
+import anystream.acquisition.decision.FollowedGroup
+import anystream.acquisition.decision.ImprovingTime
 import anystream.acquisition.decision.PresentFile
 import anystream.acquisition.decision.QualityProfile
-import anystream.acquisition.decision.isKnown
-import anystream.acquisition.decision.isTargetReached
+import anystream.acquisition.decision.UsualRuntimes
+import anystream.acquisition.decision.grading
+import anystream.acquisition.decision.isFromServer
+import anystream.acquisition.decision.isPickedByPerson
+import anystream.acquisition.decision.isQualityKnown
 import anystream.acquisition.decision.toPresentFile
 import anystream.acquisition.importing.encode
 import anystream.acquisition.release.ReleaseParser
@@ -38,7 +44,7 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 
 /** Files of a better quality are looked for first. */
-private val FILE_ORDER = compareBy<PresentVersionFile> { it.present.tier ?: Int.MAX_VALUE }.thenByDescending { it.present.points ?: 0 }
+private val FILE_ORDER: Comparator<PresentVersionFile> = compareBy(BEST_FIRST) { it.present }
 
 private class PresentVersionFile(
     val file: ReplaceableFile,
@@ -49,18 +55,22 @@ private class PresentVersionFile(
  * What the library has of a movie or episode in a version.
  *
  * @property state null without a file.
- * @property importedAt null for a file that the server didn't import.
+ * @property importedAt null for a file that the server didn't import. One that it may replace anyway counts from when that was allowed.
  * @property unbound the only file, which belongs to the version although that isn't stored yet.
+ * @property replaceable those of the version that may go for a better one.
+ * @property improvingTime when a better one is looked for, null for a profile without a policy and for a file that is good enough.
  */
 internal class VersionFile(
     val state: WantedFileState?,
     val importedAt: Instant? = null,
     val unbound: ReplaceableFile? = null,
+    val replaceable: List<ReplaceableFile> = emptyList(),
+    val improvingTime: ImprovingTime? = null,
 )
 
 /** Finds out which files belong to a wanted version, and how good they are. */
 internal class VersionFiles(
-    clock: Clock,
+    private val clock: Clock,
 ) {
     private val parser = ReleaseParser(clock)
 
@@ -68,6 +78,10 @@ internal class VersionFiles(
      * @param files all of the movie or episode in the library of the [version].
      * @param versions all of the title.
      * @param keepsFile whether a person has chosen the present file.
+     * @param followed whose releases its season has.
+     * @param replaceRequestedAt when a person has asked for one of the [followed] group instead.
+     * @param ownFilesSince since when files are replaced that the server didn't download, null when they aren't.
+     * @param runtimes without them, those files stay.
      */
     fun find(
         files: List<ReplaceableFile>,
@@ -76,6 +90,10 @@ internal class VersionFiles(
         keepsFile: Boolean,
         profile: QualityProfile?,
         language: String?,
+        followed: FollowedGroup? = null,
+        replaceRequestedAt: Instant? = null,
+        ownFilesSince: Instant? = null,
+        runtimes: UsualRuntimes? = null,
     ): VersionFile {
         // A library of its own tells a version apart as well.
         val others = versions
@@ -88,13 +106,25 @@ internal class VersionFiles(
             val only = possible.singleOrNull()?.takeIf { others.isEmpty() }
             return when {
                 possible.isEmpty() -> VersionFile(null)
+
                 only == null -> VersionFile(WantedFileState.UNCLEAR)
-                else -> describe(listOf(only), version, profile, language).let { VersionFile(it.state, it.importedAt, unbound = only) }
+
+                else -> describe(
+                    listOf(only),
+                    version,
+                    profile,
+                    language,
+                    followed,
+                    replaceRequestedAt,
+                    ownFilesSince,
+                    runtimes,
+                ).let { VersionFile(it.state, it.importedAt, unbound = only, improvingTime = it.improvingTime) }
             }
         }
         // Nobody knows which one is the better one, so neither is replaced until a person has chosen.
         val hasUnbound = possible.size > bound.size && !keepsFile
-        return if (hasUnbound) VersionFile(WantedFileState.UNCLEAR) else describe(bound, version, profile, language)
+        if (hasUnbound) return VersionFile(WantedFileState.UNCLEAR)
+        return describe(bound, version, profile, language, followed, replaceRequestedAt, ownFilesSince, runtimes)
     }
 
     private fun describe(
@@ -102,22 +132,82 @@ internal class VersionFiles(
         version: WantedVersionRow,
         profile: QualityProfile?,
         language: String?,
+        followed: FollowedGroup?,
+        replaceRequestedAt: Instant?,
+        ownFilesSince: Instant?,
+        runtimes: UsualRuntimes?,
     ): VersionFile {
         if (profile == null) return VersionFile(WantedFileState.UNKNOWN_SOURCE)
-        val best = files
-            .map { PresentVersionFile(it, it.toPresentFile(version.id, profile, language, it.readName())) }
-            .minWith(FILE_ORDER)
+        val described = files
+            .map { file ->
+                val present = file.toPresentFile(
+                    versionId = version.id,
+                    profile = profile,
+                    originalLanguage = language,
+                    nameOfFile = file.readName(),
+                    followed = followed,
+                    replaceRequestedAt = replaceRequestedAt,
+                    ownFilesSince = ownFilesSince,
+                    usualRuntime = runtimes?.find(file.titleIds),
+                )
+                PresentVersionFile(file, present)
+            }
+        val best = described.minWith(FILE_ORDER)
         val state = when {
-            best.present.release
-                ?.quality
-                ?.isKnown != true -> WantedFileState.UNKNOWN_SOURCE
+            !best.present.isQualityKnown(profile) -> {
+                WantedFileState.UNKNOWN_SOURCE
+            }
 
-            profile.targetTier == null || profile.isTargetReached(best.present.tier, best.present.points) -> WantedFileState.COMPLETE
+            // Only a person can replace a file in 3D, as policies take no other one and it isn't given up for a flat one.
+            (profile.policy != null && best.present.release?.is3d == true) ||
+                best.present.isPickedByPerson(profile) ||
+                // The server never replaces a file of somebody else, unless the title allows it.
+                (profile.policy != null && !best.file.isFromServer && !best.present.isBound) ||
+                !profile.grading.replacesFiles ||
+                profile.grading.isFinished(best.present, best.present.comparedSince, clock.now()) -> {
+                WantedFileState.COMPLETE
+            }
 
-            else -> WantedFileState.BELOW_TARGET
+            else -> {
+                WantedFileState.BELOW_TARGET
+            }
         }
         val release = best.file.release
-        return VersionFile(state, release?.importedAt?.takeIf { release.origin == ReleaseOrigin.IMPORTED })
+        val improvingTime = if (state == WantedFileState.BELOW_TARGET) {
+            profile.grading.findImprovingTime(best.present.comparedSince)
+        } else {
+            null
+        }
+        val importedAt = if (release?.origin == ReleaseOrigin.IMPORTED) release.importedAt else best.present.ownSince
+        val replaceable = described.filter { it.present.isBound }.map { it.file }
+        return VersionFile(state, importedAt, replaceable = replaceable, improvingTime = improvingTime)
+    }
+
+    /** The one that decides about the group of its season, null without any. */
+    fun findFileOfGroup(
+        files: List<ReplaceableFile>,
+        version: WantedVersionRow,
+        versions: List<WantedVersionRow>,
+        profile: QualityProfile,
+        language: String?,
+        ownFilesSince: Instant? = null,
+        runtimes: UsualRuntimes? = null,
+    ): PresentFile? {
+        val others = versions.map { it.id }.filter { it != version.id }.toSet()
+        val possible = files.filter { it.release?.versionId !in others }
+        return possible
+            .filter { it.release?.versionId == version.id }
+            .ifEmpty { possible }
+            .map { file ->
+                file.toPresentFile(
+                    versionId = version.id,
+                    profile = profile,
+                    originalLanguage = language,
+                    nameOfFile = file.readName(),
+                    ownFilesSince = ownFilesSince,
+                    usualRuntime = runtimes?.find(file.titleIds),
+                )
+            }.minWithOrNull(BEST_FIRST)
     }
 
     /** What the name of a file says that nothing else is known about. */

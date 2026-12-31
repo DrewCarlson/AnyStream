@@ -330,4 +330,7 @@ class RequestedSeason(
 class RequestError(
     @Serializable(RequestProblemSerializer::class)
     val problem: RequestProblem?,
+    /** What the server lacks for it, when that is the reason. Only for those who manage downloads. */
+    @Serializable(RequestIssueSerializer::class)
+    val serverIssue: RequestIssue? = null,
 )

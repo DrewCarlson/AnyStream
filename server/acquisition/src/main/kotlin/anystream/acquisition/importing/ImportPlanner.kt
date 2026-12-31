@@ -40,6 +40,7 @@ import anystream.models.AcquisitionStart
 import anystream.models.ChosenBy
 import anystream.models.ImportStep
 import anystream.models.MediaKind
+import anystream.models.MediaLinkReleaseRow
 import anystream.models.MetadataId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -373,6 +374,14 @@ internal fun ImportTitle.sort(ids: Collection<MetadataId>): List<MetadataId> {
 internal fun decodeRelease(text: String): ReleaseName? =
     try {
         json.decodeFromString(ReleaseName.serializer(), text)
+    } catch (_: SerializationException) {
+        null
+    }
+
+/** What was stored about a file in the recycle bin. */
+internal fun decodeFileRelease(text: String): MediaLinkReleaseRow? =
+    try {
+        json.decodeFromString(MediaLinkReleaseRow.serializer(), text)
     } catch (_: SerializationException) {
         null
     }

@@ -17,6 +17,7 @@
  */
 package anystream.acquisition.search
 
+import anystream.acquisition.decision.isBetterThanPack
 import anystream.acquisition.release.ReleaseEpisodes
 import anystream.models.DownloadProtocol
 import anystream.models.MetadataId
@@ -38,8 +39,11 @@ internal object ReleaseGroups {
         releases: List<SearchedRelease>,
         needed: Set<MetadataId>,
     ): List<ReleaseGroup> {
-        // One that waits for something counts as well, but not instead of one that could start.
-        val good = releases.filter { release -> release.isGood && release.brings.any { it in needed } }
+        // One that waits for something counts as well, but not instead of one that could start. Those that somebody has to be asked about
+        // come last.
+        val good = releases
+            .filter { release -> release.isGood && release.brings.any { it in needed } }
+            .sortedBy { it.isUpToPerson }
         val (packs, singles) = good.partition { it.isPack }
         val chosen = mutableListOf<SearchedRelease>()
         val taken = mutableSetOf<MetadataId>()
@@ -51,6 +55,8 @@ internal object ReleaseGroups {
 
         for (pack in packs) {
             if (pack.brings.any { it in taken } || !pack.bringsEnough(needed)) continue
+            // Nobody has to be asked while others can start, now or later.
+            if (pack.isUpToPerson && singles.any { single -> !single.isUpToPerson && single.brings.any { it in pack.brings } }) continue
             val better = singles.filter { it.isBetterThan(pack) }.flatMap { it.brings }.toSet()
             val worthy = pack.brings.filter { it in needed }
             if (worthy.count { it in better } * 2 < worthy.size) choose(pack)
@@ -77,7 +83,7 @@ internal object ReleaseGroups {
     }
 
     private fun SearchedRelease.isBetterThan(pack: SearchedRelease): Boolean =
-        (isAccepted || !pack.isAccepted) && (decision?.tier ?: Int.MAX_VALUE) < (pack.decision?.tier ?: Int.MAX_VALUE)
+        (isAccepted || !pack.isAccepted) && decision != null && pack.decision != null && decision.isBetterThanPack(pack.decision)
 }
 
 /** What it would certainly bring. Empty when nobody knows its episodes, unlike [SearchedRelease.broughtItems]. */

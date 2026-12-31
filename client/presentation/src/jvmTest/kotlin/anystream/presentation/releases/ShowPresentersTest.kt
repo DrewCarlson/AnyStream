@@ -370,6 +370,25 @@ class ShowPresentersTest :
                 .toSet() shouldBe setOf("s2e1", "s2e2")
         }
 
+        test("episodes with a problem are listed as well") {
+            val server = FakeServer()
+            val broken = WantedStatus(WantedState.NEEDS_ATTENTION, isSearchPaused = true)
+            val item = WantedEpisodeItem(MetadataId("s2e1"), 2, 1, "Part 1", true, broken)
+            server.answer(EPISODES, WantedEpisodesResponse(listOf(item)))
+            val counts = listOf(WantedCount(WantedState.NEEDS_ATTENTION, 1), WantedCount(WantedState.COMPLETE, 4))
+            val presenter = WantedEpisodesPresenter(server.client())
+            present({ presenter.model(WantedEpisodesProps(show, versionId, "Harbor", null, counts)) }) { models ->
+                val loaded = models.awaitModel<WantedEpisodesModel> { it.seasons != null }
+                loaded.seasons
+                    .shouldNotBeNull()
+                    .single()
+                    .episodes
+                    .single()
+                    .details shouldBe
+                    listOf("The download needs attention", "The search is paused until it's fixed")
+            }
+        }
+
         test("a long season is searched in parts, but never with a single episode") {
             for ((count, sizes) in mapOf(100 to listOf(100), 101 to listOf(99, 2), 102 to listOf(100, 2), 201 to listOf(100, 99, 2))) {
                 val server = FakeServer()

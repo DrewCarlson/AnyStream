@@ -36,11 +36,17 @@ import anystream.models.StreamEncoding
 import anystream.models.StreamEncodingId
 import anystream.models.StreamEncodingType
 import anystream.models.WantedVersionId
+import anystream.models.api.PolicyMissing
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
 
 private val LINK = MediaLink(
     id = MediaLinkId("file"),
@@ -53,7 +59,11 @@ private val LINK = MediaLink(
     filePath = "/movies/Movie (2024).mkv",
     descriptor = Descriptor.VIDEO,
     sizeBytes = 5 * GB,
+    modifiedAt = 1_000,
 )
+
+/** Nothing else is known about the file. */
+private val LENGTH = video(codec = "unknown", pixFmt = null, transfer = null).copy(width = null, height = null, duration = 90.minutes)
 
 class PresentFilesTest :
     FunSpec({
@@ -116,6 +126,191 @@ class PresentFilesTest :
                 release shouldBe name
                 points shouldBe null
                 isBound shouldBe false
+            }
+        }
+
+        context("a file that the server hasn't downloaded") {
+            val policy = policyOf(
+                item(PolicyType.PICTURE, "1080p", "720p", missing = PolicyMissing.REPLACE_LATER),
+                item(PolicyType.LANGUAGE, "original+server", "original", missing = PolicyMissing.REPLACE_LATER),
+                item(PolicyType.GROUP, "FOX", missing = PolicyMissing.REPLACE_LATER),
+                item(PolicyType.GROUP_BEFORE, "same", "other", missing = PolicyMissing.REPLACE_LATER),
+                item(PolicyType.CODEC, "hevc", "h264", missing = PolicyMissing.REPLACE_LATER),
+                item(PolicyType.HDR, "dv", "hdr10", "none", missing = PolicyMissing.REPLACE_LATER),
+                item(PolicyType.SPEAKERS, "5.1", "stereo", missing = PolicyMissing.REPLACE_LATER),
+                item(PolicyType.AUDIO, "atmos", "small", missing = PolicyMissing.REPLACE_LATER),
+                item(PolicyType.SERVICE, "AMZN", missing = PolicyMissing.REPLACE_LATER),
+                item(PolicyType.WORDS, "internal", missing = PolicyMissing.REPLACE_LATER),
+                item(PolicyType.SUBTITLES, "eng", missing = PolicyMissing.REPLACE_LATER),
+            )
+
+            fun own(
+                fileName: String = "Movie.2024.1080p.WEB-DL",
+                origin: ReleaseOrigin = ReleaseOrigin.FILE_NAME,
+                streams: List<StreamEncoding> = listOf(LENGTH),
+                since: Instant? = now,
+                profile: QualityProfile = policy,
+                usualRuntime: Duration? = 90.minutes,
+                ofVersion: WantedVersionId? = versionId,
+                link: MediaLink = LINK,
+            ): PresentFile {
+                val release = MediaLinkReleaseRow(link.id, versionId, origin = origin, release = nameOf(fileName).encode())
+                return ReplaceableFile(link, setOf(movieId), release, streams).toPresentFile(
+                    versionId = ofVersion,
+                    profile = profile,
+                    originalLanguage = "fra",
+                    isShow = true,
+                    followed = FollowedGroup("FOX", now - 1.days),
+                    ownFilesSince = since,
+                    usualRuntime = usualRuntime,
+                )
+            }
+
+            /** The items of which it can have the best choice. */
+            fun PresentFile.possiblyBest() =
+                score!!
+                    .parts
+                    .filter { it.possiblePlace == 0 }
+                    .map { it.item.type }
+                    .toSet()
+
+            test("counts from when the title has allowed to replace it") {
+                own("Movie.2024.720p.WEB-DL").run {
+                    isBound shouldBe true
+                    ownSince shouldBe now
+                    comparedSince shouldBe now
+                    importedAt.shouldBeNull()
+                    policy.grading.isFinished(this, comparedSince, now + 29.days) shouldBe false
+                    policy.grading.isFinished(this, comparedSince, now + 30.days) shouldBe true
+                }
+                val saved = policy.withPolicy(policy.policy!!, savedAt = now + 1.days)
+                own("Movie.2024.720p.WEB-DL", profile = saved).run {
+                    saved.grading.isFinished(this, comparedSince, now + 2.days) shouldBe
+                        true
+                }
+            }
+
+            test("belongs to nobody without that, a policy, its version or a known origin") {
+                val files = listOf(
+                    own(since = null),
+                    own(profile = profile),
+                    own(ofVersion = WantedVersionId("other")),
+                    own(ofVersion = null),
+                    own(origin = ReleaseOrigin.PRESENT),
+                    own(streams = listOf(video().copy(duration = 100.minutes))),
+                    // It can be another edition when nobody knows how long it is or should be.
+                    own(streams = emptyList()),
+                    own(streams = listOf(video())),
+                    own(usualRuntime = null),
+                    own("Movie.2024.3D.1080p.BluRay.x264"),
+                    own(link = LINK.copy(exchangedAt = 1_000)),
+                    own(link = LINK.copy(sizeBytes = null)),
+                    own(link = LINK.copy(modifiedAt = null)),
+                )
+                for (file in files) {
+                    file.isBound shouldBe false
+                    file.ownSince.shouldBeNull()
+                }
+                own(streams = listOf(video().copy(duration = 98.minutes))).isBound shouldBe true
+                own(
+                    origin = ReleaseOrigin.IMPORTED,
+                    streams = listOf(video().copy(duration = 100.minutes)),
+                    link = LINK.copy(exchangedAt = 1_000),
+                ).run {
+                    isBound shouldBe true
+                    ownSince.shouldBeNull()
+                }
+            }
+
+            test("can have everything that its name doesn't mention") {
+                val all = policy.policy!!
+                    .items
+                    .map { it.type }
+                    .toSet()
+                own().possiblyBest() shouldBe all
+                // The name of a release would say it.
+                val ofReleases = setOf(PolicyType.PICTURE, PolicyType.GROUP_BEFORE, PolicyType.CODEC, PolicyType.SPEAKERS) +
+                    setOf(PolicyType.AUDIO, PolicyType.SERVICE, PolicyType.SUBTITLES)
+                own(origin = ReleaseOrigin.IMPORTED, streams = emptyList()).possiblyBest() shouldBe ofReleases
+                own(origin = ReleaseOrigin.RADARR).possiblyBest() shouldBe ofReleases - PolicyType.SUBTITLES
+            }
+
+            test("has what its name mentions, and can still have more") {
+                own("Movie.2024.FRENCH.720p.AMZN.WEB-DL.DDP2.0.HDR10.x264-OWL").possiblyBest() shouldBe
+                    setOf(
+                        PolicyType.LANGUAGE,
+                        PolicyType.GROUP_BEFORE,
+                        PolicyType.HDR,
+                        PolicyType.AUDIO,
+                        PolicyType.SERVICE,
+                        PolicyType.WORDS,
+                        PolicyType.SUBTITLES,
+                    )
+            }
+
+            test("has nothing else than what was measured in it") {
+                val streams = listOf(video().copy(duration = 90.minutes), sound("fre", codec = "aac", channels = 2, profile = "LC"))
+                own(streams = streams).possiblyBest() shouldBe
+                    setOf(
+                        PolicyType.PICTURE,
+                        PolicyType.GROUP,
+                        PolicyType.GROUP_BEFORE,
+                        PolicyType.SERVICE,
+                        PolicyType.WORDS,
+                        PolicyType.SUBTITLES,
+                    )
+            }
+
+            test("is most likely the untouched video of a disc when it's as large, whatever its name says") {
+                val small = policyOf(
+                    item(PolicyType.PICTURE, "2160p", "1080p", "sd", missing = PolicyMissing.REPLACE_LATER),
+                    item(PolicyType.CODEC, "av1", "hevc", "h264", missing = PolicyMissing.REPLACE_LATER),
+                )
+
+                /** Whether an encode in AV1 with the same resolution can take its place. */
+                fun isReplaced(
+                    name: String,
+                    codec: String,
+                    megabits: Int,
+                    height: Int = 1080,
+                    origin: ReleaseOrigin = ReleaseOrigin.FILE_NAME,
+                ): Boolean {
+                    val file = own(
+                        fileName = name,
+                        origin = origin,
+                        streams = listOf(video(codec, height).copy(duration = 90.minutes)),
+                        profile = small,
+                        link = LINK.copy(sizeBytes = megabits * 1_000_000L * 90 * 60 / 8),
+                    )
+                    val new = if (height < 720) "Movie.2024.DVDRip.AV1-NEW" else "Movie.2024.${height}p.WEB-DL.AV1-NEW"
+                    val grade = small.grading.grade(subject(new, "fra", isShow = true))
+                    val reasons = file.refusalsFor(Replacement(nameOf(new), grade, setOf(movieId)), small, now).map { it.reason }
+                    if (reasons.isNotEmpty()) reasons shouldContainExactly listOf(RefusalReason.FILE_AS_GOOD)
+                    return reasons.isEmpty()
+                }
+                isReplaced("Movie.2024.1080p.BluRay", "h264", megabits = 8) shouldBe true
+                isReplaced("Movie.2024.1080p.BluRay", "h264", megabits = 30) shouldBe false
+                isReplaced("Movie.2024.1080p.BluRay", "h264", megabits = 30, origin = ReleaseOrigin.RADARR) shouldBe false
+                isReplaced("Movie.2024.1080p.BluRay", "vc1", megabits = 8) shouldBe false
+                isReplaced("Movie.2024.2160p.BluRay", "hevc", megabits = 25, height = 2160) shouldBe true
+                isReplaced("Movie.2024.2160p.BluRay", "hevc", megabits = 60, height = 2160) shouldBe false
+                isReplaced("Movie.2024.DVD", "mpeg2video", megabits = 5, height = 480) shouldBe false
+                isReplaced("Movie.2024.DVD", "h264", megabits = 2, height = 480) shouldBe true
+                isReplaced("Movie.2024.1080p.WEB-DL", "h264", megabits = 30) shouldBe true
+            }
+
+            test("isn't replaced for something that nobody knows, and never by a mere correction") {
+                fun refusalsOf(
+                    old: String,
+                    new: String,
+                ): List<RefusalReason?> {
+                    val grade = policy.grading.grade(subject(new, "fra", isShow = true, followedGroup = "FOX"))
+                    return own(old).refusalsFor(Replacement(nameOf(new), grade, setOf(movieId)), policy, now).map { it.reason }
+                }
+                refusalsOf("Movie.2024.1080p.WEB-DL", "Movie.2024.1080p.WEB-DL.DUAL.DDP5.1.Atmos.HDR10.x265-FOX") shouldContain
+                    RefusalReason.FILE_AS_GOOD
+                refusalsOf("Movie.2024.1080p.WEB-DL.x264-FOX", "Movie.2024.REPACK.1080p.WEB-DL.x264-FOX") shouldContain
+                    RefusalReason.FILE_AS_GOOD
             }
         }
 

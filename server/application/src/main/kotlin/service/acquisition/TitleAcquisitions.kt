@@ -163,7 +163,17 @@ class TitleAcquisitions(
             .groupBy({ it.key.metadataId }, { it.value })
             .mapValues { (_, found) ->
                 val status = found.minWith(STATUS_ORDER)
-                if (canManage) status else WantedStatus(status.state, status.availableAt, status.basis)
+                if (canManage) {
+                    status
+                } else {
+                    WantedStatus(
+                        state = status.state,
+                        availableAt = status.availableAt,
+                        basis = status.basis,
+                        wasSearched = status.wasSearched,
+                        isSearchPaused = status.isSearchPaused,
+                    )
+                }
             }
     }
 }

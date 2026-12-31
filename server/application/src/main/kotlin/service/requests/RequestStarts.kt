@@ -19,7 +19,6 @@ package anystream.service.requests
 
 import anystream.acquisition.AcquisitionException
 import anystream.acquisition.wanted.RequestedDownloads
-import anystream.db.AcquisitionDao
 import anystream.db.LibraryDao
 import anystream.db.LibraryImportDao
 import anystream.db.MediaLinkReleaseDao
@@ -27,7 +26,6 @@ import anystream.db.MediaRequestDao
 import anystream.db.MetadataDao
 import anystream.db.WantedTitleDao
 import anystream.di.ServerScope
-import anystream.models.AcquisitionState
 import anystream.models.ContentAccess
 import anystream.models.LibraryId
 import anystream.models.MediaKind
@@ -39,7 +37,6 @@ import anystream.models.RemoteId
 import anystream.models.RequestIssue
 import anystream.models.RequestState
 import anystream.models.UserId
-import anystream.models.WantedVersionId
 import anystream.models.api.AcquisitionProblem
 import anystream.service.acquisition.TitleImporter
 import dev.zacsweers.metro.Inject
@@ -67,7 +64,6 @@ class RequestStarts(
     private val importer: TitleImporter,
     private val metadataDao: MetadataDao,
     private val wantedDao: WantedTitleDao,
-    private val acquisitionDao: AcquisitionDao,
     private val libraryDao: LibraryDao,
     private val importDao: LibraryImportDao,
     private val releaseDao: MediaLinkReleaseDao,
@@ -209,7 +205,7 @@ class RequestStarts(
         return requests.associate { request ->
             val userId = request.userId
             val used = request.versionId?.let(present::get)
-            val isStuck = used != null && chosen != null && used.libraryId != chosen && isLoading(used.id)
+            val isStuck = used != null && chosen != null && used.libraryId != chosen && downloads.isLoading(used.id)
             val own = when {
                 used != null && (chosen == null || isStuck) && userId.allows(used.libraryId) -> used.libraryId
                 chosen != null -> chosen.takeIf { it in libraries && userId.allows(it) }
@@ -252,9 +248,6 @@ class RequestStarts(
         val ids = if (kind == MediaKind.TV) wantedDao.findEpisodes(listOf(title.id)).map { it.id } else listOf(title.id)
         return (wanted + libraries.filter { releaseDao.findVideos(it, ids).isNotEmpty() }).distinct()
     }
-
-    private suspend fun isLoading(versionId: WantedVersionId): Boolean =
-        acquisitionDao.findByVersion(versionId).any { (row, _) -> !row.state.isFinal && row.state != AcquisitionState.SEEDING }
 
     /** Lets the server download what the request asks for, when it's prepared and still has its grant. */
     suspend fun grant(id: Int) {

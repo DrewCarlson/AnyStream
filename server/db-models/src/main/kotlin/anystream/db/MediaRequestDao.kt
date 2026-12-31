@@ -311,17 +311,16 @@ class MediaRequestDao(
             .awaitInto()
     }
 
-    /** The requests that let the server download something for these versions, for [RequestGrants]. Versions without any are missing. */
+    /**
+     * The requests that let the server download something for these versions, for [RequestGrants]. Versions without any are missing. A
+     * second version has those of the first one, as if they were its own.
+     */
     suspend fun findGrants(versionIds: Collection<WantedVersionId>): Map<WantedVersionId, List<MediaRequestRow>> =
-        versionIds
-            .distinct()
-            .chunked(WANTED_QUERY_IDS)
-            .flatMap { ids ->
-                db
-                    .selectFrom(MEDIA_REQUEST)
-                    .where(MEDIA_REQUEST.VERSION_ID.`in`(ids), MEDIA_REQUEST.GRANTED_AT.isNotNull, MEDIA_REQUEST.APPLIED_AT.isNotNull)
-                    .awaitInto<MediaRequestRow>()
-            }.groupBy { it.versionId!! }
+        db
+            .findAllGrants(versionIds)
+            .mapValues { (_, requests) ->
+                requests.filter { it.appliedAt != null }
+            }.filterValues { it.isNotEmpty() }
 
     /**
      * The only way to change a state, except for [end]. Everything else stays that the [change] doesn't make different, and it can't
@@ -500,6 +499,7 @@ class MediaRequestDao(
                     .where(MEDIA_REQUEST.ID.eq(id))
                     .awaitFirstOrNull()
                 tx.updateGrants(version, deleted)
+                tx.updateSecondVersions(version.id, deleted)
             }
             val granted = tx.findItems(version.id).filter { it.requestGrantedAt != null }.map { it.metadataId }
             GrantedItems(
@@ -513,6 +513,8 @@ class MediaRequestDao(
      * Nothing is downloaded for these requests until they're granted again with [grant], as their users can't have the title anymore. The
      * time of the grant stays. What loads goes on.
      *
+     * A movie that is here has no grant anymore, so its second version stays away for good.
+     *
      * @return those that were changed.
      */
     suspend fun suspend(
@@ -521,7 +523,7 @@ class MediaRequestDao(
     ): List<MediaRequestRow> =
         db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()
-            tx.findRequests(ids).filter { it.activeGrant != null }.map { request ->
+            tx.findRequests(ids).filter { it.activeGrant != null || it.hasGrantForSecond }.map { request ->
                 tx.endGrants(listOf(request.id!!))
                 tx
                     .update(MEDIA_REQUEST)
@@ -529,6 +531,7 @@ class MediaRequestDao(
                     .set(MEDIA_REQUEST.SUSPENDED_AT, now)
                     .where(MEDIA_REQUEST.ID.eq(request.id))
                     .awaitFirstOrNull()
+                if (request.hasGrantForSecond) request.versionId?.let { tx.updateSecondVersions(it) }
                 tx.findRequests(listOf(request.id!!)).single()
             }
         }
@@ -613,6 +616,8 @@ class MediaRequestDao(
                     decidedBy = decidedBy,
                     decidedAt = now,
                     answer = answer.takeIf { to == RequestState.DENIED },
+                    // The second version of a movie isn't looked for anymore either.
+                    suspendedAt = if (to == RequestState.AVAILABLE && request.mediaKind == MediaKind.MOVIE) now else request.suspendedAt,
                 )
                 tx.saveRequest(request, changed, now)
             }
@@ -633,7 +638,7 @@ class MediaRequestDao(
 
             to == RequestState.AVAILABLE -> {
                 val canStop = when (request.state) {
-                    RequestState.AVAILABLE -> request.grantedAt != null
+                    RequestState.AVAILABLE -> request.grantedAt != null || isSecondSought(request)
                     RequestState.STARTING, RequestState.APPROVED -> request.readyAt != null
                     else -> false
                 }
@@ -649,13 +654,32 @@ class MediaRequestDao(
             }
         }
 
-    /** Whether its version has a download in one of these [states] with something that it asks for. */
+    /** Whether the server still looks for the second version of a movie that is here. */
+    private suspend fun DSLContext.isSecondSought(request: MediaRequestRow): Boolean {
+        if (!request.hasGrantForSecond) return false
+        return select(WANTED_ITEM.METADATA_ID)
+            .from(WANTED_ITEM)
+            .join(WANTED_VERSION)
+            .on(WANTED_VERSION.ID.eq(WANTED_ITEM.VERSION_ID))
+            .where(
+                WANTED_VERSION.FOLLOWS_ID.eq(request.versionId),
+                WANTED_ITEM.REQUEST_GRANTED_AT.isNotNull,
+                WANTED_ITEM.FILE_STATE.eq(WantedFileState.NONE),
+            ).awaitInto<MetadataId>()
+            .isNotEmpty()
+    }
+
+    /**
+     * Whether its version, or the second one that was added with it, has a download in one of these [states] with something that it asks
+     * for.
+     */
     private suspend fun DSLContext.hasDownload(
         request: MediaRequestRow,
         states: Set<AcquisitionState>,
     ): Boolean {
         if (request.versionId == null) return false
         val order = findOrder(request)
+        val second = select(WANTED_VERSION.ID).from(WANTED_VERSION).where(WANTED_VERSION.FOLLOWS_ID.eq(request.versionId))
         val seasons = selectDistinct(METADATA.PARENT_INDEX)
             .from(ACQUISITION)
             .join(ACQUISITION_ITEM)
@@ -663,7 +687,7 @@ class MediaRequestDao(
             .leftJoin(METADATA)
             .on(METADATA.ID.eq(ACQUISITION_ITEM.METADATA_ID))
             .where(
-                ACQUISITION.VERSION_ID.eq(request.versionId),
+                ACQUISITION.VERSION_ID.eq(request.versionId).or(ACQUISITION.VERSION_ID.`in`(second)),
                 ACQUISITION.STATE.`in`(states),
                 ACQUISITION_ITEM.STATE.`in`(AcquisitionItemState.WANTED, AcquisitionItemState.IMPORTED),
             ).fetchAsync()
@@ -795,6 +819,10 @@ class MediaRequestDao(
 /** Whether there is something that the user doesn't know yet. */
 val MediaRequestRow.isUnseen: Boolean get() = newsAt != null && seenAt.let { it == null || it < newsAt!! }
 
+/** Whether a movie that is here still lets the server look for its second version, see [MediaRequestDao.findGrants]. */
+val MediaRequestRow.hasGrantForSecond: Boolean
+    get() = mediaKind == MediaKind.MOVIE && state == RequestState.AVAILABLE && readyAt != null && grantedAt == null && suspendedAt == null
+
 /** The same as [isUnseen]. */
 private val hasNews: Condition =
     MEDIA_REQUEST.NEWS_AT.isNotNull.and(MEDIA_REQUEST.SEEN_AT.isNull.or(MEDIA_REQUEST.SEEN_AT.lt(MEDIA_REQUEST.NEWS_AT)))
@@ -820,8 +848,44 @@ private suspend fun DSLContext.findVersion(id: WantedVersionId): WantedVersionRo
 private suspend fun DSLContext.findItems(versionId: WantedVersionId): List<WantedItemRow> =
     selectFrom(WANTED_ITEM).where(WANTED_ITEM.VERSION_ID.eq(versionId)).awaitInto()
 
-private suspend fun DSLContext.findGrantsOf(versionId: WantedVersionId): List<MediaRequestRow> =
+private suspend fun DSLContext.findOwnGrantsOf(versionId: WantedVersionId): List<MediaRequestRow> =
     selectFrom(MEDIA_REQUEST).where(MEDIA_REQUEST.VERSION_ID.eq(versionId), MEDIA_REQUEST.GRANTED_AT.isNotNull).awaitInto()
+
+private suspend fun DSLContext.findGrantsOf(versionId: WantedVersionId): List<MediaRequestRow> =
+    findAllGrants(listOf(versionId))[versionId].orEmpty()
+
+private suspend fun DSLContext.findAllGrants(ids: Collection<WantedVersionId>): Map<WantedVersionId, List<MediaRequestRow>> =
+    ids.distinct().chunked(WANTED_QUERY_IDS).fold(emptyMap()) { all, some -> all + findGrantsOfSome(some) }
+
+private suspend fun DSLContext.findGrantsOfSome(ids: List<WantedVersionId>): Map<WantedVersionId, List<MediaRequestRow>> {
+    val first = WANTED_VERSION.`as`("first_version")
+    val followed = select(WANTED_VERSION.ID, WANTED_VERSION.FOLLOWS_ID)
+        .from(WANTED_VERSION)
+        .join(first)
+        .on(first.ID.eq(WANTED_VERSION.FOLLOWS_ID))
+        // Both would be alike otherwise.
+        .where(WANTED_VERSION.ID.`in`(ids), WANTED_VERSION.QUALITY_PROFILE_ID.ne(first.QUALITY_PROFILE_ID))
+        .fetchAsync()
+        .await()
+        .associate { it.value1()!! to it.value2()!! }
+    val requests = selectFrom(MEDIA_REQUEST)
+        .where(MEDIA_REQUEST.VERSION_ID.`in`((ids + followed.values).distinct()))
+        .and(MEDIA_REQUEST.GRANTED_AT.isNotNull.or(MEDIA_REQUEST.STATE.eq(RequestState.AVAILABLE)))
+        .awaitInto<MediaRequestRow>()
+        .groupBy { it.versionId!! }
+    return ids
+        .associateWith { id ->
+            requests[id].orEmpty().filter { it.grantedAt != null } +
+                followed[id]?.let(requests::get).orEmpty().mapNotNull { it.toGrantOf(id) }
+        }.filterValues { it.isNotEmpty() }
+}
+
+/** The grant of a movie ends with its first file, but the second version can still be missing then. */
+private fun MediaRequestRow.toGrantOf(second: WantedVersionId): MediaRequestRow? {
+    if (grantedAt != null) return copy(versionId = second)
+    val time = readyAt.takeIf { hasGrantForSecond } ?: return null
+    return copy(versionId = second, grantedAt = time, appliedAt = time)
+}
 
 /** Writes what [MediaRequestDao.move] and [MediaRequestDao.end] change, and what the user is told about it. */
 private suspend fun DSLContext.saveRequest(
@@ -830,10 +894,22 @@ private suspend fun DSLContext.saveRequest(
     now: Instant,
 ): MediaRequestRow {
     val id = present.id!!
-    if (present.grantedAt != null && changed.grantedAt == null) endGrants(listOf(id))
+    val isEnded = present.grantedAt != null && changed.grantedAt == null
+    if (isEnded) endGrants(listOf(id), includesSecond = false)
     val news = findNews(present, changed)
     // A person who says yes again knows better than what was before.
     val isSameGrant = present.grantedAt == changed.grantedAt
+    val isNewMovie = changed.mediaKind == MediaKind.MOVIE && changed.state == RequestState.AVAILABLE && present.state != changed.state
+    val suspendedAt = when {
+        changed.suspendedAt != present.suspendedAt -> changed.suspendedAt
+
+        // What nobody has granted for the first version isn't looked for in the second one either.
+        isNewMovie -> now.takeIf { present.grantedAt == null }
+
+        isSameGrant -> present.suspendedAt
+
+        else -> null
+    }
     update(MEDIA_REQUEST)
         .set(MEDIA_REQUEST.STATE, changed.state)
         .set(MEDIA_REQUEST.TITLE, changed.title)
@@ -844,7 +920,7 @@ private suspend fun DSLContext.saveRequest(
         .set(MEDIA_REQUEST.CHOSEN_AT, changed.chosenAt)
         .set(MEDIA_REQUEST.LIBRARY_ID, changed.libraryId)
         .set(MEDIA_REQUEST.PROFILE_ID, changed.profileId)
-        .set(MEDIA_REQUEST.SUSPENDED_AT, if (isSameGrant) present.suspendedAt else null)
+        .set(MEDIA_REQUEST.SUSPENDED_AT, suspendedAt)
         .set(MEDIA_REQUEST.REFUSED, if (isSameGrant) present.refused else null)
         .set(MEDIA_REQUEST.ISSUE, changed.issue)
         .set(MEDIA_REQUEST.PREPARED_AT, changed.preparedAt)
@@ -857,6 +933,8 @@ private suspend fun DSLContext.saveRequest(
         .set(MEDIA_REQUEST.NEWS_AT, if (news == null) present.newsAt else maxOf(now, present.newsAt?.plus(1.milliseconds) ?: now))
         .where(MEDIA_REQUEST.ID.eq(id))
         .awaitFirstOrNull()
+    // What the second version still gets depends on the new state.
+    if (isEnded || suspendedAt != present.suspendedAt) present.versionId?.let { updateSecondVersions(it) }
     return findRequests(listOf(id)).single()
 }
 
@@ -940,12 +1018,28 @@ private suspend fun DSLContext.updateGrants(
     }
 }
 
+/** The same for those that were added together with this one. */
+private suspend fun DSLContext.updateSecondVersions(
+    id: WantedVersionId,
+    deleted: Set<MetadataId> = emptySet(),
+) {
+    selectFrom(WANTED_VERSION)
+        .where(WANTED_VERSION.FOLLOWS_ID.eq(id))
+        .awaitInto<WantedVersionRow>()
+        .forEach { updateGrants(it, deleted) }
+}
+
 /**
  * Takes back the grants of these requests in the same transaction, with what they have changed. Their state stays.
  *
  * What another request still asks for stays as well, and is taken back with that one.
+ *
+ * @param includesSecond false when the caller looks after the versions that follow.
  */
-internal suspend fun DSLContext.endGrants(ids: Collection<Int>) {
+internal suspend fun DSLContext.endGrants(
+    ids: Collection<Int>,
+    includesSecond: Boolean = true,
+) {
     val ended = findRequests(ids).filter { it.grantedAt != null }
     ended.forEach {
         update(MEDIA_REQUEST)
@@ -959,14 +1053,22 @@ internal suspend fun DSLContext.endGrants(ids: Collection<Int>) {
         // Its items are gone with it.
         val version = versionId?.let { findVersion(it) } ?: return@forEach
         updateGrants(version)
+        if (includesSecond) updateSecondVersions(version.id)
         val changes = requests.fold(emptyList<GrantedItemChange>()) { all, it -> all.mergedWith(it.changedItems.orEmpty()) }
         if (changes.isNotEmpty()) undoChanges(version, changes)
     }
 }
 
-/** The same for all requests of these versions, for when somebody turns them off. */
+/** The same for all requests of these versions, for when somebody turns them off. The first version of a title keeps those of a second one. */
 internal suspend fun DSLContext.endGrantsOfVersions(ids: Collection<WantedVersionId>) {
-    endGrants(ids.distinct().flatMap { findGrantsOf(it) }.map { it.id!! })
+    endGrants(ids.distinct().flatMap { findOwnGrantsOf(it) }.map { it.id!! })
+    selectFrom(WANTED_VERSION)
+        .where(WANTED_VERSION.ID.`in`(ids), WANTED_VERSION.FOLLOWS_ID.isNotNull)
+        .awaitInto<WantedVersionRow>()
+        .forEach { version ->
+            update(WANTED_VERSION).setNull(WANTED_VERSION.FOLLOWS_ID).where(WANTED_VERSION.ID.eq(version.id)).awaitFirstOrNull()
+            updateGrants(version)
+        }
 }
 
 private suspend fun DSLContext.undoChanges(
@@ -997,7 +1099,7 @@ private suspend fun DSLContext.addChanges(
     granted: List<WantedItemRow>,
     changes: Map<MetadataId, GrantedItemChange>,
 ) {
-    val requests = findGrantsOf(version.id)
+    val requests = findOwnGrantsOf(version.id)
     granted
         .groupBy { item ->
             requests
@@ -1038,7 +1140,7 @@ internal suspend fun DSLContext.takeHeldBack(
     ids: Set<MetadataId>,
 ): Map<MetadataId, SuggestReason> {
     val reasons = mutableMapOf<MetadataId, SuggestReason>()
-    for (request in findGrantsOf(versionId)) {
+    for (request in findOwnGrantsOf(versionId)) {
         val (taken, left) = request.changedItems.orEmpty().partition { it.metadataId in ids && it.suggestedBecause != null }
         if (taken.isEmpty()) continue
         taken.filter { it.suggestedBecause != SuggestReason.DELETED }.forEach { reasons[it.metadataId] = it.suggestedBecause!! }

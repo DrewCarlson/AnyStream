@@ -70,7 +70,7 @@ internal class OfferedReleases(
 ) {
     /** With only these of its [releases], the others can't be used. */
     fun copy(left: List<SearchedRelease>): OfferedReleases {
-        val lost = (releases - left.toSet()).map { it.key }.toSet()
+        val lost = releases.map { it.key }.toSet() - left.map { it.key }.toSet()
         return OfferedReleases(
             releases = left,
             profile = profile,
@@ -92,3 +92,10 @@ internal fun ReleaseSearchRow.isFresh(now: Instant): Boolean = age(now) < RESULT
 
 /** Releases that wait are only given up then. Suggestions stay, as one of the sites may not have answered. */
 internal fun ReleaseSearchRow.hasWaitedTooLong(now: Instant): Boolean = purpose == StoredSearchPurpose.WAITING && !isFresh(now)
+
+/**
+ * When the time to wait for a better release has begun. A policy doesn't count from a suggestion, which can be days old and which it might
+ * not have taken itself.
+ */
+internal fun ReleaseSearchRow.findStart(profile: QualityProfile?): Instant? =
+    foundAt.takeUnless { profile?.policy != null && purpose == StoredSearchPurpose.SUGGESTED }

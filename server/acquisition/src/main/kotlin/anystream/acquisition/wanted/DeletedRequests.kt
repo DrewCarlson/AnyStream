@@ -23,6 +23,7 @@ import anystream.db.StoredChoices
 import anystream.db.WantedItemDao
 import anystream.db.WantedTitleDao
 import anystream.db.isGrantedByServer
+import anystream.db.leavesDeleted
 import anystream.di.ServerScope
 import anystream.models.MediaRequestRow
 import anystream.models.RequestState
@@ -39,7 +40,7 @@ import kotlin.time.Clock
 
 private const val BUFFERED_REQUESTS = 64
 
-/** Keeps what somebody has deleted from coming back because of a request that nobody has said yes to. */
+/** Keeps what somebody has deleted from coming back because of a request that nobody has said yes to since. */
 @SingleIn(ServerScope::class)
 @Inject
 class DeletedRequests(
@@ -67,7 +68,7 @@ class DeletedRequests(
      */
     suspend fun check(versionId: WantedVersionId) {
         val requests = requestDao.findGrants(listOf(versionId))[versionId].orEmpty()
-        if (requests.none { it.isGrantedByServer }) return
+        if (requests.none { it.leavesDeleted }) return
         val showId = requests.first().metadataId ?: return
         val rows = itemDao.findByVersions(listOf(versionId))
         val seasons = wantedDao.findEpisodes(listOf(showId)).associate { it.id to it.season }

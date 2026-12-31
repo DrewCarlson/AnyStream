@@ -21,7 +21,10 @@ import anystream.acquisition.release.AudioFormat
 import anystream.acquisition.release.ReleaseEpisodes
 import anystream.acquisition.release.ReleaseLanguages
 import anystream.acquisition.release.ReleaseName
+import anystream.models.DownloadProtocol
+import anystream.models.StreamEncoding
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.time.Duration
 
 /** What preferences look at. */
 data class PreferenceSubject(
@@ -30,6 +33,26 @@ data class PreferenceSubject(
     val downloadFactor: Double? = null,
     /** An ISO 639-2/T code, null when unknown. */
     val originalLanguage: String? = null,
+    /** See [ProviderRules.multiLanguages]. */
+    val multiLanguages: Set<String> = emptySet(),
+    /** Of everything in it, for its size. */
+    val runtime: Duration? = null,
+    /** What was measured in a file, which counts more than its name. */
+    val streams: List<StreamEncoding> = emptyList(),
+    /** Null for a file, for which it doesn't matter anymore where it's from. */
+    val source: ReleaseOffer? = null,
+    val isShow: Boolean = false,
+    /** Whose releases the season has until now, null when that isn't known or doesn't matter. */
+    val followedGroup: String? = null,
+    /** Whether the name was made by a person, so what it doesn't say isn't known. Those of releases leave out what is usual. */
+    val isNameIncomplete: Boolean = false,
+)
+
+/** Where a release can be downloaded. */
+data class ReleaseOffer(
+    val protocol: DownloadProtocol,
+    val providerId: String,
+    val providerName: String? = null,
 )
 
 data class PreferenceResult(

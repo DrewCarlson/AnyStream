@@ -27,6 +27,7 @@ import anystream.models.*
 import anystream.models.api.*
 import anystream.playerMediaLinkId
 import anystream.presentation.media.TrackModel
+import anystream.presentation.media.findVoiceSource
 import anystream.presentation.media.firstTracks
 import anystream.presentation.media.summary
 import anystream.presentation.media.toTracks
@@ -168,6 +169,7 @@ private fun findFacts(
         MediaFact("Quality", texts(labels(StreamEncodingType.VIDEO) { quality() })),
         MediaFact("Audio", texts(labels(StreamEncodingType.AUDIO) { languageName(language) })),
         MediaFact("Episode order", details.orderSources.map { source -> @Composable { OrderSourceLink(source) } }),
+        MediaFact("Cast", listOfNotNull(item.cast.findVoiceSource()).map { source -> @Composable { OrderSourceLink(source) } }),
         MediaFact("Subtitles", texts(labels(StreamEncodingType.SUBTITLE) { languageName(language) })),
     ).filter { it.values.isNotEmpty() }
 }

@@ -42,6 +42,8 @@ import anystream.models.asFriendlyString
 import anystream.models.label
 import anystream.playerMediaLinkId
 import anystream.presentation.media.timeLabel
+import anystream.presentation.policies.EpisodeGroupModel
+import anystream.presentation.policies.SeasonGroupsModel
 import anystream.presentation.server.episodeText
 import anystream.presentation.server.text
 import anystream.state.WatchStates
@@ -65,6 +67,8 @@ internal fun MediaEpisodes(
     hasFailed: Boolean,
     states: WatchStates,
     downloads: TitleDownloads,
+    /** Null when there is nothing to tell. */
+    groups: SeasonGroupsModel?,
     onSelectSeason: (MetadataId) -> Unit,
     onWatchedChange: (id: MetadataId, title: String, isWatched: Boolean) -> Unit,
     onRetry: () -> Unit,
@@ -89,11 +93,17 @@ internal fun MediaEpisodes(
             }
             season?.season?.let { OverflowMenu(downloads.seasonMenu(it.id), label = "More for ${it.label}", tooltip = "More") }
         }
+        if (groups != null && season?.episodes?.isNotEmpty() == true) SeasonGroups(groups)
         when {
             hasFailed -> ErrorBar("Couldn't load this season.", onRetry)
+
             season == null && selectedSeason != null -> EpisodesSkeleton()
+
             season == null || season.episodes.isEmpty() -> EmptyState("bi-tv", "No episodes yet")
-            else -> EpisodeList(season, states, downloads) { episode, isWatched -> onWatchedChange(episode.id, episode.name, isWatched) }
+
+            else -> EpisodeList(season, states, downloads, groups) { episode, isWatched ->
+                onWatchedChange(episode.id, episode.name, isWatched)
+            }
         }
     }
 }
@@ -118,6 +128,7 @@ private fun EpisodeList(
     season: SeasonResponse,
     states: WatchStates,
     downloads: TitleDownloads,
+    groups: SeasonGroupsModel?,
     onWatchedChange: (Episode, Boolean) -> Unit,
 ) {
     val episodes = season.episodes.sortedBy { it.number }
@@ -127,7 +138,16 @@ private fun EpisodeList(
     Div {
         episodes.take(if (isExpanded) episodes.size else shownCount).forEach { episode ->
             key(episode.id) {
-                MediaEpisode(episode, season, states[episode.id], downloads.episodeMenu(episode.id)) { onWatchedChange(episode, it) }
+                val versions = groups?.versions.orEmpty().mapNotNull { version ->
+                    version.episodes[episode.id]?.let { version.label to it }
+                }
+                MediaEpisode(
+                    episode,
+                    season,
+                    states[episode.id],
+                    downloads.episodeMenu(episode.id),
+                    versions,
+                ) { onWatchedChange(episode, it) }
             }
         }
     }
@@ -172,6 +192,8 @@ private fun MediaEpisode(
     state: UserMediaState?,
     /** Empty for users who can't change what is downloaded. */
     menu: List<List<ContextMenuItem>>,
+    /** Of each version that has something to tell, with its label when there are several. */
+    groups: List<Pair<String?, EpisodeGroupModel>>,
     onWatchedChange: (Boolean) -> Unit,
 ) {
     val link = season.mediaLinkMap[episode.id]?.takeIf { it.canPlay() }
@@ -216,16 +238,30 @@ private fun MediaEpisode(
                 if (link == null) {
                     val isUpcoming = episode.airDate?.let { it > Clock.System.now() } == true
                     val download = season.acquisitions[episode.id]?.text()
-                    Span({ classes("as-media-unavailable") }) {
-                        Text(download ?: wanted ?: if (isUpcoming) "Not aired yet" else "Not in your library")
+                    // What it waits for says more than that it waits.
+                    if (download != null || groups.none { (_, group) -> group.isPending }) {
+                        Span({ classes("as-media-unavailable") }) {
+                            Text(download ?: wanted ?: if (isUpcoming) "Not aired yet" else "Not in your library")
+                        }
                     }
                 } else if (wanted != null && menu.isNotEmpty()) {
                     Span { Text(wanted) }
+                }
+                groups.forEach { (label, group) ->
+                    group.text?.replaceFirstChar(Char::titlecaseChar)?.let { text ->
+                        Span({ if (group.isPending) classes("as-text-warning") }) { Text(if (label == null) text else "$label: $text") }
+                    }
                 }
             }
             if (episode.overview.isNotBlank()) P { Text(episode.overview) }
         }
         Div({ classes("as-media-episode-actions") }) {
+            groups.mapNotNull { (label, group) -> group.group?.let { listOfNotNull(label, it).joinToString(" · ") } }.forEach { group ->
+                Span({
+                    classes("as-label")
+                    title("Release group")
+                }) { Text(group) }
+            }
             WatchedButton(state, "episode ${episode.number}", onWatchedChange)
             OverflowMenu(menu, label = "More for episode ${episode.number}", tooltip = "More")
         }

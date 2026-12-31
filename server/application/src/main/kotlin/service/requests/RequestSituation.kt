@@ -19,8 +19,8 @@ package anystream.service.requests
 
 import anystream.acquisition.tracking.isOnlyKept
 import anystream.db.activeGrant
-import anystream.db.isGrantedByServer
 import anystream.db.isUnseen
+import anystream.db.leavesDeleted
 import anystream.models.AcquisitionRow
 import anystream.models.AcquisitionState
 import anystream.models.ContentAccess
@@ -108,6 +108,14 @@ internal class RequestDownload(
     }
 }
 
+/** @property rows what was asked for, in this version. */
+internal class SecondVersion(
+    val rows: List<WantedItemRow>,
+) {
+    /** Whether a request lets the server look for something of it. */
+    val isSought: Boolean get() = rows.any { it.requestGrantedAt != null && it.fileState == WantedFileState.NONE }
+}
+
 /** Everything that decides how far a request is, for its user. Nothing is looked up anymore from here on. */
 internal class RequestSituation(
     val request: MediaRequestRow,
@@ -117,9 +125,11 @@ internal class RequestSituation(
     val title: Metadata?,
     val canSeeTitle: Boolean,
     val version: WantedVersionRow?,
+    /** What was added together with the [version], like a copy in 4K. Null when there is none. */
+    val second: SecondVersion?,
     /** Everything that was asked for, empty as long as the server doesn't have the title. */
     val items: List<RequestedItem>,
-    /** The newest first. */
+    /** Of both versions, the newest first. */
     val downloads: List<RequestDownload>,
     /** Whether all downloads of the server are paused. */
     val arePaused: Boolean,
@@ -132,6 +142,24 @@ internal class RequestSituation(
     val upcoming: List<RequestedItem> = items - due.toSet()
 
     val isEverythingHere: Boolean get() = due.isNotEmpty() && missing.isEmpty()
+
+    /** The second version of a movie came first, and the request still lets the server look for its own one. */
+    val awaitsOwnFile: Boolean
+        get() = second != null &&
+            isGranted &&
+            request.mediaKind == MediaKind.MOVIE &&
+            items.any { it.row?.fileState == WantedFileState.NONE }
+
+    /** A version of the movie was here, and since somebody has deleted it the server looks for none anymore. */
+    val isDeletedAgain: Boolean
+        get() = version != null &&
+            isMovieDeleted &&
+            request.readyAt != null &&
+            here.isEmpty() &&
+            !isComing &&
+            second?.isSought != true &&
+            items.isNotEmpty() &&
+            items.all { item -> item.row != null && !item.hasFile && !item.row.isLookedFor(version) }
 
     private val openIds = (missing + upcoming).map { it.id }.toSet()
 
@@ -316,8 +344,12 @@ internal sealed interface RequestStep {
     data object TellReady : RequestStep
 }
 
-/** The first rule that applies, null when nothing changes. */
-internal fun RequestSituation.findStep(): RequestStep? {
+/**
+ * The first rule that applies, null when nothing changes.
+ *
+ * @param staysDeleted whether a movie that [isDeletedAgain] most likely doesn't come back by itself.
+ */
+internal fun RequestSituation.findStep(staysDeleted: Boolean = true): RequestStep? {
     val state = request.state
     // A movie that is here can always be played, also when its file is older.
     val isNew = hasNewFile || (here.isNotEmpty() && request.mediaKind == MediaKind.MOVIE)
@@ -337,8 +369,12 @@ internal fun RequestSituation.findStep(): RequestStep? {
         }
 
         // Without a grant, nobody would look for later episodes.
-        state in WAITING_STATES && isEverythingHere && (state != RequestState.OPEN || upcoming.isEmpty()) -> {
+        state in WAITING_STATES && isEverythingHere && !awaitsOwnFile && (state != RequestState.OPEN || upcoming.isEmpty()) -> {
             RequestStep.Move(RequestState.AVAILABLE, isNew)
+        }
+
+        (state == RequestState.STARTING || state == RequestState.APPROVED) && isDeletedAgain && staysDeleted -> {
+            RequestStep.Move(RequestState.AVAILABLE, isNew = false, keepsGrant = false)
         }
 
         state == RequestState.STARTING && hasDownloadStarted -> {
@@ -516,7 +552,7 @@ private fun RequestSituation.findIssueOfSearch(
 
 /** For when nobody looks for it. A movie has no season that could be turned off, so its file was deleted, maybe in another library. */
 private val RequestSituation.isMovieDeleted: Boolean
-    get() = request.mediaKind == MediaKind.MOVIE && request.isGrantedByServer && request.activeGrant != null
+    get() = request.mediaKind == MediaKind.MOVIE && request.leavesDeleted && request.activeGrant != null
 
 /** Why a release that was found isn't downloaded yet. The server decides again about it from time to time. */
 private fun findIssueOfStored(rows: List<WantedItemRow>): RequestIssue? =

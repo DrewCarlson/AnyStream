@@ -19,7 +19,7 @@ package anystream.acquisition.wanted
 
 import anystream.db.DeletedTitleDao
 import anystream.db.LibraryDao
-import anystream.db.isGrantedByServer
+import anystream.db.leavesDeleted
 import anystream.di.ServerScope
 import anystream.library.files.LibraryFiles
 import anystream.models.MediaRequestRow
@@ -28,7 +28,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import java.nio.file.FileSystem
 
-/** The only place that decides whether a title counts as deleted. What the server grants by itself never brings it back. */
+/** The only place that decides whether a title counts as deleted. See [leavesDeleted] for what never brings it back. */
 @SingleIn(ServerScope::class)
 @Inject
 class DeletedTitles(
@@ -47,9 +47,9 @@ class DeletedTitles(
         return lost.deleted + lost.missing.filterValues { paths -> paths.any { disks.isConnected(it) } }.keys
     }
 
-    /** The same as far as it matters for these [requests]. What a person has said yes to comes back. */
+    /** The same as far as it matters for these [requests]. What a person has said yes to since comes back. */
     internal suspend fun findOf(
         requests: Collection<MediaRequestRow>,
         ids: Collection<MetadataId>,
-    ): Set<MetadataId> = if (requests.any { it.isGrantedByServer }) find(ids) else emptySet()
+    ): Set<MetadataId> = if (requests.any { it.leavesDeleted }) find(ids) else emptySet()
 }

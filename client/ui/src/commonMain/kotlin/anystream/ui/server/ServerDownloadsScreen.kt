@@ -195,7 +195,7 @@ private fun DownloadRow(
     modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = modifier.listWidth().padding(start = Space.m, end = Space.xs),
+        modifier = modifier.listWidth().padding(horizontal = Space.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(
@@ -203,7 +203,7 @@ private fun DownloadRow(
                 .weight(1f)
                 .scrollsWithKeys(isFirst)
                 .semantics(mergeDescendants = true) {}
-                .padding(vertical = Space.s),
+                .padding(horizontal = Space.xs, vertical = Space.s),
             verticalArrangement = Arrangement.spacedBy(Space.xxs),
         ) {
             Text(download.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)

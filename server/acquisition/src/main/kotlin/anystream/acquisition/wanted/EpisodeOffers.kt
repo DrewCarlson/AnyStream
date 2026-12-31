@@ -220,7 +220,7 @@ class EpisodeOffers(
             start = offer.start,
             userId = offer.userId.takeIf { isRequested },
             searchedAt = (added.map { it.searchedAt } + offer.searchedAt).min(),
-            foundAt = (searches.mapNotNull { it.foundAt } + now).min(),
+            foundAt = (searches.mapNotNull { it.findStart(part.judged.profile) } + now).min(),
             needsPlace = offer.needsPlace,
         )
         if (part.kind.isSuggested) starts.suggest(group, found) else starts.decide(group, found)

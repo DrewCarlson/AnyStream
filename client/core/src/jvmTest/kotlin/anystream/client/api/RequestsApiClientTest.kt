@@ -167,6 +167,8 @@ class RequestsApiClientTest :
             val (core, engine) = fakeCore { respondJson(answer, HttpStatusCode.Conflict) }
             val client = RequestsApiClient(core, emptyFlow())
             shouldThrow<RequestsException> { client.withdraw(7) }.problem shouldBe RequestProblem.DOWNLOAD_STARTED
+            answer = """{"problem":"NOT_REQUESTABLE","serverIssue":"LIBRARY_NOT_SET_UP"}"""
+            shouldThrow<RequestsException> { client.get(7) }.serverIssue shouldBe RequestIssue.LIBRARY_NOT_SET_UP
             answer = """{"problem":"FROM_A_NEWER_SERVER"}"""
             shouldThrow<RequestsException> { client.get(7) }.problem.shouldBeNull()
             answer = "<html>"

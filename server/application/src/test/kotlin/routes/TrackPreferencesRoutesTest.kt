@@ -76,8 +76,12 @@ class TrackPreferencesRoutesTest :
                 read("two") shouldBe TrackPreferences()
 
                 put("""{"audioLanguages":["Klingonese"]}""").status shouldBe HttpStatusCode.UnprocessableEntity
+                put("""{"subtitleLanguages":["original"]}""").status shouldBe HttpStatusCode.UnprocessableEntity
                 put("nonsense").status shouldBe HttpStatusCode.UnprocessableEntity
                 read("one").audioLanguages shouldBe listOf("eng", "deu")
+
+                put("""{"audioLanguages":["original","de"]}""").status shouldBe HttpStatusCode.OK
+                read("one").audioLanguages shouldBe listOf("original", "deu")
             }
         }
     })

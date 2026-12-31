@@ -59,12 +59,14 @@ internal fun PersonImage(
             style = MaterialTheme.typography.run { if (size < 80.dp) titleLarge else headlineLarge },
             maxLines = 1,
         )
-        AsyncImage(
-            model = LocalImageProvider.current.url(imageType, person.id, 300),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-        )
+        if (person.hasPicture != false) {
+            AsyncImage(
+                model = LocalImageProvider.current.url(imageType, person.id, 300),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
     }
 }
 

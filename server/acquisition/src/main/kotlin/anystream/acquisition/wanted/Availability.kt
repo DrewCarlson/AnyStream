@@ -60,9 +60,8 @@ data class Availability(
             addedAt: Instant,
             now: Instant,
         ): Availability {
-            val possibleYears = FIRST_YEAR..now.toLocalDateTime(TimeZone.UTC).year + YEARS_AHEAD
-            val lastDay = now + (YEARS_AHEAD * 365).days
-            val valid = dates.filter { it.date.year in possibleYears && it.date.toInstant() <= lastDay }
+            val possibleYears = findPossibleYears(now)
+            val valid = dates.filterPossible(now)
             val cinema = valid.findFirst(setOf(ReleaseDateType.CINEMA))
             if (rule == TitleAvailability.CINEMA && cinema != null) return Availability(cinema, AvailabilityBasis.CINEMA)
 
@@ -70,6 +69,33 @@ data class Availability(
             if (rule != TitleAvailability.ANY_TIME) return release
             // Old movies stay old ones.
             return Availability(minOf(release.at ?: addedAt, addedAt), AvailabilityBasis.ANY_TIME, release)
+        }
+
+        /**
+         * From when on uploads of a movie aren't only copies from a cinema anymore, null without any date. Of an old movie, often only
+         * the date of a later edition is known, which says nothing about the ones before.
+         */
+        fun findHomeStart(
+            dates: Collection<TitleReleaseDateRow>,
+            year: Int?,
+            now: Instant,
+        ): Instant? {
+            val home = find(rule = null, dates, year, now, now).at ?: return null
+            val possible = dates.filterPossible(now)
+            val lastDayOfYear = year?.takeIf { it in findPossibleYears(now) }?.let { LocalDate(it, 12, 31).toInstant() }
+            // One that was only at a festival first isn't at home a year later.
+            val first = possible.findFirst(setOf(ReleaseDateType.CINEMA))
+                ?: listOfNotNull(possible.findFirst(ReleaseDateType.entries.toSet()), lastDayOfYear).minOrNull()
+            // The day begins earlier in some countries.
+            return minOf(home, first?.plus(HOME_AFTER_FIRST_DATE) ?: home) - 1.days
+        }
+
+        private fun findPossibleYears(now: Instant): IntRange = FIRST_YEAR..now.toLocalDateTime(TimeZone.UTC).year + YEARS_AHEAD
+
+        private fun Collection<TitleReleaseDateRow>.filterPossible(now: Instant): List<TitleReleaseDateRow> {
+            val years = findPossibleYears(now)
+            val lastDay = now + (YEARS_AHEAD * 365).days
+            return filter { it.date.year in years && it.date.toInstant() <= lastDay }
         }
 
         /** An episode counts from the start of the day on which it airs, in UTC. */

@@ -17,7 +17,12 @@
  */
 package anystream.acquisition.wanted
 
+import anystream.acquisition.decision.FollowedGroups
+import anystream.acquisition.decision.PresentFile
 import anystream.acquisition.decision.QualityProfile
+import anystream.acquisition.decision.findUsualRuntimes
+import anystream.acquisition.decision.groupItem
+import anystream.acquisition.decision.ownFilesSince
 import anystream.acquisition.decision.toLanguage
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkReleaseDao
@@ -39,6 +44,7 @@ import anystream.metadata.core.AwaitedEpisode
 import anystream.metadata.core.findAwaitedEpisodeInterval
 import anystream.models.LibraryId
 import anystream.models.MetadataId
+import anystream.models.SeasonGroupRow
 import anystream.models.SuggestReason
 import anystream.models.WantedFileState
 import anystream.models.WantedItemRow
@@ -95,6 +101,8 @@ private class CheckedShowVersion(
     val profile: QualityProfile?,
     val items: Map<MetadataId, WantedItemRow>,
     val episodes: Map<MetadataId, CheckedEpisode>,
+    /** The groups of seasons that are different now. */
+    val learnedGroups: List<SeasonGroupRow>,
     private val grants: RequestGrants,
     now: Instant,
 ) {
@@ -235,6 +243,7 @@ internal class ShowItems(
     private val libraryDao: LibraryDao,
     private val requestDao: MediaRequestDao,
     private val deletedTitles: DeletedTitles,
+    private val seasonGroups: SeasonGroups,
     private val library: LibraryFiles,
     private val fs: FileSystem,
     clock: Clock,
@@ -259,6 +268,7 @@ internal class ShowItems(
         checked: CheckedShowVersion,
         now: Instant,
     ): Boolean {
+        seasonGroups.learn(checked.learnedGroups)
         val unbound = checked.episodes.values
             .mapNotNull { it.file.found.unbound }
             .distinctBy { it.link.id }
@@ -267,7 +277,7 @@ internal class ShowItems(
             .filter { it.episode.id !in checked.items }
             .map { checked.createItem(it, now) }
         // Without a transaction, as usually nothing has changed.
-        if (added.isEmpty() && checked.items.values.all { checked.change(it, now) == it }) return false
+        if (added.isEmpty() && checked.items.values.all { checked.change(it, now) == it }) return checked.learnedGroups.isNotEmpty()
         itemDao.saveEpisodes(checked.version.id, added) { checked.change(it, now) }
         return true
     }
@@ -369,8 +379,9 @@ internal class ShowItems(
         val ids = titles.map { it.title.metadataId }
         val episodes = wantedDao.findEpisodes(ids).groupBy { it.showId }
         val orders = wantedDao.findAppliedOrders(ids)
+        val runtimes = wantedDao.findUsualRuntimes(titles)
         val languages = searchDao.findInfos(ids).associate { it.metadataId to toLanguage(it.originalLanguage) }
-        val profiles = profileDao.findAll().associate { it.id to it.toProfile() }
+        val profiles = profileDao.findAll().associate { it.id to profileDao.read(it) }
         val items = itemDao
             .findByVersions(titles.flatMap { it.versions }.map { it.id })
             .groupBy { it.versionId }
@@ -380,6 +391,7 @@ internal class ShowItems(
             .groupBy({ it.first }, { it.second })
             .mapValues { (libraryId, shows) -> findVideos(libraryId, shows, shows.flatMap { episodes[it].orEmpty() }.map { it.id }) }
         val disks = CheckedDisks(libraryDao, library, fs)
+        val groups = seasonGroups.findAll(titles.flatMap { it.versions }.map { it.id })
         val requests = requestDao.findGrants(titles.flatMap { it.versions }.map { it.id })
         return titles.map { title ->
             val id = title.title.metadataId
@@ -393,6 +405,24 @@ internal class ShowItems(
                 val profile = profiles[version.qualityProfileId]
                 val present = items[version.id].orEmpty().associateBy { it.metadataId }
                 val found = videos.getValue(version.libraryId)
+                val stored = groups[version.id].orEmpty()
+                val order = orders[id].orEmpty()
+                val learned = if (profile?.groupItem == null) {
+                    emptyList()
+                } else {
+                    val facts = decided.mapNotNull { (episode, decision) ->
+                        val files = found.present[episode.id].orEmpty()
+                        val file = versionFiles.findFileOfGroup(files, version, title.versions, profile, languages[id])
+                        episode.toEpisodeOfGroup(file, isWanted(version, decision.isMonitored, isRequested = false), present[episode.id])
+                    }
+                    SeasonGroupRules.findChanges(version.id, order, stored, facts, now)
+                }
+                val followed = if (profile?.groupItem == null) {
+                    null
+                } else {
+                    val changed = learned.map { it.season }.toSet()
+                    FollowedGroups(stored.filter { it.episodeOrder == order && it.season !in changed } + learned)
+                }
                 val checked = decided.associate { (episode, decision) ->
                     val item = present[episode.id]
                     val file = versionFiles.find(
@@ -402,10 +432,14 @@ internal class ShowItems(
                         keepsFile = item?.keepsFile == true,
                         profile = profile,
                         language = languages[id],
+                        followed = followed?.find(episode.season),
+                        replaceRequestedAt = item?.replaceRequestedAt,
+                        ownFilesSince = title.title.ownFilesSince,
+                        runtimes = runtimes,
                     )
                     episode.id to check(episode, decision, file, item, version, found.missing[episode.id].orEmpty(), disks)
                 }
-                CheckedShowVersion(version, profile, present, checked, grants, now)
+                CheckedShowVersion(version, profile, present, checked, learned, grants, now)
             }
             CheckedShow(title, versions)
         }
@@ -462,6 +496,26 @@ internal class ShowItems(
                 }
                 findAwaitedEpisodeInterval(episodes, now)
             }.minOrNull()
+}
+
+/** @param item null for an episode that wasn't looked at yet. */
+private fun WantedEpisode.toEpisodeOfGroup(
+    file: PresentFile?,
+    isMonitored: Boolean,
+    item: WantedItemRow?,
+): EpisodeOfGroup? {
+    return EpisodeOfGroup(
+        id = id,
+        season = season ?: return null,
+        number = number ?: return null,
+        airsAt = airsAt,
+        hasFile = file != null,
+        group = file?.release?.group,
+        importedAt = file?.importedAt,
+        points = file?.points,
+        isLookedFor = (isMonitored || item?.isRequested == true) && item?.keepsFile != true && item?.fileState != WantedFileState.GONE,
+        lastSearchAt = item?.lastSearchAt,
+    )
 }
 
 private fun decide(

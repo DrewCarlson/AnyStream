@@ -17,6 +17,7 @@
  */
 package anystream.db
 
+import anystream.db.tables.references.METADATA
 import anystream.models.ChosenBy
 import anystream.models.ColonStyle
 import anystream.models.ContentAccess
@@ -33,6 +34,7 @@ import anystream.models.MonitoredSeasonRow
 import anystream.models.MonitoringRule
 import anystream.models.OrderPlace
 import anystream.models.QualityProfileId
+import anystream.models.ReleaseNumbering
 import anystream.models.ReleaseOrderRow
 import anystream.models.ReleaseSearchId
 import anystream.models.StoredSearchPurpose
@@ -48,8 +50,10 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
 class WantedTitleDaoTest :
@@ -93,6 +97,22 @@ class WantedTitleDaoTest :
             dao.find(movie)?.versions shouldBe listOf(first.copy(label = "1080p", folder = "Movie (2024)"), second)
             dao.saveVersions(movie, listOf(first.copy(libraryId = other)))
             dao.find(movie)?.versions shouldBe listOf(first.copy(libraryId = other))
+        }
+
+        test("the second version stays when only the first one is removed") {
+            val library = TestLibrary(db)
+            val dao = WantedTitleDao(db)
+            val movie = library.addMovie("movie", hasFile = false)
+            val movies = library.addDirectory(MediaKind.MOVIE).libraryId
+            val first = createWantedVersion(movie, movies)
+            val second = createWantedVersion(movie, movies, 2).copy(followsId = first.id)
+            listOf(first, second).forEach { dao.addVersion(createWantedTitle(movie), it) }
+            dao.findSecondVersions(listOf(first.id, second.id)) shouldBe listOf(second)
+
+            dao.saveVersions(movie, listOf(first, second.copy(followsId = null)))
+            dao.find(movie)?.versions shouldBe listOf(first, second)
+            dao.saveVersions(movie, listOf(second))
+            dao.find(movie)?.versions shouldBe listOf(second.copy(followsId = null))
         }
 
         test("a title can get several versions in one library") {
@@ -412,6 +432,32 @@ class WantedTitleDaoTest :
             }
         }
 
+        test("the time since when own files are replaced only changes when it's turned on, and never with something else") {
+            val library = TestLibrary(db)
+            val dao = WantedTitleDao(db)
+            val movie = library.addMovie("movie")
+            dao.setReplacesOwnFiles(movie, true) shouldBe false
+            dao.add(createWantedTitle(movie), createWantedVersion(movie, library.libraryId(MediaKind.MOVIE)))
+
+            suspend fun find() = dao.find(movie).shouldNotBeNull().title
+            find().replacesOwnFilesAt.shouldBeNull()
+            dao.setReplacesOwnFiles(movie, true, ACQUISITION_TIME) shouldBe true
+            dao.setReplacesOwnFiles(movie, true, ACQUISITION_TIME + 1.days)
+            val on = find()
+            on.replacesOwnFiles shouldBe true
+            on.replacesOwnFilesAt shouldBe ACQUISITION_TIME
+            dao.setReplacesOwnFiles(movie, false, ACQUISITION_TIME + 2.days)
+            // Read before that.
+            dao.update(on.copy(numbering = ReleaseNumbering.ABSOLUTE)) shouldBe true
+            find().run {
+                numbering shouldBe ReleaseNumbering.ABSOLUTE
+                replacesOwnFiles shouldBe false
+                replacesOwnFilesAt.shouldBeNull()
+            }
+            dao.setReplacesOwnFiles(movie, true, ACQUISITION_TIME + 3.days)
+            find().replacesOwnFilesAt shouldBe ACQUISITION_TIME + 3.days
+        }
+
         test("movies and shows are found together") {
             ShowFixture().setUp().run {
                 val movie = library.addMovie("movie", hasFile = false)
@@ -437,5 +483,36 @@ class WantedTitleDaoTest :
                 orders.find(version.metadataId).shouldBeNull()
                 orders.save(order) shouldBe false
             }
+        }
+
+        test("an episode without a length has the usual one of its show") {
+            val library = TestLibrary(db)
+            val movie = library.addMovie("movie", hasFile = false)
+            val show = library.addShow("show", mapOf(1 to 2), hasFile = { _, _ -> false })
+            library.addShow("other", mapOf(1 to 1), hasFile = { _, _ -> false })
+            val dao = WantedTitleDao(db)
+            dao.findRuntimes(listOf(movie, show)) shouldBe mapOf(movie to 100.minutes)
+            for ((id, runtime) in listOf("show" to 45.minutes, "show-s1e2" to 60.minutes)) {
+                db
+                    .update(METADATA)
+                    .set(METADATA.RUNTIME, runtime)
+                    .where(METADATA.ID.eq(MetadataId(id)))
+                    .execute()
+            }
+            dao.findRuntimes(listOf(movie, show)) shouldBe mapOf(
+                movie to 100.minutes,
+                show to 45.minutes,
+                MetadataId("show-s1e1") to 45.minutes,
+                MetadataId("show-s1e2") to 60.minutes,
+            )
+            // Some providers say that for an unknown one.
+            db
+                .update(METADATA)
+                .set(METADATA.RUNTIME, Duration.ZERO)
+                .where(METADATA.ID.`in`(movie, MetadataId("show-s1e2")))
+                .execute()
+            dao.findRuntimes(listOf(movie, show)) shouldBe
+                listOf("show", "show-s1e1", "show-s1e2").associate { MetadataId(it) to 45.minutes }
+            dao.findRuntimes(emptyList()) shouldBe emptyMap()
         }
     })

@@ -24,6 +24,7 @@ import anystream.db.MetadataDao
 import anystream.db.PlaybackStatesDao
 import anystream.db.PreparedVersionDao
 import anystream.db.SettingsDao
+import anystream.db.TitleSearchDao
 import anystream.db.TitleTracks
 import anystream.db.TrackPreferencesDao
 import anystream.db.UserAccessDao
@@ -70,6 +71,7 @@ class StreamServiceQueriesJooq(
     private val mediaLinkDao: MediaLinkDao,
     private val markerDao: MarkerDao,
     private val trackPreferencesDao: TrackPreferencesDao,
+    private val titleSearchDao: TitleSearchDao,
     private val settingsDao: SettingsDao,
     private val userAccessDao: UserAccessDao,
     private val userLimitsDao: UserLimitsDao,
@@ -199,6 +201,8 @@ class StreamServiceQueriesJooq(
     override suspend fun fetchTrackPreferences(userId: UserId): TrackPreferences {
         return trackPreferencesDao.find(userId)
     }
+
+    override suspend fun fetchOriginalLanguage(titleId: MetadataId): String? = titleSearchDao.findOriginalLanguage(titleId)
 
     override suspend fun fetchTitleTracks(
         userId: UserId,

@@ -36,7 +36,10 @@ import anystream.presentation.settings.pages.SettingPageModel
 import anystream.presentation.settings.pages.SettingPlace
 import anystream.presentation.settings.pages.SettingsModel
 import kotlinx.browser.document
+import kotlinx.browser.window
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.H1
@@ -45,9 +48,13 @@ import org.jetbrains.compose.web.dom.P
 import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
 import org.w3c.dom.HTMLElement
+import org.w3c.dom.events.Event
+import web.dom.Element
+import web.resize.ResizeObserver
 import kotlin.js.Json
 import kotlin.js.json
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 private const val GROUP_ID = "data-group"
 private const val SERVER_SECTION = "server"
@@ -55,6 +62,8 @@ private const val HOME_PAGE = "home"
 
 private const val PLACE_CHECKS = 40
 private val PLACE_CHECK_INTERVAL = 25.milliseconds
+private val PLACE_KEPT = 30.seconds
+private val USER_INPUTS = listOf("wheel", "touchstart", "pointerdown", "mousedown", "keydown")
 
 /** The heading of a page of the settings, for those that don't come from the server as well. */
 @Composable
@@ -257,10 +266,26 @@ private fun ShowPlace(
             val element = root.findPlace(place)
             if (element != null) {
                 element.present()
+                if (!place.isInForm) root.keepInPlace { root.findPlace(place) }
                 return@LaunchedEffect
             }
             delay(PLACE_CHECK_INTERVAL)
         }
+    }
+}
+
+/** Lists above it can still load and push it away. Follows it until the user does something. */
+private suspend fun HTMLElement.keepInPlace(find: () -> HTMLElement?) {
+    val hasTouched = CompletableDeferred<Unit>()
+    val onInput: (Event) -> Unit = { hasTouched.complete(Unit) }
+    val observer = ResizeObserver { _, _ -> if (hasTouched.isActive) find()?.scrollToCenter() }
+    USER_INPUTS.forEach { window.addEventListener(it, onInput, true) }
+    try {
+        observer.observe(unsafeCast<Element>())
+        withTimeoutOrNull(PLACE_KEPT) { hasTouched.await() }
+    } finally {
+        observer.disconnect()
+        USER_INPUTS.forEach { window.removeEventListener(it, onInput, true) }
     }
 }
 

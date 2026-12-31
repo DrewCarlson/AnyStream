@@ -20,6 +20,7 @@ package anystream.routes
 import anystream.data.UserSession
 import anystream.db.TrackPreferencesDao
 import anystream.di.ServerScope
+import anystream.models.ORIGINAL_LANGUAGE
 import anystream.models.TrackPreferences
 import anystream.models.normalizeLanguage
 import dev.zacsweers.metro.ContributesIntoSet
@@ -66,7 +67,7 @@ class TrackPreferencesRoutes(
     suspend fun RoutingContext.updatePreferences() {
         val session = checkNotNull(call.principal<UserSession>())
         val body = runCatching { call.receive<TrackPreferences>() }.getOrNull()
-        val audioLanguages = body?.audioLanguages?.normalized()
+        val audioLanguages = body?.audioLanguages?.normalized(others = setOf(ORIGINAL_LANGUAGE))
         val subtitleLanguages = body?.subtitleLanguages?.normalized()
         if (audioLanguages == null || subtitleLanguages == null) return call.respond(UnprocessableEntity)
         val preferences = body.copy(audioLanguages = audioLanguages, subtitleLanguages = subtitleLanguages)
@@ -74,8 +75,8 @@ class TrackPreferencesRoutes(
         call.respond(preferences)
     }
 
-    /** Null when a language isn't known. */
-    private fun List<String>.normalized(): List<String>? {
-        return map { normalizeLanguage(it) ?: return null }.distinct()
+    /** Null when a language isn't known. @param others what stands for a language. */
+    private fun List<String>.normalized(others: Set<String> = emptySet()): List<String>? {
+        return map { if (it in others) it else normalizeLanguage(it) ?: return null }.distinct()
     }
 }

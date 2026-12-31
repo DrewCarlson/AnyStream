@@ -40,6 +40,8 @@ import anystream.models.MetadataId
 import anystream.models.StartObstacle
 import anystream.models.UserId
 import anystream.models.WantedItemRow
+import anystream.models.WantedVersionId
+import anystream.models.WantedVersionRow
 import anystream.models.api.MediaRequest
 import anystream.models.api.TitleAcquisition
 import dev.zacsweers.metro.Inject
@@ -104,16 +106,26 @@ class RequestStatuses(
                 .associateBy { it.metadataId }
             titles[request.remoteId]?.let { facts.findItems(request, it, ofVersion) }.orEmpty()
         }
-        val downloads = findDownloads(requests, items, titles, access)
+        val seconds = wantedDao.findSecondVersions(versions.keys)
+        val secondRows = itemDao.findByVersions(seconds.map { it.id }).groupBy { it.versionId }
+        val secondOf = seconds.groupBy { it.followsId!! }
+        val downloads = findDownloads(requests, items, titles, access, secondOf)
         val arePaused = arePaused()
         return requests.mapIndexed { index, request ->
             val title = titles[request.remoteId]
+            val version = request.versionId?.let(versions::get)
+            // Nothing is downloaded for one with the same quality.
+            val others = secondOf[version?.id].orEmpty().filter { it.qualityProfileId != version?.qualityProfileId }
             RequestSituation(
                 request = request,
                 access = access,
                 title = title,
                 canSeeTitle = title != null && title.id in facts.visible,
-                version = request.versionId?.let(versions::get),
+                version = version,
+                second = others.ifEmpty { null }?.let { some ->
+                    val ids = items[index].map { it.id }.toSet()
+                    SecondVersion(some.flatMap { secondRows[it.id].orEmpty() }.filter { it.metadataId in ids })
+                },
                 items = items[index],
                 downloads = downloads[index],
                 arePaused = arePaused,
@@ -162,16 +174,21 @@ class RequestStatuses(
         }
     }
 
-    /** Those of its version. Before there is one, those that its user can see. */
+    /** Those of its version, and of the second one that was added with it. Before there is one, those that its user can see. */
     private suspend fun findDownloads(
         requests: List<MediaRequestRow>,
         items: List<List<RequestedItem>>,
         titles: Map<String, Metadata>,
         access: ContentAccess,
+        secondOf: Map<WantedVersionId, List<WantedVersionRow>>,
     ): List<List<RequestDownload>> {
         // The last download of a denied request isn't of interest anymore.
         val active = requests.filterNot { it.state.isFinal }
-        val byVersion = active.mapNotNull { it.versionId }.distinct().associateWith { acquisitionDao.findByVersion(it) }
+        val byVersion = active.mapNotNull { it.versionId }.distinct().associateWith { id ->
+            (listOf(id) + secondOf[id].orEmpty().map { it.id })
+                .flatMap { acquisitionDao.findByVersion(it) }
+                .sortedByDescending { it.acquisition.createdAt }
+        }
         val otherTitles = active.filter { it.versionId == null }.mapNotNull { titles[it.remoteId]?.id }.distinct()
         val open = if (otherTitles.isEmpty()) emptyList() else acquisitionDao.findOpenByTitles(otherTitles, access)
         val found = requests.mapIndexed { index, request ->

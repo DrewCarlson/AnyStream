@@ -30,6 +30,7 @@ import anystream.models.api.AcquisitionInfo
 import anystream.models.api.FoundRelease
 import anystream.models.api.PresentFileInfo
 import anystream.models.api.ReleaseLocation
+import anystream.models.api.ReleaseScore
 import anystream.models.api.ReleaseSearchInfo
 import anystream.models.api.SearchedProvider
 import anystream.models.api.SearchedProviderState
@@ -64,6 +65,9 @@ internal fun release(
     grabs: Int? = null,
     filesToConfirm: List<String> = emptyList(),
     keptFiles: List<String> = emptyList(),
+    labels: List<String> = emptyList(),
+    group: String? = null,
+    score: ReleaseScore? = null,
 ) = FoundRelease(
     id = id,
     title = title,
@@ -82,6 +86,9 @@ internal fun release(
     grabs = grabs,
     filesToConfirm = filesToConfirm.map(::MediaLinkId),
     keptFiles = keptFiles.map(::MediaLinkId),
+    labels = labels,
+    group = group,
+    score = score,
 )
 
 internal fun search(
@@ -89,6 +96,7 @@ internal fun search(
     isRunning: Boolean = false,
     sites: List<SearchedProvider> = listOf(site("a")),
     files: List<PresentFileInfo>? = null,
+    policyName: String? = null,
 ): ReleaseSearchInfo {
     val now = Clock.System.now()
     return ReleaseSearchInfo(
@@ -99,6 +107,7 @@ internal fun search(
         providers = sites,
         releases = releases.toList(),
         files = files,
+        policyName = policyName,
     )
 }
 

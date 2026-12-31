@@ -20,6 +20,8 @@ package anystream.acquisition.wanted
 import anystream.acquisition.AcquisitionException
 import anystream.acquisition.AcquisitionStates
 import anystream.acquisition.decision.QualityProfile
+import anystream.acquisition.decision.findUsualRuntimes
+import anystream.acquisition.decision.ownFilesSince
 import anystream.acquisition.decision.toLanguage
 import anystream.acquisition.importing.TitleLocks
 import anystream.db.LibraryDao
@@ -132,6 +134,7 @@ class WantedItems(
     private val libraryDao: LibraryDao,
     private val requestDao: MediaRequestDao,
     private val deletedTitles: DeletedTitles,
+    private val seasonGroups: SeasonGroups,
     private val library: LibraryFiles,
     private val states: AcquisitionStates,
     private val bus: NotificationBus,
@@ -151,6 +154,7 @@ class WantedItems(
         libraryDao,
         requestDao,
         deletedTitles,
+        seasonGroups,
         library,
         fs,
         clock,
@@ -217,6 +221,12 @@ class WantedItems(
     suspend fun refresh(ids: Collection<MetadataId>) {
         val titleIds = updateAll(ids)
         if (titleIds.isNotEmpty()) _changes.tryEmit(titleIds)
+    }
+
+    /** Finds the files for which nobody looks for a better one anymore, as nothing else happens then. */
+    internal suspend fun refreshImproved() {
+        val titleIds = itemDao.takeImproved(clock.now())
+        if (titleIds.isNotEmpty()) refresh(titleIds)
     }
 
     /** The same for shows whose choices are stored already. Ends when their items are up to date. */
@@ -370,7 +380,7 @@ class WantedItems(
         itemId: MetadataId,
         file: ReplaceableFile,
     ): List<MetadataId> {
-        val profile = profileDao.find(version.qualityProfileId)?.toProfile()
+        val profile = profileDao.find(version.qualityProfileId)?.let { profileDao.read(it) }
         val others = titleLocks.withChoices(version.metadataId) {
             // A better one can have taken its path, which has the same record then.
             val present = mediaLinkDao.findById(file.link.id)
@@ -389,7 +399,8 @@ class WantedItems(
 
     private suspend fun check(titles: Collection<WantedTitle>): List<CheckedVersion> {
         val movies = loadMovies(titles)
-        val profiles = profileDao.findAll().associate { it.id to it.toProfile() }
+        val runtimes = wantedDao.findUsualRuntimes(titles)
+        val profiles = profileDao.findAll().associate { it.id to profileDao.read(it) }
         val disks = CheckedDisks(libraryDao, library, fs)
         return movies.flatMap { movie ->
             movie.title.versions.map { version ->
@@ -402,6 +413,8 @@ class WantedItems(
                     keepsFile = item?.keepsFile == true,
                     profile = profile,
                     language = toLanguage(movie.info?.originalLanguage),
+                    ownFilesSince = movie.title.title.ownFilesSince,
+                    runtimes = runtimes,
                 )
                 val checked = disks.check(file, item?.fileState, version.libraryId) { findMissingFiles(version, isNew = item == null) }
                 CheckedVersion(movie, version, profile, checked)

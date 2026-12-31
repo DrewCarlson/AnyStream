@@ -381,19 +381,28 @@ class MediaRequests(
         lookSoon(ids)
         notifier.tellChanged(same.map { it.userId })
         val prepared = dao.findAll(ids - issues.keys).filter { it.versionId != null && !it.state.isFinal }
-        if (prepared.isEmpty()) fail(issues.values.firstOrNull()?.toProblem() ?: RequestProblem.TITLE_NOT_FOUND)
+        if (prepared.isEmpty()) throw issues.values.firstOrNull().toException()
         val situation = statuses.load(prepared, access.findAll(prepared.map { it.userId })).values.first()
         return situation.findTarget(body.season)
     }
 
-    private fun RequestIssue.toProblem(): RequestProblem =
-        when (this) {
+    private fun RequestIssue?.toException(): RequestException {
+        val problem = when (this) {
             RequestIssue.NOT_ALLOWED -> RequestProblem.NOT_ALLOWED
+
             RequestIssue.NO_ACCESS -> RequestProblem.NO_ACCESS
+
             RequestIssue.PROVIDER_UNREACHABLE -> RequestProblem.PROVIDER_UNREACHABLE
-            RequestIssue.TITLE_NOT_FOUND -> RequestProblem.TITLE_NOT_FOUND
-            else -> RequestProblem.NO_LIBRARY
+
+            RequestIssue.TITLE_NOT_FOUND, null -> RequestProblem.TITLE_NOT_FOUND
+
+            RequestIssue.NO_LIBRARY -> RequestProblem.NO_LIBRARY
+
+            // It isn't the fault of the user who asked.
+            else -> RequestProblem.NOT_REQUESTABLE
         }
+        return RequestException(problem, serverIssue = this.takeIf { problem == RequestProblem.NOT_REQUESTABLE })
+    }
 
     private suspend fun RequestSituation.findTarget(season: Int?): RequestTarget {
         val version = checkNotNull(version)

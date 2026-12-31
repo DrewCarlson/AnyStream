@@ -19,6 +19,7 @@ package anystream.service.settings
 
 import anystream.db.SettingsDao
 import anystream.db.StoredSetting
+import anystream.db.TitleCastDao
 import anystream.di.ServerScope
 import anystream.library.observability.NotificationBus
 import anystream.library.watcher.FileSystemWatcher
@@ -71,6 +72,7 @@ class SettingsService(
     private val oldSettings: OldSettings,
     private val bus: NotificationBus,
     private val watcher: FileSystemWatcher,
+    private val casts: TitleCastDao,
     private val scope: CoroutineScope,
 ) {
     sealed interface Result {
@@ -259,6 +261,8 @@ class SettingsService(
         dao.save(changed)
         changed.keys.filter { it in RESTART_KEYS }.forEach { startValues.putIfAbsent(it, stored[it]?.value.orEmpty()) }
         bus.emit(Notification.SettingsChanged)
+        // The voice actors of dubs are those of this language.
+        if (ServerSettings.Language.key in changed) casts.requestAll()
         // It can take a while until all folders are watched.
         if (ServerSettings.WatchFiles.key in changed || ServerSettings.WatcherDelay.key in changed) scope.launch { watcher.applySettings() }
     }

@@ -233,6 +233,10 @@ class TitleStatusPresenter(
         val progress = when {
             status == null -> acquisition?.toTitleProgress(props.canPlay)
             else -> request.toTitleProgress(acquisition.hasFailed, issue)
+        }?.let { shown ->
+            // Others can't do anything about it.
+            val paused = response.pausedText?.takeIf { shown.step == TitleStep.PROBLEM && acquisition?.acquisitionId != null }
+            if (paused == null) shown else shown.copy(note = listOfNotNull(paused, shown.note).joinToString(" · "))
         }
         val isPlayExpected = kind != null && if (props.canPlay) response.isNextLoading else canWait(request, isRunning, acquisition)
         return TitleStatusModel(

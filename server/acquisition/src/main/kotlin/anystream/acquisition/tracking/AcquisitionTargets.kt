@@ -209,7 +209,7 @@ class AcquisitionTargets(
     ): WantedVersionRow {
         target.version?.let { return it }
         val now = clock.now()
-        val profile = profileDao.findDefault() ?: profileDao.findAll().first()
+        val profile = profileDao.findForTitle(target.title.id)
         return wantedDao.add(
             WantedTitleRow(metadataId = target.title.id, addedBy = requester.userId, addedAt = now),
             WantedVersionRow(

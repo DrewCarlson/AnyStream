@@ -34,6 +34,7 @@ import anystream.presentation.settings.pages.SettingRow
 import anystream.presentation.settings.pages.SettingsModel
 import anystream.presentation.settings.things.FakeThings
 import anystream.presentation.settings.things.ThingKind
+import anystream.presentation.settings.things.ThingsModel
 import anystream.routing.Routes
 import anystream.ui.ScreenFixture
 import anystream.ui.util.LocalBottomSpace
@@ -312,6 +313,21 @@ class SettingsPageScreenTest :
             }
         }
 
+        test("automatic downloads come first until there is a client and a site") {
+            val groups = arrayOf(screenGroup("downloads.automatic", "Automatic"), screenGroup("downloads.clients", "Clients"))
+
+            fun focused(clients: ThingsModel): String? {
+                val things = mapOf(ThingKind.DOWNLOAD_CLIENT to clients, ThingKind.SEARCH_SITE to FakeThings.list)
+                return open(
+                    serverPage(*groups),
+                    model = SettingsPageScreenModel("downloads", things),
+                    isTelevision = true,
+                ).use { it.focused }
+            }
+            focused(FakeThings.list) shouldBe "Lights"
+            focused(FakeThings.list.copy(items = emptyList())) shouldBe "Set up automatic downloads"
+        }
+
         test("where a setting applies is only told on pages with both") {
             val row = FakeThings.rows.first { it.id == "switch" }
             val scoped = rowGroup("general", row, scope = "On this device")
@@ -366,7 +382,7 @@ class SettingsPageScreenTest :
         test("automatic downloads and the import of movies are links to the web client") {
             val slots = SettingsSlots(serverUrl = "http://192.168.1.10:8888")
             val links = listOf(
-                Triple("downloads", "downloads.automatic", "Set up automatic downloads"),
+                Triple("downloads", "downloads.automatic", "Open in the web app"),
                 Triple("backups", "program-imports", "Import from Radarr, Sonarr or Prowlarr"),
             )
             links.forEach { (id, group, title) ->

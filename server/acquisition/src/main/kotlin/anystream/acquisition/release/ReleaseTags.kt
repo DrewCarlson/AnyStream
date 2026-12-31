@@ -176,8 +176,8 @@ private val BLURAY = listOf(
         """<A>(?:uhd[ -]?)?blu[ -]?ray(?:[ -]?rip)?<Z>|<A>b[dr][ -]?rip<Z>|<A>bd[ -]?mux<Z>|<A>(?:uhd|bd)[ -]?remux<Z>|""" +
             """<A>bd(?:25|50|66|100|mv)<Z>|<A>uhd[ -]?rip<Z>|<A>hd[ -]?dvd(?:rip)?<Z>""",
     ),
-    // Not the country in "PT-BR".
-    exactCase("""<A>BD<Z>|(?<![Pp][Tt][ -])<A>BR<Z>"""),
+    // Not the country in "PT-BR" or "POR-BR".
+    exactCase("""<A>BD<Z>|(?<![Pp][Tt][ -])(?<![Pp][Oo][Rr][ -])<A>BR<Z>"""),
 )
 private val WEB_RIP = listOf(anyCase("""<A>web[ -]?rip<Z>|<A>web[ -]?cap<Z>"""))
 private val WEB_DL = listOf(
@@ -405,11 +405,17 @@ internal val LANGUAGES_WITH_SUBTITLES = anyCase(
 internal val SUBTITLES_WITH_LANGUAGES = anyCase(
     """<A>sub(?:s|titles?|bed)?[ :-]*($LANGUAGE(?:(?: ?[+&,/-] ?| )$LANGUAGE)*)<Z>""",
 )
+
+/** Each in brackets of its own, like `[Multiple Subtitle][ENG][POR-BR]`. */
+internal val LISTED_SUBTITLES = anyCase("""<A>multiple subtitles?] ?((?:\[$LANGUAGE(?:-[a-z]{2,3})?] ?)+)""")
 internal val NORDIC = anyCase("""<A>nordic(?:[ -]?subs?)?<Z>""")
 internal val SUBTITLES = anyCase("""<A>(?:sub(?:s|bed|titles?)?|(?:legendado))<Z>""")
 internal val SEVERAL_LANGUAGES = anyCase(
     """<A>(?:multi(?:[ -]?(?:\d|audio|lang(?:uages?)?))?|(?:dual|tri|triple)(?:[ -]?audio)?|\d ?audios?)<Z>""",
 )
+
+/** What of [SEVERAL_LANGUAGES] means exactly two. */
+internal val TWO_LANGUAGES = Regex("^(?:dual|2)", RegexOption.IGNORE_CASE)
 
 /** German releases: with the original language, and "ML" also with English. */
 internal val DUAL_LANGUAGE = exactCase("""<A>(DL|ML)<Z>""")

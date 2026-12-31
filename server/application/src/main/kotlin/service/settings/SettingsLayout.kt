@@ -129,6 +129,7 @@ internal object SettingsLayout {
                 "Metadata and subtitles",
                 help = "Online details, OpenSubtitles.com",
                 words = emptyList(),
+                group("metadata.general", "General", ServerSettings.Language),
                 group(
                     "metadata.online",
                     "Music and books",
@@ -169,8 +170,8 @@ internal object SettingsLayout {
             page(
                 "downloads",
                 "Downloads",
-                help = "Clients, sites, quality, file names",
-                words = listOf("torrents", "usenet", "seeding", "indexers", "releases"),
+                help = "Clients, sites, policies, file names",
+                words = listOf("torrents", "usenet", "seeding", "indexers", "releases", "quality", "language"),
                 screen("downloads.automatic", "Automatic downloads", permissions = configure),
                 group(
                     "downloads.requests",
@@ -188,7 +189,7 @@ internal object SettingsLayout {
                 ),
                 screen("downloads.clients", "Download clients", permissions = configure),
                 screen("downloads.sites", "Search sites", permissions = configure),
-                screen("downloads.quality", "Quality", permissions = configure),
+                screen("downloads.quality", "Policies", permissions = configure),
                 screen("downloads.names", "File names", permissions = configure),
             ),
             page(

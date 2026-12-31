@@ -42,7 +42,8 @@ class ReleaseFeedDaoTest :
 
         test("animated titles from Japan are anime") {
             val library = TestLibrary(db)
-            for ((id, language, genre) in listOf(Triple("anime", "ja", 16), Triple("drama", "ja", 18), Triple("cartoon", "en", 16))) {
+            val titles = listOf(Triple("anime", "ja", 16), Triple("drama", "ja", 18), Triple("cartoon", "en", 16))
+            val shows = titles.map { (id, language, genre) ->
                 val show = addShow(id, library)
                 db.replaceTitleSearch(TitleSearchInfoRow(show, originalLanguage = language), emptyList())
                 db.execute(
@@ -52,8 +53,9 @@ class ReleaseFeedDaoTest :
                     genre,
                 )
                 db.execute("INSERT INTO metadata_genre (metadata_id, genre_id) VALUES (?, ?)", id, "genre$genre")
+                show
             }
-            ReleaseFeedDao(db).findAnime() shouldBe setOf(MetadataId("anime"))
+            TitleSearchDao(db).findAnimeStates(shows).filterValues { it.isAnime }.keys shouldBe setOf(MetadataId("anime"))
         }
 
         test("a show is unchecked until its name and its order are known") {

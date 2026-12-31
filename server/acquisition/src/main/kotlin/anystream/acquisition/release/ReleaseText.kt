@@ -213,6 +213,9 @@ private val ALSO_KNOWN_AS = anyCase("""\s+(?:aka\s|a\.k\.a\.?|a k a\s)\s*""")
 private val ALSO_KNOWN_AS_START = anyCase("""^(?:aka|a\.k\.a\.?)\s+""")
 private val TITLE_SEPARATOR = Regex("""\S\s*[/|]\s+\S|\S\s+[/|]\s*\S""")
 private val SLASH = Regex("""\s*[/|]\s*""")
+
+/** Certainly between two titles, so that another one can be part of them. */
+private val SPACED_SLASH = Regex("""\s+[/|]\s+""")
 private val BRACKET = Regex("""[\[\]()]""")
 private val OUTER_BRACKET = Regex("""^[(\[]|[)\]]$""")
 private val LAST_BRACKETS = Regex("""[)\]]+$""")
@@ -243,7 +246,10 @@ internal fun findTitles(
         }
 
         TITLE_SEPARATOR.containsMatchIn(title) -> {
-            title.split(SLASH).forEach(::add)
+            title
+                .split(SPACED_SLASH)
+                .flatMap { if (TITLE_SEPARATOR.containsMatchIn(it)) it.split(SLASH) else listOf(it) }
+                .forEach(::add)
         }
 
         brackets != null -> {

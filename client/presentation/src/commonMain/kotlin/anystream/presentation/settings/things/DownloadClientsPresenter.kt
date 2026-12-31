@@ -80,6 +80,9 @@ import io.ktor.http.parseUrl
 import kotlinx.coroutines.CancellationException
 import kotlin.math.roundToInt
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 private const val GONE = "This download client no longer exists."
@@ -96,7 +99,7 @@ private const val API_KEY = "secret.key"
 private const val SEEDS = "seeds"
 private const val UNSEEDED_PRIVATE = "unseeded-private"
 private const val RATIO = "ratio"
-private const val SEED_DAYS = "seed-days"
+private const val SEED_TIME = "seed-time"
 private const val REMOVES = "removes"
 private const val NAME = "name"
 private const val CATEGORY = "category"
@@ -116,7 +119,7 @@ private const val LOST_SECRET = "The saved login can't be read anymore. Enter it
 private const val MAPPINGS_TEXT = "Only needed if it runs on another computer or in a container."
 private const val GOALS_TEXT = "Whichever is reached first. If both are No limit, a ratio of 1 or 7 days."
 
-private const val MINUTES_PER_DAY = 24 * 60
+private const val SECONDS_PER_MINUTE = 60
 
 /** How many path mappings can be added at once. */
 private const val NEW_MAPPINGS = 5
@@ -192,15 +195,15 @@ private val goalFields = listOf(
     ),
     FormField(
         SettingField(
-            id = SEED_DAYS,
-            type = SettingFieldType.NUMBER,
+            id = SEED_TIME,
+            type = SettingFieldType.DURATION,
             title = "Stop seeding after",
             help = GOALS_TEXT,
-            min = "1",
-            max = "365",
-            unit = SettingUnit.DAYS.name,
+            min = "${1.hours.inWholeSeconds}",
+            max = "${365.days.inWholeSeconds}",
+            units = listOf(SettingUnit.HOURS.name, SettingUnit.DAYS.name),
             named = NO_LIMIT,
-            presets = listOf("1", "3", "7", "14", "30"),
+            presets = listOf(1, 3, 7, 14, 30).map { "${it.days.inWholeSeconds}" },
             shownIf = seeded,
         ),
     ),
@@ -829,7 +832,7 @@ private fun DownloadClientSettings.toValues(): Map<String, SettingValue> =
         SEEDS to valueOf(seeds),
         UNSEEDED_PRIVATE to valueOf(!seedsPrivate),
         RATIO to valueOf(formatSettingNumber(ratioGoal ?: 0.0)),
-        SEED_DAYS to valueOf(formatSettingNumber((seedMinutesGoal ?: 0) / MINUTES_PER_DAY.toDouble())),
+        SEED_TIME to valueOf("${(seedMinutesGoal ?: 0).minutes.inWholeSeconds}"),
         REMOVES to valueOf(removesFinished),
         NAME to valueOf(name),
         CATEGORY to valueOf(category),
@@ -915,8 +918,8 @@ private fun FormValues.toSettings(
             base.pathMappings
         },
         ratioGoal = if (isChanged(RATIO)) number(RATIO)?.takeIf { it > 0 } else base.ratioGoal,
-        seedMinutesGoal = if (isChanged(SEED_DAYS)) {
-            number(SEED_DAYS)?.takeIf { it > 0 }?.let { (it * MINUTES_PER_DAY).roundToInt() }
+        seedMinutesGoal = if (isChanged(SEED_TIME)) {
+            number(SEED_TIME)?.takeIf { it > 0 }?.let { (it / SECONDS_PER_MINUTE).roundToInt() }
         } else {
             base.seedMinutesGoal
         },

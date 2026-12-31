@@ -19,6 +19,7 @@ package anystream.service.stream
 
 import anystream.db.TitleTracks
 import anystream.models.*
+import anystream.models.ORIGINAL_LANGUAGE
 import anystream.models.TrackPreferences
 import java.nio.file.Path
 import kotlin.time.Clock
@@ -91,6 +92,9 @@ interface StreamServiceQueries {
     ): Map<Path, VideoQuality>
 
     suspend fun fetchTrackPreferences(userId: UserId): TrackPreferences
+
+    /** An ISO 639 code of a movie or show, null when it isn't known. */
+    suspend fun fetchOriginalLanguage(titleId: MetadataId): String?
 
     /** @param titleId of a movie or show. */
     suspend fun fetchTitleTracks(
@@ -194,3 +198,9 @@ interface StreamServiceQueries {
     /** Mark the media as watched, with all episodes in its file, and forget its position. False when that failed. */
     suspend fun completePlayback(playbackState: PlaybackState): Boolean
 }
+
+/** Null as well when the [preferences] don't ask for it. */
+internal suspend fun StreamServiceQueries.fetchOriginalLanguage(
+    titleId: MetadataId,
+    preferences: TrackPreferences,
+): String? = if (ORIGINAL_LANGUAGE in preferences.audioLanguages) fetchOriginalLanguage(titleId) else null

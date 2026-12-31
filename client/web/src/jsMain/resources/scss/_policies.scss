@@ -1,0 +1,225 @@
+// ── Labels and points of releases ───────────────────────────────
+.as-labels { display: flex; flex-wrap: wrap; gap: var(--as-space-4); min-width: 0; }
+.as-label {
+  display: inline-block;
+  max-width: 100%;
+  padding: 2px 9px;
+  border-radius: var(--as-radius-full);
+  background: var(--as-surface-active);
+  color: var(--as-color-text);
+  font-size: var(--as-text-smallest);
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.as-score {
+  margin: var(--as-space-8) 0 0;
+  padding: 0;
+  font-size: var(--as-text-detail);
+  list-style: none;
+  li { display: grid; grid-template-columns: minmax(0, 1fr) 70px 56px; align-items: center; gap: 10px; min-height: 26px; }
+}
+.as-score-bar {
+  height: 6px;
+  border-radius: var(--as-radius-full);
+  background: var(--as-surface-active);
+  overflow: hidden;
+  > span { display: block; height: 100%; background: var(--as-color-accent); }
+}
+.as-score-points { text-align: end; white-space: nowrap; }
+.as-score-text {
+  flex: none;
+  font-weight: 700;
+  &.is-best { color: #7cf2a0; }
+  &.is-refused { color: var(--as-color-danger); }
+}
+
+// ── Policies ────────────────────────────────────────────────────
+.as-settings-group-heading.is-centered { align-items: center; margin-bottom: var(--as-space-4); }
+.as-settings-group > h2 { margin: 0 0 var(--as-space-4); font-size: 16px; font-weight: 600; }
+a.as-thing-main {
+  color: var(--as-color-text);
+  text-decoration: none;
+  &:hover .as-setting-label { text-decoration: underline; }
+  &:focus-visible { outline: 2px solid var(--as-color-focus); outline-offset: -2px; border-radius: var(--as-radius-small); }
+  > .as-setting-value { flex: none; }
+  > .as-row-chevron { margin: 0; }
+}
+
+// The space for the page is what counts, as the menu can be next to it.
+.as-policy { container-type: inline-size; }
+.as-policy-columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--as-space-32); > :first-child > :first-child { margin-top: var(--as-space-24); } }
+.as-policy-preview { min-width: 0; > .as-setting-hint { margin: var(--as-space-12) var(--as-space-4) 0; } }
+@container (min-width: 840px) {
+  .as-policy-columns { grid-template-columns: minmax(0, 1fr) 340px; align-items: start; }
+  // Changes far below are still seen in it.
+  .as-policy-preview { position: sticky; top: var(--as-space-16); max-height: calc(100dvh - 96px); margin-top: var(--as-space-24); overflow-y: auto; scrollbar-width: thin; }
+}
+
+.as-policy-panel {
+  padding: var(--as-space-16);
+  border-radius: var(--as-radius-medium);
+  background: var(--as-surface);
+  h2 { margin: 0; font-size: 16px; font-weight: 600; }
+  > .as-setting-hint { margin: 0 0 var(--as-space-8); }
+}
+
+.as-policy-start { display: grid; gap: var(--as-space-4); max-width: 420px; margin-top: var(--as-space-24); * + .as-dialog-field { margin-top: var(--as-space-12); } }
+.as-policy-delete { margin-top: var(--as-space-24); .as-setting-hint { margin: var(--as-space-8) 0 0; } }
+.as-policy .is-unused { opacity: .6; }
+
+.as-policy-items + .as-setting-hint { margin: var(--as-space-12) 0 0; }
+.as-policy-items, .as-policy-choices, .as-policy-releases { margin: 0; padding: 0; list-style: none; }
+.as-policy-item { border-top: 1px solid var(--as-border); &:last-child { border-bottom: 1px solid var(--as-border); } > .as-policy-panel { margin-bottom: var(--as-space-12); } }
+.as-policy-item-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--as-space-4) var(--as-space-12); padding: var(--as-space-8) 0; }
+.as-policy-item-main {
+  display: flex;
+  flex: 1 1 200px;
+  align-items: center;
+  gap: var(--as-space-8);
+  min-width: 0;
+  min-height: 48px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: start;
+  .as-setting-text { flex-basis: 0; }
+  .as-setting-label, .as-setting-hint, .as-setting-problem { display: block; }
+  .as-row-chevron { flex: none; width: 14px; color: var(--as-color-text-secondary); font-size: 12px; transition: transform var(--as-motion-fast); }
+  &[aria-expanded="true"] .as-row-chevron { transform: rotate(90deg); }
+  &:hover .as-setting-label { text-decoration: underline; }
+  &:focus-visible { outline: 2px solid var(--as-color-focus); outline-offset: 2px; border-radius: var(--as-radius-small); }
+}
+.as-policy-importance { display: flex; flex-wrap: wrap; align-items: center; gap: var(--as-space-8); max-width: 100%; button { padding: 0 9px; } }
+.as-settings-group > .as-policy-unused { margin: var(--as-space-16) 0 var(--as-space-4); color: var(--as-color-text-secondary); font-size: var(--as-text-item); }
+// Below all fields of the row, so that they stay in line.
+.as-policy-points-hint { flex: 0 0 100%; order: 1; &:empty { display: none; } }
+.as-policy-add { margin-top: var(--as-space-12); }
+
+.as-policy-choices li {
+  display: flex;
+  align-items: center;
+  gap: var(--as-space-4);
+  min-height: 46px;
+  .as-setting-text { flex-basis: 0; }
+  .as-setting-label, .as-setting-hint { display: block; }
+  .as-iconbtn[aria-disabled="true"] { opacity: .3; cursor: default; }
+  &.is-never .as-setting-label { color: var(--as-color-text-secondary); text-decoration: line-through; }
+}
+.as-policy-place { flex: none; width: 22px; color: var(--as-color-text-secondary); font-size: var(--as-text-item); font-weight: 600; }
+.as-policy-never.as-btn-ghost[aria-pressed="true"], .as-policy-never.as-btn-ghost[aria-pressed="true"]:hover { border-color: transparent; background: color-mix(in oklab, var(--as-color-danger) 45%, #000); }
+@media (hover: none) { .as-policy-never { min-height: 44px; } }
+
+.as-policy-more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--as-space-8) var(--as-space-16); margin-top: var(--as-space-8); }
+.as-policy-text { display: flex; gap: var(--as-space-8); .form-control { width: 180px; min-width: 0; } }
+.as-policy-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--as-space-12);
+  margin-top: var(--as-space-12);
+  padding-top: var(--as-space-12);
+  border-top: 1px solid var(--as-border);
+  .as-dialog-field.as-dialog-field { flex: 1 1 220px; min-width: 0; margin: 0; }
+  .as-dialog-field.is-points.is-points { flex: 0 0 84px; }
+  .form-control, .form-select { min-height: var(--as-control-size); font-size: var(--as-text-item); }
+}
+
+.as-policy-preview-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--as-space-8); }
+.as-policy-verdict { margin: var(--as-space-12) 0; font-size: var(--as-text-detail); line-height: 1.5; }
+.as-policy-releases > li { padding: var(--as-space-12) 0; border-top: 1px solid var(--as-border); &.is-refused { opacity: .75; } &:last-child { padding-bottom: 0; } }
+.as-policy-release {
+  display: grid;
+  gap: var(--as-space-4);
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: start;
+  &:hover .as-policy-release-heading > :first-child { text-decoration: underline; }
+  &:focus-visible { outline: 2px solid var(--as-color-focus); outline-offset: 2px; border-radius: 4px; }
+}
+.as-policy-release-heading { display: flex; justify-content: space-between; gap: var(--as-space-8); font-size: var(--as-text-item); font-weight: 700; > :first-child { min-width: 0; overflow-wrap: anywhere; } }
+.as-policy-release-name { color: var(--as-color-text-secondary); font-size: var(--as-text-smallest); overflow-wrap: anywhere; }
+
+// ── Setup with questions ────────────────────────────────────────
+.as-policy-setup {
+  max-width: 760px;
+  padding-top: var(--as-space-16);
+  h1 { margin: var(--as-space-24) 0 var(--as-space-4); font-size: var(--as-text-title); font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; &:focus-visible { outline: none; } }
+  .as-back-link + .as-settings-heading h1 { margin: 0; }
+  > .as-setting-hint { margin: 0 0 var(--as-space-8); }
+}
+.as-policy-setup-text { margin: 0 0 var(--as-space-24); color: var(--as-color-text-secondary); }
+.as-policy-progress { height: 4px; border-radius: var(--as-radius-full); background: var(--as-surface-active); overflow: hidden; > div { height: 100%; background: var(--as-color-accent); } }
+.as-policy-answers {
+  display: grid;
+  gap: var(--as-space-12);
+  .as-option {
+    position: relative;
+    padding: var(--as-space-16) 20px;
+    border: 2px solid var(--as-border);
+    border-radius: var(--as-radius-medium);
+    background: var(--as-surface);
+    &.is-selected { border-color: var(--as-color-accent); background: var(--as-color-accent-quiet); }
+    &:has(input:focus-visible) { outline-offset: 2px; }
+  }
+  .as-setting-label { font-size: 16px; font-weight: 600; }
+  .as-setting-hint { font-size: var(--as-text-item); }
+}
+.as-policy-summary {
+  margin: 0 0 var(--as-space-16);
+  padding: var(--as-space-8) 20px;
+  border-radius: var(--as-radius-medium);
+  background: var(--as-surface);
+  list-style: none;
+  li { padding: 10px 0; + li { border-top: 1px solid var(--as-border); } }
+}
+.as-policy-setup-buttons { display: flex; justify-content: space-between; gap: var(--as-space-12); margin-top: var(--as-space-32); }
+
+// ── The group of a season ───────────────────────────────────────
+// Its list would cut the usual outline off.
+.as-media-page .as-options { button.as-option:focus-visible { outline-offset: -2px; } }
+.as-season-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--as-space-12) var(--as-space-24);
+  margin: var(--as-space-8) 0 var(--as-space-16);
+  padding: var(--as-space-16) 20px;
+  border-radius: var(--as-radius-medium);
+  background: var(--as-surface);
+  h3 { margin: 0; font-size: 16px; font-weight: 600; }
+  p { margin-bottom: 0; }
+  > .as-setting-text { flex-basis: 280px; }
+}
+.as-media-episode-actions > .as-label { align-self: center; }
+@media (max-width: 575px) {
+  // Above the buttons, so that enough space is left for the title.
+  .as-media-episode-actions:has(> .as-label) { flex-wrap: wrap; justify-content: center; gap: 0; max-width: 88px; }
+  .as-media-episode-actions > .as-label { flex: 0 0 100%; padding: 0; background: none; color: var(--as-color-text-secondary); text-align: center; }
+}
+
+// ── Releases with points ────────────────────────────────────────
+.as-release.has-score {
+  flex-wrap: wrap;
+  align-items: flex-start;
+  &.is-primary { margin: 0; padding: 0; border-radius: 0; background: none; + .as-release { border-top: 1px solid var(--as-border); } }
+  > .as-btn-primary, > .as-btn-secondary, > .as-iconbtn, > .as-release-added { flex: none; margin-top: var(--as-space-12); }
+  .as-labels { margin-top: 6px; }
+  .as-release-text { padding-bottom: var(--as-space-12); }
+  .as-release-reason { color: var(--as-color-danger); }
+}
+.as-release-heading { display: flex; flex-wrap: wrap; gap: 0 var(--as-space-12); font-size: 15px; font-weight: 700; .as-setting-label { font-size: inherit; font-weight: inherit; } }
+.as-release-why {
+  flex: 0 0 100%;
+  margin-bottom: var(--as-space-16);
+  padding: var(--as-space-16);
+  border-radius: var(--as-radius-medium);
+  background: var(--as-surface);
+  h3 { margin: 0; font-size: var(--as-text-item); font-weight: 600; }
+  p { margin: 2px 0 0; color: var(--as-color-text-secondary); font-size: var(--as-text-item); }
+}

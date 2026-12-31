@@ -55,6 +55,7 @@ internal val movieItem = WantedItemState(
     isMonitored = true,
     isAvailable = true,
     availableAt = now - 30.days,
+    homeAt = now - 30.days,
     runtime = 100.minutes,
 )
 internal val wantedMovie = WantedRelease(listOf(movieItem), setOf(movieId), isShow = false, originalLanguage = "eng")

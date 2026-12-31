@@ -59,6 +59,7 @@ class WantedJudge(
     private val judges: ReleaseJudges,
     private val showCheck: ShowCheck,
     private val wantedDao: WantedTitleDao,
+    private val stored: StoredReleases,
 ) {
     /**
      * @param needed the episodes that a download can be for. A release for one that is looked for can bring others that are missing
@@ -97,7 +98,9 @@ class WantedJudge(
         val judged = loadAndJudge() ?: return null
         val title = wantedDao.find(group.titleId)?.title ?: return null
         val hasNewNamesake = showCheck.compare(title, checkNotNull(judged.first.subject), judged.second.mapNotNull { it.name })
-        val (judge, releases) = if (hasNewNamesake) loadAndJudge() ?: return null else judged
+        val (judge, found) = if (hasNewNamesake) loadAndJudge() ?: return null else judged
+        // Before they are divided, so that a pack that a person has to decide about doesn't hold up its episodes.
+        val releases = found.map { stored.leaveThankedToPerson(it) }
         return JudgedReleases(releases, ReleaseGroups.split(releases, needed), judge.profile)
     }
 

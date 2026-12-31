@@ -59,9 +59,8 @@ class QualityProfileRoutes(
             }
             withPermission(Permission.ConfigureSystem) {
                 put("/quality-profiles/{id}/default") {
-                    val profile = dao.find(QualityProfileId(call.parameters.getOrFail("id"))) ?: return@put call.respond(NotFound)
-                    dao.save(profile.copy(isDefault = true))
-                    call.respond(NoContent)
+                    val isFound = dao.setDefault(QualityProfileId(call.parameters.getOrFail("id")))
+                    call.respond(if (isFound) NoContent else NotFound)
                 }
             }
         }
