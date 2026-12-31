@@ -36,6 +36,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -59,17 +63,18 @@ import anystream.presentation.audiobook.seriesLabel
 import anystream.presentation.audiobook.summary
 import anystream.presentation.manage.ManagedTitle
 import anystream.ui.books.BookMessage
-import anystream.ui.books.BookOptionsMenu
-import anystream.ui.books.BookRatings
 import anystream.ui.books.aboutAuthors
 import anystream.ui.books.bookFacts
-import anystream.ui.books.message
 import anystream.ui.books.relatedBooks
 import anystream.ui.components.MenuAction
 import anystream.ui.components.MenuGroup
 import anystream.ui.components.RoundIconButton
 import anystream.ui.components.SectionHeader
 import anystream.ui.components.icon
+import anystream.ui.manage.TitleOptionSheets
+import anystream.ui.manage.TitleOptionsMenu
+import anystream.ui.manage.TitleRatings
+import anystream.ui.manage.message
 import anystream.ui.media.ExpandableText
 import anystream.ui.media.LibraryLink
 import anystream.ui.media.SecondaryTextColor
@@ -110,9 +115,10 @@ internal fun AudiobookScreen(
     onBookClick: (MetadataId) -> Unit = {},
     onEbookClick: (MetadataId) -> Unit = {},
 ) = Box(modifier) {
+    var message by remember { mutableStateOf<String?>(null) }
     ReloadAfterPlaying(isInPlayer, model.onPlayed)
     CoverPage(model.state, "audiobook", title = { it.book.title }, onBackClick) { content ->
-        item(key = "book") { BookHeader(content, isInPlayer, onPlay, onGroupClick, onAuthorClick, model) }
+        item(key = "book") { BookHeader(content, isInPlayer, onPlay, onGroupClick, onAuthorClick, model, onMessage = { message = it }) }
         relatedBooks(
             otherEdition = content.ebookId?.let { LibraryLink("Ebook", MediaKind.BOOK.icon) { onEbookClick(it) } },
             next = content.nextInSeries?.takeIf { content.book.progress?.isFinished == true }?.let { next ->
@@ -153,10 +159,12 @@ internal fun AudiobookScreen(
         bookFacts(content.facts())
         aboutAuthors(content.aboutAuthors, content.detailsUrl)
     }
+    TitleOptionSheets(model.options)
     val download = model.download
     when {
         model.message != null -> BookMessage(model.message, model.onMessageShown)
         download?.message != null -> BookMessage(download.message, download.onMessageShown)
+        message != null -> BookMessage(message, onDismiss = { message = null })
         else -> BookMessage(model.options.message, model.options.onFeedbackShown)
     }
 }
@@ -169,6 +177,7 @@ private fun BookHeader(
     onGroupClick: (AudiobookGroupKey) -> Unit,
     onAuthorClick: (name: String) -> Unit,
     model: AudiobookScreenModel,
+    onMessage: (String) -> Unit,
 ) {
     val download = model.download
     val book = content.book
@@ -195,7 +204,7 @@ private fun BookHeader(
         }
         val facts = listOfNotNull(content.summary().ifEmpty { null }, book.progressLabel).joinToString(" · ")
         Text(facts, color = SecondaryTextColor, style = MaterialTheme.typography.bodyMedium, textAlign = textAlign)
-        BookRatings(book.title, model.options, alignment)
+        TitleRatings(book.title, model.options, alignment)
         Row(
             modifier = Modifier.padding(top = Space.s),
             horizontalArrangement = Arrangement.spacedBy(Space.s),
@@ -211,7 +220,7 @@ private fun BookHeader(
             val restart = if (isInPlayer) null else finishedButton(content, model.onFinishedChange)
             HeaderDownload(download)
             val managed = ManagedTitle(book.id, MediaType.AUDIOBOOK, book.title, book.authors.joinToString())
-            BookOptionsMenu(managed, model.options, MenuGroup(restart, download.headerMenuAction()))
+            TitleOptionsMenu(managed, model.options, MenuGroup(restart, download.headerMenuAction()), onMessage)
         }
         HeaderDownloadState(download)
     }

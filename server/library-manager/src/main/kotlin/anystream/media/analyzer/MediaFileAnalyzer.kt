@@ -41,6 +41,8 @@ import com.github.kokorin.jaffree.process.JaffreeAbnormalExitException
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import org.slf4j.LoggerFactory
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -55,6 +57,9 @@ import kotlin.jvm.java
 /** What FFmpeg says about files that it could read, but doesn't understand. */
 private const val INVALID_DATA = "Invalid data found"
 private const val CHECKED_BYTES = 1024 * 1024
+
+/** An album has many files, which are read at the same time. */
+private const val AUDIO_READERS = 4
 
 private val STREAM_ORDER = listOf(StreamEncodingType.VIDEO, StreamEncodingType.AUDIO, StreamEncodingType.SUBTITLE)
 
@@ -81,7 +86,6 @@ class MediaFileAnalyzer(
 
         return mediaLinks
             .filter { mediaLink ->
-                // TODO: Support audio files
                 val extension = mediaLink.filePath?.substringAfterLast('.', "")?.lowercase()
                 mediaLink.isDisc || (!extension.isNullOrBlank() && VIDEO_EXTENSIONS.contains(extension))
             }.mapNotNull { mediaLink ->
@@ -104,6 +108,23 @@ class MediaFileAnalyzer(
                 }
             }.also { results -> logger.debug("Processed {} item(s)", results.size) }
             .ifEmpty { listOf(MediaAnalyzerResult.ErrorNothingToImport) }
+    }
+
+    /** The streams of files with sound only, which are read when somebody asks for them. */
+    suspend fun readAudioFiles(mediaLinks: List<MediaLink>): Map<MediaLinkId, List<StreamEncoding>> =
+        coroutineScope {
+            val slots = Semaphore(AUDIO_READERS)
+            mediaLinks
+                .map { mediaLink -> async { mediaLink.id to slots.withPermit { readAudioFile(mediaLink) } } }
+                .awaitAll()
+                .filter { (_, streams) -> streams.isNotEmpty() }
+                .toMap()
+        }
+
+    private suspend fun readAudioFile(mediaLink: MediaLink): List<StreamEncoding> {
+        val path = mediaLink.filePath ?: return emptyList()
+        val streams = measure(Path(path))?.streams.orEmpty()
+        return streams.filter { it.type == StreamEncodingType.AUDIO }.map { it.copy(mediaLinkId = mediaLink.id) }
     }
 
     /** Reads a file that isn't in a library, or not yet. Without any streams when it's broken, and null when that isn't known. */

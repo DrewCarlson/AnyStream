@@ -23,10 +23,14 @@ import anystream.db.TagsDao
 import anystream.db.TestLibrary
 import anystream.models.ContentAccess
 import anystream.models.MediaKind
+import anystream.models.MetadataId
+import anystream.models.PersonalRating
 import anystream.models.api.AudiobookResponse
 import anystream.models.api.AudiobookStateBody
 import anystream.models.api.AudiobooksResponse
 import anystream.models.api.HomeResponse
+import anystream.models.api.MediaFilesResponse
+import anystream.models.api.MusicAlbumResponse
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
@@ -85,6 +89,53 @@ class AudiobooksIntegrationTest :
                 read().book.progress?.isFinished shouldBe true
                 watching() shouldBe emptyList()
                 client.get("/api/audiobooks/missing") { withSession(admin) }.status shouldBe HttpStatusCode.NotFound
+            }
+        }
+
+        test("the files of every kind of title are shown in its order, but only to those who can see it") {
+            integrationTest {
+                val admin = signupAdmin()
+                val library = TestLibrary(db)
+                val book = library.addAudiobook("book", files = 2)
+                val album = library.addAlbum("album", tracks = 2)
+                val ebook = library.addBook("ebook")
+                val movie = library.addMovie("movie")
+                val other = signupInvited(admin, "other", ContentAccess(libraryIds = setOf(library.libraryId(MediaKind.MOVIE))))
+
+                suspend fun files(
+                    id: MetadataId,
+                    session: String = admin,
+                ) = client.get("/api/media/$id/files") { withSession(session) }.body<MediaFilesResponse>().files
+
+                val parts = client.get("/api/audiobooks/$book") { withSession(admin) }.body<AudiobookResponse>().parts
+                files(book).map { it.id } shouldBe parts.map { it.mediaLinkId }
+                files(album).map { it.metadataId?.value } shouldBe listOf("album-1", "album-2")
+                files(MetadataId("album-2")).size shouldBe 1
+                files(ebook).size shouldBe 1
+                listOf(book, album, ebook).forEach { id ->
+                    client.get("/api/media/$id/files") { withSession(other) }.status shouldBe HttpStatusCode.NotFound
+                }
+                files(movie, other).size shouldBe 1
+            }
+        }
+
+        test("an album is rated like a movie, but not one of its tracks") {
+            integrationTest {
+                val admin = signupAdmin()
+                val album = TestLibrary(db).addAlbum("album")
+
+                suspend fun rate(id: String) =
+                    client
+                        .put("/api/media/$id/rating") {
+                            withSession(admin)
+                            contentType(ContentType.Application.Json)
+                            setBody(PersonalRating(8))
+                        }.status
+                rate("album") shouldBe HttpStatusCode.NoContent
+                rate("album-1") shouldBe HttpStatusCode.NotFound
+                val shown = client.get("/api/music/albums/$album") { withSession(admin) }.body<MusicAlbumResponse>()
+                shown.personalRating?.value shouldBe 8
+                shown.averageRating?.count shouldBe 1
             }
         }
 

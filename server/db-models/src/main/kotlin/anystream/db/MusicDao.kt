@@ -29,6 +29,8 @@ import anystream.models.LifecycleState
 import anystream.models.MediaType
 import anystream.models.Metadata
 import anystream.models.MetadataId
+import anystream.models.PersonalRating
+import anystream.models.UserId
 import anystream.models.api.MusicAlbum
 import anystream.models.api.MusicAlbumResponse
 import anystream.models.api.MusicAlbumsResponse
@@ -90,6 +92,8 @@ class MusicDao(
     private val tagsDao: TagsDao,
     private val mediaLinkDao: MediaLinkDao,
 ) {
+    private val ratingDao = UserRatingDao(db)
+
     /** @param limit 0 for all albums after [offset]. */
     suspend fun findAlbums(
         libraryId: LibraryId,
@@ -144,6 +148,7 @@ class MusicDao(
     suspend fun findAlbum(
         albumId: MetadataId,
         access: ContentAccess,
+        userId: UserId? = null,
     ): MusicAlbumResponse? {
         val album = findAlbumsById(listOf(albumId)).firstOrNull() ?: return null
         val tracks = findTracks(METADATA.PARENT_ID.eq(albumId), access)
@@ -155,6 +160,8 @@ class MusicDao(
             genres = tagsDao.findGenresForMetadata(albumId).sortedBy { it.name.lowercase() },
             libraryId = mediaLinkDao.findLibraryId(albumId, access),
             overview = findOverview(albumId),
+            personalRating = userId?.let { PersonalRating(ratingDao.find(it, albumId)) },
+            averageRating = ratingDao.findAverage(albumId),
         )
     }
 

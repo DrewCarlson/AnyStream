@@ -23,6 +23,7 @@ import anystream.db.tables.records.StreamEncodingRecord
 import anystream.db.tables.references.ACQUISITION
 import anystream.db.tables.references.ACQUISITION_FILE
 import anystream.db.tables.references.ACQUISITION_ITEM
+import anystream.db.tables.references.AUDIOBOOK_FILE
 import anystream.db.tables.references.AUDIOBOOK_STATE
 import anystream.db.tables.references.DETECTED_MARKER
 import anystream.db.tables.references.DIRECTORY
@@ -485,6 +486,30 @@ class MediaLinkDao(
             .where(MEDIA_LINK.ROOT_METADATA_ID.`in`(ids), MEDIA_LINK.EXTRA_TYPE.isNull, isPresent(), access.allowsFile())
             .awaitInto()
     }
+
+    /** What is played or read of a title and its parts, in the order of an album or a book. */
+    suspend fun findTitleFiles(
+        titleId: MetadataId,
+        access: ContentAccess,
+    ): List<MediaLink> =
+        db
+            .select(MEDIA_LINK)
+            .from(MEDIA_LINK)
+            .leftJoin(AUDIOBOOK_FILE)
+            .on(AUDIOBOOK_FILE.MEDIA_LINK_ID.eq(MEDIA_LINK.ID))
+            .leftJoin(METADATA)
+            .on(METADATA.ID.eq(MEDIA_LINK.METADATA_ID))
+            .where(
+                MEDIA_LINK.METADATA_ID
+                    .eq(titleId)
+                    .or(MEDIA_LINK.ROOT_METADATA_ID.eq(titleId))
+                    .or(METADATA.PARENT_ID.eq(titleId)),
+                MEDIA_LINK.DESCRIPTOR.`in`(PLAYABLE_DESCRIPTORS),
+                MEDIA_LINK.EXTRA_TYPE.isNull,
+                isPresent(),
+                access.allowsFile(),
+            ).orderBy(METADATA.PARENT_INDEX, METADATA.INDEX, AUDIOBOOK_FILE.PLACE, MEDIA_LINK.FILE_PATH)
+            .awaitInto()
 
     /** The files with an episode of the show [showId] that nobody chose. */
     suspend fun findFilesToRenumber(showId: MetadataId): List<MediaLink> =

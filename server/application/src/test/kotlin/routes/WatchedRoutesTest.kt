@@ -138,6 +138,8 @@ class WatchedRoutesTest :
                     MediaRoutes(
                         queries,
                         metadataDao,
+                        MediaLinkDao(db),
+                        mockk(),
                         WatchedStateService(streamService, states, watchedMediaDao, bookDao, audiobookDao),
                         access,
                         TitleAcquisitions(

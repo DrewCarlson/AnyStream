@@ -44,6 +44,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -80,6 +81,7 @@ import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.TagId
 import anystream.models.UserMediaState
+import anystream.presentation.manage.TitleFilesModel
 import anystream.presentation.media.FileModel
 import anystream.presentation.media.PersonModel
 import anystream.presentation.media.TitleListModel
@@ -88,6 +90,7 @@ import anystream.presentation.media.firstTracks
 import anystream.presentation.media.summary
 import anystream.ui.collection.CollectionCard
 import anystream.ui.components.BottomSheet
+import anystream.ui.components.ErrorState
 import anystream.ui.components.PersonImage
 import anystream.ui.components.PosterCard
 import anystream.ui.components.SectionHeader
@@ -349,11 +352,38 @@ internal fun FilesSheet(
     }
 }
 
+/** Of a title that is played or read as a whole. */
+@Composable
+internal fun FilesSheet(model: TitleFilesModel) {
+    BottomSheet(model.onClose) {
+        val files = model.files
+        val onRetry = model.onRetry
+        SheetTitle(model.title)
+        when {
+            onRetry != null -> ErrorState("Couldn't load the file details.", onRetry)
+
+            files == null -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(Space.l))
+
+            files.isEmpty() -> Text(
+                "There are no files for this title.",
+                Modifier.padding(horizontal = Space.l),
+                color = SecondaryTextColor,
+            )
+
+            else -> Column(Modifier.padding(horizontal = Space.l), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                files.forEachIndexed { index, file ->
+                    FileCard(file, isOnly = files.size == 1, onPlayClick = null, isFirst = index == 0)
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun FileCard(
     file: FileModel,
     isOnly: Boolean,
-    onPlayClick: () -> Unit,
+    onPlayClick: (() -> Unit)?,
     isFirst: Boolean,
 ) {
     var isExpanded by rememberSaveable(file.id.value) { mutableStateOf(isOnly) }
@@ -403,7 +433,8 @@ private fun FileCard(
                 modifier = Modifier.padding(start = Space.s, end = Space.s, bottom = Space.xxs),
                 verticalArrangement = Arrangement.spacedBy(Space.m),
             ) {
-                if (file.video.isEmpty() && file.audio.isEmpty() && file.subtitles.isEmpty()) {
+                file.path?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = SecondaryTextColor) }
+                if (!file.isAnalyzed) {
                     Text(
                         text = "This file hasn't been analyzed yet.",
                         style = MaterialTheme.typography.bodyMedium,
@@ -413,8 +444,10 @@ private fun FileCard(
                 Tracks("Video", file.video)
                 Tracks("Audio", file.audio)
                 Tracks("Subtitles", file.subtitles)
-                TextButton(onClick = onPlayClick, contentPadding = PaddingValues(horizontal = Space.xxs)) {
-                    Text("Play this file", color = MaterialTheme.colorScheme.onSurface)
+                if (onPlayClick != null) {
+                    TextButton(onClick = onPlayClick, contentPadding = PaddingValues(horizontal = Space.xxs)) {
+                        Text("Play this file", color = MaterialTheme.colorScheme.onSurface)
+                    }
                 }
             }
         }

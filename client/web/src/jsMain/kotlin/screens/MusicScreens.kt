@@ -18,19 +18,25 @@
 package anystream.screens
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import anystream.LocalAnyStreamClient
 import anystream.components.CardImage
 import anystream.components.CardLink
+import anystream.components.ContextMenuItem
 import anystream.components.ContextMenuState
 import anystream.components.LocalToaster
 import anystream.components.OverflowMenu
 import anystream.components.PosterCard
-import anystream.components.media.ManagementDialogs
+import anystream.components.ToastLevel
+import anystream.components.joinGroups
 import anystream.components.media.MediaBackButton
 import anystream.components.media.MediaPageError
 import anystream.components.media.MediaPageLoading
+import anystream.components.media.TitleOptionButtons
+import anystream.components.media.TitleOptionDialogs
+import anystream.components.media.TitleRatings
 import anystream.components.media.menuItems
 import anystream.components.rememberContextMenuState
 import anystream.components.show
@@ -51,13 +57,15 @@ import anystream.music.RowNumber
 import anystream.music.menuItem
 import anystream.music.queueItems
 import anystream.presentation.manage.ManagedTitle
-import anystream.presentation.manage.ManagementModel
 import anystream.presentation.music.AlbumScreenModel
 import anystream.presentation.music.ArtistScreenModel
 import anystream.presentation.music.MusicState
 import anystream.presentation.music.albumCountLabel
 import anystream.presentation.music.discs
 import anystream.util.formatted
+import anystream.util.shareLink
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.web.dom.*
 import kotlin.time.Duration
 
@@ -68,7 +76,7 @@ internal fun AlbumScreen(model: AlbumScreenModel) {
     menu.Render()
     AddToMusicPlaylist(model.adding)
     MixMessage(model.mix)
-    Management(model.management)
+    TitleOptionDialogs(null, model.options)
 }
 
 @Composable
@@ -78,18 +86,7 @@ internal fun ArtistScreen(model: ArtistScreenModel) {
     menu.Render()
     AddToMusicPlaylist(model.adding)
     MixMessage(model.mix)
-    Management(model.management)
-}
-
-/** What was opened from a menu, and how it went. */
-@Composable
-private fun Management(model: ManagementModel) {
-    val toaster = LocalToaster.current
-    LaunchedEffect(model.feedback) {
-        toaster.show(model.feedback ?: return@LaunchedEffect)
-        model.onFeedbackShown()
-    }
-    ManagementDialogs(model)
+    TitleOptionDialogs(null, model.options)
 }
 
 @Composable
@@ -135,12 +132,14 @@ private fun AlbumPage(
                 H1 { Text(album.title) }
                 CardLink("/artist/${album.artistId}", { classes("as-music-artist") }) { Text(album.artist) }
                 P({ classes("as-media-muted") }) { Text(content.summary()) }
+                TitleRatings(album.title, model.options)
                 MusicActions(content.tracks) {
-                    OverflowMenu(
-                        listOf(
+                    TitleOptionButtons(
+                        managed = ManagedTitle(album.id, MediaType.MUSIC_ALBUM, album.title, album.artist),
+                        options = model.options,
+                        first = listOf(
                             player.queueItems(content.tracks, toaster) + model.mix.menuItem(album.id, player),
                             listOf(model.adding.menuItem(album.id)),
-                            model.management.menuItems(ManagedTitle(album.id, MediaType.MUSIC_ALBUM, album.title, album.artist)),
                         ),
                     )
                 }
@@ -158,8 +157,12 @@ private fun AlbumPage(
                         options = {
                             MusicMenuButton(track.title, menu) {
                                 val managed = ManagedTitle(track.id, MediaType.MUSIC_TRACK, track.title, track.artist)
-                                player.queueItems(listOf(track), toaster) + model.mix.menuItem(track.id, player) +
-                                    model.adding.menuItem(track.id) + model.management.menuItems(managed)
+                                listOf(
+                                    player.queueItems(listOf(track), toaster) + model.mix.menuItem(track.id, player) +
+                                        model.adding.menuItem(track.id),
+                                    model.options.menuItems(managed),
+                                    model.options.management.menuItems(managed),
+                                ).joinGroups()
                             }
                         },
                         onPlay = { player.play(content.tracks, content.tracks.indexOf(track)) },
@@ -223,6 +226,7 @@ private fun ArtistPage(
     menu: ContextMenuState,
     model: ArtistScreenModel,
 ) {
+    val toaster = LocalToaster.current
     Section({ classes("as-media-hero") }) {
         MediaBackButton()
         Div({ classes("as-music-header", "is-artist") }) {
@@ -233,10 +237,15 @@ private fun ArtistPage(
                 content.pictureCredit?.let { P({ classes("as-media-muted", "as-picture-credit") }) { Text("Photo: $it") } }
                 Div({ classes("as-music-actions") }) {
                     PlayMixButton(model.mix, content.artist.id)
+                    val artist = content.artist
+                    val share = model.options.shareUrl?.let { url ->
+                        ContextMenuItem.action("Share", icon = "bi-share") { shareLink(artist.name, url, toaster) }
+                    }
                     OverflowMenu(
                         listOf(
-                            listOf(model.adding.menuItem(content.artist.id)),
-                            model.management.menuItems(ManagedTitle(content.artist.id, MediaType.MUSIC_ARTIST, content.artist.name)),
+                            listOf(model.adding.menuItem(artist.id)),
+                            listOfNotNull(share),
+                            model.options.management.menuItems(ManagedTitle(artist.id, MediaType.MUSIC_ARTIST, artist.name)),
                         ),
                     )
                 }
@@ -258,6 +267,25 @@ internal fun AlbumCard(
     menu: ContextMenuState,
     subtitle: String = album.artist,
 ) {
+    val client = LocalAnyStreamClient.current
+    val player = LocalMusicPlayer.current
+    val toaster = LocalToaster.current
+    val scope = rememberCoroutineScope()
+
+    /** Cards don't have the tracks. */
+    fun withTracks(use: (List<MusicTrack>) -> Unit) {
+        scope.launch {
+            val tracks = try {
+                client.music.getAlbum(album.id).tracks
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                toaster.show("Couldn't load this album", ToastLevel.Error)
+                return@launch
+            }
+            use(tracks)
+        }
+    }
     PosterCard(
         title = album.title,
         url = "/album/${album.id}",
@@ -265,6 +293,8 @@ internal fun AlbumCard(
         menu = menu,
         subtitle = subtitle,
         isSquare = true,
+        onPlay = { withTracks { player.play(it) } },
+        menuItems = player.queueItems(toaster, ::withTracks),
     )
 }
 

@@ -141,6 +141,10 @@
         },
         "response": "MediaLookupResponse"
       },
+      "GET /api/media/{metadataId}/files": {
+        "summary": "The files of a title and its parts, such as the tracks of an album",
+        "response": "MediaFilesResponse"
+      },
       "PUT /api/media/{metadataId}/watched": {
         "summary": "Mark a title as watched"
       },

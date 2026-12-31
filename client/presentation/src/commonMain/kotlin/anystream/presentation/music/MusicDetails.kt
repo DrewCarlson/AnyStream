@@ -41,8 +41,9 @@ import anystream.presentation.core.Presenter
 import anystream.presentation.core.ScreenModel
 import anystream.presentation.downloads.AudioDownloadModel
 import anystream.presentation.downloads.produceAudioDownload
-import anystream.presentation.manage.ManagementModel
-import anystream.presentation.manage.produceManagement
+import anystream.presentation.manage.TitleOptions
+import anystream.presentation.manage.produceTitleOptions
+import anystream.routing.Routes
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -84,14 +85,14 @@ data class AlbumScreenModel(
     /** Null when it can't be downloaded. */
     val download: AudioDownloadModel? = null,
     /** Also of its tracks. */
-    val management: ManagementModel = ManagementModel(),
+    val options: TitleOptions = TitleOptions(),
 ) : ScreenModel
 
 data class ArtistScreenModel(
     val state: MusicState<MusicArtistResponse>,
     val adding: AddToMusicPlaylistModel = AddToMusicPlaylistModel(),
     val mix: MusicMixModel = MusicMixModel(),
-    val management: ManagementModel = ManagementModel(),
+    val options: TitleOptions = TitleOptions(),
 ) : ScreenModel
 
 @SingleIn(AppScope::class)
@@ -112,7 +113,14 @@ class AlbumScreenPresenter(
             produceAddToMusicPlaylist(client),
             produceMusicMix(client),
             produceAudioDownload(downloads, content?.toAudioDownload(), props.onDownloadsClicked),
-            key(props.id) { produceManagement(client, onChange = { revision += 1 }) },
+            produceTitleOptions(
+                client = client,
+                id = props.id,
+                page = Routes.Album(props.id),
+                rating = content?.personalRating,
+                averageRating = content?.averageRating,
+                onChange = { revision += 1 },
+            ),
         )
     }
 }
@@ -129,7 +137,7 @@ class ArtistScreenPresenter(
             loadDetails(client, props.id, props.lastLoaded, MusicArtistResponse::libraryId, revision) { client.music.getArtist(props.id) },
             produceAddToMusicPlaylist(client),
             produceMusicMix(client),
-            key(props.id) { produceManagement(client, onChange = { revision += 1 }) },
+            produceTitleOptions(client, props.id, Routes.Artist(props.id), onChange = { revision += 1 }),
         )
     }
 }

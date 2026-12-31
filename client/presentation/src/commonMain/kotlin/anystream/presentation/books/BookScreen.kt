@@ -41,9 +41,12 @@ import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
 import anystream.presentation.core.ScreenModel
 import anystream.presentation.library.label
+import anystream.presentation.manage.TitleOptions
+import anystream.presentation.manage.produceTitleOptions
 import anystream.presentation.music.ALBUM_SORTS
 import anystream.presentation.music.MusicState
 import anystream.presentation.music.loadDetails
+import anystream.routing.Routes
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -63,7 +66,7 @@ data class BookScreenModel(
     val onFinishedChange: (isFinished: Boolean) -> Unit = {},
     /** For files that another app has to show, which calls back with an address that needs no login. */
     val onOpenFile: (MediaLinkId, open: (url: String) -> Unit) -> Unit = { _, _ -> },
-    val options: BookOptions = BookOptions(),
+    val options: TitleOptions = TitleOptions(),
     /** Something that failed. */
     val message: String? = null,
     val onMessageShown: () -> Unit = {},
@@ -100,7 +103,15 @@ class BookScreenPresenter(
         val content = (state as? MusicState.Loaded)?.content
         return BookScreenModel(
             state = state,
-            options = produceBookOptions(client, props.bookId, content?.personalRating, content?.averageRating),
+            options = produceTitleOptions(
+                client = client,
+                id = props.bookId,
+                page = Routes.Book(props.bookId),
+                rating = content?.personalRating,
+                averageRating = content?.averageRating,
+                isManaged = content?.personalRating != null,
+                onChange = client.books::onChanged,
+            ),
             onFinishedChange = { launch("Couldn't save your change. Try again.") { client.books.setFinished(props.bookId, it) } },
             onOpenFile = { mediaLinkId, open ->
                 launch("Couldn't open the book.") { open(client.books.open(props.bookId, mediaLinkId).fileUrl) }

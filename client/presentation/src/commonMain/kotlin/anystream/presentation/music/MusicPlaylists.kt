@@ -39,6 +39,8 @@ import anystream.presentation.core.Presenter
 import anystream.presentation.core.ScreenModel
 import anystream.presentation.downloads.AudioDownloadModel
 import anystream.presentation.downloads.produceAudioDownload
+import anystream.presentation.manage.TitleFiles
+import anystream.presentation.manage.produceTitleFiles
 import anystream.presentation.media.PlaylistEdit
 import anystream.presentation.playlist.ListEdits
 import anystream.presentation.playlist.PlaylistChangesEffect
@@ -70,6 +72,11 @@ data class MusicPlaylistScreenModel(
     /** Null when it can't be downloaded. */
     val download: AudioDownloadModel? = null,
     val sharing: PlaylistSharingModel = PlaylistSharingModel(),
+    /** To another playlist. */
+    val adding: AddToMusicPlaylistModel = AddToMusicPlaylistModel(),
+    val mix: MusicMixModel = MusicMixModel(),
+    /** Of its tracks. */
+    val files: TitleFiles = TitleFiles(),
     /** Something that failed. */
     val message: String? = null,
     val onMessageShown: () -> Unit = {},
@@ -147,6 +154,9 @@ class MusicPlaylistScreenPresenter(
                 onLeft = props.onDeleted,
                 onFailure = { edits.message = it },
             ),
+            adding = produceAddToMusicPlaylist(client),
+            mix = produceMusicMix(client),
+            files = produceTitleFiles(client),
             message = edits.message,
             onMessageShown = { edits.message = null },
         )

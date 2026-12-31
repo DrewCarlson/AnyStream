@@ -39,6 +39,7 @@ import anystream.models.api.HomeResponse
 import anystream.models.api.HomeRow
 import anystream.models.api.LibraryNfoOptions
 import anystream.models.api.ListFilesResponse
+import anystream.models.api.MediaFilesResponse
 import anystream.models.api.MediaLinkMatchResult
 import anystream.models.api.MediaLinkResponse
 import anystream.models.api.MediaLookupResponse
@@ -422,6 +423,9 @@ class LibraryApiClient(
                 parameter("parent", parentId?.value)
             }.bodyOrThrow()
     }
+
+    /** Of any title and its parts, like the tracks of an album. */
+    suspend fun getFiles(metadataId: MetadataId): MediaFilesResponse = core.http.get("/api/media/${metadataId.value}/files").bodyOrThrow()
 
     suspend fun findMediaLink(
         mediaLinkId: MediaLinkId,

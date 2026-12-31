@@ -36,9 +36,9 @@ import org.jooq.impl.DSL.avg
 import org.jooq.impl.DSL.count
 import kotlin.time.Clock
 
-private val RATED_TYPES = listOf(MediaType.MOVIE, MediaType.TV_SHOW, MediaType.BOOK, MediaType.AUDIOBOOK)
+private val RATED_TYPES = listOf(MediaType.MOVIE, MediaType.TV_SHOW, MediaType.BOOK, MediaType.AUDIOBOOK, MediaType.MUSIC_ALBUM)
 
-/** What users think of movies, shows and books, from 1 to 10. */
+/** What users think of movies, shows, books and albums, from 1 to 10. */
 @SingleIn(ServerScope::class)
 @Inject
 class UserRatingDao(
@@ -66,7 +66,7 @@ class UserRatingDao(
 
     /**
      * @param rating null to forget it.
-     * @return whether [metadataId] is a movie, show or book that the user can see.
+     * @return whether [metadataId] is a movie, show, book or album that the user can see.
      */
     suspend fun set(
         userId: UserId,

@@ -126,12 +126,39 @@ import anystream.ui.util.focusShape
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.playsWithKey
 import anystream.ui.util.prefersReducedMotion
+import anystream.ui.util.rememberLinkSharing
 import anystream.ui.util.takesFocusFromFirst
 
 internal class ShareAction(
     val label: String,
     val onClick: () -> Unit,
-)
+) {
+    fun menuAction() = MenuAction(label, Icons.Rounded.Share, onClick = onClick)
+}
+
+/**
+ * Null without a [url], or where nobody could receive it.
+ *
+ * @param onMessage tells how it went.
+ */
+@Composable
+internal fun rememberShareAction(
+    title: String,
+    url: String?,
+    onMessage: (String) -> Unit,
+): ShareAction? {
+    val sharing = rememberLinkSharing()
+    if (url == null || sharing == null) return null
+    return ShareAction(sharing.label) {
+        val message = try {
+            sharing.share(title, url)
+            sharing.confirmation
+        } catch (_: Exception) {
+            "Couldn't share the link"
+        }
+        message?.let(onMessage)
+    }
+}
 
 /** The main button with the most important actions, and what was chosen or downloaded below. */
 @Composable
@@ -507,7 +534,7 @@ private fun moreActions(
         MenuGroup(
             MenuAction("Add to playlist", Icons.AutoMirrored.Rounded.PlaylistAdd, onClick = model.onAddToPlaylist),
             model.onAddToCollection?.let { MenuAction("Add to collection", Icons.Rounded.VideoLibrary, onClick = it) },
-            share?.let { MenuAction(it.label, Icons.Rounded.Share, onClick = it.onClick) },
+            share?.menuAction(),
         ),
         MenuGroup(
             MenuAction("File details", Icons.Outlined.Info, onClick = onFilesClick).takeIf { details.files.isNotEmpty() },

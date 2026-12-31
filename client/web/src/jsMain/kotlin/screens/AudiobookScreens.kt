@@ -43,6 +43,9 @@ import anystream.components.ToastLevel
 import anystream.components.activity.BiIcon
 import anystream.components.cardMenu
 import anystream.components.media.MediaBackButton
+import anystream.components.media.TitleOptionButtons
+import anystream.components.media.TitleOptionDialogs
+import anystream.components.media.TitleRatings
 import anystream.components.menuItem
 import anystream.components.rememberContextMenuState
 import anystream.models.Library
@@ -362,6 +365,7 @@ private fun BookPage(
 ) {
     val player = LocalMusicPlayer.current
     val book = content.book
+    TitleOptionDialogs(book.title, model.options)
     val client = LocalAnyStreamClient.current
     val menu = rememberContextMenuState()
     val states = rememberWatchStates(
@@ -391,7 +395,7 @@ private fun BookPage(
                 }
                 if (book.narrators.isNotEmpty()) P { Text("Read by ${book.narrators.joinToString()}") }
                 content.summary().ifEmpty { null }?.let { P({ classes("as-media-muted") }) { Text(it) } }
-                BookRatings(book.title, model.options)
+                TitleRatings(book.title, model.options)
                 ReadingProgressBar(book.playedShare, book.progressLabel)
                 Div({ classes("as-music-actions") }) {
                     if (content.parts.isNotEmpty()) {
@@ -419,10 +423,10 @@ private fun BookPage(
                     } else {
                         null
                     }
-                    BookOptionButtons(
+                    TitleOptionButtons(
                         ManagedTitle(book.id, MediaType.AUDIOBOOK, book.title, book.authors.joinToString()),
                         model.options,
-                        listOfNotNull(forget),
+                        listOf(listOfNotNull(forget)),
                     )
                 }
             }

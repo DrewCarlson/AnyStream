@@ -240,50 +240,40 @@ private fun MediaFiles(
         links.forEach { link ->
             val streams = response.streamEncodings[link.id].orEmpty()
             val video = streams.video()
-            TagElement<HTMLElement>("details", { classes("as-media-file") }) {
-                TagElement<HTMLElement>("summary", {}) {
-                    Span({
-                        classes("as-media-filename")
-                        attr("title", link.filename)
-                    }) { Text(link.filename) }
-                    Span({ classes("as-media-file-summary") }) {
-                        if (video?.width != null &&
-                            video.height != null
-                        ) {
-                            Span({ classes("as-media-file-resolution") }) { Text("${video.width}×${video.height}") }
-                        }
-                        video?.codecName?.let { Span { Text(it.uppercase()) } }
-                        video?.bitRate?.let { Span { Text(megabits(it)) } }
-                        link.sizeBytes?.let { Span { Text(it.fileSize()) } }
-                    }
-                    MediaIcon("chevron-down")
+            val problem = problems[link.id].orEmpty().firstOrNull { it.code.needsAttention }
+            MediaFile(link.filename, summary = {
+                if (video?.width != null &&
+                    video.height != null
+                ) {
+                    Span({ classes("as-media-file-resolution") }) { Text("${video.width}×${video.height}") }
                 }
-                val problem = problems[link.id].orEmpty().firstOrNull { it.code.needsAttention }
-                Div({ classes("as-media-file-details") }) {
-                    if (problem != null) {
-                        LinkedText(fileAddress(link.id.value), attrs = { classes("as-folder-status-problem", "blocking") }) {
-                            Text(problem.code.text().title)
+                video?.codecName?.let { Span { Text(it.uppercase()) } }
+                video?.bitRate?.let { Span { Text(megabits(it)) } }
+                link.sizeBytes?.let { Span { Text(it.fileSize()) } }
+            }) {
+                if (problem != null) {
+                    LinkedText(fileAddress(link.id.value), attrs = { classes("as-folder-status-problem", "blocking") }) {
+                        Text(problem.code.text().title)
+                    }
+                }
+                P({ classes("as-media-file-path") }) { Text(link.filePath ?: link.filename) }
+                if (streams.isEmpty()) P { Text("File details aren't available yet.") }
+                MediaTracks("Video", streams.toTracks(StreamEncodingType.VIDEO))
+                MediaTracks("Audio", streams.toTracks(StreamEncodingType.AUDIO))
+                MediaTracks("Subtitles", streams.toTracks(StreamEncodingType.SUBTITLE))
+                Div({ classes("as-media-file-actions") }) {
+                    if (link.canPlay()) {
+                        Button({
+                            classes("as-btn-secondary")
+                            onClick { playerMediaLinkId.value = link.id }
+                        }) {
+                            MediaIcon("play-fill")
+                            Text("Play this file")
                         }
                     }
-                    P({ classes("as-media-file-path") }) { Text(link.filePath ?: link.filename) }
-                    if (streams.isEmpty()) P { Text("File details aren't available yet.") }
-                    MediaTracks("Video", streams.toTracks(StreamEncodingType.VIDEO))
-                    MediaTracks("Audio", streams.toTracks(StreamEncodingType.AUDIO))
-                    MediaTracks("Subtitles", streams.toTracks(StreamEncodingType.SUBTITLE))
-                    Div({ classes("as-media-file-actions") }) {
-                        if (link.canPlay()) {
-                            Button({
-                                classes("as-btn-secondary")
-                                onClick { playerMediaLinkId.value = link.id }
-                            }) {
-                                MediaIcon("play-fill")
-                                Text("Play this file")
-                            }
-                        }
-                        if (canManage) {
-                            LinkedText(fileAddress(link.id.value), attrs = { classes("as-btn-secondary") }) {
-                                Text("Manage file")
-                            }
+                    if (canManage) {
+                        LinkedText(fileAddress(link.id.value), attrs = { classes("as-btn-secondary") }) {
+                            Text("Manage file")
                         }
                     }
                 }

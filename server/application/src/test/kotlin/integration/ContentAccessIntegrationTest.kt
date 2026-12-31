@@ -124,6 +124,7 @@ class ContentAccessIntegrationTest :
                         "/api/home",
                         "/api/home/random",
                         "/api/media/{metadataId}",
+                        "/api/media/{metadataId}/files",
                         "/api/image/{imageKey}/{imageType}.jpg",
                         "/api/library/{libraryId}/filters",
                         "/api/history",

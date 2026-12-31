@@ -23,8 +23,10 @@ import anystream.models.BonusFile
 import anystream.models.CastCredit
 import anystream.models.CreditJob
 import anystream.models.CrewCredit
+import anystream.models.Descriptor
 import anystream.models.HDR_TRANSFERS
 import anystream.models.MediaExtras
+import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.MediaType
 import anystream.models.MetadataId
@@ -41,6 +43,7 @@ import anystream.models.api.SeasonResponse
 import anystream.models.api.TvShowResponse
 import anystream.models.asFriendlyString
 import anystream.models.audioFormatLabel
+import anystream.models.fileExtension
 import anystream.models.filename
 import anystream.models.label
 import anystream.models.languageName
@@ -48,6 +51,7 @@ import anystream.models.languageTag
 import anystream.models.seasonLabel
 import anystream.presentation.newepisodes.toNextEpisodeLabel
 import anystream.presentation.newepisodes.toUpcomingDay
+import anystream.util.formatted
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.TimeZoneContext
@@ -155,6 +159,10 @@ data class FileModel(
     val resolution: String? = null,
     /** What is good about the picture and sound, like "4K", "HDR" and "5.1". */
     val badges: List<String> = emptyList(),
+    /** On the server. */
+    val path: String? = null,
+    /** Whether there is nothing more to find out about it. */
+    val isAnalyzed: Boolean = true,
 ) {
     val label: String get() = summary.ifEmpty { name }
 
@@ -623,29 +631,64 @@ private fun titleList(
 private fun MediaExtras.relatedTitles(mediaId: MetadataId): TitleListModel? =
     titleList("More like this", (related.movies.map(Movie::toTitle) + related.tvShows.map(TvShow::toTitle)).filterNot { it.id == mediaId })
 
-private fun MediaLookupResponse.files(): List<FileModel> =
-    playableFiles().map { link ->
-        val streams = streamEncodings[link.id].orEmpty()
-        val video = streams.filter { it.type == StreamEncodingType.VIDEO }
-        val mainVideo = video.firstOrNull(StreamEncoding::default) ?: video.firstOrNull()
-        val resolution = mainVideo?.resolutionLabel()
-        FileModel(
-            id = link.id,
-            name = link.filename,
-            summary = listOfNotNull(
-                link.versionLabel,
-                resolution,
-                mainVideo?.codecName?.uppercase(),
-                link.sizeBytes?.toSizeString(),
-            ).joinToString(" · "),
-            video = streams.toTracks(StreamEncodingType.VIDEO),
-            audio = streams.toTracks(StreamEncodingType.AUDIO),
-            subtitles = streams.toTracks(StreamEncodingType.SUBTITLE),
-            edition = link.edition,
-            resolution = resolution,
-            badges = resolution?.split(' ').orEmpty() + listOfNotNull(streams.soundBadge()),
-        )
-    }
+private fun MediaLookupResponse.files(): List<FileModel> = playableFiles().map { it.toFileModel(streamEncodings[it.id].orEmpty()) }
+
+internal fun MediaLink.toFileModel(streams: List<StreamEncoding>): FileModel {
+    if (descriptor != Descriptor.VIDEO) return toOtherFileModel(streams)
+    val video = streams.filter { it.type == StreamEncodingType.VIDEO }
+    val mainVideo = video.firstOrNull(StreamEncoding::default) ?: video.firstOrNull()
+    val resolution = mainVideo?.resolutionLabel()
+    return FileModel(
+        id = id,
+        name = filename,
+        summary = listOfNotNull(
+            versionLabel,
+            resolution,
+            mainVideo?.codecName?.uppercase(),
+            sizeBytes?.toSizeString(),
+        ).joinToString(" · "),
+        video = streams.toTracks(StreamEncodingType.VIDEO),
+        audio = streams.toTracks(StreamEncodingType.AUDIO),
+        subtitles = streams.toTracks(StreamEncodingType.SUBTITLE),
+        path = filePath,
+        isAnalyzed = streams.isNotEmpty(),
+        edition = edition,
+        resolution = resolution,
+        badges = resolution?.split(' ').orEmpty() + listOfNotNull(streams.soundBadge()),
+    )
+}
+
+/** Of music, audiobooks and books. A picture in them is only their cover. */
+private fun MediaLink.toOtherFileModel(streams: List<StreamEncoding>): FileModel {
+    val sound = streams.filter { it.type == StreamEncodingType.AUDIO }
+    val main = sound.firstOrNull(StreamEncoding::default) ?: sound.firstOrNull()
+    return FileModel(
+        id = id,
+        name = filename,
+        summary = listOfNotNull(
+            main?.let { audioFormatLabel(it.codecName, channels = null) } ?: fileExtension?.uppercase(),
+            main?.duration?.takeIf { it.isPositive() }?.formatted(),
+            sizeBytes?.toSizeString(),
+        ).joinToString(" · "),
+        video = emptyList(),
+        audio = sound.map { it.toSoundTrack(sizeBytes) },
+        subtitles = emptyList(),
+        path = filePath,
+        isAnalyzed = sound.isNotEmpty() || descriptor == Descriptor.BOOK,
+    )
+}
+
+/** @param fileSize for formats that don't tell their bit rate. */
+private fun StreamEncoding.toSoundTrack(fileSize: Long?): TrackModel {
+    val seconds = duration?.inWholeSeconds ?: 0
+    val average = if (fileSize != null && seconds > 0) fileSize * 8 / seconds else null
+    val details = listOfNotNull(
+        language?.let(::languageName)?.takeUnless { it == languageName(null) },
+        (bitRate?.toLong()?.takeIf { it > 0 } ?: average)?.let { "${(it / 1_000.0).roundToInt()} kbps" },
+        sampleRate?.takeIf { it > 0 }?.let { "${(it / 1_000.0).toOneDecimal().removeSuffix(".0")} kHz" },
+    )
+    return TrackModel(audioFormatLabel(codecName, channels), details.joinToString(" · "))
+}
 
 /** The best sound of all tracks, null when it is only stereo. */
 private fun List<StreamEncoding>.soundBadge(): String? {
@@ -702,5 +745,6 @@ internal fun Long.toSizeString(): String? =
     when {
         this <= 0 -> null
         this >= 1_000_000_000 -> "${(this / 1_000_000_000.0).toOneDecimal()} GB"
-        else -> "${(this / 1_000_000.0).roundToInt().coerceAtLeast(1)} MB"
+        this >= 1_000_000 -> "${(this / 1_000_000.0).roundToInt()} MB"
+        else -> "${(this / 1_000.0).roundToInt().coerceAtLeast(1)} KB"
     }

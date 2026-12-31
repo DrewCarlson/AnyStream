@@ -37,17 +37,28 @@ internal fun MusicPlayer.queueItems(
     toaster: Toaster,
 ): List<ContextMenuItem> {
     if (tracks.isEmpty()) return emptyList()
-    return listOf(
+    return queueItems(toaster) { use -> use(tracks) }
+}
+
+/** @param withTracks loads the tracks first. */
+internal fun MusicPlayer.queueItems(
+    toaster: Toaster,
+    withTracks: ((List<MusicTrack>) -> Unit) -> Unit,
+): List<ContextMenuItem> =
+    listOf(
         ContextMenuItem.action("Play next", icon = "bi-skip-end") {
-            playNext(tracks)
-            toaster.show("Playing next")
+            withTracks {
+                playNext(it)
+                toaster.show("Playing next")
+            }
         },
         ContextMenuItem.action("Add to queue", icon = "bi-plus-lg") {
-            addToQueue(tracks)
-            toaster.show("Added to queue")
+            withTracks {
+                addToQueue(it)
+                toaster.show("Added to queue")
+            }
         },
     )
-}
 
 /**
  * Opens [menu], which has to be rendered outside of anything that scrolls by itself.

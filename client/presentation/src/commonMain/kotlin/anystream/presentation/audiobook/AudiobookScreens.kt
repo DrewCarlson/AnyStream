@@ -35,16 +35,17 @@ import anystream.models.MetadataId
 import anystream.models.api.AudiobookResponse
 import anystream.models.api.AudiobooksResponse
 import anystream.presentation.books.BookMarks
-import anystream.presentation.books.BookOptions
 import anystream.presentation.books.produceBookMarks
-import anystream.presentation.books.produceBookOptions
 import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
 import anystream.presentation.core.ScreenModel
 import anystream.presentation.downloads.AudioDownloadModel
 import anystream.presentation.downloads.produceAudioDownload
+import anystream.presentation.manage.TitleOptions
+import anystream.presentation.manage.produceTitleOptions
 import anystream.presentation.music.MusicState
 import anystream.presentation.music.loadDetails
+import anystream.routing.Routes
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -133,7 +134,7 @@ data class AudiobookScreenModel(
     val onPlayed: () -> Unit = {},
     /** Null when it can't be downloaded. */
     val download: AudioDownloadModel? = null,
-    val options: BookOptions = BookOptions(),
+    val options: TitleOptions = TitleOptions(),
     /** Something that failed. */
     val message: String? = null,
     val onMessageShown: () -> Unit = {},
@@ -156,7 +157,15 @@ class AudiobookScreenPresenter(
         val content = (state as? MusicState.Loaded)?.content
         return AudiobookScreenModel(
             state = state,
-            options = produceBookOptions(client, props.bookId, content?.personalRating, content?.averageRating),
+            options = produceTitleOptions(
+                client = client,
+                id = props.bookId,
+                page = Routes.Audiobook(props.bookId),
+                rating = content?.personalRating,
+                averageRating = content?.averageRating,
+                isManaged = content?.personalRating != null,
+                onChange = client.books::onChanged,
+            ),
             download = produceAudioDownload(downloads, content?.toAudioDownload(), props.onDownloadsClicked),
             onFinishedChange = { isFinished ->
                 scope.launch {

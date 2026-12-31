@@ -18,62 +18,13 @@
 package anystream.screens
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import anystream.components.CardLink
-import anystream.components.ContextMenuItem
-import anystream.components.IconButton
-import anystream.components.LocalToaster
-import anystream.components.OverflowMenu
-import anystream.components.ProblemDialog
 import anystream.components.SectionHeader
 import anystream.components.activity.BiIcon
-import anystream.components.media.ManagementDialogs
-import anystream.components.media.RatingDialog
-import anystream.components.media.UserRatings
-import anystream.components.media.changeLabel
-import anystream.components.media.menuItems
-import anystream.components.show
-import anystream.presentation.books.BookOptions
-import anystream.presentation.manage.ManagedTitle
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.TagElement
 import org.jetbrains.compose.web.dom.Text
 import org.w3c.dom.HTMLElement
-
-/** The rating, and in the menu everything that isn't done often. Books and audiobooks have the same after their own buttons. */
-@Composable
-internal fun BookOptionButtons(
-    managed: ManagedTitle,
-    options: BookOptions,
-    /** What only fits to this book. */
-    first: List<ContextMenuItem>,
-) {
-    val title = managed.title
-    val toaster = LocalToaster.current
-    var isRating by remember { mutableStateOf(false) }
-    LaunchedEffect(options.feedback) {
-        val feedback = options.feedback ?: return@LaunchedEffect
-        toaster.show(feedback, title)
-        options.onFeedbackShown()
-    }
-    options.rating?.let { rating ->
-        val value = rating.value
-        IconButton(
-            icon = if (value == null) "bi-star" else "bi-star-fill",
-            label = rating.changeLabel,
-            isActive = value != null,
-        ) { isRating = true }
-        if (isRating) RatingDialog(title, rating, options.onRate, onClose = { isRating = false })
-    }
-    val report = ContextMenuItem.action("Report a problem", icon = "bi-flag", onClick = options.onReportProblem)
-    OverflowMenu(listOf(first, listOf(report), options.management.menuItems(managed)))
-    ManagementDialogs(options.management)
-    options.problemForm?.let { ProblemDialog(it) }
-}
 
 /** The other edition of a work, to read or to listen to. */
 @Composable
@@ -100,16 +51,4 @@ internal fun BookFacts(facts: List<Pair<String, String>>) {
             }
         }
     }
-}
-
-/** What users think of a book or an audiobook. */
-@Composable
-internal fun BookRatings(
-    title: String,
-    options: BookOptions,
-) {
-    var isRating by remember { mutableStateOf(false) }
-    val rating = options.rating ?: return
-    UserRatings(options.averageRating, rating.value, onRate = { isRating = true })
-    if (isRating) RatingDialog(title, rating, options.onRate, onClose = { isRating = false })
 }

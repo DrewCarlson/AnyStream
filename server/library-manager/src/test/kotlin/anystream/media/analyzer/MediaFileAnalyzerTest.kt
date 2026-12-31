@@ -99,6 +99,28 @@ class MediaFileAnalyzerTest :
                 .type shouldBe StreamEncodingType.SUBTITLE
         }
 
+        test("the sound of music is read without its cover and without storing anything").config(enabled = FFMPEG_DIR != null) {
+            val analyzer = MediaFileAnalyzer({ FFprobe.atPath(FFMPEG_DIR) }, mediaLinkDao)
+            libraryDao.insertDefaultLibraries()
+            val library = libraryDao.fetchLibraries().first { it.mediaKind == MediaKind.MUSIC }
+            val directory = libraryDao.insertDirectory(null, library.id, "$dir")
+            val cover = dir.resolve("front.png")
+            val track = dir.resolve("track.mp3")
+            listOf(
+                "-f lavfi -i testsrc2=s=32x32:d=1 -frames:v 1 $cover",
+                "-f lavfi -i sine=d=3 -i $cover -map 0 -map 1 -c:v copy -disposition:v attached_pic $track",
+            ).forEach {
+                check(ProcessBuilder("$FFMPEG_DIR/ffmpeg -y -loglevel error $it".split(' ')).inheritIO().start().waitFor() == 0)
+            }
+            val broken = dir.resolve("broken.mp3").apply { writeText("broken") }
+            val links = listOf(track, broken).map { it.toMediaLink(MediaKind.MUSIC, Descriptor.AUDIO, directory.id) } +
+                broken.toMediaLink(MediaKind.MUSIC, Descriptor.AUDIO, directory.id).copy(filePath = "$dir/missing.mp3")
+            val (id, streams) = analyzer.readAudioFiles(links).entries.single()
+            id shouldBe links.first().id
+            streams.single().run { listOf(type, codecName, mediaLinkId) } shouldBe listOf(StreamEncodingType.AUDIO, "mp3", id)
+            streams.single().duration.shouldNotBeNull() shouldBeGreaterThan 2.seconds
+        }
+
         test("covers, fonts and unknown streams are left out, with the video first").config(enabled = FFMPEG_DIR != null) {
             val cover = dir.resolve("cover.png")
             val subtitles = dir.resolve("mixed.srt").apply { writeText("1\n00:00:01,000 --> 00:00:02,000\nHello\n") }

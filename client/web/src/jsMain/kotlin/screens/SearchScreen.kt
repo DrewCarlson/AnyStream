@@ -31,9 +31,11 @@ import anystream.components.CardImage
 import anystream.components.CardLink
 import anystream.components.Chips
 import anystream.components.CollectionCard
+import anystream.components.ContextMenuItem
 import anystream.components.EmptyState
 import anystream.components.ErrorState
 import anystream.components.IconButton
+import anystream.components.LocalToaster
 import anystream.components.PosterCard
 import anystream.components.PosterGridSkeleton
 import anystream.components.PosterImage
@@ -41,19 +43,28 @@ import anystream.components.SectionHeader
 import anystream.components.activity.BiIcon
 import anystream.components.activity.libraryTypeMeta
 import anystream.components.cardMenu
+import anystream.components.joinGroups
 import anystream.components.media.PersonCard
+import anystream.components.media.TitleFilesDialog
 import anystream.components.media.count
+import anystream.components.media.menuItem
 import anystream.components.rememberContextMenuState
 import anystream.components.searchUrl
 import anystream.models.ImageType
 import anystream.models.Library
 import anystream.models.LibraryQuery
 import anystream.models.MediaKind
+import anystream.models.MediaType
 import anystream.models.MetadataId
 import anystream.models.api.SearchResponse
 import anystream.music.LocalMusicPlayer
+import anystream.music.MusicMenuButton
+import anystream.music.queueItems
 import anystream.playerMediaLinkId
 import anystream.presentation.core.latest
+import anystream.presentation.manage.ManagedTitle
+import anystream.presentation.manage.produceTitleFiles
+import anystream.presentation.music.produceAddToMusicPlaylist
 import anystream.state.PlaybackEndEffect
 import anystream.state.audiobookStates
 import anystream.state.bookStates
@@ -295,11 +306,37 @@ private fun SearchResults(
     ResultGrid("Artists", response.music.artists, { it.id.value }) { ArtistCard(it, menu) }
     ResultGrid("Albums", response.music.albums, { it.id.value }) { AlbumCard(it, menu) }
     if (response.music.tracks.isNotEmpty()) {
+        val client = LocalAnyStreamClient.current
         val player = LocalMusicPlayer.current
+        val toaster = LocalToaster.current
+        val adding = produceAddToMusicPlaylist(client)
+        val files = produceTitleFiles(client)
+        AddToMusicPlaylist(adding)
+        TitleFilesDialog(files)
         SectionHeader("Tracks")
         Ol({ classes("as-music-tracks") }) {
             response.music.tracks.forEach { track ->
-                key(track.id.value) { TrackRow(track, "${track.artist} · ${track.album}") { player.play(listOf(track)) } }
+                key(track.id.value) {
+                    TrackRow(
+                        track = track,
+                        subtitle = "${track.artist} · ${track.album}",
+                        options = {
+                            MusicMenuButton(track.title, menu) {
+                                listOf(
+                                    player.queueItems(listOf(track), toaster) + adding.menuItem(track.id),
+                                    listOf(
+                                        ContextMenuItem.action(
+                                            "Go to album",
+                                            icon = "bi-disc",
+                                        ) { router.navigate("/album/${track.albumId}") },
+                                        files.menuItem(ManagedTitle(track.id, MediaType.MUSIC_TRACK, track.title, track.artist)),
+                                    ),
+                                ).joinGroups()
+                            }
+                        },
+                        onPlay = { player.play(listOf(track)) },
+                    )
+                }
             }
         }
     }

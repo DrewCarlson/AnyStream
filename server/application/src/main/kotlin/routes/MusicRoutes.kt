@@ -100,7 +100,7 @@ class MusicRoutes(
 
     suspend fun RoutingContext.getAlbum() {
         val albumId = MetadataId(call.parameters["albumId"]!!)
-        call.respond(musicDao.findAlbum(albumId, contentAccess(userAccessDao)) ?: NotFound)
+        call.respond(musicDao.findAlbum(albumId, contentAccess(userAccessDao), currentUserId()) ?: NotFound)
     }
 
     suspend fun RoutingContext.getArtist() {

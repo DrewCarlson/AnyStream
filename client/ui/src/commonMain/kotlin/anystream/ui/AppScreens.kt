@@ -602,6 +602,9 @@ internal fun AppScreen(
                 playingId = music?.queue?.current?.mediaLinkId,
                 onPlay = musicPlayer::play,
                 onShuffle = musicPlayer::shuffle,
+                onPlayNext = musicPlayer::playNext,
+                onAddToQueue = musicPlayer::addToQueue,
+                onAlbumClick = { appUiModel.navigate(Routes.Album(it)) },
                 onBackClick = appUiModel.goBack,
             )
         }

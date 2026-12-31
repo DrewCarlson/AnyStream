@@ -17,10 +17,12 @@
  */
 package anystream.models.api
 
+import anystream.models.AverageRating
 import anystream.models.Genre
 import anystream.models.LibraryId
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.PersonalRating
 import anystream.models.TrackLoudness
 import kotlinx.serialization.Serializable
 import kotlin.time.Duration
@@ -92,6 +94,10 @@ data class MusicAlbumResponse(
     val genres: List<Genre> = emptyList(),
     val libraryId: LibraryId? = null,
     val overview: String? = null,
+    /** Null for servers that don't know ratings of albums. */
+    val personalRating: PersonalRating? = null,
+    /** Of all users, null without any rating. */
+    val averageRating: AverageRating? = null,
 )
 
 /** What a search has found. */

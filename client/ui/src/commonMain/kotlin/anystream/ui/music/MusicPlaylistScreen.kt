@@ -24,15 +24,23 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import anystream.models.MediaLinkId
+import anystream.models.MetadataId
 import anystream.models.api.MusicPlaylistResponse
 import anystream.models.api.MusicTrack
 import anystream.presentation.media.playlistEdits
@@ -46,6 +54,8 @@ import anystream.ui.components.MessageBar
 import anystream.ui.components.OverflowMenu
 import anystream.ui.components.RoundIconButton
 import anystream.ui.components.icon
+import anystream.ui.manage.TitleFilesSheet
+import anystream.ui.manage.menuAction
 import anystream.ui.media.SecondaryTextColor
 import anystream.ui.playlist.NOTHING_SHARED
 import anystream.ui.playlist.PlaylistOptions
@@ -63,7 +73,11 @@ internal fun MusicPlaylistScreen(
     onShuffle: (tracks: List<MusicTrack>) -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onPlayNext: (tracks: List<MusicTrack>) -> Unit = {},
+    onAddToQueue: (tracks: List<MusicTrack>) -> Unit = {},
+    onAlbumClick: (MetadataId) -> Unit = {},
 ) {
+    var message by remember { mutableStateOf<String?>(null) }
     Box(modifier.fillMaxSize()) {
         CoverPage(model.state, "playlist", title = { it.playlist.name }, onBackClick) { content ->
             val tracks = content.tracks
@@ -89,10 +103,30 @@ internal fun MusicPlaylistScreen(
                     val actions = edits.map { edit ->
                         MenuAction(edit.label, edit.icon) { model.onEdit(track.id, edit) }
                     }
-                    MusicOptions(track.title, actions)
+                    val playing = listOf(
+                        MenuAction("Play next", Icons.AutoMirrored.Rounded.PlaylistPlay) {
+                            onPlayNext(listOf(track))
+                            message = "Playing next"
+                        },
+                        MenuAction("Add to queue", Icons.AutoMirrored.Rounded.QueueMusic) {
+                            onAddToQueue(listOf(track))
+                            message = "Added to queue"
+                        },
+                        MenuAction("Play mix", Icons.Rounded.GraphicEq) { model.mix.onPlay(track.id) { onPlay(it, 0) } },
+                        addToPlaylist { model.adding.onAdd(track.id) },
+                    )
+                    val details = listOf(
+                        MenuAction("Go to album", Icons.Rounded.Album) { onAlbumClick(track.albumId) },
+                        model.files.menuAction(track.managed),
+                    )
+                    MusicMenu(track.title, listOf(MenuGroup(playing), MenuGroup(details), MenuGroup(actions)))
                 }
             }
         }
+        AddToMusicPlaylist(model.adding)
+        TitleFilesSheet(model.files)
+        MusicMessage(message, onDismiss = { message = null })
+        MusicMessage(model.mix.message, model.mix.onMessageShown)
         MusicMessage(model.message, model.onMessageShown)
         MusicMessage(model.download?.message, onDismiss = { model.download?.onMessageShown() })
     }

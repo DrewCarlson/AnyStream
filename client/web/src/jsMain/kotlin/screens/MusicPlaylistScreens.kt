@@ -31,14 +31,20 @@ import anystream.components.LocalToaster
 import anystream.components.OverflowMenu
 import anystream.components.activity.BiIcon
 import anystream.components.joinGroups
+import anystream.components.media.TitleFilesDialog
+import anystream.components.media.menuItem
 import anystream.components.rememberContextMenuState
 import anystream.components.show
+import anystream.models.MediaType
 import anystream.models.MetadataId
 import anystream.models.api.MusicPlaylistResponse
 import anystream.models.api.MusicTrack
 import anystream.music.LocalMusicPlayer
+import anystream.music.MixMessage
 import anystream.music.MusicMenuButton
+import anystream.music.menuItem
 import anystream.music.queueItems
+import anystream.presentation.manage.ManagedTitle
 import anystream.presentation.media.MediaCardAction
 import anystream.presentation.media.playlistEdits
 import anystream.presentation.music.AddToMusicPlaylistModel
@@ -46,6 +52,7 @@ import anystream.presentation.music.MusicPlaylistScreenModel
 import anystream.presentation.music.MusicState
 import anystream.presentation.music.summary
 import anystream.routing.Routes
+import app.softwork.routingcompose.Router
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.Ol
@@ -105,6 +112,9 @@ private fun MusicPlaylistPage(
     if (isDeleting) DeletePlaylistDialog(name, model.onDelete, onClose = { isDeleting = false })
     if (isLeaving) LeavePlaylistDialog(name, model.sharing.onLeave, onClose = { isLeaving = false })
     model.sharing.people?.let { PlaylistPeopleDialog(it) }
+    AddToMusicPlaylist(model.adding)
+    MixMessage(model.mix)
+    TitleFilesDialog(model.files)
 }
 
 @Composable
@@ -115,6 +125,7 @@ private fun PlaylistTracks(
 ) {
     val player = LocalMusicPlayer.current
     val toaster = LocalToaster.current
+    val router = Router.current
     var movedId by remember { mutableStateOf<MetadataId?>(null) }
     Ol({ classes("as-music-tracks") }) {
         tracks.forEachIndexed { index, track ->
@@ -131,7 +142,15 @@ private fun PlaylistTracks(
                                 movedId = track.id
                                 model.onEdit(track.id, (action as MediaCardAction.EditPlaylist).edit)
                             }
-                            listOf(player.queueItems(listOf(track), toaster), editItems).joinGroups()
+                            listOf(
+                                player.queueItems(listOf(track), toaster) + model.mix.menuItem(track.id, player) +
+                                    model.adding.menuItem(track.id),
+                                listOf(
+                                    ContextMenuItem.action("Go to album", icon = "bi-disc") { router.navigate("/album/${track.albumId}") },
+                                    model.files.menuItem(ManagedTitle(track.id, MediaType.MUSIC_TRACK, track.title, track.artist)),
+                                ),
+                                editItems,
+                            ).joinGroups()
                         }
                     },
                     onPlay = { player.play(tracks, index) },

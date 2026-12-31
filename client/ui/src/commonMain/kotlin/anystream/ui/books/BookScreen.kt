@@ -40,6 +40,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
@@ -68,6 +72,10 @@ import anystream.ui.components.POSTER_ASPECT_RATIO
 import anystream.ui.components.RoundIconButton
 import anystream.ui.components.SectionHeader
 import anystream.ui.components.icon
+import anystream.ui.manage.TitleOptionSheets
+import anystream.ui.manage.TitleOptionsMenu
+import anystream.ui.manage.TitleRatings
+import anystream.ui.manage.message
 import anystream.ui.media.ExpandableText
 import anystream.ui.media.LibraryLink
 import anystream.ui.media.LinkChips
@@ -100,6 +108,7 @@ internal fun BookScreen(
 ) {
     val uriHandler = LocalUriHandler.current
     val canRead = { file: BookFile -> file.hasPages || file.format == BookFormat.COMIC || (file.format == BookFormat.EPUB && showsEpub) }
+    var message by remember { mutableStateOf<String?>(null) }
     Box(modifier) {
         CoverPage(
             state = model.state,
@@ -122,7 +131,7 @@ internal fun BookScreen(
                 }
             }
             item(key = "book") {
-                BookHeader(content, canRead, fileClick, onOutsideClick, onSeriesClick, onAuthorClick, model)
+                BookHeader(content, canRead, fileClick, onOutsideClick, onSeriesClick, onAuthorClick, model, onMessage = { message = it })
             }
             relatedBooks(
                 otherEdition = content.audiobookId?.let { LibraryLink("Audiobook", MediaKind.AUDIOBOOK.icon) { onAudiobookClick(it) } },
@@ -168,10 +177,11 @@ internal fun BookScreen(
             bookFacts(content.facts())
             aboutAuthors(content.aboutAuthors, content.detailsUrl)
         }
-        if (model.message == null) {
-            BookMessage(model.options.message, model.options.onFeedbackShown)
-        } else {
-            BookMessage(model.message, model.onMessageShown)
+        TitleOptionSheets(model.options)
+        when {
+            model.message != null -> BookMessage(model.message, model.onMessageShown)
+            message != null -> BookMessage(message, onDismiss = { message = null })
+            else -> BookMessage(model.options.message, model.options.onFeedbackShown)
         }
     }
 }
@@ -185,6 +195,7 @@ private fun BookHeader(
     onSeriesClick: (LibraryId, name: String) -> Unit,
     onAuthorClick: (name: String) -> Unit,
     model: BookScreenModel,
+    onMessage: (String) -> Unit,
 ) {
     val book = content.book
     CoverHeader(book.coverId, book.title, coverRatio = POSTER_ASPECT_RATIO) { textAlign ->
@@ -206,7 +217,7 @@ private fun BookHeader(
             book.progressLabel,
         ).joinToString(" · ")
         Text(facts, color = SecondaryTextColor, style = MaterialTheme.typography.bodyMedium, textAlign = textAlign)
-        BookRatings(book.title, model.options, if (textAlign == TextAlign.Center) Alignment.CenterHorizontally else Alignment.Start)
+        TitleRatings(book.title, model.options, if (textAlign == TextAlign.Center) Alignment.CenterHorizontally else Alignment.Start)
         // The one that was read last, or else the best one.
         val file = content.files.find { it.mediaLinkId == book.progress?.mediaLinkId } ?: content.files.firstOrNull()
         val onFileClick = file?.let(fileClick)
@@ -254,7 +265,7 @@ private fun BookHeader(
                 )
             }
             val managed = ManagedTitle(book.id, MediaType.BOOK, book.title, book.authors.joinToString())
-            BookOptionsMenu(managed, model.options, MenuGroup(forget, openFile))
+            TitleOptionsMenu(managed, model.options, MenuGroup(forget, openFile), onMessage)
         }
     }
 }

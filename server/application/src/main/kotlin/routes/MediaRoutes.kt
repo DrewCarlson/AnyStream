@@ -18,9 +18,13 @@
 package anystream.routes
 
 import anystream.data.*
+import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
 import anystream.db.UserAccessDao
 import anystream.di.ServerScope
+import anystream.media.analyzer.MediaFileAnalyzer
+import anystream.models.Descriptor
+import anystream.models.MediaLink
 import anystream.models.MetadataId
 import anystream.models.Permission
 import anystream.models.RemoteId
@@ -52,6 +56,8 @@ import kotlin.random.Random
 class MediaRoutes(
     private val queries: MetadataDbQueries,
     private val metadataDao: MetadataDao,
+    private val mediaLinkDao: MediaLinkDao,
+    private val analyzer: MediaFileAnalyzer,
     private val watchedStateService: WatchedStateService,
     private val userAccessDao: UserAccessDao,
     private val titleAcquisitions: TitleAcquisitions,
@@ -73,6 +79,7 @@ class MediaRoutes(
                             respondDone(watchedStateService.restoreToWatching(userId(), metadataId(), contentAccess(userAccessDao)))
                         }
                         get("/shuffle") { getShuffledEpisodes() }
+                        get("/files") { getFiles() }
                     }
                 }
             }
@@ -125,6 +132,17 @@ class MediaRoutes(
         val seed = call.request.queryParameters["seed"]?.toIntOrNull() ?: Random.nextInt()
         val episodes = queries.findShuffledEpisodes(metadataId(), seed, contentAccess(userAccessDao), userId())
         if (episodes == null) call.respond(NotFound) else call.respond(episodes)
+    }
+
+    /** Of a title and its parts, like the tracks of an album. */
+    private suspend fun RoutingContext.getFiles() {
+        val access = contentAccess(userAccessDao)
+        val title = metadataDao.find(metadataId(), access) ?: return call.respond(NotFound)
+        val files = mediaLinkDao.findTitleFiles(title.id, access)
+        val streams = mediaLinkDao.findStreamEncodings(files.map(MediaLink::id))
+        // Only the details of videos are stored.
+        val unread = files.filter { it.descriptor == Descriptor.AUDIO && streams[it.id].isNullOrEmpty() }
+        call.respond(MediaFilesResponse(files, streams + analyzer.readAudioFiles(unread)))
     }
 
     suspend fun RoutingContext.setWatched(isWatched: Boolean) =

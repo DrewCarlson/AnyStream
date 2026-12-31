@@ -90,7 +90,6 @@ import anystream.ui.util.WindowSize
 import anystream.ui.util.hasWideDetails
 import anystream.ui.util.navigationBarHeight
 import anystream.ui.util.prefersReducedMotion
-import anystream.ui.util.rememberLinkSharing
 import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin
 import anystream.ui.util.scrollsToEnds
@@ -216,20 +215,7 @@ private fun MediaDetails(
     model.status?.let { RequestDialogs(it, model.releases, snackbarState) }
     val scope = rememberCoroutineScope()
     val onTrailerClick = rememberTrailerOpener(snackbarState)
-    val sharing = rememberLinkSharing()
-    val share = model.shareUrl?.let { url ->
-        sharing?.run {
-            ShareAction(label) {
-                val message = try {
-                    share(details.title, url)
-                    confirmation
-                } catch (_: Exception) {
-                    "Couldn't share the link"
-                }
-                if (message != null) scope.launch { snackbarState.showSnackbar(message) }
-            }
-        }
-    }
+    val share = rememberShareAction(details.title, model.shareUrl) { scope.launch { snackbarState.showSnackbar(it) } }
 
     model.playlistPicker?.let { PlaylistPicker(it) }
     model.collectionPicker?.let { CollectionPicker(it) }

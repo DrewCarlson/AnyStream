@@ -31,6 +31,9 @@ import anystream.components.PosterImage
 import anystream.components.ToastLevel
 import anystream.components.activity.BiIcon
 import anystream.components.media.MediaBackButton
+import anystream.components.media.TitleOptionButtons
+import anystream.components.media.TitleOptionDialogs
+import anystream.components.media.TitleRatings
 import anystream.components.rememberContextMenuState
 import anystream.models.MediaType
 import anystream.models.api.Book
@@ -69,6 +72,7 @@ private fun BookPage(
     model: BookScreenModel,
 ) {
     val book = content.book
+    TitleOptionDialogs(book.title, model.options)
     val client = LocalAnyStreamClient.current
     val menu = rememberContextMenuState()
     val states = rememberWatchStates(
@@ -93,7 +97,7 @@ private fun BookPage(
                 }
                 SeriesLink(content)
                 content.summary().ifEmpty { null }?.let { P({ classes("as-media-muted") }) { Text(it) } }
-                BookRatings(book.title, model.options)
+                TitleRatings(book.title, model.options)
                 ReadingProgressBar(book.mediaState?.progress, book.progressLabel)
                 BookActions(content, model)
             }
@@ -157,10 +161,10 @@ private fun BookActions(
         }
         val forget = if (progress != null && !isFinished) resetProgress("Mark as unread") { model.onFinishedChange(false) } else null
         val book = content.book
-        BookOptionButtons(
+        TitleOptionButtons(
             ManagedTitle(book.id, MediaType.BOOK, book.title, book.authors.joinToString()),
             model.options,
-            listOfNotNull(forget),
+            listOf(listOfNotNull(forget)),
         )
     }
 }
