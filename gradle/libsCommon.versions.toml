@@ -70,7 +70,6 @@ ktor-server-autoHeadResponse = { module = "io.ktor:ktor-server-auto-head-respons
 ktor-server-defaultHeaders = { module = "io.ktor:ktor-server-default-headers", version.ref = "ktorio" }
 ktor-server-cachingHeaders = { module = "io.ktor:ktor-server-caching-headers", version.ref = "ktorio" }
 ktor-server-callLogging = { module = "io.ktor:ktor-server-call-logging", version.ref = "ktorio" }
-ktor-server-statusPages = { module = "io.ktor:ktor-server-status-pages", version.ref = "ktorio" }
 ktor-server-compression = { module = "io.ktor:ktor-server-compression", version.ref = "ktorio" }
 ktor-server-cors = { module = "io.ktor:ktor-server-cors", version.ref = "ktorio" }
 ktor-server-auth = { module = "io.ktor:ktor-server-auth", version.ref = "ktorio" }

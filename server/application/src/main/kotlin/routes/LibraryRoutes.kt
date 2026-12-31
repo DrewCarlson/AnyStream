@@ -218,7 +218,7 @@ class LibraryRoutes(
             call.receive<AddLibraryFolderRequest>()
         } catch (e: ContentTransformationException) {
             logger.error("Failed to parse request body", e)
-            return call.respond(AddLibraryFolderResponse.RequestError(e.stackTraceToString()))
+            return call.respond(AddLibraryFolderResponse.RequestError("The request can't be read."))
         }
 
         if (!isFolder(request.path)) return call.respond(UnprocessableEntity, "This folder doesn't exist on the server.")

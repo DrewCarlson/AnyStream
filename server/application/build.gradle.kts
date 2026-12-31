@@ -96,7 +96,6 @@ dependencies {
     implementation(libsCommon.ktor.server.autoHeadResponse)
     implementation(libsCommon.ktor.server.compression)
     implementation(libsCommon.ktor.server.callLogging)
-    implementation(libsCommon.ktor.server.statusPages)
     implementation(libsCommon.ktor.server.cors)
     implementation(libsCommon.ktor.server.auth)
     implementation(libsCommon.ktor.server.authJwt)
