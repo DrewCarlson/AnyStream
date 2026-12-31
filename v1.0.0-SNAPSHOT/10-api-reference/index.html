@@ -2102,6 +2102,10 @@
 <td>A movie, show, season or episode.<br>Response: <code>MediaLookupResponse</code><br>Parameters:<br><code>includeLinks</code> (boolean): Include the files, true by default<br><code>includePlaybackStates</code> (boolean): Include the playback position, true by default</td>
 </tr>
 <tr>
+<td><code>GET /api/media/{metadataId}/files</code></td>
+<td>The files of a title and its parts, such as the tracks of an album.<br>Response: <code>MediaFilesResponse</code></td>
+</tr>
+<tr>
 <td><code>PUT /api/media/{metadataId}/watched</code></td>
 <td>Mark a title as watched.</td>
 </tr>
@@ -3757,6 +3761,10 @@
 <tr>
 <td><code>POST /api/wanted/search</code></td>
 <td>Search movies, episodes, seasons or shows now and download the best releases, 100 at most. Returns at once, with those that were left out.<br>Send: <code>SearchWantedBody</code><br>Response: <code>SearchNowResponse</code></td>
+</tr>
+<tr>
+<td><code>GET /api/wanted/suggestions/{searchId}</code></td>
+<td>A suggested release with its score, and what speaks against it.<br>Response: <code>FoundRelease</code></td>
 </tr>
 <tr>
 <td><code>POST /api/wanted/suggestions/{searchId}</code></td>

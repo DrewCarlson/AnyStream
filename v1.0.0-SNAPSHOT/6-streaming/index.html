@@ -2756,12 +2756,14 @@ steps, such as rotated videos and subtitles that need black bars.</p>
 <p>The number of simultaneous videos depends on the speed and memory of the GPU. GeForce drivers also have a limit: 3
 videos before version 530, 5 from 530, 8 from 550, and 12 from 590.</p>
 <h3 id="hevc-and-av1">HEVC and AV1</h3>
-<p>Transcoded videos use H.264, which every device supports. Newer hardware can also encode HEVC or AV1, which look the
-same at a lower bitrate. To use them, set the environment variable <code>EFFICIENT_CODECS</code> to <code>true</code>, or <code>efficient_codecs</code>
-under <code>transcoding</code> in the config file. This is off by default because it hasn't been tested on much hardware yet.</p>
-<p>AnyStream then tests the encoders when it starts and lists them with their speed in the log as <code>Available encoders for efficient codecs</code>. It only uses them if the player supports the codec and the hardware is fast enough for the video
-size. Everything else is still transcoded to H.264. HDR10 videos stay in HDR with HEVC if the player supports it, and
-keep their size unless you choose a lower quality. The CPU never encodes these codecs. <a href="#automatic-quality">Automatic
+<p><strong>Settings &gt; Transcoding &gt; Use efficient codecs</strong> is on by default. It lets the server use HEVC or AV1 to
+save bandwidth on compatible players. Changes apply to new streams. To keep this setting off, set
+<code>EFFICIENT_CODECS=false</code> or set <code>transcoding.efficient_codecs</code> to <code>false</code> in the server configuration.</p>
+<p>With hardware acceleration available, AnyStream tests HEVC and AV1 encoding even when the setting is off.
+The hardware table shows what each card can do. The server log shows its measured speed in frames per second
+at 1080p. For playback, the server looks for an encoder with enough capacity for 1.5 times the requested
+pixel rate, leaving room for other work. Otherwise it uses H.264. HDR10 videos stay in HDR with HEVC if the
+player supports it, and keep their size unless you choose a lower quality. The CPU only encodes H.264. <a href="#automatic-quality">Automatic
 quality</a> and <a href="#optimized-versions">optimized versions</a> always use H.264.</p>
 <p>If the encoder fails during a video, the player shows an error. Start the video again to use H.264 if the hardware still
 fails.</p>
