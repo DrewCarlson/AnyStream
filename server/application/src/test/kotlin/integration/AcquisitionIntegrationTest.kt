@@ -635,6 +635,7 @@ class AcquisitionIntegrationTest :
                         Triple(HttpMethod.Delete, "wanted/$id", null),
                         Triple(HttpMethod.Put, "wanted/$id/file", json.encodeToString(ChooseFileBody(version.id, MediaLinkId("file")))),
                         Triple(HttpMethod.Post, "wanted/search", search),
+                        Triple(HttpMethod.Get, "wanted/suggestions/$id", null),
                         Triple(HttpMethod.Post, "wanted/suggestions/$id", null),
                         Triple(HttpMethod.Delete, "wanted/suggestions/$id", null),
                     )

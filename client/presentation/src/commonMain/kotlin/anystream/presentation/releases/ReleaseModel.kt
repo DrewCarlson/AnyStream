@@ -41,6 +41,8 @@ import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Instant
 
+internal const val UNKNOWN_QUALITY = "Unknown quality"
+
 /** What can be done with a release. */
 enum class ReleaseAction(
     val label: String,
@@ -176,6 +178,8 @@ internal fun FoundRelease.toModel(
     files: List<PresentFileInfo>? = null,
     now: Instant = Clock.System.now(),
     explanation: String? = null,
+    /** Whether it's downloaded as the server would do it. Then a person decides about nothing else, but should know every notice. */
+    isSuggested: Boolean = false,
 ): ReleaseModel {
     // Reasons that nobody can ignore say why there is no button, so they come first.
     val sorted = refusals.filterNot { it.isNotice }.sortedBy { it.reason?.canBeIgnored != false }
@@ -195,7 +199,7 @@ internal fun FoundRelease.toModel(
     return ReleaseModel(
         id = id,
         name = title,
-        quality = quality ?: "Unknown quality",
+        quality = quality ?: UNKNOWN_QUALITY,
         part = partInName(title),
         details = listOfNotNull(
             episodes,
@@ -208,9 +212,10 @@ internal fun FoundRelease.toModel(
             // Newer servers have reasons that this version doesn't know.
             score?.refused?.takeIf { refusal.reason == null }?.let { "The policy doesn't allow $it" } ?: refusal.text
         },
-        hints = refusals.filter { it.reason in COMPARISONS }.map { it.text },
+        hints = refusals.filter { if (isSuggested) it.isNotice else it.reason in COMPARISONS }.map { it.text },
         action = when {
             !canDownload -> null
+            isSuggested -> ReleaseAction.DOWNLOAD.takeIf { refusals.all { it.reason in LEFT_TO_PEOPLE } }
             sorted.isNotEmpty() -> ReleaseAction.DOWNLOAD_ANYWAY
             isQuestion -> ReleaseAction.REPLACE
             else -> ReleaseAction.DOWNLOAD
@@ -227,7 +232,7 @@ internal fun FoundRelease.toModel(
         warning = deletedEpisodeCount.takeIf { canDownload && it > 0 }?.let {
             "Also brings back ${count(it.toLong(), "deleted episode")}"
         },
-        episodeChoices = episodeChoices.map { choice ->
+        episodeChoices = episodeChoices.takeUnless { isSuggested }.orEmpty().map { choice ->
             val name = orderNames[choice.order] ?: if (choice.order == DEFAULT_EPISODE_ORDER) "Usual order" else "Another order"
             EpisodeChoiceModel(choice.order, "$name · ${count(choice.episodeIds.size.toLong(), "episode")}")
         },
@@ -260,6 +265,9 @@ internal val FoundRelease.isBetter: Boolean get() = items.size > 1 || refusals.n
 
 /** The present file, or another version of the title, is enough. */
 private val NOT_ADVISED = setOf(RefusalReason.FILE_AS_GOOD, RefusalReason.FOR_OTHER_VERSION)
+
+/** The server only downloads a suggestion with other refusals once they are gone. */
+private val LEFT_TO_PEOPLE = setOf(RefusalReason.UNKNOWN_FOR_POLICY, RefusalReason.THANKS_NEEDED)
 
 /** They say how a release compares to the present file, and differ between the releases. */
 private val COMPARISONS =

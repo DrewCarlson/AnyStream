@@ -20,12 +20,14 @@ package anystream.acquisition.wanted
 import anystream.acquisition.AcquisitionException
 import anystream.acquisition.FileChoiceException
 import anystream.acquisition.search.FOREIGN_TITLES
+import anystream.acquisition.search.LocatedRelease
 import anystream.acquisition.search.ReleaseJudges
 import anystream.acquisition.search.ReleaseStarter
 import anystream.acquisition.search.SearchedRelease
 import anystream.acquisition.search.StartRequest
 import anystream.acquisition.search.StartResult
 import anystream.acquisition.search.merge
+import anystream.acquisition.search.toModel
 import anystream.acquisition.tracking.AcquisitionQueue
 import anystream.acquisition.tracking.Requester
 import anystream.db.ReleaseSearchDao
@@ -46,6 +48,7 @@ import anystream.models.ReleaseSearchResultRow
 import anystream.models.RequestPurpose
 import anystream.models.api.AcquisitionInfo
 import anystream.models.api.AcquisitionProblem
+import anystream.models.api.FoundRelease
 import anystream.util.ObjectId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -69,6 +72,39 @@ class WantedSuggestions(
     private val queue: AcquisitionQueue,
     private val clock: Clock,
 ) {
+    /** Everything about the release that is shown for a movie or for episodes, and what speaks for or against downloading it now. */
+    suspend fun find(
+        id: ReleaseSearchId,
+        requester: Requester,
+    ): FoundRelease {
+        val group = findVisible(id, requester.access)
+        val locations = loadLocations(group)
+        val judge = judges.load(group.target, requester.access, ChosenBy.SEARCH_NOW)
+        judge.compare(locations.flatten())
+        val release = judge.judge(findShown(id, locations))
+        // The reasons would tell what else there is.
+        if (requester.access.isLimited && release.refusals.any { it.reason in FOREIGN_TITLES }) {
+            throw AcquisitionException(AcquisitionProblem.SEARCH_NOT_FOUND)
+        }
+        return release.toModel()
+    }
+
+    private suspend fun loadLocations(group: WantedGroup): List<List<LocatedRelease>> =
+        stored
+            .load(checkNotNull(group.stored), RequestPurpose.PERSON)
+            .merge()
+            .values
+            .toList()
+
+    private suspend fun findShown(
+        id: ReleaseSearchId,
+        locations: List<List<LocatedRelease>>,
+    ): List<LocatedRelease> {
+        val firstKey = searchDao.findResults(id).firstOrNull()?.let { it.providerId to it.releaseKey }
+        return locations.find { group -> group.any { (it.providerId to it.match.id) == firstKey } }
+            ?: throw notLoaded(ProviderProblem.NOT_FOUND)
+    }
+
     /**
      * Downloads the release that is shown for a movie or for episodes, and never another one.
      *
@@ -86,14 +122,8 @@ class WantedSuggestions(
         val startedId = withTitle(metadataId) {
             val group = findVisible(id, requester.access)
             val search = checkNotNull(group.stored)
-            val locations = stored
-                .load(search, RequestPurpose.PERSON)
-                .merge()
-                .values
-                .toList()
-            val firstKey = searchDao.findResults(id).firstOrNull()?.let { it.providerId to it.releaseKey }
-            val shown = locations.find { group -> group.any { (it.providerId to it.match.id) == firstKey } }
-                ?: throw notLoaded(ProviderProblem.NOT_FOUND)
+            val locations = loadLocations(group)
+            val shown = findShown(id, locations)
             val judge = judges.load(group.target, requester.access, ChosenBy.SEARCH_NOW)
             val release = judge.judge(shown)
             if (!release.isAccepted && !release.isOnlyUpToPerson) {

@@ -52,6 +52,8 @@ import anystream.presentation.releases.AutomationModel
 import anystream.presentation.releases.AutomationPause
 import anystream.presentation.releases.DownloadTitle
 import anystream.presentation.releases.EpisodeMonitoringProps
+import anystream.presentation.releases.SuggestedReleasePresenter
+import anystream.presentation.releases.SuggestedReleaseProps
 import anystream.presentation.releases.WantedAction
 import anystream.presentation.releases.WantedEpisodesPresenter
 import anystream.presentation.releases.WantedEpisodesProps
@@ -318,6 +320,7 @@ internal val WantedAction.icon: String
     get() = when (this) {
         WantedAction.DOWNLOAD, WantedAction.DOWNLOAD_AGAIN -> "bi-download"
         WantedAction.REJECT -> "bi-x-circle"
+        WantedAction.SHOW_SUGGESTION -> "bi-info-circle"
         WantedAction.CHOOSE_FILE -> "bi-file-earmark-play"
         WantedAction.KEEP_FILE -> "bi-file-earmark-check"
         WantedAction.SEARCH, WantedAction.SEARCH_EARLY -> "bi-arrow-repeat"
@@ -336,7 +339,7 @@ internal class WantedDialogs(
         action: WantedAction,
     ) {
         val asksFirst = when (action) {
-            WantedAction.SEARCH_EARLY, WantedAction.CHOOSE_FILE, WantedAction.SHOW_RELEASES -> true
+            WantedAction.SEARCH_EARLY, WantedAction.CHOOSE_FILE, WantedAction.SHOW_SUGGESTION, WantedAction.SHOW_RELEASES -> true
 
             // Many at once, which nobody would download by accident.
             WantedAction.DOWNLOAD_AGAIN -> item.wholeSeason != null
@@ -401,6 +404,20 @@ internal fun rememberWantedDialogs(
                         close()
                     },
                     onDismiss = close,
+                )
+            }
+
+            WantedAction.SHOW_SUGGESTION -> {
+                val suggestion = item.status.suggestion ?: return@let
+                val client = LocalAnyStreamClient.current
+                SuggestedReleaseDialog(
+                    model = remember(client) { SuggestedReleasePresenter(client) }.model(SuggestedReleaseProps(suggestion)),
+                    onDownload = {
+                        close()
+                        onRun(item)
+                        item.run(WantedAction.DOWNLOAD)
+                    },
+                    onClose = close,
                 )
             }
 

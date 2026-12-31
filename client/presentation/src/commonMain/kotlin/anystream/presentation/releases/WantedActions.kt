@@ -59,6 +59,9 @@ enum class WantedAction(
     /** The suggested release. */
     DOWNLOAD("Download"),
     REJECT("Not this release"),
+
+    /** Opens everything that is known about it. */
+    SHOW_SUGGESTION("Release details"),
     DOWNLOAD_AGAIN("Download again"),
 
     /** Needs [WantedActions.chooseFile] with one of the files. */
@@ -129,7 +132,7 @@ fun WantedStatus.episodeActions(
 val WantedStatus.actions: List<WantedAction>
     get() = when (state) {
         WantedState.SUGGESTED, WantedState.WAITING -> {
-            listOf(WantedAction.DOWNLOAD, WantedAction.REJECT).filter { suggestion != null } +
+            listOf(WantedAction.DOWNLOAD, WantedAction.REJECT, WantedAction.SHOW_SUGGESTION).filter { suggestion != null } +
                 listOf(WantedAction.SHOW_RELEASES, WantedAction.STOP_MONITORING)
         }
 
@@ -247,7 +250,7 @@ class WantedActions internal constructor(
                     if (action == WantedAction.MONITOR) "$title is monitored" else "$title is no longer monitored"
                 }
 
-                WantedAction.CHOOSE_FILE, WantedAction.KEEP_FILE, WantedAction.SHOW_RELEASES -> {
+                WantedAction.CHOOSE_FILE, WantedAction.KEEP_FILE, WantedAction.SHOW_SUGGESTION, WantedAction.SHOW_RELEASES -> {
                     null
                 }
             }

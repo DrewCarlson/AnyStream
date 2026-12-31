@@ -35,6 +35,7 @@ import anystream.models.MetadataId
 import anystream.models.Movie
 import anystream.models.OtherReleaseState
 import anystream.models.Permission
+import anystream.models.ReleaseProviderId
 import anystream.models.ReleaseSearchId
 import anystream.models.TvShow
 import anystream.models.WantedState
@@ -48,10 +49,12 @@ import anystream.models.api.AddAcquisitionBody
 import anystream.models.api.ClientStatus
 import anystream.models.api.DownloadLibrariesResponse
 import anystream.models.api.DownloadLibrary
+import anystream.models.api.FoundRelease
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MovieResponse
 import anystream.models.api.PresentFileInfo
 import anystream.models.api.PresentFilesResponse
+import anystream.models.api.ReleaseLocation
 import anystream.models.api.TitleAcquisition
 import anystream.models.api.TvShowResponse
 import anystream.models.api.WantedStatus
@@ -61,6 +64,7 @@ import anystream.models.api.WantedVersion
 import anystream.presentation.media.MediaScreenPresenter
 import anystream.presentation.media.MediaScreenProps
 import anystream.presentation.media.WatchedChanges
+import anystream.presentation.policies.FakePolicies
 import anystream.settle
 import anystream.waitUntil
 import kotlinx.browser.document
@@ -70,6 +74,7 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import org.jetbrains.compose.web.renderComposable
 import org.w3c.dom.EventInit
+import org.w3c.dom.HTMLElement
 import org.w3c.dom.HTMLSelectElement
 import org.w3c.dom.events.Event
 import kotlin.test.AfterTest
@@ -161,6 +166,51 @@ class MediaDownloadTest {
         settle(50)
         root.all("dialog button").single { it.textContent == "Add" }.click()
     }
+
+    private fun answerSuggestion() {
+        val path = "/api/wanted/suggestions/s"
+        val suggestion = WantedSuggestion(ReleaseSearchId("s"), "Varnholm.2020.1080p-FOX", quality = "1080p WEB-DL", foundAt = epoch)
+        val status = WantedStatus(WantedState.SUGGESTED, suggestion = suggestion)
+        val version = WantedVersion(WantedVersionId("v"), LibraryId("library"), isMonitored = true, status = status)
+        server.bodies["/api/wanted/movie"] = json.encodeToString(WantedTitleInfo(movie.id, versions = listOf(version)))
+        server.bodies[path] = json.encodeToString(
+            FoundRelease(
+                id = "x",
+                title = suggestion.releaseTitle,
+                protocol = DownloadProtocol.TORRENT,
+                locations = listOf(ReleaseLocation(ReleaseProviderId("a"), "Site a")),
+                quality = suggestion.quality,
+                score = FakePolicies.fox.score,
+                canDownload = true,
+            ),
+        )
+        server.results[path] = ""
+    }
+
+    @Test
+    fun aSuggestedReleaseOpensItsDetails() =
+        runTest {
+            answerSuggestion()
+            open(permission = Permission.ManageTorrents)
+            waitUntil { root.querySelector(".as-wanted-release") != null }
+            assertContains(text(), "Varnholm.2020.1080p-FOX")
+            (root.querySelector(".as-wanted-release") as HTMLElement).click()
+            waitUntil { root.querySelector("dialog .as-score") != null }
+            assertContains(root.querySelector("dialog")?.textContent.orEmpty(), "Fits the policy: 87")
+            root.all("dialog button").single { it.textContent == "Download" }.click()
+            waitUntil { "POST /api/wanted/suggestions/s" in server.requests }
+            assertContains(server.requests, "POST /api/wanted/suggestions/s")
+            assertTrue(root.all("dialog").isEmpty())
+        }
+
+    @Test
+    fun othersDontSeeASuggestedRelease() =
+        runTest {
+            answerSuggestion()
+            open()
+            assertNull(root.querySelector(".as-wanted-release"))
+            assertFalse("GET /api/wanted/movie" in server.requests)
+        }
 
     @Test
     fun theServerFindsTheLibraryOfAShowWithFiles() =

@@ -40,6 +40,7 @@ import anystream.models.WantedFileState
 import anystream.models.WantedItemRow
 import anystream.models.WantedVersionRow
 import anystream.models.api.AcquisitionInfo
+import anystream.models.api.FoundRelease
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.currentCoroutineContext
@@ -86,6 +87,12 @@ class WantedDownloads(
 
     /** See [WantedStarts.isOld]. */
     internal fun isOld(item: WantedItemRow): Boolean = starts.isOld(item)
+
+    /** See [WantedSuggestions.find]. */
+    suspend fun findSuggestion(
+        id: ReleaseSearchId,
+        requester: Requester,
+    ): FoundRelease = suggestions.find(id, requester)
 
     /** See [WantedSuggestions.accept]. */
     suspend fun accept(

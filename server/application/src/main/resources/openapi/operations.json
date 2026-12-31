@@ -2112,6 +2112,10 @@
         "body": "SearchWantedBody",
         "response": "SearchNowResponse"
       },
+      "GET /api/wanted/suggestions/{searchId}": {
+        "summary": "A suggested release with its score, and what speaks against it",
+        "response": "FoundRelease"
+      },
       "POST /api/wanted/suggestions/{searchId}": {
         "summary": "Download a suggested release. When it has several files, the answer is 409 with a ReleaseFileChoice",
         "query": {

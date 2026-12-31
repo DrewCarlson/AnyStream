@@ -412,6 +412,25 @@ button.as-thing-main {
 .as-wanted-year { margin-left: var(--as-space-8); color: var(--as-color-text-secondary); font-weight: 400; }
 .as-wanted-actions { display: flex; flex-wrap: wrap; gap: var(--as-space-8); }
 .as-media-wanted .as-wanted-actions { margin-top: var(--as-space-12); }
+.as-wanted-release {
+  display: grid;
+  grid-template-columns: minmax(0, auto) auto;
+  justify-content: start;
+  align-items: center;
+  column-gap: var(--as-space-12);
+  max-width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  > .as-release-name { grid-row: 2; }
+  > .bi { grid-row: 1 / span 2; grid-column: 2; }
+  &:hover { color: var(--as-color-text); > span:first-child { text-decoration: underline; } }
+  &:focus-visible { outline: 2px solid var(--as-color-focus); outline-offset: 4px; border-radius: var(--as-radius-small); }
+}
 
 .as-automation-notice {
   display: flex;

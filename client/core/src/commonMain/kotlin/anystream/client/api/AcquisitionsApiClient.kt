@@ -55,6 +55,7 @@ import anystream.models.api.FileInTheWay
 import anystream.models.api.FileNamePreviewBody
 import anystream.models.api.FileNamePreviewResponse
 import anystream.models.api.FilesInTheWay
+import anystream.models.api.FoundRelease
 import anystream.models.api.ImportDownloadBody
 import anystream.models.api.LibraryImportSettings
 import anystream.models.api.LibraryImportsResponse
@@ -536,6 +537,13 @@ class AcquisitionsApiClient(
         response.checkAcquisition()
         return emptyList()
     }
+
+    /** Everything about a release that is suggested, with its score. */
+    suspend fun getSuggestion(id: ReleaseSearchId): FoundRelease =
+        core.http
+            .get("$WANTED/suggestions/$id")
+            .checkAcquisition()
+            .body()
 
     /**
      * Throws a [ReleaseFileChoiceException] when it needs a [fileId].

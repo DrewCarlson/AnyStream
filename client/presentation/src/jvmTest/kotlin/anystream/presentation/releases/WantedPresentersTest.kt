@@ -28,6 +28,7 @@ import anystream.models.AutomationMode
 import anystream.models.LibraryId
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.Refusal
 import anystream.models.RefusalReason
 import anystream.models.ReleaseSearchId
 import anystream.models.WantedState
@@ -55,14 +56,17 @@ import anystream.models.api.WantedTitleInfo
 import anystream.models.api.WantedVersion
 import anystream.presentation.FakeServer
 import anystream.presentation.awaitModel
+import anystream.presentation.policies.FakePolicies
 import anystream.presentation.present
 import anystream.presentation.settings.things.FakeSites
 import anystream.presentation.settings.things.answer
 import anystream.presentation.settings.things.count
 import anystream.presentation.settings.things.sent
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -131,6 +135,38 @@ class WantedPresentersTest :
                 await { !it.items!!.single().isBusy && server.count(HttpMethod.Get, WANTED) > before }
             }
             server.count(HttpMethod.Delete, "/api/wanted/suggestions/s") shouldBe 1
+        }
+
+        test("everything about a suggestion is shown, also what a person should know before the download") {
+            val server = FakeServer()
+            val path = "/api/wanted/suggestions/s"
+            val found = release("x", Refusal(RefusalReason.UNKNOWN_FOR_POLICY, expected = "Audio"), score = FakePolicies.fox.score)
+            server.answer(path, found)
+            server.statuses[path] = HttpStatusCode.InternalServerError
+            val presenter = SuggestedReleasePresenter(server.client())
+            val suggestion = WantedSuggestion(ReleaseSearchId("s"), "Varnholm.2020", quality = "1080p WEB-DL", foundAt = Clock.System.now())
+            present({ presenter.model(SuggestedReleaseProps(suggestion)) }) { models ->
+                val failed = models.awaitModel<SuggestedReleaseModel> { it.failure != null }
+                failed.name shouldBe "Varnholm.2020"
+                failed.quality shouldBe "1080p WEB-DL"
+                server.statuses -= path
+                failed.onRetry()
+                val shown = models.awaitModel<SuggestedReleaseModel> { it.release != null }
+                shown.failure.shouldBeNull()
+                val release = shown.release.shouldNotBeNull()
+                release.action shouldBe ReleaseAction.DOWNLOAD
+                release.reasons.shouldBeEmpty()
+                release.hints.single() shouldContain "The name doesn't say everything"
+                release.score.shouldNotBeNull().percentText shouldContain "87"
+            }
+        }
+
+        test("a suggestion that the server would refuse now can't be downloaded from its details") {
+            listOf(RefusalReason.NOT_ENOUGH_SPACE, RefusalReason.UNKNOWN_FILE, RefusalReason.FILE_AS_GOOD, null).forEach { reason ->
+                val model = release("x", Refusal(reason)).toModel(files = emptyList(), isSuggested = true)
+                model.action.shouldBeNull()
+                (model.reasons + model.hints) shouldHaveSize 1
+            }
         }
 
         test("a suggestion with several files is downloaded with the chosen one") {

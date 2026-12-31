@@ -31,6 +31,7 @@ import anystream.LocalAnyStreamClient
 import anystream.client.AnyStreamClient
 import anystream.components.ContextMenuItem
 import anystream.components.LocalToaster
+import anystream.components.activity.BiIcon
 import anystream.components.focusPage
 import anystream.components.settings.hasLostFocus
 import anystream.models.MediaKind
@@ -66,6 +67,7 @@ import anystream.presentation.server.text
 import anystream.screens.AddDownloadDialog
 import anystream.screens.DownloadHistoryDialog
 import anystream.screens.ReleaseFileDialog
+import anystream.screens.ReleaseName
 import anystream.screens.ReleasesDialog
 import anystream.screens.ReleasesStart
 import anystream.screens.ShowFeedback
@@ -80,8 +82,12 @@ import anystream.screens.showAdded
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.web.attributes.ButtonType
+import org.jetbrains.compose.web.attributes.type
+import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.P
+import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
 
 /** The page has its own entry for the releases, and buttons for the others. */
@@ -555,14 +561,29 @@ internal fun WantedLines(
 ) {
     lines.forEach { line ->
         key(line.key) {
+            val item = line.item
             Div({ classes("as-media-wanted") }) {
                 P({
                     classes("as-media-availability")
                     attr("role", "status")
                 }) {
-                    Text(line.text)
+                    val suggestion = item?.status?.suggestion?.takeIf { WantedAction.SHOW_SUGGESTION in item.actions }
+                    if (item == null || suggestion == null) {
+                        Text(line.text)
+                    } else {
+                        Button({
+                            classes("as-wanted-release")
+                            type(ButtonType.Button)
+                            attr("aria-haspopup", "dialog")
+                            title(WantedAction.SHOW_SUGGESTION.label)
+                            onClick { onAction(item, WantedAction.SHOW_SUGGESTION) }
+                        }) {
+                            Span { Text(line.text) }
+                            Span({ classes("as-release-name") }) { ReleaseName(suggestion.releaseTitle) }
+                            BiIcon("bi-chevron-right")
+                        }
+                    }
                 }
-                val item = line.item
                 val actions = item?.actions.orEmpty().filter { it in LINE_ACTIONS && it != shown }
                 if (line.button != null || actions.isNotEmpty()) {
                     Div({ classes("as-wanted-actions") }) {

@@ -209,6 +209,25 @@ class WantedDownloadsTest :
             }
         }
 
+        test("a suggestion tells everything about its release, and nothing is asked or changed for that") {
+            AutomationFixture(db).setUp(AutomationMode.SUGGEST).run {
+                val (version, site) = suggest(RIVER_720, RIVER_1080)
+                val id = storedId(version)
+                val release = downloads.findSuggestion(id, tracking.everybody)
+                release.title shouldBe RIVER_1080
+                release.canDownload shouldBe true
+                release.isSuitable shouldBe true
+                release.locations shouldHaveSize 1
+                release.items shouldBe listOf(version.metadataId)
+                site.findRequests(SiteRequestKind.OPEN).shouldBeEmpty()
+                storedId(version) shouldBe id
+                downloads.reject(id, tracking.everybody)
+                shouldThrow<AcquisitionException> { downloads.findSuggestion(id, tracking.everybody) }.problem shouldBe
+                    AcquisitionProblem.SEARCH_NOT_FOUND
+                downloads.findSuggestion(storedId(version), tracking.everybody).title shouldBe RIVER_720
+            }
+        }
+
         test("a suggestion stays when its site doesn't answer") {
             AutomationFixture(db).setUp(AutomationMode.SUGGEST).run {
                 val (version, site) = suggest(RIVER_1080)
@@ -244,6 +263,8 @@ class WantedDownloadsTest :
                 val (version) = suggest(RIVER_1080)
                 val limited = Requester(userId = null, access = ContentAccess(libraryIds = emptySet()))
                 val id = storedId(version)
+                shouldThrow<AcquisitionException> { downloads.findSuggestion(id, limited) }.problem shouldBe
+                    AcquisitionProblem.SEARCH_NOT_FOUND
                 shouldThrow<AcquisitionException> { downloads.accept(id, limited) }.problem shouldBe AcquisitionProblem.SEARCH_NOT_FOUND
                 shouldThrow<AcquisitionException> { downloads.reject(id, limited) }.problem shouldBe AcquisitionProblem.SEARCH_NOT_FOUND
                 storedId(version) shouldBe id
