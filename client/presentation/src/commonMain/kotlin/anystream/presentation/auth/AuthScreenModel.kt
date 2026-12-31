@@ -37,3 +37,11 @@ enum class AuthScreenType {
         }
     }
 }
+
+/** Why no server was found at the [address]. */
+internal fun serverUrlProblem(address: String): String =
+    if (address.trim().run { startsWith("http://") || startsWith("https://") }) {
+        "Can't find an AnyStream server at this address."
+    } else {
+        "The address has to start with http:// or https://."
+    }

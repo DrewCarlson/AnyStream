@@ -195,7 +195,7 @@ private fun PairingPanel(
     val pairingCode = model.shownCode
     val joiningServer = model.joiningServer
     // Without a network, there is only a code once the server is known.
-    val needsServer = pairingCode == null && joiningServer == null && (model.serverUrl.isBlank() || model.isServerUrlInvalid)
+    val needsServer = pairingCode == null && joiningServer == null && (model.serverUrl.isBlank() || model.serverUrlError != null)
     val canRestart = model.isServerUrlValid && !model.isInputLocked
     val hasFailed = model.pairingFailed && canRestart
     val hasExpired = model.pairingExpired && canRestart
@@ -325,10 +325,11 @@ private fun FormBody(
                 imeAction = ImeAction.Next,
             ),
             showSuccess = model.isServerUrlValid,
-            isError = model.isServerUrlInvalid,
+            isError = model.serverUrlError != null,
             readOnly = model.isInputLocked,
             isFirst = true,
         )
+        ErrorText(model.serverUrlError)
         NearbyServerList(
             nearbyServers = model.nearbyServers,
             isEnabled = !model.isInputLocked,

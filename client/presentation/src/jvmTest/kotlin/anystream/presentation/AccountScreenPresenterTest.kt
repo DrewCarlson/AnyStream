@@ -101,7 +101,7 @@ class AccountScreenPresenterTest :
             current.details(now) shouldBe "Desktop · This device"
             // From before the server remembered devices.
             val signedInAt = Instant.parse("2024-03-05T12:00:00Z")
-            UserDevice("id", signedInAt = signedInAt).title shouldBe "Signed in 5 March 2024"
+            UserDevice("id", signedInAt = signedInAt).title shouldBe "Signed in March 5, 2024"
             UserDevice("id", signedInAt = signedInAt).details(now) shouldBe "Not used recently"
             UserDevice("id", signedInAt = signedInAt, lastSeenAt = now - 3.days).details(now) shouldBe "Last used 3 days ago"
         }

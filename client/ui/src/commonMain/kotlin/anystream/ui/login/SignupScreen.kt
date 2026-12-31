@@ -128,8 +128,7 @@ private fun SignupForm(
             onValueChange = model.onServerUrlChanged,
             label = "Server address",
             leadingIcon = Icons.Rounded.Dns,
-            error = "Can't find an AnyStream server at this address."
-                .takeIf { model.isServerUrlInvalid },
+            error = model.serverUrlError,
             readOnly = model.isInputLocked,
             showSuccess = model.isServerUrlValid,
             keyboardType = KeyboardType.Uri,

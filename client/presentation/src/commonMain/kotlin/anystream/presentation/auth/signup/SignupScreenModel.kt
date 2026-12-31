@@ -22,6 +22,7 @@ import anystream.models.api.CreateUserResponse
 import anystream.models.api.OidcLoginError
 import anystream.presentation.auth.AuthScreenModel
 import anystream.presentation.auth.NearbyServers
+import anystream.presentation.auth.serverUrlProblem
 
 data class SignupScreenModel(
     val serverUrl: String = "",
@@ -44,7 +45,10 @@ data class SignupScreenModel(
 ) : AuthScreenModel {
     val isInputLocked: Boolean = state != State.IDLE
     val isServerUrlValid: Boolean = serverValidation == ServerValidation.VALID
-    val isServerUrlInvalid: Boolean = serverUrl.isNotBlank() && serverValidation == ServerValidation.INVALID
+    val serverUrlError: String? = serverUrlProblem(serverUrl).takeIf {
+        serverUrl.isNotBlank() &&
+            serverValidation == ServerValidation.INVALID
+    }
 
     enum class State {
         IDLE,

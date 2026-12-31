@@ -17,6 +17,7 @@
  */
 package anystream.ui
 
+import anystream.models.ServerValidation
 import anystream.models.api.OidcLoginError
 import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.signup.SignupScreenModel
@@ -34,6 +35,19 @@ class SignupScreenTest :
                 ScreenFixture(isTelevision = false, hasTabs = false) { SignupScreen(model, {}) }.use { screen ->
                     screen.names.any { it.startsWith("Leave blank for the first account") } shouldBe !isInvited
                 }
+            }
+        }
+
+        test("both screens tell why there is no server at an address") {
+            val addresses = mapOf(
+                "test.local:3000" to "The address has to start with http:// or https://.",
+                "http://test.local" to "Can't find an AnyStream server at this address.",
+            )
+            for ((address, reason) in addresses) {
+                val login = LoginScreenModel(serverUrl = address, serverValidation = ServerValidation.INVALID)
+                ScreenFixture(isTelevision = false, hasTabs = false) { LoginScreen(login, {}) }.use { it.names shouldContain reason }
+                val signup = SignupScreenModel(serverUrl = address, serverValidation = ServerValidation.INVALID)
+                ScreenFixture(isTelevision = false, hasTabs = false) { SignupScreen(signup, {}) }.use { it.names shouldContain reason }
             }
         }
 
