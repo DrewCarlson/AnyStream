@@ -88,11 +88,13 @@ data class ThingsModel(
     val actions: List<ThingAction> = emptyList(),
     /** At the end of the list, like invites that nobody can use any more. */
     val fold: ThingFold? = null,
-    /** Above the list, like "Restart the server to restore the backup of 27 December." */
+    /** Above the list, like "Restart the server to restore the backup of December 27." */
     val banner: ThingBanner? = null,
     val open: ThingPage? = null,
     /** Something new. */
     val steps: StepsModel? = null,
+    /** In place of [steps] for [ThingKind.SEARCH_SITE], as a new site has to be found first. */
+    val addSite: AddSiteModel? = null,
     val feedback: SettingFeedback? = null,
     /** The user can't see these, or doesn't need them, so nothing of the group is shown. */
     val isForbidden: Boolean = false,
@@ -221,6 +223,8 @@ class ThingQuestion(
     val confirm: String,
     val isDangerous: Boolean = true,
     val isBusy: Boolean = false,
+    /** What to show while it's busy, because it can take long. */
+    val busyText: String? = null,
     val error: String? = null,
     val onConfirm: () -> Unit,
     val onDismiss: () -> Unit,

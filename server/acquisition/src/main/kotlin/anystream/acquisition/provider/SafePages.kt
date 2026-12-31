@@ -28,6 +28,9 @@ private const val MAX_PAGE_BYTES = 10L * 1024 * 1024
 /** Longer than any name, number or key. */
 private const val MAX_RUN = 500
 
+/** The answers of an API can have a token for the next requests, and are read faster. */
+private const val MAX_JSON_RUN = 4000
+
 /**
  * Cuts endless words and gaps in the answers of sites. Reading a page takes time that grows with the square of their length, and
  * can't be stopped.
@@ -41,6 +44,8 @@ internal val SafePages = createClientPlugin("SafePages") {
 
 internal fun shortenRuns(page: ByteArray): ByteArray {
     val shortened = ByteArray(page.size)
+    val isJson = page.firstOrNull { kindOf(it.toInt().toChar()) != 2 }?.let { it.toInt().toChar() in "{[" } == true
+    val maxRun = if (isJson) MAX_JSON_RUN else MAX_RUN
     var size = 0
     var kind = 0
     var run = 0
@@ -48,7 +53,7 @@ internal fun shortenRuns(page: ByteArray): ByteArray {
         val present = kindOf(byte.toInt().toChar())
         run = if (present == kind) run + 1 else 1
         kind = present
-        if (kind == 0 || run <= MAX_RUN) shortened[size++] = byte
+        if (kind == 0 || run <= maxRun) shortened[size++] = byte
     }
     return if (size == page.size) page else shortened.copyOf(size)
 }

@@ -25,11 +25,11 @@ import anystream.models.MediaKind
 import anystream.models.Permission
 import anystream.models.SessionId
 import anystream.models.api.MAX_IMAGE_BYTES
-import anystream.modules.installStatusPages
 import anystream.routes.installWebClientRoutes
 import anystream.service.stats.TrafficMeter
 import anystream.service.stream.encoding.hardware.HardwareCheck
 import anystream.settings.ServerSettings
+import anystream.util.NeutralErrors
 import anystream.util.SqlSessionStorage
 import anystream.util.WebsocketAuthorization
 import anystream.util.headerOrQuery
@@ -108,7 +108,6 @@ suspend fun main(args: Array<String>) {
     ) {
         val serverGraph = createGraphFactory<ServerGraph.Factory>()
             .create(config, this)
-        installStatusPages()
         module(serverGraph)
         announce(serverGraph)
     }.startSuspend(wait = true)
@@ -264,6 +263,7 @@ fun Application.module(serverGraph: ServerGraph) {
         launch { serverGraph.previewScheduler.run() }
         launch { serverGraph.loudnessScheduler.run() }
         launch { serverGraph.logoScheduler.run() }
+        launch { serverGraph.animeCastScheduler.run() }
         launch {
             // It would slow down the encoders while their speed is measured.
             encoderDetection.join()
@@ -281,6 +281,7 @@ fun Application.module(serverGraph: ServerGraph) {
             // ffmpeg would outlive the server.
             withTimeoutOrNull(5.seconds) { backgroundWork.cancelAndJoin() }
             ignoreFailure { serverGraph.workerSupervisor.stop() }
+            ignoreFailure { serverGraph.releaseProviders.close() }
             withTimeoutOrNull(10.seconds) { ignoreFailure { serverGraph.fileSystemWatcher.stop() } }
             ignoreFailure { serverGraph.streamService.stopAll() }
             withTimeoutOrNull(5.seconds) { ignoreFailure { serverGraph.plugins.stop() } }
@@ -290,6 +291,7 @@ fun Application.module(serverGraph: ServerGraph) {
     install(TrafficMeter) {
         meter = serverGraph.trafficMeter
     }
+    install(NeutralErrors)
     install(DefaultHeaders) {}
     install(ContentNegotiation) {
         json(json)

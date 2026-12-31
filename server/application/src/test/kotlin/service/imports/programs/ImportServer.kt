@@ -346,7 +346,7 @@ internal class ImportServer(
             }
         },
     )
-    private val factory = BuiltInReleaseProviders(
+    val factory = BuiltInReleaseProviders(
         engine = MockEngine { error("No site may be asked") },
         files = { DownloadSource.ofNzbFile(byteArrayOf()) },
         hosts = { false },
@@ -372,6 +372,7 @@ internal class ImportServer(
         val store = ProgramImportStore(db)
         val folders = DownloadFolders(libraries, names, fs, scope)
         val lookup = ShowLookup(db, metadata, TitleSearchDao(db), wanted, items, choices, ShowOrderDao(db), store, changes)
+        val accounts = StoredReleaseProviders(sites, factory, PlainSecrets, hidden::add, clock)
         imports = ProgramImports(
             http = http,
             scope = scope,
@@ -387,6 +388,7 @@ internal class ImportServer(
                 profiles = profiles,
                 providers = sites,
                 factory = factory,
+                accounts = accounts,
                 shows = lookup,
                 fileSystem = fs,
                 clock = clock,
@@ -397,7 +399,7 @@ internal class ImportServer(
             profiles = profiles,
             clientDao = clients,
             clients = DownloadClients(clients, PlainSecrets, hidden::add, downloads, folders, fs),
-            providers = StoredReleaseProviders(sites, factory, PlainSecrets, hidden::add, clock),
+            providers = accounts,
             changes = changes,
             knownSecrets = hidden::add,
             fileSystem = fs,
@@ -437,9 +439,10 @@ internal class ImportServer(
         profiles: Map<Int, QualityProfileId> = emptyMap(),
         isSame: Boolean? = null,
         connectionId: String? = null,
+        sites: Map<Int, String> = emptyMap(),
     ): ProgramPreview {
         val id = connectionId ?: connect(program).connectionId
-        imports.startPreview(PreviewProgramBody(id, folders, profiles, isSame), userId) shouldBe PreviewStart.STARTED
+        imports.startPreview(PreviewProgramBody(id, folders, profiles, isSame, sites), userId) shouldBe PreviewStart.STARTED
         return awaitPreview()
     }
 

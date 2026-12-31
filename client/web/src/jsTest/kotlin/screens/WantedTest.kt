@@ -24,6 +24,8 @@ import anystream.FakeRouter
 import anystream.FakeServer
 import anystream.all
 import anystream.client.json
+import anystream.models.AcquisitionId
+import anystream.models.AcquisitionState
 import anystream.models.AutomationMode
 import anystream.models.DownloadClientId
 import anystream.models.DownloadClientType
@@ -39,6 +41,7 @@ import anystream.models.ReleaseSearchId
 import anystream.models.WantedState
 import anystream.models.WantedVersionId
 import anystream.models.api.AcquisitionHistoryResponse
+import anystream.models.api.AcquisitionInfo
 import anystream.models.api.AcquisitionsResponse
 import anystream.models.api.AutomationInfo
 import anystream.models.api.AutomationPreview
@@ -58,6 +61,7 @@ import anystream.models.api.ProgramPreviewGroup
 import anystream.models.api.ProgramPreviewItem
 import anystream.models.api.ProgramPreviewPage
 import anystream.models.api.ProgramProfile
+import anystream.models.api.ProgramSiteChoice
 import anystream.models.api.ProgramSource
 import anystream.models.api.ProgramSourcesResponse
 import anystream.models.api.QualityProfilesResponse
@@ -69,6 +73,7 @@ import anystream.models.api.WantedListResponse
 import anystream.models.api.WantedStatus
 import anystream.models.api.WantedSuggestion
 import anystream.models.api.WantedVersion
+import anystream.presentation.settings.things.FakeSites
 import anystream.screens.settings.sections.AutomationContent
 import anystream.screens.settings.sections.ProgramImportContent
 import anystream.settle
@@ -82,6 +87,7 @@ import org.jetbrains.compose.web.renderComposable
 import org.w3c.dom.EventInit
 import org.w3c.dom.HTMLButtonElement
 import org.w3c.dom.HTMLInputElement
+import org.w3c.dom.HTMLSelectElement
 import org.w3c.dom.events.Event
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -202,6 +208,33 @@ class WantedTest {
             assertContains(server.requests, "DELETE $WANTED/suggestions/s")
             waitUntil { "This release isn't suggested for Varnholm again" in text() }
             assertContains(text(), "This release isn't suggested for Varnholm again")
+        }
+
+    @Test
+    fun aSuggestionWithSeveralFilesAsksForOne() =
+        runTest {
+            showWanted(WantedState.SUGGESTED)
+            waitUntil { "Varnholm.2020.1080p" in text() }
+            server.conflicts["POST $WANTED/suggestions/s"] = json.encodeToString(FakeSites.files)
+            server.results["$WANTED/suggestions/s"] = json.encodeToString(
+                AcquisitionInfo(
+                    id = AcquisitionId("a"),
+                    protocol = DownloadProtocol.TORRENT,
+                    metadataId = MetadataId("m"),
+                    title = "Varnholm",
+                    state = AcquisitionState.DOWNLOADING,
+                    releaseTitle = "Varnholm.2020.1080p",
+                    createdAt = Clock.System.now(),
+                ),
+            )
+            click("Download")
+            waitUntil { root.all("dialog").isNotEmpty() }
+            assertContains(text(), "There are 3 files for Varnholm.")
+            root.all(".as-file-choice .as-thing-main").last().click()
+            waitUntil { "Varnholm is being downloaded" in text() }
+            assertContains(text(), "Varnholm is being downloaded")
+            assertEquals(0, root.all("dialog").size)
+            assertEquals(listOf("", "fileId=c"), server.queries)
         }
 
     @Test
@@ -471,7 +504,8 @@ class WantedTest {
                 notes = listOf("S1 E3 has another date."),
                 noteCount = 3,
             )
-            server.bodies["$IMPORTS/preview/titles"] = json.encodeToString(ProgramPreviewPage(listOf(item)))
+            val same = ProgramPreviewItem("s2", ImportRecordKind.SHOW, ProgramPreviewGroup.UNCHANGED, "Winter Bakery")
+            server.bodies["$IMPORTS/preview/titles"] = json.encodeToString(ProgramPreviewPage(listOf(item, same)))
             show { ProgramImportContent() }
             click("Import from Radarr, Sonarr or Prowlarr")
             waitUntil { root.all("dialog input").size == 2 }
@@ -486,12 +520,79 @@ class WantedTest {
             waitUntil { "Harbor" in text() }
             assertContains(text(), "Sonarr keeps taking care of these shows until you switch over.")
             assertContains(text(), "9 files without a known source. They aren't replaced automatically.")
+            assertContains(text(), "Winter BakeryAnyStream has it already.")
             assertFalse("S1 E3 has another date." in text())
             click("Show the episodes of Harbor")
             waitUntil { "S1 E3 has another date." in text() }
             assertContains(text(), "and 2 more")
             // It only opens them.
             assertTrue(option("Harbor").checked)
+        }
+
+    @Test
+    fun aSiteThatNobodyKnowsIsChosen() =
+        runTest {
+            server.bodies[IMPORTS] = json.encodeToString(ProgramSourcesResponse())
+            server.results["$IMPORTS/connect"] = json.encodeToString(
+                ProgramConnectionInfo(connectionId = "c", program = ImportProgram.PROWLARR, name = "Prowlarr"),
+            )
+            server.results["$IMPORTS/preview"] = ""
+            server.bodies["/api/release-providers/catalog"] = json.encodeToString(FakeSites.catalog)
+
+            fun site(
+                id: Int,
+                title: String,
+                chosen: String?,
+                vararg choices: ProgramSiteChoice,
+            ) = ProgramPreviewItem(
+                key = "site:$id",
+                kind = ImportRecordKind.SITE,
+                group = if (chosen == null) ProgramPreviewGroup.NOT_POSSIBLE else ProgramPreviewGroup.NEW,
+                title = title,
+                siteChoices = choices.toList(),
+                chosenSite = chosen,
+                siteId = id,
+            )
+
+            fun answer(
+                twin: String?,
+                harbor: String?,
+            ) {
+                val two = arrayOf(ProgramSiteChoice("twin-api", "Twin Harbor (API)"), ProgramSiteChoice("twin-html", "Twin Harbor (Pages)"))
+                val sites = listOf(site(1, "Twin", twin, *two), site(2, "Harbor", harbor))
+                server.bodies["$IMPORTS/preview"] = json.encodeToString(ProgramPreview("p", ImportProgram.PROWLARR, others = sites))
+                server.bodies["$IMPORTS/preview/titles"] = json.encodeToString(ProgramPreviewPage())
+            }
+            answer(twin = null, harbor = null)
+            show { ProgramImportContent() }
+            click("Import from Radarr, Sonarr or Prowlarr")
+            waitUntil { root.all("dialog input").size == 2 }
+            click("Prowlarr")
+            enter(0, "http://prowlarr.test")
+            enter(1, "secret")
+            click("Connect")
+            waitUntil { root.all("[aria-label='Site for Twin']").isNotEmpty() }
+            assertTrue(option("Twin").disabled)
+            answer(twin = "twin-html", harbor = null)
+            // The first one only says that nothing is chosen.
+            root.all("[aria-label='Site for Twin']").single().unsafeCast<HTMLSelectElement>().apply {
+                selectedIndex = 2
+                dispatchEvent(Event("change", EventInit(bubbles = true)))
+            }
+            waitUntil { root.all("dialog input:checked").size == 1 }
+            assertContains(server.changes.last(), "\"sites\":{\"1\":\"twin-html\"}")
+            waitUntil { document.activeElement?.getAttribute("aria-label") == "Site for Twin" }
+
+            click("Choose the site for Harbor")
+            waitUntil { root.all("dialog .as-thing-main").isNotEmpty() }
+            // Its name is searched at once.
+            assertEquals(2, root.all("dialog .as-thing-main").size)
+            answer(twin = "twin-html", harbor = "twin-api")
+            root.all("dialog .as-thing-main").first().click()
+            waitUntil { "Choose another site" in text() }
+            assertContains(server.changes.last(), "\"sites\":{\"1\":\"twin-html\",\"2\":\"twin-api\"}")
+            waitUntil { document.activeElement?.getAttribute("aria-label") == "Choose the site for Harbor" }
+            assertEquals(2, root.all("dialog input:checked").size)
         }
 
     @Test

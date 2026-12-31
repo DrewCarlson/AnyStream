@@ -21,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
+import anystream.client.api.ReleaseFileChoiceException
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.WantedState
@@ -183,51 +184,74 @@ class WantedActions internal constructor(
     private var message by mutableStateOf<String?>(null)
     private var hasFailed by mutableStateOf(false)
 
+    /** Several can be waiting, one after the other. */
+    private var fileChoices by mutableStateOf(emptyList<Pair<WantedKey, ReleaseFileChoiceModel>>())
+
+    /** Asked before a suggestion is downloaded. */
+    val fileChoice: ReleaseFileChoiceModel? get() = fileChoices.firstOrNull()?.second
+
     val feedback: ServerFeedback get() = ServerFeedback(message, onShown = { message = null }, isError = hasFailed)
 
     fun run(
         action: WantedAction,
         target: WantedTarget,
         status: WantedStatus,
-    ) = start(target.key) {
-        val title = target.title
-        val suggestion = status.suggestion
-        when (action) {
-            WantedAction.DOWNLOAD -> {
-                if (suggestion == null) return@start null
-                client.acquisitions.downloadSuggestion(suggestion.searchId)
-                "$title is being downloaded"
-            }
+    ) = run(action, target, status, fileId = null)
 
-            WantedAction.REJECT -> {
-                if (suggestion == null) return@start null
-                client.acquisitions.rejectSuggestion(suggestion.searchId)
-                "This release isn't suggested for $title again"
-            }
+    private fun run(
+        action: WantedAction,
+        target: WantedTarget,
+        status: WantedStatus,
+        fileId: String?,
+    ): Unit =
+        start(target.key) {
+            val title = target.title
+            val suggestion = status.suggestion
+            when (action) {
+                WantedAction.DOWNLOAD -> {
+                    if (suggestion == null) return@start null
+                    try {
+                        client.acquisitions.downloadSuggestion(suggestion.searchId, fileId)
+                        "$title is being downloaded"
+                    } catch (e: ReleaseFileChoiceException) {
+                        val choice = e.choice.toModel(
+                            title,
+                            onChoose = { run(action, target, status, it) },
+                        ) { forgetFileChoice(target.key) }
+                        fileChoices += target.key to choice
+                        null
+                    }
+                }
 
-            WantedAction.SEARCH -> {
-                search(target)
-            }
+                WantedAction.REJECT -> {
+                    if (suggestion == null) return@start null
+                    client.acquisitions.rejectSuggestion(suggestion.searchId)
+                    "This release isn't suggested for $title again"
+                }
 
-            WantedAction.SEARCH_EARLY -> {
-                search(target, ignoresDate = true)
-            }
+                WantedAction.SEARCH -> {
+                    search(target)
+                }
 
-            // It was in the library already, so it has been released.
-            WantedAction.DOWNLOAD_AGAIN -> {
-                search(target, ignoresDate = true, downloadsAgain = true)
-            }
+                WantedAction.SEARCH_EARLY -> {
+                    search(target, ignoresDate = true)
+                }
 
-            WantedAction.MONITOR, WantedAction.STOP_MONITORING -> {
-                client.changeMonitoring(target, action == WantedAction.MONITOR)
-                if (action == WantedAction.MONITOR) "$title is monitored" else "$title is no longer monitored"
-            }
+                // It was in the library already, so it has been released.
+                WantedAction.DOWNLOAD_AGAIN -> {
+                    search(target, ignoresDate = true, downloadsAgain = true)
+                }
 
-            WantedAction.CHOOSE_FILE, WantedAction.KEEP_FILE, WantedAction.SHOW_RELEASES -> {
-                null
+                WantedAction.MONITOR, WantedAction.STOP_MONITORING -> {
+                    client.changeMonitoring(target, action == WantedAction.MONITOR)
+                    if (action == WantedAction.MONITOR) "$title is monitored" else "$title is no longer monitored"
+                }
+
+                WantedAction.CHOOSE_FILE, WantedAction.KEEP_FILE, WantedAction.SHOW_RELEASES -> {
+                    null
+                }
             }
         }
-    }
 
     /** A movie that may not have a version yet. */
     fun monitor(
@@ -263,12 +287,17 @@ class WantedActions internal constructor(
         val episodes: String,
     ) : Exception()
 
+    private fun forgetFileChoice(key: WantedKey) {
+        fileChoices = fileChoices.filter { it.first != key }
+    }
+
     private fun start(
         key: WantedKey,
         action: suspend () -> String?,
     ) {
         if (key in busy) return
         busy += key
+        forgetFileChoice(key)
         scope.startToFinish {
             try {
                 val result = action()
@@ -281,7 +310,8 @@ class WantedActions internal constructor(
                 message = if (e is FileInUse) "Not chosen, as the file belongs to ${e.episodes}" else e.acquisitionExplanation()
             }
             try {
-                onDone()
+                // Nothing has changed while a file is chosen.
+                if (fileChoices.none { it.first == key }) onDone()
             } finally {
                 busy -= key
             }

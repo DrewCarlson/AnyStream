@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -74,6 +75,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import anystream.ui.server.WarningColor
 import anystream.ui.theme.Motion
 import anystream.ui.theme.Space
 import anystream.ui.theme.colors
@@ -177,7 +179,7 @@ internal fun FormButton(
             },
         modifier = modifier,
         shape = FieldCorners,
-        color = if (kind == ButtonKind.MAIN) colors.primary else ButtonColor,
+        color = if (kind == ButtonKind.MAIN && isEnabled) colors.primary else ButtonColor,
         contentColor = if (kind == ButtonKind.DANGEROUS) colors.error else Color.White,
         contentAlignment = Alignment.Center,
     ) {
@@ -363,6 +365,30 @@ internal fun FieldError(
     ) {
         Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = colors.error, modifier = Modifier.size(18.dp))
         Text(text, style = MaterialTheme.typography.bodyMedium, color = colors.error)
+    }
+}
+
+/** What should be known before going on, although nothing is wrong with a field. */
+@Composable
+internal fun FieldWarning(
+    title: String,
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(FieldCorners)
+            .background(WarningColor.copy(alpha = 0.12f))
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
+            .padding(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(Space.s),
+    ) {
+        Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = WarningColor, modifier = Modifier.size(22.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+            Text(text, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+        }
     }
 }
 

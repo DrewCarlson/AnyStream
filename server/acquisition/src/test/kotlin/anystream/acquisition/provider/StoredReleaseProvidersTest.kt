@@ -27,15 +27,18 @@ import anystream.models.ProviderProblem
 import anystream.models.ReleaseProviderId
 import anystream.models.ReleaseProviderRow
 import anystream.models.RequestPurpose
+import anystream.models.api.SiteCredential
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldNotContain
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -46,6 +49,7 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 private const val MAGNET = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567"
 private val SITE = ReleaseProviderId("site")
@@ -60,51 +64,72 @@ private object ReversedSecrets : SecretStore {
 
 private class FakeSites : ReleaseProviderFactory {
     /** The sites that were asked, one after the other. */
-    val asked = mutableListOf<ReleaseProviderId>()
+    val asked = mutableListOf<String>()
     val configs = mutableListOf<ReleaseProviderConfig>()
-    var answer: suspend (ReleaseProviderId) -> Unit = {}
+    var answer: suspend (String) -> Unit = {}
+    var created = 0
+    var closed = 0
+    var isClosed = false
 
-    override val descriptions = listOf(SITE, OTHER, KEYED).map { id ->
+    /** Of the site that needs a key. An update can change it. */
+    var keyedAddress = "https://${KEYED.value}.test"
+
+    override val descriptions get() = listOf(SITE, OTHER, KEYED).map { id ->
         ReleaseProviderDescription(
-            id = id,
+            routeId = id.value,
+            siteId = id.value,
             name = "Site ${id.value}",
             protocol = DownloadProtocol.TORRENT,
-            addresses = listOf("https://${id.value}.test"),
-            needsKey = id == KEYED,
+            addresses = listOf(if (id == KEYED) keyedAddress else "https://${id.value}.test"),
             abilities = findAbilities(),
+            signIns = listOf(if (id == KEYED) setOf(SiteCredential.API_KEY) else emptySet()),
         )
     }
 
     override fun create(
-        id: ReleaseProviderId,
+        routeId: String,
         config: ReleaseProviderConfig,
     ): ReleaseProvider {
-        val siteId = id
+        created++
         return object : ReleaseProvider {
-            override val id = siteId.value
-            override val name = "Site ${siteId.value}"
+            override val id = routeId
+            override val name = "Site $routeId"
             override val protocol = ReleaseProtocol.TORRENT
             override val abilities = findAbilities()
 
-            override suspend fun search(query: ReleaseQuery): List<ReleaseMatch> {
-                ask(siteId, config)
-                return listOf(ReleaseMatch("1", "Example"))
+            override suspend fun search(query: ReleaseQuery): ReleasePage {
+                ask(routeId, config)
+                return ReleasePage(listOf(ReleaseMatch("1", "Example")))
             }
 
-            override suspend fun open(release: ReleaseMatch): DownloadSource {
-                if (release.link != MAGNET) ask(siteId, config)
+            override suspend fun open(
+                release: ReleaseMatch,
+                fileId: String?,
+            ): DownloadSource {
+                if (release.link != MAGNET) {
+                    countSiteRequest(isFile = true)
+                    ask(routeId, config)
+                }
                 return DownloadSource.ofMagnetLink(MAGNET)
+            }
+
+            override fun close() {
+                closed++
             }
         }
     }
 
+    override fun close() {
+        isClosed = true
+    }
+
     private suspend fun ask(
-        id: ReleaseProviderId,
+        routeId: String,
         config: ReleaseProviderConfig,
     ) {
-        asked += id
+        asked += routeId
         configs += config
-        answer(id)
+        answer(routeId)
     }
 
     private fun findAbilities() =
@@ -130,6 +155,7 @@ private fun row(
     build: ReleaseProviderRow.() -> ReleaseProviderRow = { this },
 ) = ReleaseProviderRow(
     id = id,
+    routeId = id.value,
     isEnabled = true,
     address = null,
     secret = null,
@@ -146,7 +172,8 @@ private fun row(
     downloadLimit = null,
 ).build()
 
-private suspend fun EnabledReleaseProvider.search() = provider.search(ReleaseQuery(ReleaseCategory.MOVIES).apply { text = "Example" })
+private suspend fun EnabledReleaseProvider.search() =
+    provider.search(ReleaseQuery(ReleaseCategory.MOVIES).apply { text = "Example" }).releases
 
 private suspend fun EnabledReleaseProvider.open(link: String = "https://site.test/1.torrent") =
     provider.open(ReleaseMatch("1", "Example").apply { this.link = link })
@@ -449,6 +476,20 @@ class StoredReleaseProvidersTest :
                 }
             }
 
+            test("load the page of a file also when their part of the searches is used up") {
+                val server = Server()
+                server.dao.save(row { copy(searchLimit = 10) })
+                runTest {
+                    server.askUntilLimit(RequestPurpose.FEED) shouldBe 4
+                    // The page, which isn't a file.
+                    server.sites.answer = { countSiteRequest() }
+                    val site = server.providers.find(SITE, RequestPurpose.FEED).shouldNotBeNull()
+                    // Until the limit of the site itself.
+                    repeat(6) { site.open() }
+                    shouldThrow<ReleaseProviderException> { site.open() }.problem shouldBe ReleaseProviderProblem.LIMIT_REACHED
+                }
+            }
+
             test("don't hold up a person") {
                 val server = Server()
                 server.dao.save(row())
@@ -538,7 +579,7 @@ class StoredReleaseProvidersTest :
             server.search(KEYED).size shouldBe 1
             server.sites.configs
                 .single()
-                .key shouldBe "right key"
+                .credentials shouldBe mapOf(SiteCredential.API_KEY to "right key")
             server.hidden shouldBe setOf("right key")
         }
 
@@ -586,6 +627,138 @@ class StoredReleaseProvidersTest :
                 server.findPause() shouldBe 24.hours
                 server.findProblem() shouldBe ReleaseProviderProblem.LIMIT_REACHED
                 server.sites.asked.size shouldBe 2
+            }
+        }
+
+        test("a key isn't sent to the new address of its site") {
+            val server = Server()
+            val entered = server.providers.withCredentials(row(KEYED), mapOf(SiteCredential.API_KEY to "right key"))
+            // An older server didn't store what it was entered for.
+            server.dao.save(entered.copy(credentialsOrigin = null))
+            server.providers.start()
+            server.dao.find(KEYED)?.credentialsOrigin shouldBe entered.credentialsOrigin
+            entered.credentialsOrigin shouldBe "${server.sites.keyedAddress}:443"
+            runTest {
+                server.search(KEYED)
+                server.sites.keyedAddress = "https://moved.test"
+                server.providers.start()
+                server.findProblem(KEYED) shouldBe ReleaseProviderProblem.LOGIN_REFUSED
+                server.providers.test(entered).problem shouldBe ProviderProblem.LOGIN_REFUSED
+                server.sites.asked.size shouldBe 1
+                server.providers.findStatus(KEYED).run {
+                    problem shouldBe ProviderProblem.LOGIN_REFUSED
+                    needsAttention shouldBe true
+                }
+                server.providers.readCredentials(entered) shouldBe emptyMap()
+                server.hidden shouldContain "right key"
+
+                // Another path is still the same site, and one that was chosen by the person doesn't move.
+                server.dao.save(entered.copy(address = "https://${KEYED.value}.test/other"))
+                server.search(KEYED)
+                server.dao.save(server.providers.withCredentials(row(KEYED), mapOf(SiteCredential.API_KEY to "new key")))
+                server.search(KEYED)
+                server.sites.configs.map { it.address to it.credentials.values.single() } shouldBe listOf(
+                    "https://${KEYED.value}.test" to "right key",
+                    "https://${KEYED.value}.test/other" to "right key",
+                    "https://moved.test" to "new key",
+                )
+            }
+        }
+
+        test("nothing is asked for an account that is about to be removed, also when it's saved meanwhile") {
+            val server = Server()
+            server.dao.save(row())
+            val isStarted = CompletableDeferred<Unit>()
+            val canGoOn = CompletableDeferred<Unit>()
+            server.sites.answer = {
+                isStarted.complete(Unit)
+                canGoOn.await()
+            }
+            runTest {
+                val site = server.providers.find(SITE).shouldNotBeNull()
+                val running = async { site.search() }
+                isStarted.await()
+                val removing = async { server.providers.remove(SITE) }
+                testScheduler.runCurrent()
+                server.providers.isRemoved(SITE) shouldBe true
+                server.dao.update(row { copy(priority = 1) }) shouldBe true
+                server.providers.forget(SITE)
+                server.providers.isRemoved(SITE) shouldBe true
+                server.providers.find(SITE).shouldBeNull()
+                shouldThrow<ReleaseProviderException> { site.search() }.problem shouldBe ReleaseProviderProblem.NOT_FOUND
+                server.providers.test(row()).problem shouldBe ProviderProblem.NOT_FOUND
+                removing.isCompleted shouldBe false
+                canGoOn.complete(Unit)
+                running.await().size shouldBe 1
+                removing.await().shouldNotBeNull()
+                server.sites.asked.size shouldBe 1
+                server.dao.findAll().shouldBeEmpty()
+                server.dao.countRequests(SITE, isDownload = false, since = Instant.DISTANT_PAST) shouldBe 0
+
+                // It can be added again.
+                server.dao.save(row())
+                server.providers.forget(SITE)
+                server.search().size shouldBe 1
+            }
+        }
+
+        test("a removal doesn't wait forever for a request") {
+            val server = Server()
+            server.dao.save(row())
+            val isStarted = CompletableDeferred<Unit>()
+            val canGoOn = CompletableDeferred<Unit>()
+            server.sites.answer = {
+                isStarted.complete(Unit)
+                canGoOn.await()
+            }
+            runTest {
+                val site = server.providers.find(SITE).shouldNotBeNull()
+                val running = async { site.search() }
+                isStarted.await()
+                val start = currentTime
+                server.providers.remove(SITE).shouldNotBeNull()
+                currentTime - start shouldBe 90_000L
+                server.dao.findAll().shouldBeEmpty()
+                server.sites.closed shouldBe 0
+                canGoOn.complete(Unit)
+                running.await().size shouldBe 1
+                // Nothing of it comes back.
+                server.sites.closed shouldBe 1
+                server.dao.findStatuses().shouldBeEmpty()
+                server.providers.isRemoved(SITE) shouldBe true
+            }
+        }
+
+        test("an account keeps its session until its settings change or the server stops") {
+            val server = Server()
+            server.dao.save(row(KEYED) { copy(secret = ReversedSecrets.encrypt("right key")) })
+            runTest {
+                repeat(3) { server.search(KEYED) }
+                server.sites.created shouldBe 1
+                // Nothing that matters to the site.
+                server.dao.save(row(KEYED) { copy(secret = ReversedSecrets.encrypt("right key"), priority = 1) })
+                server.providers.forget(KEYED)
+                server.search(KEYED)
+                server.sites.created shouldBe 1
+                server.sites.closed shouldBe 0
+
+                // A request with the key before still ends.
+                server.sites.answer = {
+                    server.dao.save(row(KEYED) { copy(secret = ReversedSecrets.encrypt("new key")) })
+                    server.providers.forget(KEYED)
+                    server.sites.closed shouldBe 0
+                }
+                server.search(KEYED)
+                server.sites.closed shouldBe 1
+                server.sites.work()
+                server.search(KEYED)
+                server.sites.created shouldBe 2
+                server.sites.configs
+                    .last()
+                    .credentials shouldBe mapOf(SiteCredential.API_KEY to "new key")
+                server.providers.close()
+                server.sites.closed shouldBe 2
+                server.sites.isClosed shouldBe true
             }
         }
     })

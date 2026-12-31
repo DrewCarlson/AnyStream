@@ -195,7 +195,7 @@ internal fun TextInput(
             onKeyboardAction = KeyboardActionHandler { performDefaultAction ->
                 // What was typed last can still be on its way.
                 text.report(onValueChange)
-                if (keyboard.imeAction == ImeAction.Done) end.onDone() else performDefaultAction()
+                if (keyboard.imeAction == ImeAction.Done || keyboard.imeAction == ImeAction.Search) end.onDone() else performDefaultAction()
             },
             lineLimits = if (lines > 1) TextFieldLineLimits.MultiLine(lines, LINES_MAX) else TextFieldLineLimits.SingleLine,
             interactionSource = interactionSource,

@@ -18,9 +18,11 @@
 package anystream.acquisition.wanted
 
 import anystream.acquisition.automation.AutomationGate
+import anystream.acquisition.decision.BEST_FIRST
 import anystream.acquisition.decision.QualityProfile
 import anystream.acquisition.decision.toPresentFile
 import anystream.acquisition.decision.toText
+import anystream.acquisition.provider.EnabledReleaseProvider
 import anystream.acquisition.provider.ReleaseProviders
 import anystream.acquisition.release.ReleaseParser
 import anystream.acquisition.search.FOREIGN_TITLES
@@ -255,13 +257,13 @@ class WantedStatuses(
         val items = itemDao.findAll(wanted.map { it.metadataId }.distinct()).filter { it.key in wanted && it.versionId in versions }
         if (items.isEmpty()) return emptyMap()
         val facts = loadFacts(items, items.map { versions.getValue(it.versionId).metadataId }.distinct(), access)
-        val siteNames = if (facts.stored.isEmpty()) emptyMap() else providers.findEnabled().associate { it.id to it.provider.name }
+        val sites = if (facts.stored.isEmpty()) emptyMap() else providers.findEnabled().associateBy { it.id }
         val profiles = profileDao.findAll().associateBy { it.id }
         val replaceable = items.filter { facts.findState(versions.getValue(it.versionId), it) == WantedState.UPGRADE_POSSIBLE }
         val qualities = findQualities(replaceable, versions, profiles)
         return items.associate { item ->
             val version = versions.getValue(item.versionId)
-            item.key to facts.describe(version, item, siteNames, profiles, qualities[item.key], access)
+            item.key to facts.describe(version, item, sites, profiles, qualities[item.key], access)
         }
     }
 
@@ -287,7 +289,7 @@ class WantedStatuses(
                     val best = files[item.metadataId]
                         ?.filter { it.release?.versionId == item.versionId }
                         ?.map { it.toPresentFile(item.versionId, profile, originalLanguage = null) }
-                        ?.minByOrNull { it.tier ?: Int.MAX_VALUE }
+                        ?.minWithOrNull(BEST_FIRST)
                     best
                         ?.release
                         ?.quality
@@ -299,7 +301,7 @@ class WantedStatuses(
     private suspend fun Facts.describe(
         version: WantedVersionRow,
         item: WantedItemRow,
-        siteNames: Map<ReleaseProviderId, String>,
+        sites: Map<ReleaseProviderId, EnabledReleaseProvider>,
         profiles: Map<QualityProfileId, QualityProfileRow>,
         presentQuality: String?,
         access: ContentAccess,
@@ -307,8 +309,10 @@ class WantedStatuses(
         val search = item.storedSearchId?.let(stored::get)?.takeIf { it.purpose != StoredSearchPurpose.USED }
         val isOnlySuggesting = item.suggestsBecause != null &&
             gate.findObstacle(version, item.copy(suggestsBecause = null)) in setOf(StartObstacle.OFF, StartObstacle.SUGGESTS_ONLY)
+        val state = findState(version, item)
+        val download = downloads.find(version, item.metadataId)
         return WantedStatus(
-            state = findState(version, item),
+            state = state,
             availableAt = item.availableAt,
             basis = item.availabilityBasis,
             nextSearchAt = item.nextSearchAt,
@@ -321,12 +325,14 @@ class WantedStatuses(
             earlyReleaseAt = item.earlyReleaseAt?.takeIf { (item.availableAt ?: Instant.DISTANT_FUTURE) > now },
             // Otherwise everything is only suggested, whatever happened to this movie or episode.
             suggestsBecause = item.suggestsBecause.takeUnless { isOnlySuggesting },
-            suggestion = search?.describeSuggestion(siteNames, isEpisode = item.metadataId != version.metadataId),
+            suggestion = search?.describeSuggestion(sites, isEpisode = item.metadataId != version.metadataId),
             waitsUntil = search?.findEndOfWait(profiles[version.qualityProfileId]),
-            acquisitionId = downloads.find(version, item.metadataId)?.id,
+            acquisitionId = download?.id,
             obstacle = gate.findObstacle(version, item),
             keepsFile = item.keepsFile,
             isRequested = item.isRequested,
+            wasSearched = item.lastSearchAt != null,
+            isSearchPaused = state == WantedState.NEEDS_ATTENTION && download?.isSuperseded == false,
             isSourceUnknown = item.fileState == WantedFileState.UNKNOWN_SOURCE,
             presentQuality = presentQuality,
             targetQuality = presentQuality?.let { profiles[version.qualityProfileId]?.toProfile()?.findTargetText() },
@@ -347,7 +353,7 @@ class WantedStatuses(
     }
 
     private suspend fun ReleaseSearchRow.describeSuggestion(
-        siteNames: Map<ReleaseProviderId, String>,
+        sites: Map<ReleaseProviderId, EnabledReleaseProvider>,
         isEpisode: Boolean,
     ): WantedSuggestion? {
         val releases = searchDao.findResults(id)
@@ -357,10 +363,11 @@ class WantedStatuses(
             releaseTitle = best.releaseTitle,
             quality = parser.parse(best.releaseTitle)?.quality?.toText(),
             sizeBytes = best.sizeBytes,
-            providerName = siteNames[best.providerId],
+            providerName = sites[best.providerId]?.provider?.name,
             foundAt = foundAt ?: searchedAt,
             otherCount = releases.size - 1,
             episodeCount = if (isEpisode) itemIds.size else 0,
+            needsThanks = sites[best.providerId]?.rules?.needsThanks == true,
         )
     }
 }

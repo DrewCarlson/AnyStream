@@ -44,6 +44,8 @@ class WantedTitleModel(
     /** Null when it's monitored, or when there are several versions to choose from. */
     val onMonitor: (() -> Unit)?,
     val feedback: ServerFeedback,
+    /** Asked before a suggestion is downloaded, null most of the time. */
+    val fileChoice: ReleaseFileChoiceModel? = null,
 )
 
 /** What the page of a movie shows of its wanted versions. */
@@ -78,6 +80,7 @@ class WantedTitlePresenter(
             versions = active,
             onMonitor = if (canMonitor) ({ runner.monitor(checkNotNull(wanted).metadataId, props.title) }) else null,
             feedback = runner.feedback,
+            fileChoice = runner.fileChoice,
         )
     }
 }

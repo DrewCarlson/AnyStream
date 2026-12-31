@@ -85,6 +85,8 @@ class ReleaseSearchState(
     /** The best one first. */
     val releases: List<SearchedRelease>,
     val isRunning: Boolean,
+    /** What the order comes from. Null without a title, and for a profile of an older version. */
+    val policyName: String? = null,
 )
 
 /** Asks all sites at the same time, checks their results and brings them into an order. Doesn't download anything. */
@@ -105,13 +107,17 @@ class ReleaseSearch(
             val results = SearchResults(judge, sites) { send(it) }
             results.publish()
             val siteTime = if (request.purpose == RequestPurpose.PERSON) SITE_TIME else BACKGROUND_SITE_TIME
+            val searches = sites.associateWith { site ->
+                if (site.problem == null) SearchQueries(site.provider.abilities, request, judge.subject).create() else emptyList()
+            }
             coroutineScope {
-                for (site in sites) {
-                    val steps = SearchQueries(site.provider.abilities, request, judge.subject).create()
-                    if (site.problem != null || steps.isEmpty()) {
+                for ((site, steps) in searches) {
+                    if (steps.isEmpty()) {
                         results.end(site, SearchedProviderState.SKIPPED, site.problem, site.pausedUntil)
                     } else {
-                        launch { ask(site, steps, results, siteTime) }
+                        // Accounts at the same site take turns, so each of them would only have a part of the time.
+                        val sharingCount = searches.count { it.value.isNotEmpty() && it.key.host != null && it.key.host == site.host }
+                        launch { ask(site, steps, results, siteTime * sharingCount.coerceAtLeast(1)) }
                     }
                 }
             }
@@ -149,11 +155,13 @@ class ReleaseSearch(
     ) {
         for (step in steps) {
             for (query in step.queries) {
+                var emptyCount = 0
                 for (page in 1..query.pages) {
-                    val matches = site.provider.search(query.create(page))
-                    val isNew = results.add(site, matches)
-                    // Some give the last page again and again.
-                    if (!isNew) break
+                    val found = site.provider.search(query.create(page))
+                    val isNew = results.add(site, found.releases)
+                    // Nothing of a page can fit, although there is more. Some give the last page again and again.
+                    if (found.releases.isEmpty()) emptyCount++
+                    if (!found.hasMore || (!isNew && found.releases.isNotEmpty()) || emptyCount > MAX_EMPTY_PAGES) break
                 }
             }
             if (results.hasGood(site.id)) return
@@ -173,6 +181,7 @@ private class SearchResults(
         it.id to SearchedProvider(it.id, it.provider.name, SearchedProviderState.RUNNING)
     }
     private val locations = mutableListOf<LocatedRelease>()
+    private val groups = GroupedReleases()
     private var releases = mapOf<String, SearchedRelease>()
 
     suspend fun publish() = mutex.withLock { sendState(isRunning = true) }
@@ -190,7 +199,8 @@ private class SearchResults(
             val new = matches.filter { known.add(it.id) }.take(free).map { site.locate(it) }
             if (new.isEmpty()) return@withLock false
             locations += new
-            val merged = locations.merge()
+            groups.addAll(new)
+            val merged = groups.results()
             val changed = if (judge.compare(new)) merged.keys else new.map { it.key }.toSet()
             releases = releases + merged.filterKeys { it in changed }.mapValues {
                 currentCoroutineContext().ensureActive()
@@ -202,7 +212,12 @@ private class SearchResults(
 
     /** Other queries would only find more of the same. */
     suspend fun hasGood(id: ReleaseProviderId): Boolean =
-        mutex.withLock { releases.values.any { release -> release.isGood && release.locations.any { it.providerId == id } } }
+        mutex.withLock {
+            releases.values.any { release ->
+                release.isGood && !release.isUpToPerson && release.decision?.score?.hasAllImproved != false &&
+                    release.locations.any { it.providerId == id }
+            }
+        }
 
     suspend fun end(
         site: EnabledReleaseProvider,
@@ -219,7 +234,7 @@ private class SearchResults(
         val providers = statuses.values.map {
             SearchedProvider(it.id, it.name, it.state, counts[it.id] ?: 0, it.problem, it.pausedUntil)
         }
-        send(ReleaseSearchState(providers, judge.sort(releases.values), isRunning))
+        send(ReleaseSearchState(providers, judge.sort(releases.values), isRunning, judge.policyName))
     }
 }
 

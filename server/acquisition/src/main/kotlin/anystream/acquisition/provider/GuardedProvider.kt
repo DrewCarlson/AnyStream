@@ -17,34 +17,48 @@
  */
 package anystream.acquisition.provider
 
-/** Lets the [guard] decide about everything that asks the site. */
+/**
+ * Lets the [guard] decide about everything that asks the site.
+ *
+ * @param provider only says what the site can do. The guard gives the one that is asked, as its account can have changed.
+ */
 internal class GuardedProvider(
+    override val id: String,
+    /** What people call the account. */
+    override val name: String,
     private val provider: ReleaseProvider,
     private val guard: Guard,
 ) : ReleaseProvider by provider {
     interface Guard {
+        /** @param releaseKey of the release whose file is wanted, null for a search. */
         suspend fun <T> ask(
-            isDownload: Boolean,
-            request: suspend () -> T,
+            releaseKey: String?,
+            request: suspend (ReleaseProvider) -> T,
         ): T
     }
 
-    override suspend fun search(query: ReleaseQuery): List<ReleaseMatch> {
-        if (!abilities.canSearch(query)) return emptyList()
-        return guard.ask(isDownload = false) { provider.search(query) }
+    override suspend fun search(query: ReleaseQuery): ReleasePage {
+        if (!provider.canSearch(query)) return ReleasePage(emptyList())
+        return guard.ask(releaseKey = null) { it.search(query) }
     }
 
     override suspend fun findLatest(
         category: ReleaseCategory,
         page: Int,
-    ): List<ReleaseMatch> {
-        if (category !in abilities.latestCategories || (page > 1 && !abilities.hasLatestPages)) return emptyList()
-        return guard.ask(isDownload = false) { provider.findLatest(category, page) }
+    ): ReleasePage {
+        if (category !in abilities.latestCategories || (page > 1 && !abilities.hasLatestPages)) return ReleasePage(emptyList())
+        return guard.ask(releaseKey = null) { it.findLatest(category, page) }
     }
 
-    override suspend fun open(release: ReleaseMatch): DownloadSource {
+    override suspend fun open(
+        release: ReleaseMatch,
+        fileId: String?,
+    ): DownloadSource {
         // Nothing has to be loaded, so it also works while the site doesn't.
-        if (release.link?.let(::isMagnetLink) == true) return provider.open(release)
-        return guard.ask(isDownload = true) { provider.open(release) }
+        if (release.link?.let(::isMagnetLink) == true) return provider.open(release, fileId)
+        return guard.ask(release.id) { it.open(release, fileId) }
     }
+
+    /** The session belongs to the account, others can still use it. */
+    override fun close() {}
 }

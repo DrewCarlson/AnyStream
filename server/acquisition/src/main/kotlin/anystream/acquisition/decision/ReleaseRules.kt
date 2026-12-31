@@ -18,12 +18,9 @@
 package anystream.acquisition.decision
 
 import anystream.acquisition.release.EpisodeMatch
-import anystream.acquisition.release.QualityModifier
 import anystream.acquisition.release.ReleaseEpisodes
 import anystream.acquisition.release.ReleaseIdentity
-import anystream.acquisition.release.ReleaseLanguages
 import anystream.acquisition.release.ReleaseName
-import anystream.acquisition.release.ReleasePart
 import anystream.acquisition.release.TitleMatch
 import anystream.models.ChosenBy
 import anystream.models.DownloadProtocol
@@ -66,26 +63,29 @@ object ReleaseRules {
         state: DecisionState,
     ): ReleaseDecision {
         val name = candidate.name
-        val tier = name?.let { profile.tierOf(it.quality) }
-        val preferences = name?.let {
-            profile.checkPreferences(PreferenceSubject(it, candidate.sizeBytes, candidate.downloadFactor, wanted.originalLanguage))
-        }
-        val points = preferences?.points ?: 0
         val contents = findContents(candidate, wanted)
+        val grading = profile.grading
+        val grade = name?.let { grading.grade(candidate.toSubject(it, contents, wanted)) }
         val refusals = mutableListOf<Refusal>()
 
         refusals += checkIdentity(candidate, wanted, contents, state)
         refusals += checkTime(candidate, wanted, contents, state)
         if (name != null) {
-            refusals += checkQuality(name, tier)
-            refusals += checkPreferences(preferences!!, profile)
-            refusals += checkLanguages(name, candidate, wanted, profile)
+            refusals += grade!!.refusals
+            // Nobody admits it in the name of such a copy.
+            val isDoubtful = profile.policy != null && name.quality.run { source == null && !isUnknown }
+            // Once it's published for home, such a copy from before is still there.
+            val uploadedAt = minOf(candidate.publishedAt ?: state.now, state.now)
+            val isFromCinema = !wanted.isShow && contents.items.any { item -> item.homeAt.let { it == null || it > uploadedAt } }
+            if (isDoubtful && isFromCinema && refusals.none { it.reason == RefusalReason.QUALITY_UNKNOWN }) {
+                refusals += Refusal(RefusalReason.QUALITY_UNKNOWN, actual = name.quality.toText())
+            }
             refusals += checkSize(name, candidate, contents, profile, state)
         }
         val files = if (name == null) {
             FileCheck()
         } else {
-            checkFiles(Replacement(name, tier, points, contents.ids), contents, candidate, wanted, profile, state)
+            checkFiles(Replacement(name, grade!!, contents.ids), contents, candidate, wanted, profile, state)
         }
         refusals += files.refusals
         val isImported = candidate.isImported || (state.isOfPerson && candidate.importedItems.any { it in wanted.searchedItems })
@@ -95,21 +95,44 @@ object ReleaseRules {
         refusals += checkSpace(candidate, state)
         refusals += checkUserRules(contents, wanted, state)
 
-        val waits = findWaits(candidate, tier, points, profile, state)
+        val waits = findWaits(candidate, grade, profile, state)
         val isOnlyWaiting = refusals.isEmpty() && waits.isNotEmpty()
         refusals += waits.map { Refusal(it.key) }
         return ReleaseDecision(
             candidate = candidate,
             refusals = refusals,
-            tier = tier,
-            points = points,
+            tier = grade?.tier,
+            points = grade?.points ?: 0,
             items = contents.ids,
             skippedItems = files.skippedItems,
             replacedFiles = files.replacedFiles,
             waitsUntil = if (isOnlyWaiting) waits.values.max() else null,
             isPack = contents.isPack,
+            score = grade?.score,
         )
     }
+}
+
+private fun ReleaseCandidate.toSubject(
+    name: ReleaseName,
+    contents: Contents,
+    wanted: WantedRelease,
+): PreferenceSubject {
+    // What is there already can have the group that was followed before.
+    val missing = contents.items.filter { it.file == null }
+    val followed = missing.ifEmpty { contents.items }.mapNotNull { it.followedGroup }.distinct()
+    return PreferenceSubject(
+        release = name,
+        sizeBytes = sizeBytes,
+        downloadFactor = downloadFactor,
+        originalLanguage = wanted.originalLanguage,
+        multiLanguages = provider.multiLanguages,
+        runtime = contents.runtime,
+        source = ReleaseOffer(protocol, providerId, providerName),
+        isShow = wanted.isShow,
+        // One of several seasons can only have the group of one of them.
+        followedGroup = followed.firstOrNull { !it.equals(name.group, ignoreCase = true) } ?: followed.firstOrNull(),
+    )
 }
 
 /** Whether an episode can already have been published somewhere. */
@@ -263,50 +286,6 @@ private fun WantedItemState.hasSurelyAired(
 
 private fun List<WantedItemState>.lastDate(): Instant? = mapNotNull { it.availableAt }.maxOrNull()
 
-private fun checkQuality(
-    name: ReleaseName,
-    tier: Int?,
-): List<Refusal> =
-    buildList {
-        val quality = name.quality
-        if (ReleasePart.QUALITY in name.unclear || (tier == null && quality.source == null && quality.modifier == QualityModifier.NONE)) {
-            add(Refusal(RefusalReason.QUALITY_UNKNOWN, actual = quality.toText()))
-        } else if (tier == null) {
-            add(Refusal(RefusalReason.QUALITY_NOT_WANTED, actual = quality.toText()))
-        }
-        if (name.is3d) add(Refusal(RefusalReason.QUALITY_NOT_WANTED, actual = "3D"))
-    }
-
-private fun checkPreferences(
-    result: PreferenceResult,
-    profile: QualityProfile,
-): List<Refusal> =
-    buildList {
-        result.missing.forEach { add(Refusal(RefusalReason.REQUIRED_PREFERENCE_MISSING, expected = it.toText())) }
-        result.unwanted.forEach { add(Refusal(RefusalReason.UNWANTED_PREFERENCE, actual = it.toText())) }
-        val minimum = profile.minimumPoints
-        if (minimum != null && result.points < minimum) {
-            add(Refusal(RefusalReason.TOO_FEW_POINTS, result.points.toString(), minimum.toString()))
-        }
-    }
-
-private fun checkLanguages(
-    name: ReleaseName,
-    candidate: ReleaseCandidate,
-    wanted: WantedRelease,
-    profile: QualityProfile,
-): List<Refusal> =
-    buildList {
-        val language = profile.audioLanguage
-        // Dubbed, but in which language? The names of most dubs say it, so that nothing else can be assumed.
-        val isUnknown = ReleasePart.LANGUAGES in name.unclear && !name.languages.isStated && language != AudioLanguage.Any
-        if (isUnknown || !name.languages.has(language, wanted.originalLanguage, candidate.provider.multiLanguages)) {
-            val expected = if (language is AudioLanguage.Chosen) language.code else wanted.originalLanguage
-            add(Refusal(RefusalReason.OTHER_LANGUAGE, name.languages.toText(), expected))
-        }
-        if (name.languages.hasBurnedInSubtitles) add(Refusal(RefusalReason.BURNED_IN_SUBTITLES))
-    }
-
 private fun checkSize(
     name: ReleaseName,
     candidate: ReleaseCandidate,
@@ -355,15 +334,20 @@ private fun checkFiles(
         .distinctBy { it.id }
         .associate { file ->
             val isAgreed = state.isOfPerson && file.id in state.agreedFiles
-            // For all others, the episode itself says so.
-            val isKept = state.isOfPerson && contents.items.any { it.keepsFile && it.id in file.items }
+            val isKept = if (state.isOfPerson) {
+                contents.items.any { it.keepsFile && it.id in file.items }
+            } else {
+                // The others that are kept are found for each episode.
+                file.isPickedByPerson(profile)
+            }
             val kept = listOfNotNull(Refusal(RefusalReason.FILE_KEPT).takeIf { isKept })
             file.id to (file.refusalsFor(replacement, profile, state.now) + kept).filterNot { isAgreed && it.isNotice }
         }
 
     fun WantedItemState.findRefusals(): List<Refusal> =
         findReasonsToLeaveOut(candidate, wanted, contents, state) +
-            listOfNotNull(findOtherDownload(replacement, state)) + file?.let { refusalsByFile[it.id] }.orEmpty()
+            listOfNotNull(findOtherDownload(replacement, profile, state), findOtherVersion(replacement.release)) +
+            file?.let { refusalsByFile[it.id] }.orEmpty()
 
     val refusals = contents.items.associate { it.id to it.findRefusals() }
     val wantedItems = contents.items.filter { refusals.getValue(it.id).isEmpty() && (!state.isOfServer || it.isMonitored) }
@@ -451,15 +435,26 @@ private val WantedRelease.isOnlySuggested: Boolean
 /** A person can also have one that is better than everything that is loading. Those that have stopped don't count. */
 private fun WantedItemState.findOtherDownload(
     replacement: Replacement,
+    profile: QualityProfile,
     state: DecisionState,
 ): Refusal? =
     downloads
         .filterNot { it.isStalled }
         .firstOrNull { download ->
-            val isImproved = state.isOfPerson && replacement.tier != null && download.tier != null &&
-                isBetter(replacement.tier, replacement.points, download.tier, download.points)
+            val isImproved = state.isOfPerson && profile.grading.isWorthReplacing(replacement, download)
             !isImproved
         }?.let { Refusal(RefusalReason.ALREADY_DOWNLOADING, expected = it.release?.name) }
+
+/** An earlier version of the title is there for that picture. Both files would have the same name, and be the same twice. */
+private fun WantedItemState.findOtherVersion(release: ReleaseName): Refusal? {
+    val other = otherResolution ?: return null
+    val resolution = release.quality.resolution ?: return null
+    return Refusal(
+        RefusalReason.FOR_OTHER_VERSION,
+        "${resolution.height}p",
+        "${other.height}p",
+    ).takeIf { resolution.height <= other.height }
+}
 
 private fun checkSafety(
     candidate: ReleaseCandidate,
@@ -474,6 +469,7 @@ private fun checkSafety(
             add(Refusal(RefusalReason.TOO_FEW_SEEDERS, seeders.toString(), minimum.toString()))
         }
         if (candidate.provider.isPaused) add(Refusal(RefusalReason.PROVIDER_PAUSED))
+        if (candidate.provider.needsThanks) add(Refusal(RefusalReason.THANKS_NEEDED))
         if (candidate.protocol !in state.protocols) add(Refusal(RefusalReason.NO_CLIENT, expected = candidate.protocol.name))
     }
 
@@ -524,8 +520,7 @@ private fun checkUserRules(
 /** What it waits for, each with its end. */
 private fun findWaits(
     candidate: ReleaseCandidate,
-    tier: Int?,
-    points: Int,
+    grade: Grade?,
     profile: QualityProfile,
     state: DecisionState,
 ): Map<RefusalReason, Instant> {
@@ -535,13 +530,9 @@ private fun findWaits(
     // Nothing comes with a protocol that has no client.
     val isOtherProtocol = preferred != null && preferred in state.protocols && candidate.protocol != preferred
     return buildMap {
-        if (!profile.isTargetReached(tier, points)) {
-            put(RefusalReason.WAITING_FOR_BETTER, firstFoundAt + profile.waitMinutes.minutes)
+        if (grade == null || profile.grading.mustWait(grade)) {
+            put(RefusalReason.WAITING_FOR_BETTER, firstFoundAt + profile.grading.waitTime)
         }
         if (isOtherProtocol) put(RefusalReason.WAITING_FOR_PROTOCOL, firstFoundAt + profile.protocolWaitMinutes.minutes)
     }.filterValues { it > state.now }
 }
-
-/** Language neutral, null when nothing is stated. */
-private fun ReleaseLanguages.toText(): String? =
-    (audio.sorted() + listOfNotNull("MULTI".takeIf { hasSeveral })).joinToString(" ").ifEmpty { null }

@@ -18,6 +18,7 @@
 package anystream.acquisition.search
 
 import anystream.acquisition.AcquisitionException
+import anystream.acquisition.FileChoiceException
 import anystream.acquisition.download.toModel
 import anystream.acquisition.provider.ReleaseProviders
 import anystream.acquisition.tracking.AcquisitionQueue
@@ -177,7 +178,7 @@ class ReleaseSearches(
             currentCoroutineContext().ensureActive()
             // The title or its library can be gone by now. What was found before stays.
             logger.warn("A search has ended early: {}", e::class.simpleName)
-            started.state = started.state.run { ReleaseSearchState(providers, releases, isRunning = false) }
+            started.state = started.state.run { ReleaseSearchState(providers, releases, isRunning = false, policyName) }
         }
     }
 
@@ -215,7 +216,7 @@ class ReleaseSearches(
     /**
      * Decides again before anything is loaded, as the library and the downloads can have changed since. Throws an
      * [RequestChoiceException] when nobody waits for the requests of the [body] anymore, or they are for
-     * something else.
+     * something else, and a [FileChoiceException] when one of several files has to be chosen.
      */
     suspend fun download(
         id: ReleaseSearchId,
@@ -247,7 +248,7 @@ class ReleaseSearches(
         val release = judges.load(target = null, requester.access).judge(result.locations)
         if (release.refusals.any { it.reason == RefusalReason.DANGEROUS_FILE }) throw refused()
         release.checkClient()
-        return providers.load(release, RequestPurpose.PERSON) { location, opened ->
+        return providers.load(release, RequestPurpose.PERSON, isPicked = true, body.fileId) { location, opened ->
             val chosen =
                 release.choose(location, opened.site, AcquisitionStart.UNLINKED, ChosenBy.PERSON, body.seeds, ignoresBlocking = true)
             queue.addRelease(opened.source, chosen, target = null, requester)
@@ -293,6 +294,7 @@ class ReleaseSearches(
                 episodeOrder = order,
                 ignoresRefusals = body.ignoresRefusals,
                 agreedFiles = body.replacedFiles,
+                fileId = body.fileId,
                 confirm = versionId?.let { id -> { items -> requested.choose(requestIds, id, items, requester.userId) } },
             ),
         )
@@ -312,6 +314,10 @@ class ReleaseSearches(
 
             is StartResult.NotWanted -> {
                 throw notWanted()
+            }
+
+            is StartResult.SeveralFiles -> {
+                throw FileChoiceException(result.choice)
             }
 
             is StartResult.NotLoaded -> {
@@ -366,6 +372,7 @@ class ReleaseSearches(
             providers = state.providers,
             releases = releases.map { it.toModel() },
             files = releases.findQuestionedFiles(),
+            policyName = state.policyName,
         )
     }
 }

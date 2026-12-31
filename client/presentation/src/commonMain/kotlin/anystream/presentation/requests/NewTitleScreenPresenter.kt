@@ -45,6 +45,7 @@ import anystream.presentation.media.KnownTitle
 import anystream.presentation.media.TitlePictures
 import anystream.presentation.media.inViewingOrder
 import anystream.presentation.media.toDetails
+import anystream.presentation.server.ServerFeedback
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -64,6 +65,8 @@ data class NewTitleScreenProps(
     /** The server has the title by now, so its page replaces this one. It's loaded already, for [anystream.presentation.media.MediaScreenProps]. */
     val onStored: (KnownTitle) -> Unit = {},
     val onRequestSent: () -> Unit = {},
+    /** See [RequestReleasesProps.onSetUpFileNames]. */
+    val onSetUpFileNames: (() -> Unit)? = null,
 )
 
 /** The page of a movie or show that isn't in the library. */
@@ -131,6 +134,7 @@ class NewTitleScreenPresenter(
         val pageId = addedId ?: storedId
         // The list of releases stays open until the user closes it, also when nothing else can be chosen by then.
         var chosenId by remember { mutableStateOf<Int?>(null) }
+        var lateProblem by remember { mutableStateOf<String?>(null) }
         val canLeave = props.isVisible && chosenId == null
         val pictures = response.pictures
         val request by rememberUpdatedState(status.request)
@@ -152,7 +156,9 @@ class NewTitleScreenPresenter(
             remoteId = props.remoteId,
             pictures = pictures,
             genres = response.extras.genreNames,
-            status = status,
+            status = lateProblem?.let { problem ->
+                status.copy(feedback = ServerFeedback(problem, onShown = { lateProblem = null }, isError = true))
+            } ?: status,
             seasons = remember(response) {
                 (response as? TvShowResponse)
                     ?.seasons
@@ -163,7 +169,15 @@ class NewTitleScreenPresenter(
             onAdded = { addedId = it },
             onChooseRelease = requestId?.let { { chosenId = it } },
             releases = chosenId?.let { id ->
-                requestReleasesPresenter.model(RequestReleasesProps(setOf(id), details.title, onClose = { chosenId = null }))
+                requestReleasesPresenter.model(
+                    RequestReleasesProps(
+                        ids = setOf(id),
+                        title = details.title,
+                        onClose = { chosenId = null },
+                        onLateProblem = { lateProblem = it },
+                        onSetUpFileNames = props.onSetUpFileNames,
+                    ),
+                )
             },
         )
     }

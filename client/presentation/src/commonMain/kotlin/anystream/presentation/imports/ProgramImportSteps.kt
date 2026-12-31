@@ -121,6 +121,18 @@ class ProgramImportSteps internal constructor(
     /** Movies and shows that were chosen by hand. */
     private var singleTitles by mutableStateOf(emptyMap<String, SingleTitle>())
     private var singleOthers by mutableStateOf(emptyMap<String, Boolean>())
+
+    /** What the sites of the other program are, by their ids there. Only those that somebody has chosen. */
+    private var sites by mutableStateOf(emptyMap<Int, String>())
+    private val catalog = ImportSiteCatalog(client)
+
+    /** Open while a site is looked for that the server doesn't know. */
+    var siteSearch by mutableStateOf<ImportSiteSearch?>(null)
+        private set
+
+    /** The key of the one that was looked for last, where the focus goes on. */
+    var lastSite by mutableStateOf<String?>(null)
+        private set
     private var isSame: Boolean? = null
     private var pager = createPager()
     private var listing: Job? = null
@@ -231,6 +243,41 @@ class ProgramImportSteps internal constructor(
 
     fun previewAgain() = startPreview()
 
+    /** For one without [ProgramPreviewItem.siteChoices] to choose from. */
+    fun searchSite(item: ProgramPreviewItem) {
+        lastSite = item.key
+        siteSearch = ImportSiteSearch(item, catalog, scope)
+    }
+
+    fun closeSiteSearch() {
+        siteSearch = null
+    }
+
+    /**
+     * The preview is made again, as only the server knows what that changes.
+     *
+     * @param id of the connection.
+     */
+    fun chooseSite(
+        item: ProgramPreviewItem,
+        id: String,
+    ) {
+        val siteId = item.siteId
+        if (isBusy || siteId == null) return
+        siteSearch = null
+        lastSite = item.key
+        val former = sites
+        sites = sites + (siteId to id)
+        request("Couldn't read ${program.label}. Try again.") {
+            var hasStarted = false
+            try {
+                hasStarted = preparePreview()
+            } finally {
+                if (!hasStarted) sites = former
+            }
+        }
+    }
+
     /** @param group null for all titles. */
     fun showGroup(group: ProgramPreviewGroup?) {
         this.group = group
@@ -307,6 +354,7 @@ class ProgramImportSteps internal constructor(
     }
 
     private fun disconnect() {
+        siteSearch = null
         val id = connection?.connectionId ?: return
         connection = null
         scope.startToFinish { ignoringFailures { client.programImports.disconnect(id) } }
@@ -322,6 +370,7 @@ class ProgramImportSteps internal constructor(
             wholeGroups = emptyMap()
             singleTitles = emptyMap()
             singleOthers = emptyMap()
+            sites = emptyMap()
             folders = connected.folders.associate { folder ->
                 // One without any of the files isn't more than a guess.
                 folder.path to folder.suggestions
@@ -334,13 +383,15 @@ class ProgramImportSteps internal constructor(
 
     private fun startPreview() = request("Couldn't read ${program.label}. Try again.") { preparePreview() }
 
-    private suspend fun preparePreview() {
-        val connected = connection ?: return
+    /** @return whether it has started, else there is an [error]. */
+    private suspend fun preparePreview(): Boolean {
+        val connected = connection ?: return false
         val body = PreviewProgramBody(
             connectionId = connected.connectionId,
             folders = folders.map { (path, serverPath) -> ImportFolder(path, serverPath) },
             profiles = profiles.mapNotNull { (id, own) -> own?.let { id to it } }.toMap(),
             isSame = isSame,
+            sites = sites,
         )
         val hasStarted = try {
             client.programImports.startPreview(body)
@@ -349,11 +400,11 @@ class ProgramImportSteps internal constructor(
             connection = null
             step = ProgramImportStep.CONNECT
             error = "The connection has ended. Enter the key again."
-            return
+            return false
         }
         if (!hasStarted) {
             error = BUSY
-            return
+            return false
         }
         preview = null
         titles = PagingState()
@@ -362,6 +413,7 @@ class ProgramImportSteps internal constructor(
         step = ProgramImportStep.PREVIEW
         previewing?.cancel()
         previewing = scope.launch { watchPreview() }
+        return true
     }
 
     private suspend fun watchPreview() {

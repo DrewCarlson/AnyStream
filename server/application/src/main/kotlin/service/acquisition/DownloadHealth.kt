@@ -103,13 +103,13 @@ private val AcquisitionRow.isLeftToPerson: Boolean
 
 /** Sites that can't be searched until somebody does something, or haven't worked for hours. Empty when there are none. */
 internal fun checkReleaseProviders(providers: List<ReleaseProviderInfo>): List<HealthCheck> =
-    providers.filter { it.settings.isEnabled && it.status.needsAttention }.map { site ->
-        val message = when (site.status.problem) {
+    providers.filter { it.settings.isEnabled && (it.isGone || it.status.needsAttention) }.map { site ->
+        val message = when (site.status.problem.takeUnless { site.isGone }) {
             ProviderProblem.LOGIN_REFUSED -> {
                 if (site.isKeyUnreadable) {
-                    "The key of ${site.name} can't be read anymore. Enter it again in the settings."
+                    "The account for ${site.name} can't be read anymore. Enter it again in the settings."
                 } else {
-                    "${site.name} refused the key. Check it in the settings."
+                    "${site.name} refused the account. Check it in the settings of the site."
                 }
             }
 
@@ -121,12 +121,20 @@ internal fun checkReleaseProviders(providers: List<ReleaseProviderInfo>): List<H
                 "${site.name} has refused requests of the server for hours. It may only work with another address."
             }
 
+            ProviderProblem.MOVED -> {
+                "${site.name} has redirected to another address for hours. If it has moved, change the address in its settings."
+            }
+
             ProviderProblem.LIMIT_REACHED -> {
                 "${site.name} hasn't allowed any more requests for hours."
             }
 
-            ProviderProblem.UNEXPECTED_ANSWER, ProviderProblem.NOT_FOUND, null -> {
-                "${site.name} has sent unexpected answers for hours. Check its address."
+            ProviderProblem.UNEXPECTED_ANSWER, ProviderProblem.NOT_FOUND, ProviderProblem.THANKS_NEEDED, null -> {
+                if (site.isGone) {
+                    "AnyStream doesn't support ${site.name} anymore. Remove it in the settings."
+                } else {
+                    "${site.name} has sent unexpected answers for hours. Check its address."
+                }
             }
         }
         HealthCheck("Release search", HealthStatus.WARNING, message)

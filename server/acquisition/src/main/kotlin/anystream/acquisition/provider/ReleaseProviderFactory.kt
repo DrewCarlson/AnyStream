@@ -19,78 +19,122 @@ package anystream.acquisition.provider
 
 import anystream.acquisition.automation.ClockCheck
 import anystream.models.DownloadProtocol
-import anystream.models.ReleaseProviderId
+import anystream.models.api.CatalogSite
+import anystream.models.api.SiteAccess
+import anystream.models.api.SiteCredential
+import anystream.models.api.SiteRoute
+import anystream.models.api.SiteSignIn
 import io.ktor.client.engine.HttpClientEngine
+import io.ktor.http.HttpMethod
+import io.ktor.http.encodeURLParameter
 import torrentsearch.BuiltInProviders
-import torrentsearch.TorrentProvider
-import torrentsearch.models.Category
+import torrentsearch.ProviderDefinition
 import torrentsearch.models.Protocol
-import torrentsearch.models.ProviderCapabilities
 import torrentsearch.models.ProviderConfig
-import torrentsearch.models.SearchParam
+import torrentsearch.models.ProviderCredentials
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
-/** What is known about a site before anybody has set it up. */
+/** What is known about one way to connect to a site before anybody has an account there. */
 class ReleaseProviderDescription(
-    /** Never changes, settings and blocked releases are stored with it. At most 24 characters. */
-    val id: ReleaseProviderId,
+    /** Never changes, accounts are stored with it. */
+    val routeId: String,
+    /** The same for all ways to connect to one site. */
+    val siteId: String,
     val name: String,
     val protocol: DownloadProtocol,
     /** Its known addresses, the usual one first. */
     val addresses: List<String>,
-    val needsKey: Boolean,
     val abilities: ReleaseProviderAbilities,
-)
+    /** All fields of one of them are needed, the best one first. */
+    val signIns: List<Set<SiteCredential>> = listOf(emptySet()),
+    val optionalFields: Set<SiteCredential> = emptySet(),
+    val access: SiteAccess = SiteAccess.UNKNOWN,
+    /** What it's known to have. Empty when nobody knows. */
+    val categories: Set<ReleaseCategory> = abilities.categories,
+    /** As ISO 639-1 codes. */
+    val languages: List<String> = emptyList(),
+    /** Other names that people search for. */
+    val aliases: Set<String> = emptySet(),
+    /** Whether it posts thanks with the account before each download. */
+    val needsThanks: Boolean = false,
+    val needsThanksComment: Boolean = false,
+    /** Why it can't be added, in words for people. */
+    val problem: String? = null,
+) {
+    /** Whether an API key is all that an account needs. */
+    val needsKey: Boolean get() = signIns.singleOrNull() == setOf(SiteCredential.API_KEY)
+}
 
-class ReleaseProviderConfig(
+/** How the server connects to an account. */
+data class ReleaseProviderConfig(
     /** Without a slash at the end. */
     val address: String,
-    val key: String?,
+    /** Cookies are in one text, like a browser sends them. */
+    val credentials: Map<SiteCredential, String> = emptyMap(),
+    val userAgent: String? = null,
+    val allowsThanks: Boolean = false,
+    val thanksComment: String? = null,
 ) {
     override fun toString(): String = "ReleaseProviderConfig($address)"
 }
 
-interface ReleaseProviderFactory {
+interface ReleaseProviderFactory : AutoCloseable {
     /** All that there are, in the order in which people see them. */
     val descriptions: List<ReleaseProviderDescription>
 
-    /** Has none of the limits, see [ReleaseProviders]. */
+    /** Also by a name that it had before. */
+    fun find(routeId: String): ReleaseProviderDescription? = descriptions.find { it.routeId == routeId }
+
+    /**
+     * What has this address. When there are several, a person has to choose one.
+     *
+     * @param hint the name of one of them, which wins when it has the address.
+     * @param config what is known about the account. Only those that it fits are left when there are any.
+     */
+    fun findByAddress(
+        address: String,
+        protocol: DownloadProtocol? = null,
+        hint: String? = null,
+        config: ReleaseProviderConfig? = null,
+    ): List<ReleaseProviderDescription> = emptyList()
+
+    /** Whether nothing is missing. Some need more for a download than for a search. */
+    fun canSignIn(
+        routeId: String,
+        config: ReleaseProviderConfig,
+        onlySearches: Boolean,
+    ): Boolean {
+        val signIns = find(routeId)?.signIns ?: return false
+        return signIns.any { fields -> fields.all { !config.credentials[it].isNullOrBlank() } }
+    }
+
+    /** Has none of the limits, see [ReleaseProviders]. Doesn't ask the site yet, and has to be closed. */
     fun create(
-        id: ReleaseProviderId,
+        routeId: String,
         config: ReleaseProviderConfig,
     ): ReleaseProvider
+
+    /** Only after all providers were closed. */
+    override fun close() {}
+}
+
+/** What a torrent or NZB file is loaded with. Everything in it can be a secret. */
+class ReleaseFileRequest(
+    val address: String,
+    val headers: Map<String, String> = emptyMap(),
+    val method: HttpMethod = HttpMethod.Get,
+    /** What the site asks for between two requests. */
+    val pause: Duration = Duration.ZERO,
+) {
+    override fun toString(): String = "ReleaseFileRequest(${method.value})"
 }
 
 /** Loads a torrent or NZB file, or follows an address to a magnet link. Never logs an address, as it can have a key. */
 fun interface ReleaseFileLoader {
-    /** Throws a [ReleaseProviderException] when that isn't possible. */
-    suspend fun load(address: String): DownloadSource
+    /** Throws a [ReleaseProviderException] when that isn't possible. The headers are only for the origin of the address. */
+    suspend fun load(request: ReleaseFileRequest): DownloadSource
 }
-
-/** What the search library doesn't know about its sites. */
-private class BuiltInSite(
-    /** Also the name of the library, which ignores the case. */
-    val id: String,
-    val name: String,
-    /** Pages take the site more work than the answers of an API. */
-    val hasPagesOnly: Boolean = false,
-    /** Whether most of its results can be found by an id. */
-    val hasImdbIds: Boolean = false,
-    val showsNeedTvdbIds: Boolean = false,
-    /** Whether every category is only a view of the same few ones. */
-    val hasOneLatestList: Boolean = false,
-)
-
-private val SITES = listOf(
-    BuiltInSite("piratebay", "The Pirate Bay"),
-    BuiltInSite("yts", "YTS", hasImdbIds = true),
-    BuiltInSite("eztv", "EZTV", hasImdbIds = true),
-    BuiltInSite("1337x", "1337x", hasPagesOnly = true),
-    BuiltInSite("nyaa", "Nyaa", hasPagesOnly = true, hasOneLatestList = true),
-    BuiltInSite("nzbgeek", "NZBgeek", hasImdbIds = true, showsNeedTvdbIds = true),
-)
-
-private const val SECONDS_BETWEEN_PAGES = 3
 
 /** Shorter than a search waits for a site, so that one that never answers is known as unreachable. */
 private val REQUEST_TIMEOUT = 25.seconds
@@ -102,71 +146,149 @@ class BuiltInReleaseProviders(
     private val hosts: HostCheck,
     private val clock: ClockCheck,
 ) : ReleaseProviderFactory {
-    private val http = createSiteClient(engine, clock::report) { descriptions.map { it.addresses } }
+    private val definitions = BuiltInProviders.definitions.filterNot { it.isSample }
+    private val http = createSiteClient(engine, clock::report)
 
     override val descriptions: List<ReleaseProviderDescription> by lazy {
-        SITES.map { site ->
-            val provider = createSite(site, ProviderConfig())
-            ReleaseProviderDescription(
-                id = ReleaseProviderId(site.id),
-                name = site.name,
-                protocol = when (provider.protocol) {
-                    Protocol.TORRENT -> DownloadProtocol.TORRENT
-                    Protocol.USENET -> DownloadProtocol.USENET
-                },
-                addresses = provider.knownBaseUrls,
-                needsKey = provider.capabilities.requiresApiKey,
-                abilities = findAbilities(site, provider.capabilities),
-            )
-        }
+        definitions.map(::describe).sortedWith(compareBy({ it.name.lowercase() }, { it.routeId }))
     }
 
+    private val byRoute by lazy { descriptions.associateBy { it.routeId } }
+
+    override fun find(routeId: String): ReleaseProviderDescription? = findDefinition(routeId)?.let { byRoute[it.id] }
+
+    override fun findByAddress(
+        address: String,
+        protocol: DownloadProtocol?,
+        hint: String?,
+        config: ReleaseProviderConfig?,
+    ): List<ReleaseProviderDescription> {
+        val wanted = protocol?.toLibrary()
+        val host = findHost(address) ?: return emptyList()
+        val named = hint?.let(BuiltInProviders::find)?.let { BuiltInProviders.resolveByHost(host, wanted, providerId = it.id) }
+        val found = named
+            ?: BuiltInProviders.resolveByHost(host, wanted, config = config?.toLibrary())
+            ?: BuiltInProviders.resolveByHost(host, wanted)
+        val matches = if (found != null) listOf(found) else BuiltInProviders.candidatesByHost(host, wanted)
+        return matches.mapNotNull { byRoute[it.id] }
+    }
+
+    override fun canSignIn(
+        routeId: String,
+        config: ReleaseProviderConfig,
+        onlySearches: Boolean,
+    ): Boolean = findDefinition(routeId)?.authenticationFor(config.toLibrary(), searchOnly = onlySearches) != null
+
     override fun create(
-        id: ReleaseProviderId,
+        routeId: String,
         config: ReleaseProviderConfig,
     ): ReleaseProvider {
-        val site = requireNotNull(SITES.find { it.id == id.value }) { "There is no site $id" }
-        val provider = createSite(site, ProviderConfig(baseUrl = config.address, apiKey = config.key, timeout = REQUEST_TIMEOUT))
-        return SearchLibraryProvider(
-            id = site.id,
-            name = site.name,
-            protocol = when (provider.protocol) {
-                Protocol.TORRENT -> ReleaseProtocol.TORRENT
-                Protocol.USENET -> ReleaseProtocol.USENET
-            },
-            abilities = findAbilities(site, provider.capabilities),
-            site = provider,
-            key = config.key,
-            files = files,
-            hosts = hosts,
+        val definition = requireNotNull(findDefinition(routeId)) { "There is no site $routeId" }
+        val settings = config.toLibrary()
+        return SearchLibraryProvider(definition, settings, definition.create(http, settings), config.findSecrets(), files, hosts)
+    }
+
+    override fun close() = http.close()
+
+    private fun findDefinition(routeId: String): ProviderDefinition? = BuiltInProviders.find(routeId)?.takeUnless { it.isSample }
+}
+
+private fun ReleaseProviderConfig.toLibrary(): ProviderConfig =
+    ProviderConfig(
+        credentials = ProviderCredentials(
+            passkey = credentials[SiteCredential.PASSKEY],
+            username = credentials[SiteCredential.USERNAME],
+            password = credentials[SiteCredential.PASSWORD],
+            pin = credentials[SiteCredential.PIN],
+            csrfToken = credentials[SiteCredential.CSRF_TOKEN],
+        ),
+        baseUrl = address,
+        apiKey = credentials[SiteCredential.API_KEY],
+        cookies = splitCookies(credentials[SiteCredential.COOKIES].orEmpty()),
+        userAgent = userAgent,
+        timeout = REQUEST_TIMEOUT,
+        challengeSolver = null,
+        allowTrackerThanks = allowsThanks,
+        trackerThanksComment = thanksComment,
+    )
+
+internal fun splitCookies(text: String): List<String> = text.split(';').map(String::trim).filter(String::isNotEmpty)
+
+/**
+ * What must not be in anything that is stored or shown, see [containsSecret]. The names of users are too often a part of something else,
+ * and the codes of a second factor are too short.
+ */
+internal fun ReleaseProviderConfig.findSecrets(): List<String> =
+    credentials
+        .filterKeys { it != SiteCredential.USERNAME && it != SiteCredential.PIN }
+        .flatMap { (field, value) ->
+            if (field == SiteCredential.COOKIES) splitCookies(value).map { it.substringAfter('=') } + value else listOf(value)
+        }.filter { it.length >= MIN_SECRET_LENGTH }
+
+private const val MIN_SECRET_LENGTH = 4
+
+/** Shorter ones, like the number of a user, are often a part of something harmless. */
+private const val MIN_PART_LENGTH = 8
+
+/** What is around a value in an address or in JSON. */
+private const val VALUE_ENDS = "\"/?&=#;"
+
+/** Whether one of the [secrets] is a part of the text, or a whole value of it when it's short. */
+internal fun String.containsSecret(secrets: List<String>): Boolean = secrets.any { hasValue(it) || hasValue(it.encodeURLParameter()) }
+
+private fun String.hasValue(secret: String): Boolean {
+    if (secret.length >= MIN_PART_LENGTH) return secret in this
+    return generateSequence(indexOf(secret)) { indexOf(secret, it + 1) }.takeWhile { it >= 0 }.any { start ->
+        val before = getOrNull(start - 1)
+        val after = getOrNull(start + secret.length)
+        (before == null || before in VALUE_ENDS) && (after == null || after in VALUE_ENDS)
+    }
+}
+
+private fun DownloadProtocol.toLibrary(): Protocol =
+    when (this) {
+        DownloadProtocol.TORRENT -> Protocol.TORRENT
+        DownloadProtocol.USENET -> Protocol.USENET
+    }
+
+/** Every site once, with all ways to connect to it. */
+fun ReleaseProviderFactory.findCatalog(): List<CatalogSite> =
+    descriptions.groupBy { it.siteId }.map { (siteId, routes) ->
+        // The one that the site has its id from is the usual one.
+        val sorted = routes.sortedByDescending { it.routeId == siteId }
+        val name = sorted.first().name
+        CatalogSite(
+            id = siteId,
+            name = name,
+            routes = sorted.map { it.toRoute(it.nameRoute(sorted)) },
+            aliases = sorted.flatMap { it.aliases + it.name }.distinct() - name,
         )
     }
 
-    private fun createSite(
-        site: BuiltInSite,
-        config: ProviderConfig,
-    ): TorrentProvider = BuiltInProviders.create(site.id, http, config)
-}
-
-private fun findAbilities(
-    site: BuiltInSite,
-    capabilities: ProviderCapabilities,
-): ReleaseProviderAbilities {
-    val parameters = capabilities.searchParams
-    val seconds = capabilities.minimumDelay.inWholeSeconds.toInt()
-    return ReleaseProviderAbilities().apply {
-        categories = ReleaseCategory.entries.filter { it.toLibrary() in capabilities.categories }.toSet()
-        hasAllCategories = Category.ALL in capabilities.categories
-        hasTextSearch = SearchParam.QUERY in parameters
-        latestCategories = ReleaseCategory.entries.filter { it.toLibrary() in capabilities.latestCategories }.toSet()
-        hasOneLatestList = site.hasOneLatestList
-        hasLatestPages = capabilities.hasLatestPages
-        hasPages = capabilities.hasSearchPages
-        findsImdbIds = site.hasImdbIds
-        findsTmdbIds = SearchParam.TMDB_ID in parameters
-        findsTvdbIds = SearchParam.TVDB_ID in parameters
-        showsNeedTvdbIds = site.showsNeedTvdbIds
-        findsEpisodeNumbers = SearchParam.EPISODE in parameters
-        secondsBetweenRequests = if (site.hasPagesOnly) maxOf(seconds, SECONDS_BETWEEN_PAGES) else seconds
+private fun ReleaseProviderDescription.nameRoute(routes: List<ReleaseProviderDescription>): String =
+    when {
+        routes.size == 1 -> name
+        routes.map { it.protocol }.distinct().size == routes.size -> if (protocol == DownloadProtocol.USENET) "Usenet" else "Torrents"
+        routes.count { it.usesApi == usesApi } > 1 -> name
+        usesApi -> "API"
+        else -> "Website"
     }
-}
+
+private val ReleaseProviderDescription.usesApi: Boolean
+    get() = signIns.first().any { it == SiteCredential.API_KEY || it == SiteCredential.PASSKEY }
+
+fun ReleaseProviderDescription.toRoute(routeName: String = name): SiteRoute =
+    SiteRoute(
+        id = routeId,
+        name = routeName,
+        protocol = protocol,
+        addresses = addresses,
+        access = access.name,
+        languages = languages,
+        categories = categories.map { it.name },
+        signIns = signIns.map { fields -> SiteSignIn(fields.map { it.name }) },
+        optionalFields = optionalFields.map { it.name },
+        needsThanks = needsThanks,
+        needsThanksComment = needsThanksComment,
+        problem = problem,
+    )

@@ -92,7 +92,7 @@ class WantedVersion(
     val directoryId: DirectoryId? = null,
     /** The folder of the title in it, null until something was imported. */
     val folder: String? = null,
-    /** Null for the default one. */
+    /** Null for the one that titles of this kind usually get. */
     val qualityProfileId: QualityProfileId? = null,
     /** Tells several versions apart, only shown when there are some. */
     val label: String? = null,
@@ -101,6 +101,11 @@ class WantedVersion(
     /** The name of the program that still takes care of it, so the server doesn't. Ignored in requests, like [status]. */
     val managedBy: String? = null,
     val status: WantedStatus? = null,
+    /**
+     * Only in requests, whether a person has picked the [qualityProfileId]. Without that, the default one means the same as null for a
+     * new title, as older apps always send it.
+     */
+    val isProfileChosen: Boolean = false,
 )
 
 /** How far the server is with a wanted version. */
@@ -147,6 +152,10 @@ class WantedStatus(
     val targetQuality: String? = null,
     /** Whether the server looks for it because somebody has requested it. */
     val isRequested: Boolean = false,
+    /** Whether the sites were asked for it at least once. Null for older servers. */
+    val wasSearched: Boolean? = null,
+    /** Whether nothing else is looked for until somebody takes care of the download with the [acquisitionId]. */
+    val isSearchPaused: Boolean = false,
 )
 
 /** A release that was found and not downloaded. */
@@ -164,6 +173,8 @@ class WantedSuggestion(
     val otherCount: Int = 0,
     /** How many episodes it would bring, 0 for movies. */
     val episodeCount: Int = 0,
+    /** Whether its site needs thanks for downloads, which have to be allowed in its settings before. */
+    val needsThanks: Boolean = false,
 )
 
 /** Adds a movie or show, with everything that is known about it. Adding it again only adds another library. */

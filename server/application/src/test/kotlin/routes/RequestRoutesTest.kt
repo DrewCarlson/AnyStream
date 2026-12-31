@@ -316,10 +316,12 @@ class RequestRoutesTest :
                 val target = requests.findTarget(RequestTargetBody(setOf(id)), requester(UserId(MANAGER))).target
                 val search = ReleaseSearchInfo(ReleaseSearchId("search"), target, isRunning = false, startedAt = now, expiresAt = now)
                 val sent = mutableListOf<AcquisitionTarget?>()
+                val files = mutableListOf<String?>()
                 coEvery { searches.find(any(), any()) } returns search
                 coEvery { searches.download(any(), any(), any()) } coAnswers {
                     val body = secondArg<DownloadReleaseBody>()
                     sent += body.target
+                    files += body.fileId
                     body.requestIds.forEach { take(it, UserId(MANAGER)) }
                     AcquisitionInfo(
                         AcquisitionId("download"),
@@ -340,7 +342,8 @@ class RequestRoutesTest :
                     }
                     coVerify(exactly = 0) { searches.download(any(), any(), any()) }
 
-                    download(DownloadReleaseBody("release", requestIds = setOf(id))).status shouldBe HttpStatusCode.OK
+                    download(DownloadReleaseBody("release", requestIds = setOf(id), fileId = "site:7")).status shouldBe HttpStatusCode.OK
+                    files.single() shouldBe "site:7"
                     sent.single()?.versionId shouldBe target.versionId
                     stored(id).decidedBy shouldBe UserId(MANAGER)
 

@@ -21,6 +21,8 @@ import anystream.acquisition.SecretStore
 import anystream.acquisition.importing.TitleLocks
 import anystream.acquisition.provider.ReleaseProviders
 import anystream.acquisition.search.LocatedRelease
+import anystream.acquisition.search.SearchedRelease
+import anystream.acquisition.search.hasThanked
 import anystream.acquisition.search.toLocation
 import anystream.acquisition.search.toRows
 import anystream.db.ReleaseSearchDao
@@ -30,6 +32,7 @@ import anystream.db.WantedTitleDao
 import anystream.db.key
 import anystream.di.ServerScope
 import anystream.models.MetadataId
+import anystream.models.Refusal
 import anystream.models.RefusalReason
 import anystream.models.ReleaseSearchId
 import anystream.models.ReleaseSearchRow
@@ -100,6 +103,20 @@ class StoredReleases(
         return rows.mapNotNull { row -> sites[row.providerId]?.let { row.toLocation(it, secrets) } }
     }
 
+    /** The sites of the [release] that thanks could have been posted at for it, which the server doesn't load it from again. */
+    internal suspend fun findThanked(release: SearchedRelease): List<LocatedRelease> = release.locations.filter { providers.hasThanked(it) }
+
+    /** With a refusal when the server has nothing left to load it from: each site wants thanks first or could have got them already. */
+    internal suspend fun leaveThankedToPerson(release: SearchedRelease): SearchedRelease {
+        val thanked = findThanked(release)
+        val isLeft = thanked.isNotEmpty() && release.locations.all { it.rules.needsThanks || it in thanked }
+        return if (isLeft && !release.has(RefusalReason.THANKS_NEEDED)) {
+            release.withRefusals(release.refusals + Refusal(RefusalReason.THANKS_NEEDED))
+        } else {
+            release
+        }
+    }
+
     /** What was found now together with what was [stored] before. */
     internal suspend fun addTo(
         found: List<LocatedRelease>,
@@ -133,14 +150,21 @@ class StoredReleases(
         reportChange(group.titleId)
     }
 
-    /** People see the first release and decide about the search, so it only keeps its id as long as that's the same one. */
+    /**
+     * People see the first release and decide about the search, so it only keeps its id as long as that's the same one. Nothing is stored
+     * of an account that was removed while its releases were decided about.
+     */
     internal suspend fun save(
         group: WantedGroup,
         found: OfferedReleases,
         purpose: StoredSearchPurpose,
         decideAt: Instant? = null,
     ) {
-        val releases = found.releases.take(KEPT_RELEASES)
+        val releases = found.releases.mapNotNull { it.withoutRemovedSites() }.take(KEPT_RELEASES)
+        if (releases.isEmpty()) {
+            storedDao.leave(group.keys)
+            return reportChange(group.titleId)
+        }
         val stored = group.stored
         val first = releases.first().locations.map { it.providerId to it.match.id }
         val oldFirst = stored?.let { searchDao.findResults(it.id).firstOrNull() }
@@ -160,6 +184,8 @@ class StoredReleases(
             decideAt = decideAt,
         )
         storedDao.save(group.keys, search, releases.toRows(search.id, secrets).take(KEPT_RELEASES))
+        // One was removed at the same time.
+        if (releases.any { it.withoutRemovedSites() !== it }) return save(group, found, purpose, decideAt)
         if (purpose == StoredSearchPurpose.WAITING && releases.first().has(RefusalReason.UNKNOWN_FILE)) {
             // Somebody has to do something about it, so it's told.
             for (item in group.items) {
@@ -172,5 +198,15 @@ class StoredReleases(
             }
         }
         reportChange(group.titleId)
+    }
+
+    /** Null when nothing is left. */
+    private fun SearchedRelease.withoutRemovedSites(): SearchedRelease? {
+        val left = locations.filterNot { providers.isRemoved(it.providerId) }
+        return when {
+            left.size == locations.size -> this
+            left.isEmpty() -> null
+            else -> withRefusals(refusals, left)
+        }
     }
 }

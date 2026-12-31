@@ -27,6 +27,9 @@ enum class ProviderProblem {
     /** The site wants to see a browser or a person, or it's blocked by the internet provider. */
     BLOCKED,
 
+    /** The site sends the server to another address, which can be its new one. It isn't followed there. */
+    MOVED,
+
     /** No more requests are allowed for now, by the site or by the settings. */
     LIMIT_REACHED,
 
@@ -38,6 +41,9 @@ enum class ProviderProblem {
 
     /** The site doesn't have the release anymore. */
     NOT_FOUND,
+
+    /** The site only gives its files to those who post thanks, which isn't allowed in its settings. */
+    THANKS_NEEDED,
 }
 
 internal object ProviderProblemSerializer : TolerantEnumSerializer<ProviderProblem>(ProviderProblem.entries)

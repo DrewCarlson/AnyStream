@@ -27,12 +27,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,6 +60,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -123,6 +127,8 @@ internal fun ReloadThings(
  *
  * @param onOpen with the id of a thing.
  * @param isFirst whether the focus of the page starts here.
+ * @param emptyIcon for a list that starts empty, where adding something is all there is to do.
+ * @param isAddFirst for long lists, whose end is out of sight.
  * @param moreActions of a thing that only this device has, like downloading a backup.
  */
 @Composable
@@ -131,12 +137,16 @@ internal fun ThingListItems(
     onOpen: (id: String) -> Unit,
     modifier: Modifier = Modifier,
     isFirst: Boolean = false,
+    emptyIcon: ImageVector? = null,
+    isAddFirst: Boolean = false,
     moreActions: (id: String) -> List<ThingAction> = { emptyList() },
 ) {
     if (model.isForbidden) return
     ReloadThings(model.onRetry)
     val items = model.items
-    val actions = listOfNotNull(model.add) + model.actions
+    val isEmpty = items != null && items.isEmpty() && emptyIcon != null
+    val firstAdd = model.add.takeIf { isAddFirst && !items.isNullOrEmpty() }
+    val actions = listOfNotNull(model.add.takeUnless { isEmpty || firstAdd != null }) + model.actions
     val hasPeople = items.orEmpty().any { it.person != null }
     val iconWidth = if (hasPeople) PERSON_SIZE else ICON_SIZE
     val lineStart = Space.m + iconWidth + Space.m
@@ -171,20 +181,23 @@ internal fun ThingListItems(
             }
 
             else -> {
+                firstAdd?.let { ActionItem(it, iconWidth = iconWidth, isFirst = isFirst && model.banner == null) }
                 items.forEachIndexed { index, item ->
-                    if (index > 0) RowLine(lineStart)
+                    if (index > 0 || firstAdd != null) RowLine(lineStart)
                     key(item.id) {
                         ThingItemRow(
                             item = item,
                             iconWidth = iconWidth,
                             actions = moreActions(item.id) + item.actions,
-                            isFirst = isFirst && index == 0 && model.banner == null,
+                            isFirst = isFirst && index == 0 && model.banner == null && firstAdd == null,
                             onOpen = { onOpen(item.id) },
                             modifier = Modifier.focusRequester(rows[index]).onFocusChanged { if (it.hasFocus) lastFocused = index },
                         )
                     }
                 }
-                if (items.isEmpty()) {
+                if (isEmpty) {
+                    EmptyThings(model, emptyIcon, isFirst = isFirst && model.banner == null)
+                } else if (items.isEmpty()) {
                     RowText(
                         title = model.emptyTitle,
                         modifier = Modifier.scrollsWithKeys(isFirst && model.banner == null && actions.isEmpty()),
@@ -214,6 +227,44 @@ internal fun ThingListItems(
     }
     // Asked from the menu of an item.
     model.open?.question?.let { QuestionDialog(it) }
+}
+
+/** In place of the rows, before anything was added. */
+@Composable
+private fun EmptyThings(
+    model: ThingsModel,
+    icon: ImageVector,
+    isFirst: Boolean,
+) {
+    val add = model.add
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (add == null) Modifier.scrollsWithKeys(isFirst) else Modifier)
+            .padding(Space.l),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Space.xs),
+    ) {
+        Icon(icon, contentDescription = null, tint = detailColor, modifier = Modifier.size(40.dp))
+        Text(model.emptyTitle, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        Text(
+            text = model.emptyText,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.widthIn(max = 360.dp),
+        )
+        if (add != null) {
+            FormButton(
+                text = add.title,
+                onClick = add.onRun,
+                modifier = Modifier.padding(top = Space.s).keepsFocus(isFirst),
+                kind = ButtonKind.MAIN,
+                isBusy = add.isBusy,
+                isEnabled = add.isEnabled,
+            )
+        }
+    }
 }
 
 @Composable
@@ -254,7 +305,7 @@ private fun ThingItemRow(
         } else {
             Box(Modifier.weight(1f).scrollsWithKeys(isFirst)) { content() }
         }
-        ThingMenu(actions, label = "More for ${item.title}")
+        ThingMenu(actions, label = "More for ${item.title}", title = item.title)
     }
 }
 
@@ -264,6 +315,7 @@ internal fun ThingMenu(
     actions: List<ThingAction>,
     label: String,
     modifier: Modifier = Modifier,
+    title: String? = null,
 ) {
     val (dangerous, others) = actions.filter { it.isEnabled && !it.isBusy }.partition { it.isDangerous }
     OverflowMenu(
@@ -275,6 +327,7 @@ internal fun ThingMenu(
             )
         },
         label = label,
+        title = title,
         isFilled = false,
         modifier = modifier,
     )

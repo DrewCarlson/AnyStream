@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PersonOff
 import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RemoveModerator
 import androidx.compose.material.icons.rounded.Restore
@@ -83,6 +84,7 @@ internal fun thingIcon(name: String?): ImageVector? =
         "puzzle" -> Icons.Rounded.Extension
         "send" -> Icons.AutoMirrored.Rounded.Send
         "shield-slash" -> Icons.Rounded.RemoveModerator
+        "site" -> Icons.Rounded.Public
         "slash-circle" -> Icons.Rounded.Block
         "trash" -> Icons.Rounded.Delete
         "tv" -> Icons.Rounded.Tv

@@ -65,6 +65,7 @@ internal fun ThingDialog(
         val end = steps.end
         if (end == null) StepsDialog(steps) else EndDialog(end)
     }
+    model.addSite?.let { AddSiteDialog(it) }
 }
 
 @Composable
@@ -235,13 +236,21 @@ private fun RowText(
     }
 }
 
-/** On the web there is a single step with all fields, so going back is never needed. */
+/**
+ * On the web there is a single step with all fields.
+ *
+ * @param onBack leads to what was before it, if there was something.
+ */
 @Composable
-private fun StepsDialog(steps: StepsModel) {
+internal fun StepsDialog(
+    steps: StepsModel,
+    onBack: (() -> Unit)? = null,
+) {
     FormDialog(
         title = steps.title,
         form = steps.form,
         onClose = steps.onClose,
+        onBack = onBack,
         mainText = steps.mainText,
         isUnsaved = steps.isUnsaved,
         canClose = steps.canClose,

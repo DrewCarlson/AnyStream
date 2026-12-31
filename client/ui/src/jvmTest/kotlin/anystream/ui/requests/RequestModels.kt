@@ -20,6 +20,7 @@ package anystream.ui.requests
 import anystream.models.DownloadProtocol
 import anystream.models.LibraryId
 import anystream.models.MediaKind
+import anystream.models.Refusal
 import anystream.models.RequestProgress
 import anystream.models.RequestScope
 import anystream.models.UserId
@@ -29,11 +30,14 @@ import anystream.models.api.MediaRequest
 import anystream.models.api.MovieResponse
 import anystream.models.api.RequestToReview
 import anystream.presentation.media.toDetails
+import anystream.presentation.policies.ReleaseScoreModel
+import anystream.presentation.policies.ReleaseScorePartModel
 import anystream.presentation.releases.EmptyReleases
 import anystream.presentation.releases.EpisodeChoiceModel
 import anystream.presentation.releases.NewTitle
 import anystream.presentation.releases.NewTitlesModel
 import anystream.presentation.releases.ReleaseAction
+import anystream.presentation.releases.ReleaseFileChoiceModel
 import anystream.presentation.releases.ReleaseLink
 import anystream.presentation.releases.ReleaseListModel
 import anystream.presentation.releases.ReleaseModel
@@ -158,6 +162,7 @@ internal fun release(
     choices: List<EpisodeChoiceModel> = emptyList(),
     replacedFiles: List<String> = emptyList(),
     keptFiles: List<String> = emptyList(),
+    refusals: List<Refusal> = emptyList(),
 ) = ReleaseModel(
     id = id,
     name = "The.Bear.S05.$id.1080p.WEB-DL.H264-GROUP",
@@ -177,7 +182,7 @@ internal fun release(
     episodeChoices = choices,
     facts = listOf("Size" to "12.4 GB", "Published" to "2 days ago"),
     links = listOf(ReleaseLink("Example", "https://example.org/1")),
-    release = FoundRelease(id, id, DownloadProtocol.TORRENT, emptyList()),
+    release = FoundRelease(id, id, DownloadProtocol.TORRENT, emptyList(), refusals = refusals),
 )
 
 internal fun releaseList(
@@ -187,6 +192,8 @@ internal fun releaseList(
     empty: EmptyReleases? = null,
     notices: List<String> = emptyList(),
     order: ReleaseOrder = ReleaseOrder(ReleaseSort.BEST),
+    fileChoice: ReleaseFileChoiceModel? = null,
+    noneBetterText: String? = null,
     onSort: (ReleaseOrder) -> Unit = {},
     onDownload: (ReleaseModel, String?, Boolean) -> Unit = { _, _, _ -> },
 ) = ReleaseListModel(
@@ -204,7 +211,51 @@ internal fun releaseList(
     needsLibrary = false,
     onSearchAgain = {},
     onDownload = onDownload,
+    fileChoice = fileChoice,
+    noneBetterText = noneBetterText,
 )
+
+/** How a server with policies tells about the same releases. */
+internal val scoredReleases: ReleaseListModel
+    get() {
+        fun scored(
+            id: String,
+            group: String,
+            percent: String,
+            explanation: String? = null,
+        ) = release(id).let {
+            ReleaseModel(
+                id = it.id,
+                name = it.name,
+                quality = it.quality,
+                part = it.part,
+                details = it.details,
+                reasons = it.reasons,
+                action = it.action,
+                note = it.note,
+                warning = null,
+                episodeChoices = emptyList(),
+                facts = it.facts,
+                links = it.links,
+                release = it.release,
+                group = group,
+                labels = listOf("1080p WEB-DL", "French", "H.264", "5.1", "12.4 GB", "87 seeders"),
+                score = ReleaseScoreModel(
+                    percentText = percent,
+                    refused = null,
+                    parts = listOf(
+                        ReleaseScorePartModel("language", "Language", "French", "30 of 30", 1f),
+                        ReleaseScorePartModel("size", "Size", "12.4 GB", "8 of 10", 0.8f),
+                    ),
+                ),
+                explanation = explanation,
+            )
+        }
+        return releaseList(
+            best = scored("a", "FOX", "93%", "FOX wins because it has French sound."),
+            others = listOf(scored("b", "LYNX", "61%")),
+        )
+    }
 
 internal val requestedSeasons = (1..3).map {
     RequestedSeasonModel(it, "Season $it", if (it == 1) "added" else "10 missing", isSelected = it == 2)

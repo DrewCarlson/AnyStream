@@ -176,6 +176,7 @@ private val UNSAVED = ClosingQuestion("Discard your changes?", stay = "Keep edit
  * @param page another one slides in and gets the focus, for a frame that stays while everything in it changes.
  * @param isLow a sheet that is as high as its content on phones.
  * @param second next to the main button, like "Save anyway".
+ * @param hasCancel false when everything is taken over at once, so that there is nothing to cancel.
  * @param question what is asked instead of discarding the changes.
  * @param answer what the last try to save or to test said. Doesn't scroll with the fields.
  */
@@ -192,6 +193,7 @@ internal fun FormFrame(
     progress: Pair<Int, Int>? = null,
     isLow: Boolean = false,
     second: FormAction? = null,
+    hasCancel: Boolean = true,
     question: ClosingQuestion? = null,
     canSend: Boolean = true,
     page: Int = progress?.first ?: 0,
@@ -305,6 +307,7 @@ internal fun FormFrame(
                         second = second,
                         focus = frame.focus,
                         canSend = canSend,
+                        hasCancel = hasCancel,
                         hasDivider = !hasAnswer,
                     )
                 }
@@ -352,7 +355,7 @@ internal fun SidePanel(
 }
 
 @Composable
-private fun isWindowLow(): Boolean =
+internal fun isWindowLow(): Boolean =
     with(LocalDensity.current) {
         LocalWindowInfo.current.containerSize.height
             .toDp()
@@ -514,12 +517,12 @@ private fun PullHandle(
 }
 
 @Composable
-private fun ColumnScope.FrameHeader(
+internal fun ColumnScope.FrameHeader(
     title: String,
     hasBack: Boolean,
     onPress: () -> Unit,
-    progress: Pair<Int, Int>?,
-    buttons: @Composable RowScope.() -> Unit,
+    progress: Pair<Int, Int>? = null,
+    buttons: @Composable RowScope.() -> Unit = {},
 ) {
     val isTelevision = LocalKeyFocus.current.isTelevision
     Row(
@@ -688,6 +691,7 @@ private fun ColumnScope.FrameButtons(
     second: FormAction?,
     focus: FormFocus,
     canSend: Boolean = true,
+    hasCancel: Boolean = true,
     hasDivider: Boolean = true,
 ) {
     val focusManager = LocalFocusManager.current
@@ -705,7 +709,7 @@ private fun ColumnScope.FrameButtons(
             .padding(top = 10.dp, bottom = if (place == FramePlace.PANEL) TV_MARGIN else 18.dp),
         isEqual = isWide,
     ) {
-        if (!isWide) FormButton("Cancel", onCancel, isEnabled = !isBusy)
+        if (!isWide && hasCancel) FormButton("Cancel", onCancel, isEnabled = !isBusy)
         if (second != null) {
             FormButton(second.text, second.onRun, isEnabled = !isBusy)
         }

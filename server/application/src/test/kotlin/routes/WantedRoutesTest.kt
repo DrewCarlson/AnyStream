@@ -19,6 +19,7 @@ package anystream.routes
 
 import anystream.acquisition.AcquisitionException
 import anystream.acquisition.AcquisitionStates
+import anystream.acquisition.FileChoiceException
 import anystream.acquisition.automation.AutomationGate
 import anystream.acquisition.decision.DiskSpace
 import anystream.acquisition.decision.SpaceCheck
@@ -27,6 +28,7 @@ import anystream.acquisition.release.ReleaseParser
 import anystream.acquisition.search.SearchPlanner
 import anystream.acquisition.tracking.Requester
 import anystream.acquisition.wanted.DeletedTitles
+import anystream.acquisition.wanted.SeasonGroups
 import anystream.acquisition.wanted.WantedDownloads
 import anystream.acquisition.wanted.WantedItems
 import anystream.acquisition.wanted.WantedStatuses
@@ -43,6 +45,7 @@ import anystream.db.MediaRequestDao
 import anystream.db.MetadataDao
 import anystream.db.QualityProfileDao
 import anystream.db.ReleaseSearchDao
+import anystream.db.SeasonGroupDao
 import anystream.db.StoredReleaseDao
 import anystream.db.TestLibrary
 import anystream.db.TitleReleaseDateDao
@@ -98,6 +101,9 @@ import anystream.models.api.ChooseFileBody
 import anystream.models.api.ChooseFileConflict
 import anystream.models.api.MonitoringPreview
 import anystream.models.api.MovieResponse
+import anystream.models.api.PolicyUse
+import anystream.models.api.ReleaseFileChoice
+import anystream.models.api.ReleaseFileOption
 import anystream.models.api.SearchNowResponse
 import anystream.models.api.SearchWantedBody
 import anystream.models.api.SeasonResponse
@@ -115,6 +121,7 @@ import anystream.models.api.WantedTitleInfo
 import anystream.models.api.WantedVersion
 import anystream.service.acquisition.MonitoringPreviews
 import anystream.service.acquisition.ShowChanges
+import anystream.service.acquisition.ShowWish
 import anystream.service.acquisition.TitleAcquisitions
 import anystream.service.acquisition.TitleLookup
 import anystream.service.acquisition.WantedLists
@@ -209,6 +216,7 @@ class WantedRoutesTest :
                 libraryDao = libraries,
                 requestDao = MediaRequestDao(db),
                 deletedTitles = DeletedTitles(DeletedTitleDao(db), libraries, files, fs),
+                seasonGroups = SeasonGroups(SeasonGroupDao(db), wanted),
                 library = files,
                 states = AcquisitionStates(AcquisitionDao(db), clock),
                 bus = NotificationBus(),
@@ -226,7 +234,7 @@ class WantedRoutesTest :
                 space = space,
                 clock = clock,
             )
-            private val showChanges = ShowChanges(wanted, wantedItems, clock)
+            val showChanges = ShowChanges(wanted, wantedItems, clock)
             val provider = mockk<CoreMetadataService>()
             val lists = WantedLists(
                 wantedDao = wanted,
@@ -578,10 +586,16 @@ class WantedRoutesTest :
 
         test("suggestions are passed on with who has decided") {
             with(fixture) {
-                coEvery { downloads.accept(any(), any()) } throws AcquisitionException(AcquisitionProblem.RELEASE_REFUSED)
+                coEvery { downloads.accept(any(), any(), any()) } throws AcquisitionException(AcquisitionProblem.RELEASE_REFUSED)
                 coEvery { downloads.reject(any(), any()) } returns Unit
                 run {
                     send(HttpMethod.Post, "/wanted/suggestions/search").shouldFailWith(AcquisitionProblem.RELEASE_REFUSED)
+                    val files = ReleaseFileChoice(listOf(ReleaseFileOption("site:7", "Film.mkv", 5)))
+                    coEvery { downloads.accept(any(), any(), "site:7") } throws FileChoiceException(files)
+                    send(HttpMethod.Post, "/wanted/suggestions/search?fileId=site:7").run {
+                        status shouldBe HttpStatusCode.Conflict
+                        body<ReleaseFileChoice>() shouldBe files
+                    }
                     send(HttpMethod.Delete, "/wanted/suggestions/search").status shouldBe HttpStatusCode.NoContent
                     send(HttpMethod.Delete, "/wanted/suggestions/search", user = VIEWER).status shouldBe HttpStatusCode.Forbidden
                 }
@@ -667,7 +681,8 @@ class WantedRoutesTest :
                 val status = find(canManage = true).shouldNotBeNull()
                 status.state shouldBe WantedState.MISSING
                 status.obstacle shouldBe StartObstacle.SUGGESTS_ONLY
-                find(canManage = false) shouldBe WantedStatus(WantedState.MISSING, status.availableAt, status.basis.shouldNotBeNull())
+                find(canManage = false) shouldBe
+                    WantedStatus(WantedState.MISSING, status.availableAt, status.basis.shouldNotBeNull(), wasSearched = false)
                 (pages.addTo(page, ContentAccess(emptySet()), true) as MovieResponse).wanted.shouldBeNull()
             }
         }
@@ -768,6 +783,37 @@ class WantedRoutesTest :
                     items.findByVersions(listOf(stored.id)).mapNotNull { it.suggestsBecause } shouldHaveSize 0
                     // What is on already isn't turned on again.
                     send(HttpMethod.Post, "/wanted/preview", body(null)).body<MonitoringPreview>() shouldBe MonitoringPreview()
+                }
+            }
+        }
+
+        for (includesMissing in listOf(true, false)) {
+            test("a second version of a show also gets the episodes from before when that is chosen: $includesMissing") {
+                with(fixture) {
+                    val first = wantShow(addShow())
+
+                    fun body(expected: MonitoringPreview?) =
+                        UpdateWantedBody(
+                            rule = MonitoringRule.ALL,
+                            versions = listOf(
+                                WantedVersion(first.id, first.libraryId, qualityProfileId = first.qualityProfileId, isMonitored = true),
+                                WantedVersion(libraryId = first.libraryId, label = "4K", isMonitored = true),
+                            ),
+                            includesMissing = includesMissing,
+                            expected = expected,
+                        )
+                    run {
+                        val preview = send(HttpMethod.Post, "/wanted/show/preview", body(null)).body<MonitoringPreview>()
+                        preview.missingCount shouldBe 5
+                        send(HttpMethod.Put, "/wanted/show", body(MonitoringPreview())).status shouldBe HttpStatusCode.Conflict
+                        val second = send(HttpMethod.Put, "/wanted/show", body(preview))
+                            .body<WantedTitleInfo>()
+                            .versions
+                            .single { it.label == "4K" }
+                        val monitored = items.findByVersions(listOf(second.id.shouldNotBeNull())).filter { it.isMonitored == true }
+                        monitored shouldHaveSize 5
+                        monitored.map { it.suggestsBecause }.toSet() shouldBe setOf(SuggestReason.EXISTING.takeUnless { includesMissing })
+                    }
                 }
             }
         }
@@ -970,6 +1016,116 @@ class WantedRoutesTest :
                         nextSearchAt.shouldBeNull()
                     }
                 }
+            }
+        }
+
+        test("new titles get the policy of their kind and a second version, and those that are there don't") {
+            with(fixture) {
+                val profiles = QualityProfileDao(db)
+                val (hd, uhd, small) = (1..3).map { QualityProfileId("$it".padStart(24, '0')) }
+                val present = want(addMovie("present"))
+                val movie = addMovie("movie")
+                val anime = addMovie("anime")
+                db.replaceTitleSearch(TitleSearchInfoRow(anime, providerIsAnime = true), emptyList())
+                addShow()
+                profiles.assign(
+                    mapOf(
+                        PolicyUse.SHOWS to small,
+                        PolicyUse.ANIME to small,
+                        PolicyUse.SECOND_MOVIES to uhd,
+                        PolicyUse.SECOND_SHOWS to uhd,
+                    ),
+                )
+                run {
+                    suspend fun add(
+                        id: MetadataId,
+                        libraryId: LibraryId,
+                        profile: QualityProfileId?,
+                    ): List<QualityProfileId?> {
+                        val version = WantedVersion(libraryId = libraryId, qualityProfileId = profile, isMonitored = true)
+                        val rule = MonitoringRule.ALL.takeIf { libraryId == shows() }
+
+                        fun body(expected: MonitoringPreview?) = AddWantedBody(id.value, version, rule = rule, expected = expected)
+                        val preview = send(HttpMethod.Post, "/wanted/preview", body(null)).body<MonitoringPreview>()
+                        val added = send(HttpMethod.Post, "/wanted", body(preview)).body<WantedTitleInfo>()
+                        added.versions.all { it.isMonitored } shouldBe true
+                        preview.missingCount shouldBe (if (libraryId == shows()) 5 else 1) * added.versions.size
+                        return added.versions.map { it.qualityProfileId }
+                    }
+                    // Apps always choose the default, which nobody has looked at.
+                    add(movie, movies(), hd) shouldBe listOf(hd, uhd)
+                    add(anime, movies(), null) shouldBe listOf(small, uhd)
+                    add(MetadataId("show"), shows(), null) shouldBe listOf(small, uhd)
+                    get<WantedTitleInfo>("/wanted/movie").versions.map { it.label } shouldBe listOf(null, "4K")
+
+                    addMovie("many")
+                    addShow("many-show")
+                    val ids = listOf(MetadataId("many"), MetadataId("many-show"), present.metadataId)
+                    val body = UpdateMonitoringBody(ids, isMonitored = true, rule = MonitoringRule.ALL)
+                    val preview = send(HttpMethod.Post, "/wanted/monitoring/preview", body).body<MonitoringPreview>()
+                    preview.missingCount shouldBe 13
+                    send(HttpMethod.Put, "/wanted/monitoring", body).status shouldBe HttpStatusCode.NoContent
+                    ids.map { id ->
+                        wanted
+                            .find(id)!!
+                            .versions
+                            .map { it.qualityProfileId }
+                            .toSet()
+                    } shouldBe
+                        listOf(setOf(hd, uhd), setOf(small, uhd), setOf(hd))
+                    wanted.findAllWanted().flatMap { it.versions }.all { it.isMonitored == true } shouldBe true
+                }
+            }
+        }
+
+        test("a policy that a person has picked stays, also when it's the default") {
+            with(fixture) {
+                val profiles = QualityProfileDao(db)
+                val (hd, _, small) = (1..3).map { QualityProfileId("$it".padStart(24, '0')) }
+                profiles.assign(mapOf(PolicyUse.ANIME to small))
+                val anime = listOf("old", "new", "later").map { addMovie(it) }
+                anime.forEach { db.replaceTitleSearch(TitleSearchInfoRow(it, providerIsAnime = true), emptyList()) }
+                run {
+                    suspend fun add(
+                        id: MetadataId,
+                        isProfileChosen: Boolean,
+                    ): WantedTitleInfo {
+                        val version = WantedVersion(libraryId = movies(), qualityProfileId = hd, isProfileChosen = isProfileChosen)
+                        return send(HttpMethod.Post, "/wanted", AddWantedBody(id.value, version)).body()
+                    }
+                    add(anime[0], isProfileChosen = false).versions.single().qualityProfileId shouldBe small
+                    add(anime[1], isProfileChosen = true).versions.single().run {
+                        qualityProfileId shouldBe hd
+                        this.isProfileChosen shouldBe false
+                    }
+
+                    val first = want(anime[2])
+                    val versions = listOf(
+                        WantedVersion(first.id, first.libraryId, qualityProfileId = hd),
+                        WantedVersion(libraryId = first.libraryId, label = "Other"),
+                    )
+                    send(HttpMethod.Put, "/wanted/later", UpdateWantedBody(versions = versions))
+                        .body<WantedTitleInfo>()
+                        .versions
+                        .associate { it.label to it.qualityProfileId } shouldBe mapOf(null to hd, "Other" to small)
+                }
+            }
+        }
+
+        test("a show that two people add at the same moment is stored once, together with the shows after it") {
+            with(fixture) {
+                val requester = Requester(null, ContentAccess.All)
+                val first = addShow("first")
+                val other = addShow("other")
+                val added = listOf(first, other).map { show ->
+                    val version = createWantedVersion(show, shows())
+                    val second = createWantedVersion(show, shows(), 2).copy(followsId = version.id)
+                    showChanges.findAdded(show, version, null, ShowWish(rule = MonitoringRule.ALL, seasons = null), requester, second)
+                }
+                val faster = wantShow(first, index = 3)
+                showChanges.store(added)
+                wanted.find(first)?.versions?.map { it.id } shouldBe listOf(faster.id)
+                wanted.find(other)?.versions?.map { it.followsId } shouldBe listOf(null, added.last().version.id)
             }
         }
 

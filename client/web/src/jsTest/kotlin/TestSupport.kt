@@ -125,6 +125,9 @@ internal class FakeServer {
     /** Why something isn't possible by method and path, like [requests]. */
     val failures = mutableMapOf<String, String>()
 
+    /** What has to be decided first, by method and path like [requests]. Only the first try is answered with it. */
+    val conflicts = mutableMapOf<String, String>()
+
     /** What changes answer by method and path, like [requests]. */
     val answers = mutableMapOf<String, String>()
 
@@ -184,10 +187,12 @@ internal class FakeServer {
                 }
                 if (request.method == HttpMethod.Get) beforeAnswer(path)
                 val body = if (request.method == HttpMethod.Get) bodies[path] else answer.takeIf { path !in refused }
+                val conflict = conflicts.remove("${request.method.value} $path")
                 val failure = failures["${request.method.value} $path"]
                 respond(
-                    content = failure ?: body.takeIf { path !in forbidden }.orEmpty(),
+                    content = conflict ?: failure ?: body.takeIf { path !in forbidden }.orEmpty(),
                     status = when {
+                        conflict != null -> HttpStatusCode.Conflict
                         failure != null -> HttpStatusCode.BadRequest
                         path in forbidden -> HttpStatusCode.Forbidden
                         path in unknown -> HttpStatusCode.NotFound

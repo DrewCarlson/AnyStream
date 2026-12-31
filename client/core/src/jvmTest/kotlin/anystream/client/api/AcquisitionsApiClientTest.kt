@@ -39,6 +39,7 @@ import anystream.models.api.AddWantedBody
 import anystream.models.api.AssignFilesBody
 import anystream.models.api.ChooseFileBody
 import anystream.models.api.ClientDownloadsProblem
+import anystream.models.api.DownloadReleaseBody
 import anystream.models.api.FileAssignment
 import anystream.models.api.FileNamePatterns
 import anystream.models.api.ImportDownloadBody
@@ -216,6 +217,38 @@ class AcquisitionsApiClientTest :
                 Refusal(RefusalReason.FILE_AS_GOOD)
             answer = """{"problem":"FROM_A_NEWER_SERVER"}"""
             shouldThrow<AcquisitionsException> { client.getQueue() }.problem.shouldBeNull()
+            engine.close()
+        }
+
+        test("a release with several files is only downloaded with the chosen one") {
+            val requests = mutableListOf<String>()
+            val bodies = mutableListOf<String>()
+            val (core, engine) = fakeCore { request ->
+                val body = request.body.toByteArray().decodeToString()
+                requests += "${request.url.encodedPath}?${request.url.encodedQuery}"
+                bodies += body
+                if ("chosen" in body + request.url.encodedQuery) {
+                    respondJson(INFO)
+                } else {
+                    respondJson("""{"files":[{"id":"chosen","title":"Name.1080p","sizeBytes":7}]}""", HttpStatusCode.Conflict)
+                }
+            }
+            val client = AcquisitionsApiClient(core)
+            val search = ReleaseSearchId("search")
+            // With requests there is a second kind of conflict.
+            listOf(emptySet(), setOf(7)).forEach { requestIds ->
+                val body = DownloadReleaseBody("release", requestIds = requestIds)
+                val choice = shouldThrow<ReleaseFileChoiceException> { client.downloadRelease(search, body) }.choice
+                choice.files.single().title shouldBe "Name.1080p"
+            }
+            client.downloadRelease(search, DownloadReleaseBody("release", fileId = "chosen")).id shouldBe id
+            json.decodeFromString<DownloadReleaseBody>(bodies.last()).fileId shouldBe "chosen"
+            shouldThrow<ReleaseFileChoiceException> { client.downloadSuggestion(search) }
+            client.downloadSuggestion(search, "chosen").id shouldBe id
+            requests.takeLast(2) shouldBe listOf(
+                "/api/wanted/suggestions/search?",
+                "/api/wanted/suggestions/search?fileId=chosen",
+            )
             engine.close()
         }
 

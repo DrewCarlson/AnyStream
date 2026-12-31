@@ -110,6 +110,23 @@ class NextReleaseTest :
             }
         }
 
+        test("results that an older server has stored are used as well") {
+            SearchFixture(db).run {
+                val site = FakeSite("site")
+                val first = start(site = site)
+                db.execute("UPDATE release_search_result SET reference = NULL, link = ?", "magnet:?old".reversed())
+                var link: String? = null
+                site.load = {
+                    link = it.link
+                    magnet(checkNotNull(it.infoHash))
+                }
+                fail(first)
+                next.run()
+                findNext(first).shouldNotBeNull().infoHash shouldBe hash(2)
+                link shouldBe "magnet:?old"
+            }
+        }
+
         test("the next release isn't by the person who chose the first one") {
             SearchFixture(db).run {
                 val first = start()
@@ -200,6 +217,22 @@ class NextReleaseTest :
                 site.load = { magnet(it.infoHash!!) }
                 next.run()
                 findNext(first)?.infoHash shouldBe hash(4)
+            }
+        }
+
+        test("a release isn't tried again when that would post more thanks") {
+            SearchFixture(db).run {
+                val site = FakeSite("site")
+                val first = start(count = 3, site = site)
+                sites.add(site, postsThanks = true)
+                site.load = { throw siteError(ReleaseProviderProblem.UNREACHABLE) }
+                fail(first)
+                repeat(3) {
+                    next.run()
+                    clock.advance(1.hours)
+                }
+                site.opened.groupingBy { it }.eachCount() shouldBe (1..3).associate { "$MOVIE$it" to 1 }
+                findNext(first).shouldBeNull()
             }
         }
 

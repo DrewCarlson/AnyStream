@@ -30,6 +30,12 @@ import anystream.all
 import anystream.client.api.SettingsConnection
 import anystream.components.LocalMobileNavigation
 import anystream.components.MobileNavigationState
+import anystream.presentation.policies.PolicyEditorPresenter
+import anystream.presentation.policies.PolicyListPresenter
+import anystream.presentation.policies.PolicyPresenters
+import anystream.presentation.policies.PolicySetupPresenter
+import anystream.presentation.policies.SeasonGroupPresenter
+import anystream.presentation.policies.TitlePolicyPresenter
 import anystream.presentation.settings.pages.SettingControl
 import anystream.presentation.settings.pages.SettingEntry
 import anystream.presentation.settings.pages.SettingGroupContent
@@ -40,6 +46,7 @@ import anystream.presentation.settings.pages.SettingResult
 import anystream.presentation.settings.pages.SettingSearchModel
 import anystream.presentation.settings.pages.SettingSectionModel
 import anystream.presentation.settings.pages.SettingsModel
+import anystream.presentation.settings.things.FakeSitesPresenter
 import anystream.presentation.settings.things.FakeThings
 import anystream.presentation.settings.things.ThingKind
 import anystream.presentation.settings.things.ThingsModel
@@ -73,12 +80,21 @@ class SettingsScreenTest {
     private var isLoadingPages by mutableStateOf(false)
     private var results by mutableStateOf<List<SettingResult>?>(null)
     private var hasServer by mutableStateOf(true)
+    private var hasDownloads by mutableStateOf(false)
 
     private val webhooks = object : ThingsPresenter {
         @Composable
         override fun model(props: ThingsProps): ThingsModel =
             FakeThings.list.copy(open = FakeThings.page.takeIf { props.openId == "lights" }, banner = null, feedback = null)
     }
+
+    private val policies = PolicyPresenters(
+        list = PolicyListPresenter(server.client),
+        editor = PolicyEditorPresenter(server.client),
+        setup = PolicySetupPresenter(server.client),
+        title = TitlePolicyPresenter(server.client),
+        seasonGroup = SeasonGroupPresenter(server.client),
+    )
 
     @BeforeTest
     fun prepare() = LastPlace.clear()
@@ -106,13 +122,15 @@ class SettingsScreenTest {
     )
 
     private fun model(): SettingsModel {
+        val downloads = page("downloads", "Downloads", SettingGroupContent.Screen(ThingKind.SEARCH_SITE.screen))
         val own = SettingSectionModel("own", "You", listOf(page("account", "Account"), page("playback", "Playback")))
         val shared = SettingSectionModel(
             id = "server",
             title = "Server",
-            pages = listOf(
+            pages = listOfNotNull(
                 page("network", "Network"),
                 page("integrations", "Integrations", SettingGroupContent.Screen("webhooks")),
+                downloads.takeIf { hasDownloads },
             ),
         )
         return SettingsModel(
@@ -143,7 +161,7 @@ class SettingsScreenTest {
     private fun showScreen(address: String) {
         router.navigate(address)
         router.opened.clear()
-        show { SettingsScreen(mapOf(ThingKind.WEBHOOK to webhooks)) }
+        show { SettingsScreen(mapOf(ThingKind.WEBHOOK to webhooks), policies) }
     }
 
     private val entries get() = root.all("nav[aria-label='Settings'] a")
@@ -295,5 +313,30 @@ class SettingsScreenTest {
             waitUntil { root.all("dialog").isEmpty() }
             assertEquals("/settings/integrations", router.path)
             assertFalse(root.all("dialog").any())
+        }
+
+    @Test
+    fun theFormOfANewSiteIsNotLostWithItsPage() =
+        runTest {
+            hasDownloads = true
+            router.navigate("/settings/downloads/site/new")
+            val changes = UnsavedChanges()
+            show {
+                CompositionLocalProvider(LocalUnsavedChanges provides changes) {
+                    SettingsScreen(mapOf(ThingKind.SEARCH_SITE to FakeSitesPresenter()), policies)
+                }
+            }
+            waitUntil { root.all("dialog .as-thing-main").isNotEmpty() }
+            assertTrue(changes.canLeave("/settings/account") {})
+            root.all("dialog .as-thing-main").first().click()
+            waitUntil { root.all("dialog [type=submit]").isNotEmpty() }
+            settle(50)
+            assertFalse(changes.canLeave("/settings/account") {})
+            changes.keepEditing()
+
+            root.all("dialog [type=submit]").single().click()
+            waitUntil { root.all("dialog").isEmpty() }
+            assertEquals("/settings/downloads", router.path)
+            assertTrue(changes.canLeave("/settings/account") {})
         }
 }

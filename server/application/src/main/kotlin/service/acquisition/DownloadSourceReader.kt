@@ -29,6 +29,7 @@ import anystream.util.PublicHttp
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.ktor.client.statement.HttpResponse
+import io.ktor.http.HttpMethod
 import io.ktor.http.parseQueryString
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -93,11 +94,17 @@ class DownloadSourceReader(
         return readFile(content)
     }
 
-    /** Only from public addresses. Throws a [MagnetRedirectException], or whatever else a connection can fail with. */
+    /**
+     * Only from public addresses. Throws a [MagnetRedirectException], or whatever else a connection can fail with.
+     *
+     * @param headers never leave the origin of the [address].
+     */
     internal suspend fun <T : Any> get(
         address: String,
+        method: HttpMethod = HttpMethod.Get,
+        headers: Map<String, String> = emptyMap(),
         read: suspend (HttpResponse) -> T,
-    ): T = withTimeout(TIMEOUT) { http.get(address) { read(it) } }
+    ): T = withTimeout(TIMEOUT) { http.request(address, method, headers) { read(it) } }
 }
 
 internal fun isWebAddress(address: String): Boolean {

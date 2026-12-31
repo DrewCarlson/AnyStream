@@ -22,6 +22,7 @@ import anystream.FakeApp
 import anystream.FakeRouter
 import anystream.FakeServer
 import anystream.all
+import anystream.presentation.settings.things.FakeSites
 import anystream.presentation.settings.things.FakeThings
 import anystream.presentation.settings.things.ThingsModel
 import anystream.waitUntil
@@ -50,13 +51,14 @@ class ThingListTest {
 
     private fun check(
         model: ThingsModel,
+        isAddFirst: Boolean = false,
         block: suspend () -> Unit,
     ): TestResult =
         runTest {
             composition = renderComposable(root) {
                 FakeApp(FakeServer().client, FakeRouter()) {
                     Div({ classes("as-settings-group", "test") }) {
-                        ThingList(model.copy(onRetry = { calls += "retry" }), onOpen = { calls += it })
+                        ThingList(model.copy(onRetry = { calls += "retry" }), onOpen = { calls += it }, isAddFirst = isAddFirst)
                     }
                 }
             }
@@ -89,6 +91,22 @@ class ThingListTest {
             assertContains(text, "No webhooks")
             assertContains(text, "Webhooks tell other apps what happens here.")
             assertContains(text, "Add webhook")
+        }
+
+    @Test
+    fun anEmptyListOfManyHasAButton() =
+        check(FakeSites.emptyList.copy(add = FakeThings.action("add", "Add a site") { calls += "add" }), isAddFirst = true) {
+            assertContains(text, "No sites yet")
+            root.all("button").single().click()
+            assertEquals(listOf("add"), calls)
+        }
+
+    @Test
+    fun addingIsAboveALongList() =
+        check(FakeSites.list, isAddFirst = true) {
+            assertEquals<String?>("Add a site", root.all("button").first().textContent)
+            assertEquals(1, root.all("button").count { it.textContent == "Add a site" })
+            assertEquals(FakeSites.accounts.size, root.all(".as-thing").size)
         }
 
     @Test

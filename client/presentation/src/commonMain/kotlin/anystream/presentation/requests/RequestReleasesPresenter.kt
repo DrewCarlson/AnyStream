@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
 import anystream.client.api.RequestsException
 import anystream.models.LibraryId
+import anystream.models.Permission
 import anystream.models.QualityProfileId
 import anystream.models.RequestProblem
 import anystream.models.api.ApproveRequestsBody
@@ -57,6 +58,10 @@ data class RequestReleasesProps(
     val onFinished: (message: String?) -> Unit = { onClose() },
     /** Somebody else was faster, so the list of requests is outdated. */
     val onOutdated: () -> Unit = {},
+    /** Gets why a download wasn't added when the list is closed already. */
+    val onLateProblem: (String) -> Unit = {},
+    /** Opens the settings of the file names. */
+    val onSetUpFileNames: (() -> Unit)? = null,
 )
 
 /**
@@ -79,6 +84,7 @@ class RequestReleasesPresenter(
         var loads by remember { mutableIntStateOf(0) }
         var addedCount by remember { mutableIntStateOf(0) }
         var failure by remember { mutableStateOf<String?>(null) }
+        var needsFileNames by remember { mutableStateOf(false) }
         var error by remember { mutableStateOf<String?>(null) }
         var isBusy by remember { mutableStateOf(false) }
 
@@ -99,6 +105,7 @@ class RequestReleasesPresenter(
                 // The releases that are shown are still right.
                 if (hadAdded > 0 && isAgain) return@LaunchedEffect
                 failure = e.reviewExplanation(NO_TARGET)
+                needsFileNames = e.needsFileNames
                 if (e.isAlreadyDecided) props.onOutdated()
             }
         }
@@ -112,6 +119,7 @@ class RequestReleasesPresenter(
                 target = loaded?.target,
                 requestIds = props.ids,
                 onAlreadyDecided = props.onOutdated,
+                onLateProblem = props.onLateProblem,
                 onAdded = {
                     addedCount += 1
                     if (seasons.isEmpty()) {
@@ -161,6 +169,14 @@ class RequestReleasesPresenter(
             onSelectSeason = { chosenSeason = it },
             failure = failure,
             onRetry = { loads += 1 },
+            onSetUpFileNames = props.onSetUpFileNames
+                ?.takeIf { failure != null && needsFileNames && client.user.hasPermission(Permission.ConfigureSystem) }
+                ?.let { open ->
+                    {
+                        props.onClose()
+                        open()
+                    }
+                },
             error = error,
             isBusy = isBusy,
             onFindRest = ::findRest.takeIf { addedCount > 0 && seasons.any { it.isOpen } },

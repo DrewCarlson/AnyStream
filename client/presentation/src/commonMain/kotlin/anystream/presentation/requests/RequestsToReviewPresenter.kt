@@ -71,6 +71,8 @@ data class RequestsToReviewProps(
     val isVisible: Boolean = true,
     /** Opens the downloads of the server. */
     val onShowDownload: (RequestToReview) -> Unit = {},
+    /** See [RequestReleasesProps.onSetUpFileNames]. */
+    val onSetUpFileNames: (() -> Unit)? = null,
 )
 
 /** What all users have requested, and what can be done about it. */
@@ -408,6 +410,8 @@ class RequestsToReviewPresenter(
                                 refresh()
                             },
                             onOutdated = ::refresh,
+                            onLateProblem = actions::tellProblem,
+                            onSetUpFileNames = props.onSetUpFileNames,
                         ),
                     )
                 }

@@ -18,6 +18,7 @@
 package anystream.acquisition.wanted
 
 import anystream.acquisition.AcquisitionException
+import anystream.acquisition.FileChoiceException
 import anystream.acquisition.search.FOREIGN_TITLES
 import anystream.acquisition.search.ReleaseJudges
 import anystream.acquisition.search.ReleaseStarter
@@ -71,11 +72,15 @@ class WantedSuggestions(
     /**
      * Downloads the release that is shown for a movie or for episodes, and never another one.
      *
-     * Throws an [AcquisitionException] with the refusal when something speaks against it by now.
+     * Throws an [AcquisitionException] with the refusal when something speaks against it by now, and a [FileChoiceException] when
+     * one of several files has to be chosen.
+     *
+     * @param fileId of the one that was chosen.
      */
     suspend fun accept(
         id: ReleaseSearchId,
         requester: Requester,
+        fileId: String? = null,
     ): AcquisitionInfo {
         val metadataId = findVisible(id, requester.access).titleId
         val startedId = withTitle(metadataId) {
@@ -91,7 +96,7 @@ class WantedSuggestions(
                 ?: throw notLoaded(ProviderProblem.NOT_FOUND)
             val judge = judges.load(group.target, requester.access, ChosenBy.SEARCH_NOW)
             val release = judge.judge(shown)
-            if (!release.isAccepted) {
+            if (!release.isAccepted && !release.isOnlyUpToPerson) {
                 // Nothing is wrong with the release when the client doesn't answer, which is told instead.
                 if (release.has(RefusalReason.SPACE_UNKNOWN)) judges.checkClient(shown.first().protocol)
                 throw refused(release, requester.access)
@@ -107,6 +112,8 @@ class WantedSuggestions(
                     userId = requester.userId,
                     storedSearchId = id,
                     searchedAt = search.searchedAt,
+                    isConfirmed = true,
+                    fileId = fileId,
                 ),
             )
             when (result) {
@@ -117,6 +124,10 @@ class WantedSuggestions(
 
                 is StartResult.Refused -> {
                     throw refused(result.release, requester.access)
+                }
+
+                is StartResult.SeveralFiles -> {
+                    throw FileChoiceException(result.choice)
                 }
 
                 is StartResult.NotLoaded -> {

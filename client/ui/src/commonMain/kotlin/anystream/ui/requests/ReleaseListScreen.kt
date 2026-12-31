@@ -17,6 +17,7 @@
  */
 package anystream.ui.requests
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -65,6 +66,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -78,8 +80,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import anystream.presentation.policies.ReleaseScoreModel
 import anystream.presentation.releases.KEPT_FILE_CHOICES
 import anystream.presentation.releases.ReleaseAction
+import anystream.presentation.releases.ReleaseLink
 import anystream.presentation.releases.ReleaseListModel
 import anystream.presentation.releases.ReleaseModel
 import anystream.presentation.releases.ReleaseOrder
@@ -110,7 +114,11 @@ import anystream.ui.forms.OptionCorners
 import anystream.ui.forms.OptionRow
 import anystream.ui.forms.PressSurface
 import anystream.ui.forms.RowContent
+import anystream.ui.forms.SuccessColor
 import anystream.ui.platform.formDialogProperties
+import anystream.ui.policies.ReleaseLabels
+import anystream.ui.policies.ScoreParts
+import anystream.ui.policies.readsWithKeys
 import anystream.ui.server.WarningColor
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
@@ -151,9 +159,21 @@ internal fun ReleaseListScreen(model: RequestReleasesModel) {
                     Column(Modifier.weight(1f)) {
                         if (!isWide && model.seasons.isNotEmpty()) SeasonChips(model)
                         when {
-                            failure != null -> ErrorState(failure, model.onRetry)
-                            releases == null -> StatusScreen()
-                            else -> key(model.seasons.find { it.isSelected }?.number) { ReleaseList(releases) { openId = it.id } }
+                            failure != null -> {
+                                ErrorState(
+                                    failure,
+                                    model.onRetry,
+                                    other = model.onSetUpFileNames?.let { MenuAction("Set up file names", onClick = it) },
+                                )
+                            }
+
+                            releases == null -> {
+                                StatusScreen()
+                            }
+
+                            else -> {
+                                key(model.seasons.find { it.isSelected }?.number) { ReleaseList(releases) { openId = it.id } }
+                            }
                         }
                     }
                 }
@@ -171,6 +191,7 @@ internal fun ReleaseListScreen(model: RequestReleasesModel) {
             onClose = { openId = null },
         )
     }
+    releases?.fileChoice?.let { ReleaseFileDialog(it) }
 }
 
 /** On phones the title needs the room of its text. */
@@ -283,9 +304,19 @@ private fun ReleaseList(
                 )
             }
         }
+        model.noneBetterText?.let { text ->
+            item(key = "none-better") {
+                Text(
+                    text,
+                    Modifier.listWidth().padding(horizontal = Space.m, vertical = Space.xs),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
+        }
+        model.policyText?.let { item(key = "policy") { SecondaryText(it, Modifier.listWidth().padding(horizontal = Space.m)) } }
         items(model.notices) { SecondaryText(it, Modifier.listWidth().padding(horizontal = Space.m, vertical = Space.xs)) }
         // The details name the files that it replaces.
-        releaseItems(suitable, hasBest = model.best != null, onOpen) {
+        releaseItems(suitable, hasBest = model.best != null, hasButton = model.first != null, onOpen) {
             if (it.action == ReleaseAction.REPLACE) onOpen(it) else model.onDownload(it, null, false)
         }
         if (hasOnlyUnsuitable) {
@@ -298,7 +329,7 @@ private fun ReleaseList(
             item(key = "unsuitable") {
                 UnsuitableHeading(unsuitable.size, isOpen, onToggle = { showsUnsuitable = !isOpen }.takeUnless { hasOnlyUnsuitable })
             }
-            if (isOpen) releaseItems(unsuitable, hasBest = false, onOpen) {}
+            if (isOpen) releaseItems(unsuitable, hasBest = false, hasButton = false, onOpen) {}
         }
     }
 }
@@ -307,12 +338,19 @@ private fun ReleaseList(
 private fun LazyListScope.releaseItems(
     releases: List<ReleaseModel>,
     hasBest: Boolean,
+    hasButton: Boolean,
     onOpen: (ReleaseModel) -> Unit,
     onDownload: (ReleaseModel) -> Unit,
 ) = items(releases, key = { it.id }, contentType = { "release" }) { release ->
-    val isBest = hasBest && release === releases.first()
-    val hasButton = isBest && (release.action == ReleaseAction.DOWNLOAD || release.action == ReleaseAction.REPLACE)
-    ReleaseRow(release, isBest, onOpen = { onOpen(release) }, onDownload = { onDownload(release) }.takeIf { hasButton })
+    val isFirst = release === releases.first()
+    val canDownload = release.action == ReleaseAction.DOWNLOAD || release.action == ReleaseAction.REPLACE
+    ReleaseRow(
+        release = release,
+        isBest = hasBest && isFirst,
+        onOpen = { onOpen(release) },
+        onDownload = { onDownload(release) }.takeIf { hasButton && isFirst && canDownload },
+    )
+    release.explanation?.let { WhyThisOne(it, release.score) }
 }
 
 @Composable
@@ -386,19 +424,21 @@ private fun ReleaseRow(
                 .padding(Space.xs),
             verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
         ) {
-            Text(release.quality, style = MaterialTheme.typography.titleMedium)
-            SecondaryText((listOfNotNull(release.part) + release.details).joinToString(" · "))
+            val score = release.score
+            if (score == null) {
+                Text(release.quality, style = MaterialTheme.typography.titleMedium)
+                SecondaryText((listOfNotNull(release.part) + release.details).joinToString(" · "))
+            } else {
+                ScoredHeading(release, score, isBest)
+                release.part?.let { SecondaryText(it) }
+                ReleaseLabels(release.labels, Modifier.padding(vertical = 2.dp))
+            }
             release.reasons.firstOrNull()?.let {
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = WarningColor)
             }
             (release.hints + listOfNotNull(release.warning)).forEach { SecondaryText(it) }
             if (isBest) release.note?.let { SecondaryText(it) }
-            Text(
-                // Its lines only end after a dot or a space this way.
-                text = remember(release.name) { releaseNameWords(release.name).joinToString(LINE_END) },
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-            )
+            ReleaseName(release.name)
         }
         when {
             release.isAdded -> Row(
@@ -414,7 +454,7 @@ private fun ReleaseRow(
                 text = if (release.isAdding) "Adding…" else "Download",
                 onClick = onDownload,
                 modifier = Modifier.padding(horizontal = Space.xs).keepsFocus(),
-                kind = ButtonKind.MAIN,
+                kind = if (release.isAdvised) ButtonKind.MAIN else ButtonKind.NORMAL,
                 isBusy = release.isAdding,
                 label = "Download ${release.name}",
             )
@@ -424,8 +464,59 @@ private fun ReleaseRow(
     }
 }
 
+@Composable
+private fun ScoredHeading(
+    release: ReleaseModel,
+    score: ReleaseScoreModel,
+    isBest: Boolean,
+) = Row(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+    Text(release.heading, style = MaterialTheme.typography.titleMedium)
+    // The first reason tells why it is refused.
+    if (score.refused == null) {
+        Text(
+            text = if (isBest) "${score.percentText} · Best match" else score.percentText,
+            style = MaterialTheme.typography.titleMedium,
+            color = if (isBest) SuccessColor else colors.onSurface,
+        )
+    }
+}
+
+/** Below the best release. Its items are in the details where there is no room for them. */
+@Composable
+private fun WhyThisOne(
+    text: String,
+    score: ReleaseScoreModel?,
+) = Column(
+    modifier = Modifier
+        .listWidth()
+        .padding(horizontal = Space.m, vertical = Space.xs)
+        .clip(Corners.medium)
+        .background(colors.surfaceContainerHigh)
+        .padding(Space.m),
+) {
+    Text("Why this one", style = MaterialTheme.typography.titleSmall)
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+    if (score != null && hasWideDetails && !LocalKeyFocus.current.isTelevision) {
+        ScoreParts(score.parts, Modifier.padding(top = Space.s))
+    }
+}
+
+/** The complete name. Its lines only end after a dot or a space. */
+@Composable
+internal fun ReleaseName(
+    name: String,
+    modifier: Modifier = Modifier,
+) = Text(
+    text = remember(name) { breakableReleaseName(name) },
+    style = MaterialTheme.typography.bodySmall,
+    color = colors.onSurfaceVariant,
+    modifier = modifier,
+)
+
 /** A space without a width. */
 private const val LINE_END = "\u200B"
+
+internal fun breakableReleaseName(name: String): String = releaseNameWords(name).joinToString(LINE_END)
 
 @Composable
 private fun FileNames(names: List<String>) = names.forEach { SecondaryText(it) }
@@ -437,7 +528,6 @@ private fun ReleaseDetails(
     onDownload: (episodeOrder: String?, replacesKept: Boolean) -> Unit,
     onClose: () -> Unit,
 ) {
-    val uriHandler = LocalUriHandler.current
     val isTelevision = LocalKeyFocus.current.isTelevision
     val choices = release.episodeChoices
     var order by rememberSaveable(release.id) { mutableStateOf<String?>(null) }
@@ -448,7 +538,7 @@ private fun ReleaseDetails(
     val action = release.action.takeUnless { release.isAdded }
     val label = (if (replacesKept && action == ReleaseAction.DOWNLOAD) ReleaseAction.REPLACE else action)?.label
     FormFrame(
-        title = release.quality,
+        title = if (release.score == null) release.quality else release.heading,
         mainText = label,
         onMain = { onDownload(order, replacesKept) },
         onClose = onClose,
@@ -480,6 +570,13 @@ private fun ReleaseDetails(
                 FileNames(release.keptFiles)
             }
         }
+        release.score?.let { score ->
+            Column(Modifier.padding(top = Space.m).readsWithKeys()) {
+                FieldLabel(if (score.refused == null) "${score.percentText} match" else score.text)
+                release.explanation?.let { Text(it, Modifier.padding(bottom = Space.s), style = MaterialTheme.typography.bodyMedium) }
+                ScoreParts(score.parts)
+            }
+        }
         Column(Modifier.padding(top = Space.m), Arrangement.spacedBy(Space.xs)) {
             (release.hints + listOfNotNull(release.warning)).forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
             if (label != null) release.note?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
@@ -494,19 +591,27 @@ private fun ReleaseDetails(
                 }
             }
         }
-        release.links.forEach { link ->
-            PressSurface(
-                modifier = Modifier.padding(top = Space.xs).keepsFocus(),
-                pressModifier = Modifier.clickable(role = Role.Button) { ignoreFailure { uriHandler.openUri(link.url) } },
-                shape = OptionCorners,
-                color = OptionColor,
-            ) {
-                RowContent("Open on ${link.siteName}") {
-                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, tint = colors.onSurfaceVariant)
-                }
-            }
-        }
+        release.links.forEach { ReleaseSiteLink(it, Modifier.padding(top = Space.xs)) }
         error?.let { FormProblem(it, Modifier.padding(top = Space.m)) }
+    }
+}
+
+/** To the page of the site about a release. */
+@Composable
+internal fun ReleaseSiteLink(
+    link: ReleaseLink,
+    modifier: Modifier = Modifier,
+) {
+    val uriHandler = LocalUriHandler.current
+    PressSurface(
+        modifier = modifier.keepsFocus(),
+        pressModifier = Modifier.clickable(role = Role.Button) { ignoreFailure { uriHandler.openUri(link.url) } },
+        shape = OptionCorners,
+        color = OptionColor,
+    ) {
+        RowContent("Open on ${link.siteName}") {
+            Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, tint = colors.onSurfaceVariant)
+        }
     }
 }
 

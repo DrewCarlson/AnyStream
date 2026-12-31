@@ -33,11 +33,13 @@ import anystream.models.RequestScope
 import anystream.models.api.RequestToReview
 import anystream.presentation.app.AppMessage
 import anystream.presentation.app.AppNotice
+import anystream.presentation.releases.ReleaseFileChoiceModel
 import anystream.presentation.requests.ReadyEpisode
 import anystream.presentation.requests.RequestAction
 import anystream.presentation.requests.RequestsScreenModel
 import anystream.presentation.requests.RequestsToReviewModel
 import anystream.presentation.requests.TitleStatusModel
+import anystream.presentation.settings.things.FakeSites
 import anystream.routing.Routes
 import anystream.ui.ScreenFixture
 import anystream.ui.components.AppMessageBar
@@ -297,6 +299,30 @@ class RequestTelevisionTest :
                 screen.advance(1.seconds)
                 screen.names shouldContain "Request"
                 screen.focused shouldBe "Watch trailer"
+            }
+        }
+
+        listOf(true, false).forEach { hasDetails ->
+            test("one of several files is chosen ${if (hasDetails) "above the details" else "from the list"}") {
+                val chosen = mutableListOf<String>()
+                var choice by mutableStateOf<ReleaseFileChoiceModel?>(null)
+                val open = FakeSites.fileChoice({ chosen += it }, { chosen += "none" })
+                ScreenFixture { ReleaseListScreen(releases.copy(releases = releaseList(fileChoice = choice))) }.use { screen ->
+                    if (hasDetails) screen.click("1080p WEB-DL")
+                    val before = screen.focused
+                    choice = open
+                    screen.advance(1.seconds)
+                    screen.focused shouldBe breakableReleaseName(open.files.first().name)
+                    screen.press(Key.DirectionDown)
+                    screen.press(Key.DirectionCenter)
+                    chosen shouldBe listOf("b")
+                    screen.goBack()
+                    chosen shouldBe listOf("b", "none")
+                    choice = null
+                    screen.advance(1.seconds)
+                    screen.names shouldNotContain "Which file?"
+                    screen.focused shouldBe before
+                }
             }
         }
     })

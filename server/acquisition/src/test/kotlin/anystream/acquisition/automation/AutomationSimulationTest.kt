@@ -17,6 +17,8 @@
  */
 package anystream.acquisition.automation
 
+import anystream.acquisition.FileChoiceException
+import anystream.acquisition.provider.ReleaseFile
 import anystream.db.ImportSourceDao
 import anystream.db.ReleaseProviderDao
 import anystream.db.bindTestDatabase
@@ -30,6 +32,7 @@ import anystream.models.ReleaseProviderId
 import anystream.models.StoredSearchPurpose
 import anystream.models.SuggestReason
 import anystream.models.WantedFileState
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldNotBeEmpty
@@ -261,6 +264,40 @@ class AutomationSimulationTest :
                 advance(7.days)
                 site.requests.shouldBeEmpty()
                 ReleaseProviderDao(db).countRequests(ReleaseProviderId("site"), isDownload = false, since = START_OF_DAY) shouldBe 0
+            }
+        }
+
+        test("one of several files is only downloaded when no other one fits") {
+            fixture().run {
+                val site = addSite()
+                site.files[RIVER_1080] = listOf(
+                    ReleaseFile("1", RIVER_1080.replace("WEB-DL", "CAM")),
+                    ReleaseFile("2", RIVER_1080),
+                    ReleaseFile("3", "Other.Movie.2020.1080p.WEB-DL.x264-GROUP"),
+                )
+                addMovie()
+                site.publish(RIVER_1080, 1, now + 1.days)
+                advance(2.days)
+                site.chosenFiles.toList() shouldBe listOf("2")
+                findDownloads().single().releaseTitle shouldBe RIVER_1080
+            }
+        }
+
+        test("the server leaves files that are alike to a person") {
+            fixture().run {
+                val site = addSite()
+                site.files[RIVER_1080] = listOf(ReleaseFile("1", RIVER_1080), ReleaseFile("2", RIVER_1080))
+                val movie = addMovie()
+                site.publish(RIVER_1080, 1, now + 1.days)
+                advance(2.days)
+                findDownloads().shouldBeEmpty()
+                val stored = findStored(movie).shouldNotBeNull()
+                stored.purpose shouldBe StoredSearchPurpose.SUGGESTED
+                val options = shouldThrow<FileChoiceException> { downloads.accept(stored.id, tracking.everybody) }.choice.files
+                options.map { it.id } shouldBe listOf("site:1", "site:2")
+                downloads.accept(stored.id, tracking.everybody, fileId = "site:2")
+                site.chosenFiles.toList() shouldBe listOf("2")
+                findDownloads().single().releaseTitle shouldBe RIVER_1080
             }
         }
 

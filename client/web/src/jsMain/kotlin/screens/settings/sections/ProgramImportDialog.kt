@@ -18,6 +18,7 @@
 package anystream.screens.settings.sections
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -35,13 +36,18 @@ import anystream.components.settings.FIRST_CONTROL
 import anystream.components.settings.FolderBrowser
 import anystream.components.settings.FooterButton
 import anystream.components.settings.FormPart
+import anystream.components.settings.ROW_ID
 import anystream.components.settings.SubmitButton
+import anystream.components.settings.focusRow
+import anystream.components.settings.hasLostFocus
 import anystream.components.settings.rememberFolderBrowserState
 import anystream.models.api.ProgramFolder
 import anystream.models.api.ProgramPreview
 import anystream.models.api.ProgramPreviewItem
 import anystream.models.api.ProgramSource
 import anystream.presentation.imports.IMPORT_PROGRAMS
+import anystream.presentation.imports.ImportSite
+import anystream.presentation.imports.ImportSiteSearch
 import anystream.presentation.imports.ProgramImportModel
 import anystream.presentation.imports.ProgramImportStep
 import anystream.presentation.imports.ProgramImportSteps
@@ -58,6 +64,7 @@ import anystream.presentation.imports.isSelectable
 import anystream.presentation.imports.keepsText
 import anystream.presentation.imports.label
 import anystream.presentation.imports.moreNotesText
+import anystream.presentation.imports.notSelectableText
 import anystream.presentation.imports.notesText
 import anystream.presentation.imports.problemText
 import anystream.presentation.imports.progress
@@ -65,6 +72,7 @@ import anystream.presentation.imports.text
 import anystream.presentation.imports.units
 import anystream.presentation.imports.unknownSourceText
 import anystream.screens.DialogSelect
+import kotlinx.browser.document
 import org.jetbrains.compose.web.attributes.ButtonType
 import org.jetbrains.compose.web.attributes.InputType
 import org.jetbrains.compose.web.attributes.disabled
@@ -96,6 +104,13 @@ internal fun ProgramImportDialog(
     var isLeaving by remember { mutableStateOf(false) }
     // A folder that needs all of the space, with a way back to the steps.
     var openFolder by remember { mutableStateOf<ProgramFolder?>(null) }
+    val siteSearch = steps.siteSearch
+    val hasPreview = steps.preview?.isRunning == false
+    LaunchedEffect(hasPreview) {
+        // The row was gone while the preview was made again.
+        val lastSite = steps.lastSite
+        if (hasPreview && lastSite != null && hasLostFocus) document.querySelector(".as-import-dialog")?.focusRow(lastSite)
+    }
     val isDone = steps.step == ProgramImportStep.RESULT
 
     fun leave() {
@@ -104,14 +119,21 @@ internal fun ProgramImportDialog(
     }
     DialogFrame(
         title = title,
-        onClose = { if (openFolder != null) openFolder = null else leave() },
+        onClose = {
+            when {
+                openFolder != null -> openFolder = null
+                siteSearch != null -> steps.closeSiteSearch()
+                else -> leave()
+            }
+        },
         attrs = { classes("as-form-dialog", "as-import-dialog") },
     ) {
         key(steps.step) {
             FormPart(
                 title = title,
                 help = null,
-                isHidden = openFolder != null,
+                isHidden = openFolder != null || siteSearch != null,
+                returnTo = steps.lastSite,
                 isBusy = steps.isBusy,
                 onSubmit = { if (isDone) model.onCloseSteps() else steps.goOn() },
                 footer = { StepButtons(steps, model, ::leave) },
@@ -138,6 +160,7 @@ internal fun ProgramImportDialog(
                 onBack = { openFolder = null },
             )
         }
+        if (siteSearch != null) SitePart(siteSearch, onChoose = { steps.chooseSite(siteSearch.item, it) }, onBack = steps::closeSiteSearch)
         if (isLeaving) DiscardQuestion(onKeep = { isLeaving = false }, onDiscard = model.onCloseSteps)
     }
 }
@@ -351,6 +374,105 @@ private fun FolderPart(
     ) { FolderBrowser(state) }
 }
 
+/** Everything that the server can search, to choose what a site of the other program is. */
+@Composable
+private fun SitePart(
+    search: ImportSiteSearch,
+    onChoose: (id: String) -> Unit,
+    onBack: () -> Unit,
+) {
+    FormPart(
+        title = "Choose the site for ${search.item.title}",
+        help = null,
+        onSubmit = {},
+        footer = { FooterButton("Back", onClick = onBack) },
+    ) {
+        val sites = search.sites
+        Input(InputType.Search) {
+            classes("form-control")
+            value(search.text)
+            placeholder("Search sites")
+            attr("aria-label", "Search sites")
+            attr("autocomplete", "off")
+            onInput { search.search(it.value) }
+        }
+        Div({
+            classes("visually-hidden")
+            attr("role", "status")
+        }) { Text(search.countText) }
+        when {
+            search.hasFailed -> {
+                ErrorBar("Couldn't load the sites.", search::load)
+            }
+
+            sites == null -> {
+                LoadingText()
+            }
+
+            sites.isEmpty() -> {
+                P({ classes("as-setting-hint", "mt-3") }) { Text("No sites found. Try another name.") }
+            }
+
+            else -> {
+                Ul({ classes("as-things", "mt-3") }) { sites.forEach { key(it.id) { SiteRow(it, onChoose) } } }
+                search.moreText?.let { P({ classes("as-setting-hint") }) { Text(it) } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SiteRow(
+    site: ImportSite,
+    onChoose: (id: String) -> Unit,
+) {
+    Li({ classes("as-thing") }) {
+        Button({
+            classes("as-thing-main")
+            type(ButtonType.Button)
+            onClick { onChoose(site.id) }
+        }) {
+            Span({ classes("as-setting-text") }) {
+                Span({ classes("as-setting-label") }) { Text(site.name) }
+                site.text?.let { Span({ classes("as-setting-hint") }) { Text(it) } }
+            }
+        }
+    }
+}
+
+/** When the server can't tell what a site of the other program is. */
+@Composable
+private fun SiteChoice(
+    steps: ProgramImportSteps,
+    item: ProgramPreviewItem,
+) {
+    val choices = item.siteChoices ?: return
+    val chosen = item.chosenSite
+    Div({
+        classes("as-import-site")
+        attr(ROW_ID, item.key)
+    }) {
+        if (choices.isEmpty()) {
+            Button({
+                classes("as-btn-secondary")
+                type(ButtonType.Button)
+                attr("aria-label", "Choose the site for ${item.title}")
+                if (steps.isBusy) disabled()
+                onClick { steps.searchSite(item) }
+            }) { Text(if (chosen == null) "Choose the site\u2026" else "Choose another site\u2026") }
+        } else {
+            val options = choices.map { it.routeId to it.name }
+            DialogSelect(
+                label = "Site for ${item.title}",
+                options = listOfNotNull((null to "Choose the site").takeIf { chosen == null }) + options,
+                selected = chosen,
+                isEnabled = !steps.isBusy,
+                isLabelShown = false,
+            ) { id -> if (id != null && id != chosen) steps.chooseSite(item, id) }
+        }
+    }
+}
+
 @Composable
 private fun PreviewStep(
     steps: ProgramImportSteps,
@@ -491,10 +613,12 @@ private fun PreviewRow(
                 Div({ classes("as-setting-label") }) { Text(listOfNotNull(item.title, item.year?.let { "($it)" }).joinToString(" ")) }
                 item.details().takeIf { it.isNotEmpty() }?.let { Div({ classes("as-setting-hint") }) { Text(it.joinToString(" · ")) } }
                 item.problem?.let { Div({ classes("as-release-reason") }) { Text(it) } }
+                item.notSelectableText?.let { Div({ classes("as-setting-hint") }) { Text(it) } }
             }
         }
         // Outside of the label, or opening them would also tick the box.
         item.notesText?.let { text -> PreviewNotes(item, text) }
+        SiteChoice(steps, item)
     }
 }
 

@@ -24,7 +24,10 @@ import anystream.models.ReleaseProviderId
 import anystream.models.ReleaseProviderRow
 import anystream.models.api.ProgramPreviewGroup
 import anystream.models.api.ProgramSelection
+import anystream.service.imports.ImportException
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -291,6 +294,20 @@ class SiteImportTest :
             }
         }
 
+        test("an address is the same site with and without www") {
+            server {
+                prowlarr.sites = listOf(
+                    FakeProwlarr.Site(1, "First", "https://www.nyaa.si/"),
+                    FakeProwlarr.Site(2, "Second", "https://torrentmac.net/"),
+                    FakeProwlarr.Site(3, "Third", "https://other.nyaa.si/"),
+                )
+                val items = preview(ImportProgram.PROWLARR).others.associateBy { it.key }
+                items.mapValues { it.value.title } shouldBe
+                    mapOf("site:1" to "Nyaa", "site:2" to "Mac Torrents Download", "site:3" to "Third")
+                items.getValue("site:3").group shouldBe ProgramPreviewGroup.NOT_POSSIBLE
+            }
+        }
+
         test("the time to seed whole seasons is taken over from Prowlarr, and stays with Radarr") {
             server {
                 prowlarr.sites = listOf(FakeProwlarr.Site(1, "Nyaa", "https://nyaa.si", packSeedTime = 600))
@@ -333,6 +350,124 @@ class SiteImportTest :
                     ratioGoal shouldBe 1.5
                     multiLanguages shouldBe """["deu"]"""
                 }
+            }
+        }
+
+        test("a person chooses when it's unclear which site is meant") {
+            server {
+                prowlarr.sites = listOf(
+                    // There are an API and a website, and the name fits both.
+                    FakeProwlarr.Site(1, "My account", "https://hellashut.net/", definition = "Something", priority = 7),
+                    FakeProwlarr.Site(2, "Own indexer", "https://unknown.test/", definition = "Torznab"),
+                    FakeProwlarr.Site(3, "Nyaa", "https://nyaa.si"),
+                )
+                val items = preview(ImportProgram.PROWLARR).others.associateBy { it.key }
+                items.getValue("site:1").run {
+                    group shouldBe ProgramPreviewGroup.NOT_POSSIBLE
+                    problem.shouldNotBeNull() shouldContain "one of several"
+                    siteId shouldBe 1
+                    siteChoices.shouldNotBeNull().associate { it.routeId to it.name } shouldBe
+                        mapOf("hellashut" to "HellasHut (Website)", "hellashut-api" to "HellasHut (API)")
+                    chosenSite.shouldBeNull()
+                }
+                items.getValue("site:2").run {
+                    problem shouldBe "AnyStream doesn't support this site."
+                    siteChoices shouldBe emptyList()
+                }
+                items.getValue("site:3").siteChoices.shouldBeNull()
+                // Nothing is guessed.
+                store()
+                sites.findAll().map { it.id.value } shouldBe listOf("nyaa")
+
+                preview(ImportProgram.PROWLARR, sites = mapOf(1 to "hellashut-api", 2 to "thepiratebay"))
+                    .others
+                    .associateBy { it.key }
+                    .run {
+                        getValue("site:1").run {
+                            group shouldBe ProgramPreviewGroup.NEW
+                            chosenSite shouldBe "hellashut-api"
+                            siteChoices?.size shouldBe 2
+                            problem shouldBe "Enter your account to turn the site on."
+                        }
+                        getValue("site:2").run {
+                            group shouldBe ProgramPreviewGroup.NEW
+                            title shouldBe "The Pirate Bay"
+                            chosenSite shouldBe "piratebay"
+                        }
+                    }
+                store()
+                find("hellashut-api").shouldNotBeNull().run {
+                    isEnabled shouldBe false
+                    priority shouldBe 7
+                }
+                // Its address isn't one of the site.
+                find("piratebay").shouldNotBeNull().run {
+                    isEnabled shouldBe true
+                    address.shouldBeNull()
+                }
+
+                // Nobody has to choose again.
+                preview(ImportProgram.PROWLARR).others.map { it.group }.toSet() shouldBe setOf(ProgramPreviewGroup.UNCHANGED)
+                sites.delete(ReleaseProviderId("piratebay"), clock.now())
+                preview(ImportProgram.PROWLARR).others.single { it.key == "site:2" }.run {
+                    group shouldBe ProgramPreviewGroup.REMOVED_HERE
+                    chosenSite shouldBe "piratebay"
+                }
+            }
+        }
+
+        test("a site that can't be added can't be chosen, and isn't one of the choices") {
+            server {
+                val address = "http://tracker2.postman.i2p/"
+                prowlarr.sites = listOf(FakeProwlarr.Site(1, "Postman", address))
+                val id = connect(ImportProgram.PROWLARR).connectionId
+                shouldThrow<ImportException> { preview(ImportProgram.PROWLARR, connectionId = id, sites = mapOf(1 to "postman")) }
+                shouldThrow<ImportException> { preview(ImportProgram.PROWLARR, connectionId = id, sites = mapOf(1 to "unknown")) }
+                preview(ImportProgram.PROWLARR, connectionId = id).others.single().run {
+                    group shouldBe ProgramPreviewGroup.NOT_POSSIBLE
+                    problem.shouldNotBeNull() shouldContain "network"
+                }
+            }
+        }
+
+        test("the kind of download and the name decide between sites with the same address") {
+            server {
+                prowlarr.sites = listOf(
+                    FakeProwlarr.Site(1, "Tosho", "https://feed.animetosho.net/", definition = "Other", protocol = "usenet"),
+                    FakeProwlarr.Site(2, "Tosho torrents", "https://feed.animetosho.net/", definition = "Other", protocol = "torrent"),
+                    FakeProwlarr.Site(3, "13City", "https://www.13city.org/", definition = "13city-html"),
+                )
+                preview(ImportProgram.PROWLARR)
+                store()
+                sites.findAll().map { it.routeId } shouldContainExactlyInAnyOrder listOf("animetosho-usenet", "animetosho", "13city-html")
+            }
+        }
+
+        test("changes go to the account that was imported, also when the site has another one") {
+            server {
+                prowlarr.sites = listOf(FakeProwlarr.Site(1, "Nyaa", "https://nyaa.si"))
+                importSites()
+                // The person has removed the first one and added two others.
+                val first = find("nyaa").shouldNotBeNull()
+                db.execute("DELETE FROM release_provider")
+                sites.save(first.copy(id = ReleaseProviderId("account-b"), name = "Second"))
+                sites.save(first.copy(id = ReleaseProviderId("account-a"), name = "First"))
+                db.execute("UPDATE import_record SET local_id = 'account-b' WHERE kind = 'SITE'")
+                prowlarr.sites = listOf(FakeProwlarr.Site(1, "Nyaa", "https://nyaa.si", priority = 40))
+                preview(ImportProgram.PROWLARR).others.single().run {
+                    title shouldBe "Second"
+                    group shouldBe ProgramPreviewGroup.CHANGED
+                }
+                store()
+                find("account-b")?.priority shouldBe 40
+                find("account-a")?.priority shouldBe 25
+                find("nyaa").shouldBeNull()
+
+                prowlarr.sites = emptyList()
+                preview(ImportProgram.PROWLARR).others.single().title shouldBe "Second"
+                store(ProgramSelection(selected = setOf("site:1")))
+                find("account-b")?.isEnabled shouldBe false
+                find("account-a")?.isEnabled shouldBe true
             }
         }
     })

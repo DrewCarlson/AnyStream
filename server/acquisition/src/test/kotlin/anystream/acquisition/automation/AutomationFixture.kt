@@ -17,9 +17,11 @@
  */
 package anystream.acquisition.automation
 
+import anystream.acquisition.importing.createLengthOf
 import anystream.acquisition.importing.encode
 import anystream.acquisition.provider.ReleaseProviders
 import anystream.acquisition.release.ReleaseParser
+import anystream.acquisition.search.GroupStatistics
 import anystream.acquisition.search.NextRelease
 import anystream.acquisition.search.ReleaseFeeds
 import anystream.acquisition.search.ReleaseSearch
@@ -43,9 +45,11 @@ import anystream.db.MediaLinkReleaseDao
 import anystream.db.MetadataDao
 import anystream.db.ReleaseBlocking
 import anystream.db.ReleaseFeedDao
+import anystream.db.ReleaseGroupStatsDao
 import anystream.db.ReleaseOrderDao
 import anystream.db.ReleaseProviderDao
 import anystream.db.ReleaseSearchDao
+import anystream.db.SeasonGroupDao
 import anystream.db.SettingsDao
 import anystream.db.StoredReleaseDao
 import anystream.db.TitleSearchDao
@@ -117,6 +121,8 @@ internal class AutomationFixture(
     val providerDao = ReleaseProviderDao(db)
     val orderDao = ReleaseOrderDao(db)
     val orders = FakeShowOrders()
+    val statistics = GroupStatistics(ReleaseGroupStatsDao(db), clock)
+    val seasonGroupDao = SeasonGroupDao(db)
     val requests = RequestFixture(db, tracking)
 
     lateinit var providers: ReleaseProviders
@@ -189,6 +195,7 @@ internal class AutomationFixture(
             metadataDao = MetadataDao(db),
             searchDao = TitleSearchDao(db),
             automationDao = stateDao,
+            statistics = statistics,
             clock = clock,
         )
         planner = SearchPlanner(
@@ -204,6 +211,7 @@ internal class AutomationFixture(
             titles = { tracking.titles[it] },
             showCheck = showCheck,
             automationDao = stateDao,
+            statistics = statistics,
             storedDao = storedDao,
             wantedDao = tracking.wantedDao,
             itemDao = itemDao,
@@ -215,7 +223,7 @@ internal class AutomationFixture(
 
     private fun createDownloads(): WantedDownloads {
         val stored = StoredReleases(storedDao, searchDao, tracking.wantedDao, itemDao, providers, ReversedSecrets)
-        val judge = WantedJudge(tracking.judges, showCheck, tracking.wantedDao)
+        val judge = WantedJudge(tracking.judges, showCheck, tracking.wantedDao, stored)
         val starts = WantedStarts(automation, stateDao, places, starter, showCheck, stored, tracking.wantedDao, itemDao, clock)
         return WantedDownloads(
             automation = automation,
@@ -265,6 +273,8 @@ internal class AutomationFixture(
         hasLatest: Boolean = true,
         pageSize: Int = 100,
         limit: Int? = null,
+        needsThanks: Boolean = false,
+        allowsThanks: Boolean = false,
     ): TimelineSite {
         providerDao.save(
             ReleaseProviderRow(
@@ -276,9 +286,10 @@ internal class AutomationFixture(
                 packNeedsBothGoals = false,
                 multiLanguages = "[]",
                 searchLimit = limit,
+                allowsThanks = allowsThanks,
             ),
         )
-        return sites.add(id, hasLatest, pageSize)
+        return sites.add(id, hasLatest, pageSize, needsThanks)
     }
 
     /**
@@ -435,17 +446,23 @@ internal class AutomationFixture(
         items.refresh(listOf(movieId))
     }
 
-    /** A file of the version that the server didn't import. */
+    /**
+     * A file of the version that the server didn't import.
+     *
+     * @param duration null when it couldn't be measured.
+     */
     suspend fun addForeignFile(
         version: WantedVersionRow,
         releaseTitle: String,
         origin: ReleaseOrigin = ReleaseOrigin.FILE_NAME,
+        duration: Duration? = 100.minutes,
     ) {
         val path = tracking.fs.getPath("/movie/${version.metadataId}.mkv")
         tracking.writeLibraryFile(releaseTitle, path)
         tracking.registerFile(path.toString(), version.metadataId)
         val releases = MediaLinkReleaseDao(db)
         val file = releases.findVideos(version.libraryId, listOf(version.metadataId)).single().link
+        if (duration != null) MediaLinkDao(db).insertStreamDetails(listOf(createLengthOf(file, duration)))
         releases.save(
             MediaLinkReleaseRow(
                 mediaLinkId = file.id,

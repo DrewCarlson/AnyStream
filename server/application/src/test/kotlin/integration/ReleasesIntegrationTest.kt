@@ -77,6 +77,9 @@ import anystream.models.api.LibraryImportSettings
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MonitoringPreview
 import anystream.models.api.MovieResponse
+import anystream.models.api.NewReleaseProviderBody
+import anystream.models.api.PolicyChoice
+import anystream.models.api.PolicyItem
 import anystream.models.api.PreviewProgramBody
 import anystream.models.api.ProgramConnectionInfo
 import anystream.models.api.ProgramHandoverInfo
@@ -84,12 +87,14 @@ import anystream.models.api.ProgramPreview
 import anystream.models.api.ProgramSourcesResponse
 import anystream.models.api.QualityProfilesResponse
 import anystream.models.api.RELEASE_SEARCH_LENGTH_MAX
+import anystream.models.api.ReleasePolicy
 import anystream.models.api.ReleaseProviderBody
 import anystream.models.api.ReleaseProviderCheck
 import anystream.models.api.ReleaseProviderInfo
 import anystream.models.api.ReleaseProviderSettings
 import anystream.models.api.ReleaseProvidersResponse
 import anystream.models.api.ReleaseSearchInfo
+import anystream.models.api.SavePolicyBody
 import anystream.models.api.SearchNowResponse
 import anystream.models.api.SearchReleasesBody
 import anystream.models.api.SearchWantedBody
@@ -160,6 +165,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -275,7 +281,7 @@ internal class FakeSites {
 }
 
 /** Everything that is logged, except by the client of the tests, which writes what it sends and receives. */
-private class LogRecorder : AppenderBase<ILoggingEvent>() {
+internal class LogRecorder : AppenderBase<ILoggingEvent>() {
     private val lines = CopyOnWriteArrayList<String>()
 
     override fun append(event: ILoggingEvent) {
@@ -286,7 +292,7 @@ private class LogRecorder : AppenderBase<ILoggingEvent>() {
     fun find(text: String): List<String> = lines.filter { text in it }
 }
 
-private suspend fun recordLogs(block: suspend () -> Unit): LogRecorder {
+internal suspend fun recordLogs(block: suspend () -> Unit): LogRecorder {
     val root = LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME) as Logger
     val present = root.level
     val recorder = LogRecorder().apply {
@@ -355,12 +361,18 @@ private suspend fun HttpResponse.shouldFailWith(
     body<AcquisitionError>().problem shouldBe problem
 }
 
+/** Like an older app, which doesn't know accounts and also adds sites this way. */
+internal fun createOldBody(
+    settings: ReleaseProviderSettings = ReleaseProviderSettings(isEnabled = true),
+    key: String? = null,
+): String = JsonObject(json.encodeToJsonElement(ReleaseProviderBody(settings, key)).jsonObject - "credentials").toString()
+
 internal suspend fun IntegrationTestScope.saveSite(
     session: String,
     id: ReleaseProviderId = PIRATE_BAY,
     settings: ReleaseProviderSettings = ReleaseProviderSettings(isEnabled = true),
     key: String? = null,
-): HttpResponse = send(session, HttpMethod.Put, "release-providers/$id", json.encodeToString(ReleaseProviderBody(settings, key)))
+): HttpResponse = send(session, HttpMethod.Put, "release-providers/$id", createOldBody(settings, key))
 
 private suspend fun IntegrationTestScope.createClient(
     session: String,
@@ -1143,9 +1155,14 @@ class ReleasesIntegrationTest :
                 val key = send(admin, HttpMethod.Post, "api-keys", json.encodeToString(CreateApiKeyBody("Script")))
                     .body<CreateApiKeyResponse>()
                     .key
-                val body = json.encodeToString(ReleaseProviderBody(ReleaseProviderSettings(isEnabled = true)))
+                val body = createOldBody()
+                val new = json.encodeToString(NewReleaseProviderBody("piratebay", ReleaseProviderSettings(isEnabled = true)))
                 listOf(
                     Triple(HttpMethod.Get, "release-providers", null),
+                    Triple(HttpMethod.Get, "release-providers/catalog", null),
+                    Triple(HttpMethod.Post, "release-providers", new),
+                    Triple(HttpMethod.Post, "release-providers/check", new),
+                    Triple(HttpMethod.Delete, "release-providers/piratebay", null),
                     Triple(HttpMethod.Put, "release-providers/piratebay", body),
                     Triple(HttpMethod.Post, "release-providers/piratebay/check", body),
                 ).forEach { (method, path, content) ->
@@ -1161,10 +1178,7 @@ class ReleasesIntegrationTest :
                         client.request("/api/$path") { this.method = method }.status shouldBe HttpStatusCode.Unauthorized
                     }
                 }
-                get<ReleaseProvidersResponse>(admin, "release-providers").providers.run {
-                    size shouldBe 6
-                    none { it.settings.isEnabled }.shouldBeTrue()
-                }
+                get<ReleaseProvidersResponse>(admin, "release-providers").providers.shouldBeEmpty()
                 get<SearchableProvidersResponse>(downloader, "releases/providers").providers.shouldBeEmpty()
                 saveSite(admin, ReleaseProviderId("unknown")).status shouldBe HttpStatusCode.NotFound
                 send(admin, HttpMethod.Post, "release-providers/unknown/check", body).status shouldBe HttpStatusCode.NotFound
@@ -1184,7 +1198,7 @@ class ReleasesIntegrationTest :
                 val admin = signupAdmin()
 
                 suspend fun check(key: String): ReleaseProviderCheck {
-                    val body = json.encodeToString(ReleaseProviderBody(ReleaseProviderSettings(isEnabled = true), key))
+                    val body = createOldBody(key = key)
                     return send(admin, HttpMethod.Post, "release-providers/nzbgeek/check", body).body()
                 }
 
@@ -1328,6 +1342,40 @@ class ReleasesIntegrationTest :
                 val found = search(admin, SearchReleasesBody(text = "memento"))
                 found.find(BEST).languages.shouldBeEmpty()
                 found.find(german).languages shouldBe listOf("deu", FoundRelease.MANY_LANGUAGES)
+            }
+        }
+
+        test("results with a policy tell what they have, who made them and how good they are") {
+            val sites = FakeSites()
+            integrationTest(LIBRARIES, httpHandler = sites.handler) {
+                val admin = signupAdmin()
+                val movie = addMemento(admin)
+                saveSite(admin).status shouldBe HttpStatusCode.OK
+                search(admin, SearchReleasesBody(AcquisitionTarget(movie))).run {
+                    policyName.shouldBeNull()
+                    find(BEST).run {
+                        score.shouldBeNull()
+                        group shouldBe "BEST"
+                        labels shouldContain "H.264"
+                    }
+                }
+
+                val profile = get<QualityProfilesResponse>(admin, "quality-profiles").profiles.first { it.isDefault }
+                val picture = PolicyItem("picture", 10, listOf(PolicyChoice("1080p"), PolicyChoice("720p")))
+                val codec = PolicyItem("codec", 5, listOf(PolicyChoice("hevc"), PolicyChoice("h264")))
+                val body = SavePolicyBody("Movies", ReleasePolicy(listOf(picture, codec)))
+                send(admin, HttpMethod.Put, "policies/${profile.id}", json.encodeToString(body)).status shouldBe HttpStatusCode.NoContent
+                search(admin, SearchReleasesBody(AcquisitionTarget(movie))).run {
+                    policyName shouldBe "Movies"
+                    listOf(BEST to "BEST", SECOND to "SECOND").forEach { (title, group) ->
+                        find(title).run {
+                            this.group shouldBe group
+                            labels.first() shouldContain "1080p"
+                            labels shouldContain "H.264"
+                            score.shouldNotBeNull().parts.map { it.type } shouldBe listOf("picture", "codec")
+                        }
+                    }
+                }
             }
         }
 

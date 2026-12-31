@@ -18,6 +18,7 @@
 package anystream.acquisition.search
 
 import anystream.acquisition.AcquisitionException
+import anystream.acquisition.FileChoiceException
 import anystream.acquisition.decision.SeedingMinimum
 import anystream.acquisition.decision.SeedingTarget
 import anystream.acquisition.decision.toText
@@ -25,8 +26,11 @@ import anystream.acquisition.download.DownloadClientException
 import anystream.acquisition.download.DownloadClientProblem
 import anystream.acquisition.provider.DownloadSource
 import anystream.acquisition.provider.EnabledReleaseProvider
+import anystream.acquisition.provider.FirstTry
+import anystream.acquisition.provider.ReleaseFile
 import anystream.acquisition.provider.ReleaseProviderException
 import anystream.acquisition.provider.ReleaseProviders
+import anystream.acquisition.provider.SeveralFilesException
 import anystream.acquisition.provider.toModel
 import anystream.acquisition.release.ReleaseEpisodes
 import anystream.acquisition.release.ReleaseName
@@ -43,16 +47,23 @@ import anystream.models.api.AcquisitionProblem
 import anystream.models.api.FoundRelease
 import anystream.models.api.PresentFileInfo
 import anystream.models.api.ReleaseEpisodeChoice
+import anystream.models.api.ReleaseFileChoice
+import anystream.models.api.ReleaseFileOption
 import anystream.models.api.ReleaseLocation
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.slf4j.LoggerFactory
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
-/** For one release, with the time that the site wants between two requests. */
+/** For one release. */
 private val LOADING_TIME = 60.seconds
+
+/** What loading it takes at most, like finding it again, its page and more attempts for the file. */
+private const val LOADING_REQUESTS = 6
 
 private val logger = LoggerFactory.getLogger("anystream.acquisition.search.FoundReleases")
 
@@ -65,7 +76,22 @@ internal sealed interface OpenedRelease {
     class Failed(
         val problem: ProviderProblem,
     ) : OpenedRelease
+
+    /** One of them has to be chosen before. */
+    class Several(
+        val files: List<ReleaseFile>,
+    ) : OpenedRelease
 }
+
+/** They say less than all others. */
+private val LOST_PROBLEMS = setOf(ProviderProblem.NOT_FOUND, ProviderProblem.UNEXPECTED_ANSWER)
+
+/** Between the id of an account and that of a file, as a file is only known to its site. */
+private const val FILE_SEPARATOR = ':'
+
+/** For people, or for the server when it can't decide. */
+internal fun LocatedRelease.toChoice(files: List<ReleaseFile>): ReleaseFileChoice =
+    ReleaseFileChoice(files.map { ReleaseFileOption("${providerId.value}$FILE_SEPARATOR${it.id}", it.title, it.sizeBytes) })
 
 /** Why a site is asked for something that is downloaded. */
 internal fun findPurpose(
@@ -81,25 +107,50 @@ internal fun findPurpose(
 /**
  * Adds a release from the first site that has it.
  *
- * Throws [AcquisitionProblem.RELEASE_NOT_LOADED] when none of them does, with the problem of the preferred one, which says the most.
+ * Throws [AcquisitionProblem.RELEASE_NOT_LOADED] when none of them does, with the problem of the preferred one, which says the most. That
+ * the release is gone or needs a person only counts when no other site could give it later.
  *
+ * Throws a [FileChoiceException] when somebody has to choose one of several files.
+ *
+ * @param isPicked whether a person wants exactly this release, see [open].
+ * @param fileId of a [ReleaseFileOption] that was chosen, which only one site has.
+ * @param chooseFile returns the one that is downloaded, or null when a person has to decide.
  * @param add can throw the same when the site gave something else.
  */
 internal suspend fun <T> ReleaseProviders.load(
     release: SearchedRelease,
     purpose: RequestPurpose,
+    isPicked: Boolean,
+    fileId: String? = null,
+    chooseFile: (LocatedRelease, List<ReleaseFile>) -> ReleaseFile? = { _, _ -> null },
     add: suspend (LocatedRelease, OpenedRelease.Loaded) -> T,
 ): T {
     var problem: ProviderProblem? = null
+    var choice: ReleaseFileChoice? = null
     for (location in release.locations) {
-        when (val opened = open(location, purpose)) {
+        val chosen = fileId?.substringAfter(FILE_SEPARATOR)
+        if (fileId != null && fileId.substringBefore(FILE_SEPARATOR) != location.providerId.value) continue
+        var opened = open(location, purpose, isPicked, chosen)
+        if (opened is OpenedRelease.Several) {
+            val file = chooseFile(location, opened.files)
+            if (file == null) {
+                choice = choice ?: location.toChoice(opened.files)
+            } else {
+                opened = open(location, purpose, canThankAgain = true, file.id)
+            }
+        }
+        when (opened) {
+            is OpenedRelease.Several -> {}
+
             is OpenedRelease.Failed -> {
-                problem = problem ?: opened.problem
+                val present = problem
+                val saysLittle = present == null || present in LOST_PROBLEMS || present == ProviderProblem.THANKS_NEEDED
+                if (present == null || (saysLittle && opened.problem !in LOST_PROBLEMS)) problem = opened.problem
             }
 
             is OpenedRelease.Loaded -> {
                 try {
-                    return add(location, opened)
+                    return add(location.withLoaded(opened), opened)
                 } catch (e: AcquisitionException) {
                     if (e.problem != AcquisitionProblem.RELEASE_NOT_LOADED) throw e
                     problem = problem ?: e.providerProblem
@@ -110,22 +161,38 @@ internal suspend fun <T> ReleaseProviders.load(
             }
         }
     }
+    choice?.let { throw FileChoiceException(it) }
     throw AcquisitionException(AcquisitionProblem.RELEASE_NOT_LOADED, problem ?: ProviderProblem.NOT_FOUND)
 }
 
-/** Loads what a client needs from the site that the release was found on. */
+/** With the name and size of what was loaded, as a release with several files says less about it. */
+internal fun LocatedRelease.withLoaded(opened: OpenedRelease.Loaded): LocatedRelease = opened.source.file?.let(::withFile) ?: this
+
+/**
+ * Loads what a client needs from the site that the release was found on.
+ *
+ * @param canThankAgain whether it's also loaded when thanks could have been posted for it before. The server never does that by itself,
+ * unless it's still the same try.
+ */
 internal suspend fun ReleaseProviders.open(
     location: LocatedRelease,
     purpose: RequestPurpose,
+    canThankAgain: Boolean,
+    fileId: String? = null,
 ): OpenedRelease {
     // It was turned off meanwhile.
     val site = find(location.providerId, purpose) ?: return OpenedRelease.Failed(ProviderProblem.NOT_FOUND)
+    if (!canThankAgain && hasThanked(location)) return OpenedRelease.Failed(ProviderProblem.THANKS_NEEDED)
+    val time = LOADING_TIME + site.provider.abilities.secondsBetweenRequests.seconds * LOADING_REQUESTS
     return try {
-        withTimeoutOrNull(LOADING_TIME) { site.provider.open(location.match) }
+        val context = if (canThankAgain) EmptyCoroutineContext else FirstTry()
+        withTimeoutOrNull(time) { withContext(context) { site.provider.open(location.match, fileId) } }
             ?.let { OpenedRelease.Loaded(it, site) }
             ?: OpenedRelease.Failed(ProviderProblem.TOO_SLOW)
     } catch (e: ReleaseProviderException) {
         OpenedRelease.Failed(e.problem.toModel())
+    } catch (e: SeveralFilesException) {
+        OpenedRelease.Several(e.files)
     } catch (e: Exception) {
         currentCoroutineContext().ensureActive()
         // Without the message, which can have an address with a key.
@@ -133,6 +200,9 @@ internal suspend fun ReleaseProviders.open(
         OpenedRelease.Failed(ProviderProblem.UNEXPECTED_ANSWER)
     }
 }
+
+internal suspend fun ReleaseProviders.hasThanked(location: LocatedRelease): Boolean =
+    location.rules.postsThanks && hasThanked(location.providerId, location.match.id)
 
 /** For the queue, from one of its [SearchedRelease.locations]. */
 internal fun SearchedRelease.choose(
@@ -194,7 +264,11 @@ internal fun SearchedRelease.toModel(): FoundRelease {
         grabs = locations.mapNotNull { it.match.grabs }.maxOrNull(),
         quality = name?.quality?.toText(),
         languages = languages,
-        points = decision?.points,
+        // Those of a policy are only shown as a part of all.
+        points = decision?.points?.takeIf { decision.score == null },
+        labels = labels,
+        group = name?.group,
+        score = decision?.score?.toModel(),
         items = decision?.items.orEmpty().toList(),
         episodeChoices = episodeChoices.map { ReleaseEpisodeChoice(it.orderId, it.episodes) },
         refusals = refusals,

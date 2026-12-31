@@ -19,12 +19,14 @@ package anystream.service.acquisition
 
 import anystream.acquisition.provider.DownloadSource
 import anystream.acquisition.provider.ReleaseFileLoader
+import anystream.acquisition.provider.ReleaseFileRequest
 import anystream.acquisition.provider.ReleaseProviderException
 import anystream.acquisition.provider.ReleaseProviderProblem
 import anystream.acquisition.provider.countSiteRequest
 import anystream.models.api.MAX_DOWNLOAD_FILE_BYTES
 import anystream.util.MagnetRedirectException
 import anystream.util.NotPublicException
+import anystream.util.OtherWebsiteException
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.HttpHeaders
@@ -61,10 +63,10 @@ class PublicReleaseFiles(
 ) : ReleaseFileLoader {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
-    override suspend fun load(address: String): DownloadSource {
-        if (!isWebAddress(address)) throw failure(ReleaseProviderProblem.UNEXPECTED_ANSWER)
+    override suspend fun load(request: ReleaseFileRequest): DownloadSource {
+        if (!isWebAddress(request.address)) throw failure(ReleaseProviderProblem.UNEXPECTED_ANSWER)
         return try {
-            read(address)
+            read(request)
         } catch (e: MagnetRedirectException) {
             readMagnetLink(e.link) ?: throw failure(ReleaseProviderProblem.UNEXPECTED_ANSWER)
         } catch (e: ReleaseProviderException) {
@@ -73,20 +75,25 @@ class PublicReleaseFiles(
             currentCoroutineContext().ensureActive()
             // The address, which can have a key of the user, is part of some messages.
             logger.info("Couldn't load the file of a release: {}", e::class.simpleName)
-            // Waiting doesn't help when the site names an address in the own network.
-            val isPrivate = generateSequence<Throwable>(e) { it.cause }.take(MAX_CAUSES).any { it is NotPublicException }
-            throw failure(if (isPrivate) ReleaseProviderProblem.UNEXPECTED_ANSWER else ReleaseProviderProblem.UNREACHABLE)
+            // Waiting doesn't help when the site names an address in the own network, or another website for a form.
+            val isRefused = generateSequence<Throwable>(e) { it.cause }
+                .take(MAX_CAUSES)
+                .any { it is NotPublicException || it is OtherWebsiteException }
+            throw failure(if (isRefused) ReleaseProviderProblem.UNEXPECTED_ANSWER else ReleaseProviderProblem.UNREACHABLE)
         }
     }
 
-    private suspend fun read(address: String): DownloadSource {
+    private suspend fun read(request: ReleaseFileRequest): DownloadSource {
         repeat(MORE_ATTEMPTS) {
-            countSiteRequest()
-            reader.get(address) { Attempt(it.takeUnless(HttpResponse::canChangeSoon)?.readSource()) }.source?.let { return it }
-            delay(pauseBetweenAttempts)
+            countSiteRequest(isFile = true)
+            val attempt = reader.get(request.address, request.method, request.headers) {
+                Attempt(it.takeUnless(HttpResponse::canChangeSoon)?.readSource())
+            }
+            attempt.source?.let { return it }
+            delay(maxOf(pauseBetweenAttempts, request.pause))
         }
-        countSiteRequest()
-        return reader.get(address) { it.readSource() }
+        countSiteRequest(isFile = true)
+        return reader.get(request.address, request.method, request.headers) { it.readSource() }
     }
 }
 

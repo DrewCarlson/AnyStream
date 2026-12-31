@@ -22,10 +22,10 @@ import io.ktor.client.engine.apache5.Apache5
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.basicAuth
-import io.ktor.client.request.header
-import io.ktor.client.request.prepareGet
+import io.ktor.client.request.prepareRequest
 import io.ktor.client.statement.HttpResponse
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
 import io.ktor.http.URLBuilder
 import io.ktor.http.URLProtocol
 import io.ktor.http.Url
@@ -47,6 +47,9 @@ private const val MAX_CONNECTIONS = 200
 private const val MAX_CONNECTIONS_PER_HOST = 20
 private val REDIRECTS = setOf(301, 302, 303, 307, 308)
 
+/** After the others, only the answer is loaded from the next address. */
+private val REDIRECTS_WITH_METHOD = setOf(307, 308)
+
 /** The address leads to a magnet [link], which can't be loaded. The link isn't in the message, as it can have a key. */
 class MagnetRedirectException(
     val link: String,
@@ -56,6 +59,9 @@ class MagnetRedirectException(
 class NotPublicException(
     message: String,
 ) : UnknownHostException(message)
+
+/** A form would be sent to another website, which nobody has asked for. */
+class OtherWebsiteException : IOException("The address redirects to another website")
 
 /** Loads addresses that any user can enter, so it never connects to the server itself or to devices in its network. */
 class PublicHttp(
@@ -77,22 +83,50 @@ class PublicHttp(
         address: String,
         configure: HttpRequestBuilder.() -> Unit = {},
         read: suspend (HttpResponse) -> T,
+    ): T = request(address, HttpMethod.Get, emptyMap(), configure, read)
+
+    /**
+     * The same with another [method]. The [headers] can sign in somebody, so they are only sent to the origin of the [address]. A
+     * redirect to another one is followed without them.
+     */
+    suspend fun <T : Any> request(
+        address: String,
+        method: HttpMethod,
+        headers: Map<String, String>,
+        configure: HttpRequestBuilder.() -> Unit = {},
+        read: suspend (HttpResponse) -> T,
     ): T {
-        var url = parseUrl(address) ?: throw IOException("The address isn't valid")
+        val start = parseUrl(address) ?: throw IOException("The address isn't valid")
+        var url = start
+        var sentMethod = method
+        var sentHeaders = headers
         repeat(MAX_REDIRECTS) {
             if (url.protocol != URLProtocol.HTTP && url.protocol != URLProtocol.HTTPS) {
                 throw IOException("The address must start with http:// or https://")
             }
             var result: T? = null
+            var status = 0
             val next = http
-                .prepareGet(url.withoutUser()) {
-                    header(HttpHeaders.UserAgent, "AnyStream")
+                .prepareRequest(url.withoutUser()) {
+                    this.method = sentMethod
+                    this.headers[HttpHeaders.UserAgent] = "AnyStream"
                     url.user?.let { basicAuth(it, url.password.orEmpty()) }
+                    sentHeaders.forEach { (name, value) -> this.headers[name] = value }
                     configure()
                 }.execute { response ->
+                    status = response.status.value
                     response.findRedirect(url).also { if (it == null) result = read(response) }
+                } ?: return checkNotNull(result)
+            val isSameOrigin = next.protocol == start.protocol && next.host.equals(start.host, ignoreCase = true) && next.port == start.port
+            if (!isSameOrigin) sentHeaders = sentHeaders.filterKeys { it.equals(HttpHeaders.UserAgent, ignoreCase = true) }
+            if (sentMethod != HttpMethod.Get && sentMethod != HttpMethod.Head) {
+                if (status !in REDIRECTS_WITH_METHOD) {
+                    sentMethod = HttpMethod.Get
+                } else if (!isSameOrigin) {
+                    throw OtherWebsiteException()
                 }
-            url = next ?: return checkNotNull(result)
+            }
+            url = next
         }
         throw IOException("The address redirects too many times")
     }

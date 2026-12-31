@@ -21,6 +21,8 @@ import anystream.acquisition.automation.AutomationState
 import anystream.acquisition.automation.DownloadPlaces
 import anystream.acquisition.automation.GENERAL_OBSTACLES
 import anystream.acquisition.automation.StartCost
+import anystream.acquisition.decision.grading
+import anystream.acquisition.search.LocatedRelease
 import anystream.acquisition.search.ReleaseStarter
 import anystream.acquisition.search.SearchedRelease
 import anystream.acquisition.search.ShowCheck
@@ -37,6 +39,7 @@ import anystream.models.AcquisitionStart
 import anystream.models.ChosenBy
 import anystream.models.MetadataId
 import anystream.models.ProviderProblem
+import anystream.models.Refusal
 import anystream.models.RefusalReason
 import anystream.models.ReleaseProviderId
 import anystream.models.StartObstacle
@@ -90,8 +93,9 @@ class WantedStarts(
 
     internal suspend fun decide(
         group: WantedGroup,
-        found: OfferedReleases,
+        offered: OfferedReleases,
     ) {
+        val found = offered.copy(offered.releases.map { stored.leaveThankedToPerson(it) })
         val obstacle = findObstacle(group, found.chosenBy)
         val show = if (group.isMovie) null else wantedDao.find(group.titleId)?.title
         when {
@@ -104,9 +108,14 @@ class WantedStarts(
                 suggest(group, found)
             }
 
+            // Neither time nor another try tells more about them.
+            found.releases.all { it.isUpToPerson } -> {
+                if (!hasOthersWaiting(group, found)) suggest(group, found)
+            }
+
             found.releases.none { it.isAccepted } -> {
                 if (found.releases.any { it.has(RefusalReason.SPACE_UNKNOWN) }) isWaitingForSpace = true
-                stored.save(group, found, StoredSearchPurpose.WAITING, found.findDecisionTime(found.releases.first()))
+                stored.save(group, found, StoredSearchPurpose.WAITING, found.findDecisionTime(found.releases.first { !it.isUpToPerson }))
             }
 
             // They can be of another show, or have other episodes than their numbers say. The check decides about them again.
@@ -224,6 +233,7 @@ class WantedStarts(
         while (true) {
             // One that waits for something isn't started, but can be the next one.
             val release = left.find { release -> release.isAccepted && release.locations.none { it.providerId in brokenSites } } ?: break
+            val thankedBefore = stored.findThanked(release)
             val result = starter.start(
                 StartRequest(
                     release = release,
@@ -260,6 +270,10 @@ class WantedStarts(
                 }
 
                 is StartResult.Refused -> {
+                    if (result.release.isGood && result.release.isUpToPerson) {
+                        left = left.map { if (it === release) result.release else it }
+                        continue
+                    }
                     // Something has changed meanwhile, which speaks against the others as well.
                     if (result.release.isGood) {
                         if (result.release.has(RefusalReason.SPACE_UNKNOWN)) isWaitingForSpace = true
@@ -268,17 +282,57 @@ class WantedStarts(
                     left = left - release
                 }
 
+                // The server can't tell which one is wanted.
+                is StartResult.SeveralFiles -> {
+                    return stored.save(group, found.copy(listOf(release) + (left - release)), StoredSearchPurpose.SUGGESTED)
+                }
+
                 is StartResult.NotLoaded -> {
-                    if (result.problem in LOST_PROBLEMS) {
-                        left = left - release
-                    } else {
-                        brokenSites += release.locations.map { it.providerId }
+                    val thanked = stored.findThanked(release)
+                    val isLost = result.problem in LOST_PROBLEMS
+                    val isFinal = isLost || result.problem == ProviderProblem.THANKS_NEEDED
+                    // Those that were asked, as they could get thanks for one release after the other otherwise.
+                    if (!isFinal) brokenSites += (release.locations - thankedBefore.toSet()).map { it.providerId }
+                    left = when {
+                        isLost && thanked.isEmpty() -> {
+                            left - release
+                        }
+
+                        // Another try gives the same or posts more thanks. Also when it's gone, as it could be found again.
+                        isFinal || thanked.size == release.locations.size -> {
+                            left.map { if (it === release) it.leaveToPerson(thanked) else it }
+                        }
+
+                        else -> {
+                            left
+                        }
                     }
                 }
             }
         }
-        if (left.isEmpty()) stored.forget(group) else storeForRetry(group, found.copy(left), clock.now() + NOT_LOADED_WAIT)
+        when {
+            left.all { it.isUpToPerson } && hasOthersWaiting(group, found) -> return
+            left.isEmpty() -> stored.forget(group)
+            left.all { it.isUpToPerson } -> suggest(group, found.copy(left))
+            else -> storeForRetry(group, found.copy(left), clock.now() + NOT_LOADED_WAIT)
+        }
     }
+
+    /** With only the sites that a person can still get it from. The others don't have it anymore. */
+    private fun SearchedRelease.leaveToPerson(thanked: List<LocatedRelease>): SearchedRelease =
+        withRefusals(
+            refusals = refusals + Refusal(RefusalReason.THANKS_NEEDED),
+            locations = locations.filter { it.rules.needsThanks || it in thanked }.ifEmpty { locations },
+        )
+
+    /** Whether releases of an earlier search still have their turn, which this one can have missed as their site is paused. */
+    private suspend fun hasOthersWaiting(
+        group: WantedGroup,
+        found: OfferedReleases,
+    ): Boolean =
+        group.items.mapNotNull { it.storedSearchId }.distinct().mapNotNull { stored.find(it) }.any {
+            it.purpose == StoredSearchPurpose.WAITING && it.isFresh(clock.now()) && it.searchedAt < found.searchedAt
+        }
 
     internal suspend fun suggest(
         group: WantedGroup,
@@ -295,7 +349,7 @@ class WantedStarts(
         val retryAt = clock.now() + RETRY_WAIT
         val times = release.refusals.map {
             when (it.reason) {
-                RefusalReason.WAITING_FOR_BETTER -> foundAt + profile.waitMinutes.minutes
+                RefusalReason.WAITING_FOR_BETTER -> foundAt + profile.grading.waitTime
                 RefusalReason.WAITING_FOR_PROTOCOL -> foundAt + profile.protocolWaitMinutes.minutes
                 else -> retryAt
             }

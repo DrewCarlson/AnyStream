@@ -68,6 +68,9 @@ import anystream.util.ignoreFailure
 private const val MOST_OPTIONS_IN_PLACE = 3
 private const val MOST_CHECKS_IN_PLACE = 6
 
+/** What is told in a form because it can do harm, by its id. */
+private val WARNINGS = setOf("not-encrypted")
+
 /** Whether pressing an option is all there is to do, so that it needs no button. */
 internal val SettingFormModel.savesAtOnce: Boolean
     get() = rows
@@ -229,6 +232,10 @@ private fun FormRow(
     val isPicked = !isAlone && frame != null && row.isEnabled && row.opens()
     Column(Modifier.fillMaxWidth()) {
         when {
+            row.id in WARNINGS -> {
+                FieldWarning(row.title, row.text ?: (row.control as? SettingControl.Info)?.text.orEmpty())
+            }
+
             !row.isEnabled || row.control == null -> {
                 FixedValue(row)
             }

@@ -80,6 +80,8 @@ class WantedListModel(
     val onRetry: () -> Unit,
     /** After something was changed in the episodes of a show. */
     val onRefresh: suspend () -> Unit,
+    /** Asked before a suggestion is downloaded, null most of the time. */
+    val fileChoice: ReleaseFileChoiceModel? = null,
 )
 
 class WantedKindModel(
@@ -223,6 +225,7 @@ class WantedListPresenter(
             isLoading = page.loading,
             hasFailed = page.failed,
             feedback = runner.feedback,
+            fileChoice = runner.fileChoice,
             onLoadMore = { if (!page.loading) scope.launch { present.pager.loadMore() } },
             onRetry = { scope.launch { present.refresh() } },
             onRefresh = { current.refresh() },

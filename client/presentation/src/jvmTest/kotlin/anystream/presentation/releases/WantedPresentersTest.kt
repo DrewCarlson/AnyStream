@@ -17,6 +17,11 @@
  */
 package anystream.presentation.releases
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import anystream.client.json
 import anystream.models.AcquisitionId
 import anystream.models.AutomationMode
@@ -51,6 +56,7 @@ import anystream.models.api.WantedVersion
 import anystream.presentation.FakeServer
 import anystream.presentation.awaitModel
 import anystream.presentation.present
+import anystream.presentation.settings.things.FakeSites
 import anystream.presentation.settings.things.answer
 import anystream.presentation.settings.things.count
 import anystream.presentation.settings.things.sent
@@ -125,6 +131,77 @@ class WantedPresentersTest :
                 await { !it.items!!.single().isBusy && server.count(HttpMethod.Get, WANTED) > before }
             }
             server.count(HttpMethod.Delete, "/api/wanted/suggestions/s") shouldBe 1
+        }
+
+        test("a suggestion with several files is downloaded with the chosen one") {
+            val server = server(WantedState.SUGGESTED, WantedState.MISSING)
+            val path = "/api/wanted/suggestions/s"
+            server.answer(path, FakeSites.files)
+            server.statuses[path] = HttpStatusCode.Conflict
+            server.showList { await ->
+                await { it.items?.isNotEmpty() == true }.items!!.single().run(WantedAction.DOWNLOAD)
+                val asked = await { it.fileChoice != null }
+                asked.feedback.message.shouldBeNull()
+                server.statuses -= path
+                server.answer(path, startedDownload)
+                asked.fileChoice!!
+                    .files
+                    .last()
+                    .onChoose()
+                await { it.fileChoice == null && it.feedback.message != null }.feedback.message.orEmpty() shouldContain
+                    "is being downloaded"
+            }
+            server.requests
+                .filter { it.url.encodedPath == path }
+                .map { it.url.parameters["fileId"] } shouldContainExactly listOf(null, "c")
+        }
+
+        test("a question about files only holds up its own title") {
+            class Shown(
+                val actions: WantedActions,
+                val choice: ReleaseFileChoiceModel?,
+                val busy: Set<WantedKey>,
+                val loads: Int,
+            )
+
+            fun target(id: String) = WantedTarget(listOf(WantedKey(WantedVersionId("v"), MetadataId(id))), id)
+
+            fun status(id: String) =
+                WantedStatus(
+                    WantedState.SUGGESTED,
+                    suggestion = WantedSuggestion(ReleaseSearchId(id), "Varnholm.$id", foundAt = Clock.System.now()),
+                )
+            listOf(listOf("a"), listOf("a", "b")).forEach { withFiles ->
+                val server = FakeServer()
+                listOf("a", "b").forEach { id ->
+                    val path = "/api/wanted/suggestions/$id"
+                    if (id in withFiles) {
+                        server.answer(path, FakeSites.files)
+                        server.statuses[path] = HttpStatusCode.Conflict
+                    } else {
+                        server.answer(path, startedDownload)
+                    }
+                }
+                val client = server.client()
+                present({
+                    val scope = rememberCoroutineScope()
+                    var loads by remember { mutableIntStateOf(0) }
+                    val actions = remember { WantedActions(client, scope) { loads += 1 } }
+                    Shown(actions, actions.fileChoice, actions.busy, loads)
+                }) { models ->
+                    val actions = models.awaitModel<Shown>().actions
+                    listOf("a", "b").forEach { actions.run(WantedAction.DOWNLOAD, target(it), status(it)) }
+                    val first = models.awaitModel<Shown> { it.choice != null && it.busy.isEmpty() }
+                    first.choice?.text.orEmpty() shouldContain "for a."
+                    first.loads shouldBe 2 - withFiles.size
+                    first.choice?.onDismiss?.invoke()
+                    if ("b" in withFiles) {
+                        val second = models.awaitModel<Shown> { it.choice?.text?.contains("for b.") == true }
+                        second.choice?.onDismiss?.invoke()
+                    }
+                    models.awaitModel<Shown> { it.choice == null }.loads shouldBe 2 - withFiles.size
+                }
+            }
         }
 
         test("a deleted file is only downloaded again when a person asks") {

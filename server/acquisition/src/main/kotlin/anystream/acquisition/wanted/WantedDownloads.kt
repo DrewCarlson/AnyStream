@@ -91,7 +91,8 @@ class WantedDownloads(
     suspend fun accept(
         id: ReleaseSearchId,
         requester: Requester,
-    ): AcquisitionInfo = suggestions.accept(id, requester)
+        fileId: String? = null,
+    ): AcquisitionInfo = suggestions.accept(id, requester, fileId)
 
     /** See [WantedSuggestions.reject]. */
     suspend fun reject(
@@ -132,7 +133,7 @@ class WantedDownloads(
         suspend fun addPresent(search: ReleaseSearchRow): List<SearchedRelease> =
             judge.judgeAll(stored.addTo(good.flatMap { it.locations }, listOf(search))).filter { it.isGood }
 
-        val foundAt = minOf(present?.foundAt ?: now, now)
+        val foundAt = minOf(present?.findStart(judge.profile) ?: now, now)
         val isNew = foundBy == AcquisitionStart.FEED
         val added = present?.takeIf { isNew && it.isFresh(now) }
         // What a person asked for stays that way when a newer release appears.

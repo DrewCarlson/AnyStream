@@ -19,6 +19,7 @@ package anystream.acquisition.provider
 
 import anystream.acquisition.download.findMagnetTopics
 import anystream.acquisition.download.findTorrentFileTrackers
+import anystream.acquisition.download.hasOtherAddresses
 import anystream.acquisition.download.replaceTorrentFileTrackers
 import io.ktor.http.encodeURLParameter
 import io.ktor.http.parseQueryString
@@ -78,6 +79,8 @@ internal suspend fun cleanTorrentFile(
         .distinct()
         .findPublicTrackers(hosts)
         .toSet()
+    // The same file as the one of the site when there is nothing to take out.
+    if (public.containsAll(tiers.flatten()) && !hasOtherAddresses(content)) return content
     return replaceTorrentFileTrackers(content, tiers.map { tier -> tier.filter { it in public } }.filter { it.isNotEmpty() })
 }
 

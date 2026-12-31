@@ -17,6 +17,7 @@
  */
 package anystream.presentation.imports
 
+import anystream.client.json
 import anystream.models.AutomationMode
 import anystream.models.ImportProgram
 import anystream.models.ImportRecordKind
@@ -40,12 +41,14 @@ import anystream.models.api.ProgramPreviewItem
 import anystream.models.api.ProgramPreviewPage
 import anystream.models.api.ProgramProfile
 import anystream.models.api.ProgramSelection
+import anystream.models.api.ProgramSiteChoice
 import anystream.models.api.ProgramSource
 import anystream.models.api.ProgramSourcesResponse
 import anystream.models.api.QualityProfilesResponse
 import anystream.presentation.FakeServer
 import anystream.presentation.awaitModel
 import anystream.presentation.present
+import anystream.presentation.settings.things.FakeSites
 import anystream.presentation.settings.things.answer
 import anystream.presentation.settings.things.count
 import anystream.presentation.settings.things.sent
@@ -60,6 +63,7 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.encodeToString
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
@@ -142,10 +146,13 @@ class ProgramImportPresenterTest :
             until { !isBusy }
         }
 
-        suspend fun ProgramImportSteps.toPreview() {
+        suspend fun ProgramImportSteps.toPreview(program: ImportProgram = ImportProgram.RADARR) {
+            choose(program)
             connect()
-            goOn()
-            goOn()
+            if (program != ImportProgram.PROWLARR) {
+                goOn()
+                goOn()
+            }
             until { canChoose && titles.items.isNotEmpty() }
         }
 
@@ -305,6 +312,9 @@ class ProgramImportPresenterTest :
                 steps.isSelected(conflict) shouldBe false
                 steps.canSelect(names) shouldBe true
                 ProgramPreviewGroup.BOTH_CHANGED.isSelectable shouldBe false
+                conflict.notSelectableText shouldBe "What you have set in AnyStream stays."
+                names.notSelectableText.shouldBeNull()
+                movie("same", ProgramPreviewGroup.UNCHANGED).notSelectableText shouldBe "AnyStream has it already."
             }
         }
 
@@ -524,5 +534,118 @@ class ProgramImportPresenterTest :
             seeding(1) shouldBe listOf("1 torrent still seeds and stays in the download client (2.0 GB).")
             seeding(2) shouldBe listOf("2 torrents still seed and stay in the download client (2.0 GB).")
             seeding(0) shouldBe emptyList()
+        }
+
+        /** The server makes the [items] again with each choice. */
+        fun FakeServer.answerSites(items: (sites: Map<Int, String>) -> List<ProgramPreviewItem>) {
+            bodies[PREVIEW] = {
+                val chosen = sent<PreviewProgramBody>(HttpMethod.Post, PREVIEW).lastOrNull()?.sites.orEmpty()
+                json.encodeToString(ProgramPreview(id = "p", program = ImportProgram.PROWLARR, others = items(chosen)))
+            }
+        }
+
+        fun site(
+            id: Int,
+            title: String,
+            choices: List<ProgramSiteChoice>,
+            chosen: String?,
+        ) = ProgramPreviewItem(
+            key = "site:$id",
+            kind = ImportRecordKind.SITE,
+            group = if (chosen == null) ProgramPreviewGroup.NOT_POSSIBLE else ProgramPreviewGroup.NEW,
+            title = title,
+            siteChoices = choices,
+            chosenSite = chosen,
+            siteId = id,
+        )
+
+        test("a site that could be several is chosen, and one that nobody knows is looked for in all of them") {
+            val server = server()
+            server.answer("/api/release-providers/catalog", FakeSites.catalog)
+            val two = listOf(ProgramSiteChoice("twin-api", "Twin Harbor (API)"), ProgramSiteChoice("twin-html", "Twin Harbor (Pages)"))
+            server.answerSites { sites ->
+                listOf(
+                    site(1, "Twin", two, sites[1]),
+                    site(2, "Velvet", emptyList(), sites[2]),
+                    site(3, "Nothing like it", emptyList(), sites[3]),
+                )
+            }
+            server.show { await ->
+                await { it.sources != null }.onImport(null)
+                val steps = await { it.steps != null }.steps.shouldNotBeNull()
+                steps.toPreview(ImportProgram.PROWLARR)
+                val (twin, velvet, other) = steps.preview.shouldNotBeNull().others
+                steps.canSelect(twin) shouldBe false
+                steps.chooseSite(twin, "twin-html")
+                until {
+                    steps.canChoose && steps.preview
+                        ?.others
+                        ?.first()
+                        ?.chosenSite == "twin-html"
+                }
+                steps.isSelected(steps.preview!!.others.first()) shouldBe true
+                steps.lastSite shouldBe twin.key
+
+                // It starts with its name, and also has those for adults.
+                steps.searchSite(velvet)
+                val search = steps.siteSearch.shouldNotBeNull()
+                until { search.sites != null }
+                search.text shouldBe "Velvet"
+                search.sites.orEmpty().map { it.id } shouldContainExactly listOf("velvet")
+                search.search("")
+                search.sites.orEmpty().map { it.name } shouldContainExactly listOf(
+                    "Amber Bay",
+                    "Kindred",
+                    "Nordzb",
+                    "Plainfield",
+                    "Tongari",
+                    "Twin Harbor (API)",
+                    "Twin Harbor (Pages of the site)",
+                    "Velvet",
+                )
+                search.countText shouldBe "7 sites"
+                steps.closeSiteSearch()
+                steps.siteSearch.shouldBeNull()
+                steps.searchSite(other)
+                until { steps.siteSearch?.sites != null }
+                steps.siteSearch?.text shouldBe ""
+                steps.chooseSite(other, "bay")
+                steps.siteSearch.shouldBeNull()
+                until {
+                    steps.canChoose && steps.preview
+                        ?.others
+                        ?.last()
+                        ?.chosenSite == "bay"
+                }
+            }
+            server.sent<PreviewProgramBody>(HttpMethod.Post, PREVIEW).map { it.sites } shouldContainExactly
+                listOf(emptyMap(), mapOf(1 to "twin-html"), mapOf(1 to "twin-html", 3 to "bay"))
+            server.count(HttpMethod.Get, "/api/release-providers/catalog") shouldBe 1
+        }
+
+        test("a choice that the server refuses is forgotten") {
+            val server = server()
+            server.answerSites { sites -> listOf(site(1, "Twin", listOf(ProgramSiteChoice("twin-api", "Twin Harbor")), sites[1])) }
+            server.show { await ->
+                await { it.sources != null }.onImport(null)
+                val steps = await { it.steps != null }.steps.shouldNotBeNull()
+                steps.toPreview(ImportProgram.PROWLARR)
+                val item = steps.preview
+                    .shouldNotBeNull()
+                    .others
+                    .single()
+                server.statuses[PREVIEW] = HttpStatusCode.UnprocessableEntity
+                server.bodies[PREVIEW] = { "One of the sites can't be added. Choose another one." }
+                steps.chooseSite(item, "twin-api")
+                until { steps.error != null && !steps.isBusy }
+                steps.error shouldBe "One of the sites can't be added. Choose another one."
+                steps.preview
+                    ?.others
+                    ?.single()
+                    ?.key shouldBe item.key
+                steps.previewAgain()
+                until { !steps.isBusy }
+            }
+            server.sent<PreviewProgramBody>(HttpMethod.Post, PREVIEW).last().sites shouldBe emptyMap()
         }
     })

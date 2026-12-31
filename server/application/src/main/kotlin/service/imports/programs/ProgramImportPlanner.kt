@@ -25,6 +25,7 @@ import anystream.acquisition.migration.findUnusableForShows
 import anystream.acquisition.migration.looksLikeOtherProgram
 import anystream.acquisition.migration.toPatterns
 import anystream.acquisition.provider.ReleaseProviderFactory
+import anystream.acquisition.provider.StoredReleaseProviders
 import anystream.acquisition.release.ReleaseParser
 import anystream.db.ImportSourceDao
 import anystream.db.LibraryDao
@@ -65,6 +66,7 @@ class ProgramImportPlanner(
     private val profiles: QualityProfileDao,
     private val providers: ReleaseProviderDao,
     private val factory: ReleaseProviderFactory,
+    private val accounts: StoredReleaseProviders,
     private val shows: ShowLookup,
     private val fileSystem: FileSystem,
     private val clock: Clock,
@@ -115,11 +117,12 @@ class ProgramImportPlanner(
     internal suspend fun plan(
         address: String,
         data: ProwlarrData,
+        choices: ImportChoices,
     ): ImportPlan {
         val source = findSource(ImportProgram.PROWLARR, address)
         val records = source?.let { sources.findRecords(it.id) }.orEmpty()
         val sites = data.sites.map { it.toRemote(data.appProfiles) }
-        val planner = SitePlanner(ImportProgram.PROWLARR, factory.descriptions, providers.findAll(), records)
+        val planner = planSites(ImportProgram.PROWLARR, records, choices)
         return ImportPlan(
             program = ImportProgram.PROWLARR,
             address = address,
@@ -223,6 +226,7 @@ class ProgramImportPlanner(
         val settings: ArrSettings,
         val values: ArrValues,
         val arr: ArrPlanner,
+        val choices: ImportChoices,
         val libraries: TitleLibraries,
         val profiles: List<PlannedProfile>,
         val basics: PlannerBasics,
@@ -253,7 +257,7 @@ class ProgramImportPlanner(
                 planned.mapNotNull { profile -> profile.profile?.let { it.id to it.name } },
             store = store,
         )
-        return Comparison(start, settings, values, arr, libraries, planned, basics)
+        return Comparison(start, settings, values, arr, choices, libraries, planned, basics)
     }
 
     /**
@@ -273,7 +277,7 @@ class ProgramImportPlanner(
         val libraryIds = planned.mapNotNullTo(mutableSetOf()) { it.target?.libraryId }
         val inUse = libraryIds.mapNotNull { libraries.libraries[it] }
         val sites = settings.sites.map { it.toRemote(values) }
-        val sitePlanner = SitePlanner(start.program, factory.descriptions, providers.findAll(), basics.records.all)
+        val sitePlanner = planSites(start.program, basics.records.all, choices)
         return ImportPlan(
             program = start.program,
             address = start.address,
@@ -300,6 +304,15 @@ class ProgramImportPlanner(
                 "${start.program.label} uses release profiles. They aren't imported.".takeIf { settings.hasReleaseProfiles },
             ),
         )
+    }
+
+    private suspend fun planSites(
+        program: ImportProgram,
+        records: List<ImportRecordRow>,
+        choices: ImportChoices,
+    ) = SitePlanner(program, factory, providers.findAll(), records, choices.sites) { row ->
+        // One that can't be read is told elsewhere, and isn't turned off because of it.
+        accounts.canSignIn(row, onlySearches = true) || accounts.areCredentialsUnreadable(row)
     }
 
     /** What was taken over isn't among them, except for what is gone on both sides. */

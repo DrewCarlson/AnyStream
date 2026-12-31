@@ -105,7 +105,7 @@ class WantedRoutes(
                         answerAcquisition(Accepted) { lists.search(body, requester()) }
                     }
                     route("/suggestions/{searchId}") {
-                        post { answerAcquisition { downloads.accept(searchId(), requester()) } }
+                        post { answerAcquisition { downloads.accept(searchId(), requester(), call.request.queryParameters["fileId"]) } }
                         delete {
                             answerAcquisition {
                                 downloads.reject(searchId(), requester())

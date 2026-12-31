@@ -18,13 +18,16 @@
 package anystream.acquisition.search
 
 import anystream.acquisition.AcquisitionException
+import anystream.acquisition.FileChoiceException
 import anystream.acquisition.decision.SeedingTarget
 import anystream.acquisition.download.DownloadClientException
 import anystream.acquisition.download.DownloadClientProblem
 import anystream.acquisition.importing.ImportTitle
 import anystream.acquisition.provider.DownloadSource
+import anystream.acquisition.provider.ReleaseFile
 import anystream.acquisition.provider.ReleaseProtocol
 import anystream.acquisition.provider.ReleaseProviderProblem
+import anystream.acquisition.provider.SeveralFilesException
 import anystream.acquisition.release.EpisodeNumbers
 import anystream.acquisition.release.NumberedEpisode
 import anystream.acquisition.release.NumberedOrder
@@ -222,9 +225,10 @@ class ReleaseSearchesTest :
                 stored.itemIds shouldBe listOf(MetadataId("movie"))
                 val results = searchDao.findResults(stored.id)
                 results.map { it.providerId.value to it.infoHash } shouldContainExactly listOf("site" to hash(2), "second" to hash(2))
-                results.first().link.shouldNotBeNull().run {
-                    this shouldNotContain SECRET
-                    ReversedSecrets.decrypt(this) shouldBe match("", 2).link
+                val second = match("Quiet.River.2024.720p.WEB-DL.x264-GROUP", 2)
+                results.first().run {
+                    link.shouldBeNull()
+                    ReversedSecrets.decrypt(reference.shouldNotBeNull()) shouldBe second.reference
                 }
             }
         }
@@ -318,6 +322,75 @@ class ReleaseSearchesTest :
                 last.load = { magnet(hash(1)) }
                 val row = tracking.row(searches.download(found.id, DownloadReleaseBody(hash(1)), tracking.everybody).id)
                 row.providerId?.value shouldBe "last"
+            }
+        }
+
+        test("a site that needs thanks comes last, and a person sees why") {
+            setUp().run {
+                addMovie()
+                val thanks = sites.add(FakeSite("thanks"), priority = 1, needsThanks = true)
+                val other = sites.add(FakeSite("other"), priority = 2)
+                thanks.has(match(MOVIE, 1), match("Quiet.River.2024.1080p.WEB-DL.x264-OTHER", 2))
+                other.has(match(MOVIE, 1))
+                val found = findAll(movie)
+                found.releases.single { it.id == hash(1) }.run {
+                    locations.map { it.providerId.value } shouldBe listOf("other", "thanks")
+                    isAccepted.shouldBeTrue()
+                }
+                found.releases.single { it.id == hash(2) }.run {
+                    isAccepted.shouldBeFalse()
+                    canDownload.shouldBeTrue()
+                    refusals.map { it.reason } shouldBe listOf(RefusalReason.THANKS_NEEDED)
+                }
+            }
+        }
+
+        test("a person chooses one of several files, which only its own account knows") {
+            setUp().run {
+                addMovie()
+                var chosen = emptyList<String?>()
+
+                fun FakeSite.hasFiles() =
+                    has(match(MOVIE, 1)).also { site ->
+                        site.load = {
+                            val fileId = site.chosenFiles.last()
+                            chosen = chosen + "$id $fileId"
+                            if (fileId == null) {
+                                throw SeveralFilesException(listOf(ReleaseFile("7", "$MOVIE.mkv", 5), ReleaseFile("8", "$MOVIE.mp4")))
+                            }
+                            magnet(hash(1))
+                        }
+                    }
+                sites.add(FakeSite("site"), priority = 1).hasFiles()
+                sites.add(FakeSite("second"), priority = 2).hasFiles()
+                val found = findAll(movie)
+                found.releases
+                    .single()
+                    .locations
+                    .map { it.providerId.value } shouldBe listOf("site", "second")
+                val choice = shouldThrow<FileChoiceException> {
+                    searches.download(found.id, DownloadReleaseBody(hash(1)), tracking.everybody)
+                }.choice
+                choice.files.map { listOf(it.id, it.title, it.sizeBytes) } shouldBe
+                    listOf(listOf("site:7", "$MOVIE.mkv", 5L), listOf("site:8", "$MOVIE.mp4", null))
+                tracking.dao.findEntries(ContentAccess.All).shouldBeEmpty()
+                chosen = emptyList()
+                searches.download(found.id, DownloadReleaseBody(hash(1), fileId = "site:8"), tracking.everybody)
+                chosen shouldBe listOf("site 8")
+            }
+        }
+
+        test("a download has the name of the file that was loaded, as its release can say less") {
+            setUp().run {
+                addMovie()
+                val page = "https://site.test/details/1"
+                val site = sites.add(FakeSite("site")).has(match(MOVIE, 1) { detailsUrl = page })
+                site.load = { magnet(hash(1)).also { it.file = ReleaseFile("8", "$MOVIE.PROPER", 5) } }
+                val found = findAll(movie)
+                val row = tracking.row(searches.download(found.id, DownloadReleaseBody(hash(1)), tracking.everybody).id)
+                row.releaseTitle shouldBe "$MOVIE.PROPER"
+                row.detailsUrl shouldBe page
+                row.infoHash shouldBe hash(1)
             }
         }
 

@@ -38,6 +38,7 @@ import anystream.presentation.releases.ManualSearchPresenter
 import anystream.presentation.releases.ManualSearchProps
 import anystream.presentation.releases.ManualSearchResults
 import anystream.presentation.releases.ManualSearchSession
+import anystream.presentation.releases.NO_SITES
 import anystream.presentation.releases.RefusedModel
 import anystream.presentation.releases.ReleaseAction
 import anystream.presentation.releases.ReleaseFilter
@@ -88,8 +89,8 @@ internal fun ManualSearch(
         }
 
         sites.isEmpty() -> {
-            val text = if (canConfigure) "Turn on the sites that you want to search." else "Ask a server administrator to turn on a site."
-            EmptyState("bi-search", "No sites are turned on", text)
+            val text = if (canConfigure) "Add the sites that you want to search, or turn them on." else ASK_FOR_SITE
+            EmptyState("bi-search", NO_SITES, text)
             if (canConfigure) Div({ classes("as-release-setup") }) { SiteSettingsLink() }
             return
         }
@@ -131,6 +132,7 @@ internal fun ManualSearch(
             onClose = { chosen = null },
         )
     }
+    model.fileChoice?.let { ReleaseFileDialog(it) }
 }
 
 @Composable

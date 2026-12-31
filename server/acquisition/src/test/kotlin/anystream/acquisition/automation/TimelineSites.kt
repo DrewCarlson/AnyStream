@@ -20,7 +20,9 @@ package anystream.acquisition.automation
 import anystream.acquisition.TestClock
 import anystream.acquisition.provider.DownloadSource
 import anystream.acquisition.provider.ReleaseCategory
+import anystream.acquisition.provider.ReleaseFile
 import anystream.acquisition.provider.ReleaseMatch
+import anystream.acquisition.provider.ReleasePage
 import anystream.acquisition.provider.ReleaseProtocol
 import anystream.acquisition.provider.ReleaseProvider
 import anystream.acquisition.provider.ReleaseProviderAbilities
@@ -30,12 +32,14 @@ import anystream.acquisition.provider.ReleaseProviderException
 import anystream.acquisition.provider.ReleaseProviderFactory
 import anystream.acquisition.provider.ReleaseProviderProblem
 import anystream.acquisition.provider.ReleaseQuery
+import anystream.acquisition.provider.SeveralFilesException
+import anystream.acquisition.provider.countSiteRequest
 import anystream.acquisition.release.searchText
 import anystream.acquisition.search.match
 import anystream.acquisition.tracking.magnet
 import anystream.models.DownloadProtocol
-import anystream.models.ReleaseProviderId
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Duration
 import kotlin.time.Instant
@@ -58,6 +62,8 @@ internal class TimelineSite(
     private val clock: TestClock,
     private val hasLatest: Boolean = true,
     private val pageSize: Int = 100,
+    /** Whether it only gives files to those who post thanks. */
+    val needsThanks: Boolean = false,
     private val onAnswer: suspend () -> Unit = {},
 ) : ReleaseProvider {
     private class Entry(
@@ -71,6 +77,15 @@ internal class TimelineSite(
 
     /** Null when it answers. */
     var problem: ReleaseProviderProblem? = null
+
+    /** Of releases with more than one. */
+    val files = ConcurrentHashMap<String, List<ReleaseFile>>()
+
+    /** Those that were chosen. */
+    val chosenFiles = CopyOnWriteArrayList<String>()
+
+    /** Whether a page only has what doesn't fit, although there is more. */
+    var isFiltered: (page: Int) -> Boolean = { false }
 
     /** Runs before each answer. */
     var beforeAnswer: suspend (SiteRequest) -> Unit = {}
@@ -125,22 +140,30 @@ internal class TimelineSite(
             .map { it.match }
     }
 
-    override suspend fun search(query: ReleaseQuery): List<ReleaseMatch> {
+    override suspend fun search(query: ReleaseQuery): ReleasePage {
         val text = searchText(query.text.orEmpty())
         answer(SiteRequestKind.SEARCH, text)
-        return findPublished(query.category).filter { searchText(it.title.replace(GROUP_IN_FRONT, "")).startsWith(text) }
+        return ReleasePage(
+            findPublished(query.category).filter { searchText(it.title.replace(GROUP_IN_FRONT, "")).startsWith(text) },
+        )
     }
 
     override suspend fun findLatest(
         category: ReleaseCategory,
         page: Int,
-    ): List<ReleaseMatch> {
+    ): ReleasePage {
         answer(SiteRequestKind.LATEST, "$page")
-        return findPublished(category).drop((page - 1) * pageSize).take(pageSize)
+        val present = findPublished(category).drop((page - 1) * pageSize)
+        return ReleasePage(present.take(pageSize).filter { !isFiltered(page) }, hasMore = present.size > pageSize)
     }
 
-    override suspend fun open(release: ReleaseMatch): DownloadSource {
+    override suspend fun open(
+        release: ReleaseMatch,
+        fileId: String?,
+    ): DownloadSource {
+        countSiteRequest(isFile = true)
         answer(SiteRequestKind.OPEN, release.title)
+        files[release.title]?.let { files -> chosenFiles += fileId ?: throw SeveralFilesException(files) }
         return magnet(checkNotNull(release.infoHash), URLEncoder.encode(release.title, Charsets.UTF_8))
     }
 }
@@ -149,7 +172,7 @@ internal class TimelineSite(
 internal class TimelineSites(
     private val clock: TestClock,
 ) : ReleaseProviderFactory {
-    private val sites = LinkedHashMap<ReleaseProviderId, TimelineSite>()
+    private val sites = LinkedHashMap<String, TimelineSite>()
 
     /** Runs before each answer of every site. */
     var onAnswer: suspend () -> Unit = {}
@@ -158,22 +181,24 @@ internal class TimelineSites(
         id: String,
         hasLatest: Boolean,
         pageSize: Int,
-    ): TimelineSite = TimelineSite(id, clock, hasLatest, pageSize) { onAnswer() }.also { sites[ReleaseProviderId(id)] = it }
+        needsThanks: Boolean = false,
+    ): TimelineSite = TimelineSite(id, clock, hasLatest, pageSize, needsThanks) { onAnswer() }.also { sites[id] = it }
 
     override val descriptions: List<ReleaseProviderDescription>
         get() = sites.values.map {
             ReleaseProviderDescription(
-                id = ReleaseProviderId(it.id),
+                routeId = it.id,
+                siteId = it.id,
                 name = it.name,
                 protocol = DownloadProtocol.TORRENT,
                 addresses = listOf("https://${it.id}.test"),
-                needsKey = false,
                 abilities = it.abilities,
+                needsThanks = it.needsThanks,
             )
         }
 
     override fun create(
-        id: ReleaseProviderId,
+        routeId: String,
         config: ReleaseProviderConfig,
-    ): ReleaseProvider = sites.getValue(id)
+    ): ReleaseProvider = sites.getValue(routeId)
 }

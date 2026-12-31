@@ -138,6 +138,9 @@ class WantedStatusesTest :
                 state { it.copy(fileState = WantedFileState.BELOW_TARGET, keepsFile = true) } shouldBe WantedState.COMPLETE
                 state { it.copy(fileState = WantedFileState.UNKNOWN_SOURCE) } shouldBe WantedState.COMPLETE
                 find().isSourceUnknown shouldBe true
+                find().wasSearched shouldBe false
+                state { it.copy(lastSearchAt = clock.now()) } shouldBe WantedState.MISSING
+                find().wasSearched shouldBe true
             }
         }
 
@@ -153,6 +156,15 @@ class WantedStatusesTest :
                 target.map { it.toText() } shouldContain find().targetQuality
                 state { it.copy(fileState = WantedFileState.COMPLETE) } shouldBe WantedState.COMPLETE
                 find().presentQuality.shouldBeNull()
+            }
+        }
+
+        test("a suggestion says when its site needs thanks") {
+            Fixture().add().run {
+                store(StoredSearchPurpose.SUGGESTED)
+                find().suggestion?.needsThanks shouldBe false
+                sites.add(FakeSite("site"), needsThanks = true)
+                find().suggestion?.needsThanks shouldBe true
             }
         }
 
@@ -204,7 +216,10 @@ class WantedStatusesTest :
                 find().run {
                     state shouldBe WantedState.NEEDS_ATTENTION
                     acquisitionId shouldBe AcquisitionId("download")
+                    isSearchPaused shouldBe true
                 }
+                acquisitions.update(AcquisitionId("download")) { it.copy(isSuperseded = true) }
+                find().isSearchPaused shouldBe false
                 val running = createAcquisition("running", version.metadataId, version.libraryId, AcquisitionState.DOWNLOADING)
                 val other = createWantedVersion(version.metadataId, version.libraryId, 2)
                 wanted.addVersion(createWantedTitle(version.metadataId), other)

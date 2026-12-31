@@ -27,6 +27,7 @@ import anystream.acquisition.provider.DownloadSource
 import anystream.acquisition.provider.EnabledReleaseProvider
 import anystream.acquisition.provider.ReleaseCategory
 import anystream.acquisition.provider.ReleaseMatch
+import anystream.acquisition.provider.ReleasePage
 import anystream.acquisition.provider.ReleaseProtocol
 import anystream.acquisition.provider.ReleaseProvider
 import anystream.acquisition.provider.ReleaseProviderAbilities
@@ -86,7 +87,7 @@ internal fun match(
     change: ReleaseMatch.() -> Unit = {},
 ): ReleaseMatch =
     ReleaseMatch(id, title).apply {
-        link = "magnet:?xt=urn:btih:${hash(number ?: 0)}&tr=https://tracker.test/$SECRET"
+        reference = """{"id":"$id"}"""
         infoHash = number?.let(::hash)
         sizeBytes = 2 * GB
         seeders = 20
@@ -109,24 +110,36 @@ internal class FakeSite(
     }
     val queries = CopyOnWriteArrayList<ReleaseQuery>()
     val opened = CopyOnWriteArrayList<String>()
+    val openedIds = CopyOnWriteArrayList<String>()
     val texts: List<String?> get() = queries.map { it.text }
     var answer: suspend (ReleaseQuery) -> List<ReleaseMatch> = { emptyList() }
+
+    /** Whether it has more on the next page. */
+    var hasMore: (ReleaseQuery) -> Boolean = { false }
     var load: suspend (ReleaseMatch) -> DownloadSource = { release ->
         if (protocol == ReleaseProtocol.USENET) NZB else magnet(checkNotNull(release.infoHash), release.title)
     }
+
+    /** Those that were chosen, one for each time that something was opened. */
+    val chosenFiles = CopyOnWriteArrayList<String?>()
 
     fun has(vararg matches: ReleaseMatch): FakeSite {
         answer = { matches.toList() }
         return this
     }
 
-    override suspend fun search(query: ReleaseQuery): List<ReleaseMatch> {
+    override suspend fun search(query: ReleaseQuery): ReleasePage {
         queries += query
-        return answer(query)
+        return ReleasePage(answer(query), hasMore(query))
     }
 
-    override suspend fun open(release: ReleaseMatch): DownloadSource {
+    override suspend fun open(
+        release: ReleaseMatch,
+        fileId: String?,
+    ): DownloadSource {
         opened += release.title
+        openedIds += release.id
+        chosenFiles += fileId
         return load(release)
     }
 }
@@ -141,16 +154,20 @@ internal class FakeSites : ReleaseProviders {
         pausedUntil: Instant? = null,
         seedingTarget: SeedingTarget? = null,
         packSeedingTarget: SeedingTarget? = null,
+        needsThanks: Boolean = false,
+        postsThanks: Boolean = false,
+        host: String? = null,
     ): FakeSite {
         val id = ReleaseProviderId(site.id)
         sites[id] = EnabledReleaseProvider(
             id,
             site,
-            ProviderRules(priority = priority),
+            ProviderRules(priority = priority, needsThanks = needsThanks, postsThanks = postsThanks),
             seedingTarget,
             packSeedingTarget,
             problem,
             pausedUntil,
+            host,
         )
         return site
     }
@@ -167,6 +184,11 @@ internal class FakeSites : ReleaseProviders {
         id: ReleaseProviderId,
         purpose: RequestPurpose,
     ): EnabledReleaseProvider? = sites[id]
+
+    override suspend fun hasThanked(
+        id: ReleaseProviderId,
+        releaseKey: String,
+    ): Boolean = releaseKey in (sites.getValue(id).provider as FakeSite).openedIds
 }
 
 internal class FakeGate : AutomationGate {

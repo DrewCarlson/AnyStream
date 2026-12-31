@@ -21,6 +21,7 @@ import anystream.models.ProviderProblem
 import anystream.models.Refusal
 import anystream.models.api.AcquisitionProblem
 import anystream.models.api.RefusedRelease
+import anystream.models.api.ReleaseFileChoice
 
 /** Something that a person asked for wasn't done. Problems of a client are a [anystream.acquisition.download.DownloadClientException]. */
 class AcquisitionException(
@@ -33,3 +34,8 @@ class AcquisitionException(
     val refused: RefusedRelease? = null,
     cause: Throwable? = null,
 ) : Exception("Download: $problem", cause)
+
+/** Somebody has to choose one of several files, nothing was downloaded yet. */
+class FileChoiceException(
+    val choice: ReleaseFileChoice,
+) : Exception("The release has several files")

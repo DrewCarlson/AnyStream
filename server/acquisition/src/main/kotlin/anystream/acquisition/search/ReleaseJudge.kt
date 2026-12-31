@@ -18,20 +18,28 @@
 package anystream.acquisition.search
 
 import anystream.acquisition.decision.DecisionState
+import anystream.acquisition.decision.PolicyScore
+import anystream.acquisition.decision.PreferenceSubject
 import anystream.acquisition.decision.PresentFile
 import anystream.acquisition.decision.ProviderRules
 import anystream.acquisition.decision.QualityProfile
+import anystream.acquisition.decision.REASONS_FOR_PEOPLE
 import anystream.acquisition.decision.ReleaseCandidate
 import anystream.acquisition.decision.ReleaseDecision
+import anystream.acquisition.decision.ReleaseOffer
 import anystream.acquisition.decision.ReleaseRanking
 import anystream.acquisition.decision.ReleaseRules
 import anystream.acquisition.decision.Replacement
 import anystream.acquisition.decision.WantedRelease
 import anystream.acquisition.decision.areAllPassing
+import anystream.acquisition.decision.describe
 import anystream.acquisition.decision.isCoveredBy
 import anystream.acquisition.decision.isSameAs
+import anystream.acquisition.decision.isUpToPerson
 import anystream.acquisition.decision.refusalsFor
+import anystream.acquisition.decision.scoreOffer
 import anystream.acquisition.importing.ImportTitle
+import anystream.acquisition.provider.ReleaseFile
 import anystream.acquisition.provider.ReleaseMatch
 import anystream.acquisition.release.EpisodeChoice
 import anystream.acquisition.release.EpisodeMatch
@@ -46,6 +54,7 @@ import anystream.acquisition.release.isNameOfProgram
 import anystream.acquisition.tracking.FoundTarget
 import anystream.acquisition.tracking.UNNAMED_RELEASE
 import anystream.acquisition.tracking.cleanReleaseTitle
+import anystream.db.AnimeState
 import anystream.db.findBlocking
 import anystream.models.AcquisitionReason
 import anystream.models.AcquisitionRow
@@ -59,6 +68,10 @@ import anystream.models.RefusalReason
 import anystream.models.ReleaseNumbering
 import anystream.models.ReleaseProviderId
 import anystream.models.api.FoundRelease
+import torrentsearch.models.Protocol
+import torrentsearch.models.TorrentDescription
+import torrentsearch.models.TorrentGroups
+import java.util.IdentityHashMap
 
 /** A result of one site. */
 class LocatedRelease(
@@ -67,7 +80,10 @@ class LocatedRelease(
     val protocol: DownloadProtocol,
     val rules: ProviderRules,
     val match: ReleaseMatch,
-)
+) {
+    internal fun withFile(file: ReleaseFile): LocatedRelease =
+        LocatedRelease(providerId, providerName, protocol, rules, match.withFile(file))
+}
 
 /** A file of the library that the server wouldn't replace by a release, so that a person has to decide about it. */
 class QuestionedFile(
@@ -102,13 +118,18 @@ class SearchedRelease(
     val languages: List<String> = emptyList(),
     /** Only for a person who picks it. */
     val questionedFiles: List<QuestionedFile> = emptyList(),
+    /** See [anystream.models.api.FoundRelease.labels]. */
+    val labels: List<String> = emptyList(),
 ) {
     val isAccepted: Boolean get() = refusals.isEmpty()
 
     /** Those that it replaces although the server wouldn't. */
     val replacedByChoice: List<QuestionedFile> get() = questionedFiles.filterNot { it.isKept }
 
-    fun withRefusals(refusals: List<Refusal>): SearchedRelease =
+    fun withRefusals(
+        refusals: List<Refusal>,
+        locations: List<LocatedRelease> = this.locations,
+    ): SearchedRelease =
         SearchedRelease(
             key = key,
             locations = locations,
@@ -120,10 +141,17 @@ class SearchedRelease(
             replacesFiles = replacesFiles,
             languages = languages,
             questionedFiles = questionedFiles,
+            labels = labels,
         )
 
     /** Whether it's wanted, although something else can have to happen first. */
     val isGood: Boolean get() = refusals.areAllPassing()
+
+    /** Whether the server only suggests it, as nobody knows enough about it. */
+    val isUpToPerson: Boolean get() = refusals.isUpToPerson()
+
+    /** Whether that is all that speaks against it. */
+    val isOnlyUpToPerson: Boolean get() = refusals.isNotEmpty() && refusals.all { it.reason in REASONS_FOR_PEOPLE }
 
     /** Why nobody can download it. */
     val finalRefusals: List<Refusal> get() = refusals.filter { it.reason?.canBeIgnored == false }
@@ -152,6 +180,7 @@ internal class SearchedTitle(
     /** The downloads whose releases don't come again by themselves. */
     val earlierDownloads: List<EarlierDownload>,
     val numbering: ReleaseNumbering?,
+    val anime: AnimeState,
     val searchNames: SearchNames,
     /** Whether the sites have another show with this name, so that a name alone says too little. */
     val hasNamesake: Boolean = false,
@@ -244,6 +273,9 @@ internal class ReleaseJudge(
     /** The order that a person has just chosen for the episodes. */
     private val chosenOrder: String? = null,
 ) {
+    /** What the order comes from, see [ReleaseSearchState.policyName]. */
+    val policyName: String? = subject?.profile?.takeIf { it.policy != null }?.name
+
     private val ranking = subject?.let { ReleaseRanking(it.profile, it.wanted, state.now, isOfPerson = isOfPerson) }
 
     /** Whether results of the search have a country behind the title of the show, so that others can be of the other country. */
@@ -295,14 +327,47 @@ internal class ReleaseJudge(
     private fun SearchedTitle.hasSameYear(name: ReleaseName): Boolean =
         name.year != null && (name.year == searchNames.year || (files.isEmpty() && name.year in searchNames.otherYears))
 
+    /** How the policy likes a download from there. */
+    private enum class SiteFit { WANTED, UNSURE, REFUSED }
+
+    private fun QualityProfile.scoreSite(location: LocatedRelease): PolicyScore? {
+        val name = cleanReleaseTitle(location.match.title)?.let(parser::parse) ?: return null
+        val offer = ReleaseOffer(location.protocol, location.providerId.value, location.providerName)
+        return scoreOffer(PreferenceSubject(name, downloadFactor = location.match.downloadFactor, source = offer))
+    }
+
+    /**
+     * The first one is downloaded, and the next ones only when that isn't possible. Without a person, that can't be one that the policy
+     * likes less than the first.
+     */
+    private fun sortSites(locations: List<LocatedRelease>): List<LocatedRelease> {
+        val byRules =
+            compareBy<LocatedRelease>({ it.rules.needsThanks }, { it.rules.priority }).thenByDescending { it.match.seeders ?: 0 }
+        val profile = subject?.profile?.takeIf { locations.size > 1 }
+        val scores = locations.associateWith { profile?.scoreSite(it) }
+        val fits = scores.mapValues { (_, score) ->
+            when {
+                score == null -> SiteFit.WANTED
+                score.parts.any { it.isRefused } -> SiteFit.REFUSED
+                score.parts.any { it.isUnsure } -> SiteFit.UNSURE
+                else -> SiteFit.WANTED
+            }
+        }
+        return locations
+            .filter { isOfPerson || fits[it] == fits.values.min() }
+            .sortedWith(
+                compareBy<LocatedRelease>({ fits[it] }, { it.rules.needsThanks }, { -(scores[it]?.points ?: 0) }).then(byRules),
+            )
+    }
+
     /** @param locations of the same release, at least one. */
     fun judge(locations: List<LocatedRelease>): SearchedRelease {
-        val sorted = locations.sortedWith(compareBy<LocatedRelease> { it.rules.priority }.thenByDescending { it.match.seeders ?: 0 })
+        val sorted = sortSites(locations)
         val first = sorted.first()
         val title = cleanReleaseTitle(first.match.title) ?: UNNAMED_RELEASE
         val name = parser.parse(title)
         // The same torrent can have a harmless name on another site.
-        val names = sorted.map { cleanReleaseTitle(it.match.title) ?: UNNAMED_RELEASE }.distinct()
+        val names = locations.map { cleanReleaseTitle(it.match.title) ?: UNNAMED_RELEASE }.distinct()
         val blockings = names.mapNotNull { blocked[first.protocol].orEmpty().findBlocking(first.match.infoHash, it) }
         val blocking = blockings.find { it.isDangerous } ?: blockings.firstOrNull()
         if (subject == null) {
@@ -310,14 +375,21 @@ internal class ReleaseJudge(
                 blocking?.let { Refusal(if (it.isDangerous) RefusalReason.DANGEROUS_FILE else RefusalReason.BLOCKED) },
                 Refusal(RefusalReason.NO_CLIENT, expected = first.protocol.name).takeIf { first.protocol !in state.protocols },
             )
-            return SearchedRelease(first.key, sorted, name, refusals, languages = name?.findLanguages(null).orEmpty())
+            return SearchedRelease(
+                first.key,
+                sorted,
+                name,
+                refusals,
+                languages = name?.findLanguages(null).orEmpty(),
+                labels = name?.let { describe(PreferenceSubject(it, multiLanguages = first.rules.multiLanguages)) }.orEmpty(),
+            )
         }
         val episodes = name?.let { subject.findEpisodes(it) }
         val isShow = subject.wanted.isShow
         val searched = subject.wanted.searchedItems
         val importedItems = subject.importedReleases[title.lowercase()].orEmpty()
         val downloadedItems = subject.earlierDownloads
-            .filter { download -> sorted.any { download.acquisition.isOf(it) } }
+            .filter { download -> locations.any { download.acquisition.isOf(it) } }
             .flatMap { it.items }
             .toSet()
         val candidate = ReleaseCandidate(
@@ -325,7 +397,7 @@ internal class ReleaseJudge(
             releaseId = first.match.id,
             protocol = first.protocol,
             name = name,
-            identity = name?.let { ReleaseIdentity(subject.matchTitle(it, sorted), episodes) },
+            identity = name?.let { ReleaseIdentity(subject.matchTitle(it, locations), episodes) },
             sizeBytes = first.match.sizeBytes ?: sorted.firstNotNullOfOrNull { it.match.sizeBytes },
             publishedAt = first.match.publishedAt ?: sorted.firstNotNullOfOrNull { it.match.publishedAt },
             grabs = sorted.mapNotNull { it.match.grabs }.maxOrNull(),
@@ -339,7 +411,8 @@ internal class ReleaseJudge(
             wasDownloaded = !isShow && downloadedItems.isNotEmpty(),
             importedItems = if (isShow) importedItems else emptySet(),
             downloadedItems = if (isShow) downloadedItems else emptySet(),
-            hasDangerousFile = blocking?.isDangerous == true || sorted.any { isNameOfProgram(it.match.title) },
+            hasDangerousFile = blocking?.isDangerous == true || locations.any { isNameOfProgram(it.match.title) },
+            providerName = first.providerName,
         )
         val decision = ReleaseRules.decide(
             candidate,
@@ -362,6 +435,15 @@ internal class ReleaseJudge(
             replacesFiles = subject.replacesFiles(brought),
             languages = name?.findLanguages(subject.wanted.originalLanguage).orEmpty(),
             questionedFiles = questions,
+            labels = name
+                ?.let {
+                    val facts = PreferenceSubject(
+                        release = it,
+                        originalLanguage = subject.wanted.originalLanguage,
+                        multiLanguages = first.rules.multiLanguages,
+                    )
+                    describe(facts, subject.profile.serverLanguage)
+                }.orEmpty(),
         )
     }
 
@@ -373,7 +455,7 @@ internal class ReleaseJudge(
         if (keepsOthers) return emptyList()
         val name = decision.candidate.name
         val offered = decision.items + brought
-        val replacement = name?.let { Replacement(it, decision.tier, decision.points, offered) }
+        val replacement = name?.let { Replacement(it, decision.tier, decision.points, offered, decision.score) }
         return files.filter { it.isCoveredBy(offered) }.mapNotNull { file ->
             val reasons = when {
                 replacement != null -> file.refusalsFor(replacement, profile, state.now).filter { it.isNotice }
@@ -399,7 +481,7 @@ internal class ReleaseJudge(
                     }.thenBy { it.key },
             )
         } else {
-            releases.sortedWith { first, second -> ranking.compare(first.decision!!, second.decision!!) }
+            ranking.sort(releases) { it.decision!! }
         }
 
     private fun SearchedTitle.findEpisodes(name: ReleaseName): EpisodeMatch? {
@@ -432,5 +514,32 @@ private fun AcquisitionRow.isOf(release: LocatedRelease): Boolean {
 internal val LocatedRelease.key: String get() = match.infoHash?.lowercase() ?: "$providerId-${match.id}"
 
 /** Puts the results of all sites together. */
-internal fun Collection<LocatedRelease>.merge(): Map<String, List<LocatedRelease>> =
-    distinctBy { it.providerId to it.match.id }.groupBy { it.key }
+internal fun Collection<LocatedRelease>.merge(): Map<String, List<LocatedRelease>> = GroupedReleases().also { it.addAll(this) }.results()
+
+/**
+ * Results with the same hash are one release, whenever they come. Each account is a source of its own with its own rules, also when
+ * several have the same site.
+ */
+internal class GroupedReleases {
+    private val groups = TorrentGroups()
+    private val locations = IdentityHashMap<TorrentDescription, LocatedRelease>()
+
+    fun addAll(found: Collection<LocatedRelease>) = found.forEach(::add)
+
+    private fun add(location: LocatedRelease) {
+        val match = location.match
+        val torrent = TorrentDescription(location.providerId.value, match.title) {
+            id = match.id
+            hash = match.infoHash
+            protocol = if (location.protocol == DownloadProtocol.USENET) Protocol.USENET else Protocol.TORRENT
+        }
+        locations[torrent] = location
+        groups.add(torrent)
+    }
+
+    fun results(): Map<String, List<LocatedRelease>> =
+        groups.results().associate { group ->
+            val sources = group.map(locations::getValue)
+            sources.first().key to sources
+        }
+}

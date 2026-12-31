@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import anystream.presentation.app.SettingsPageScreenModel
 import anystream.presentation.app.SettingsPlace
+import anystream.presentation.policies.PolicyListModel
 import anystream.presentation.settings.HomeSettingsScreenModel
 import anystream.presentation.settings.pages.SettingFeedback
 import anystream.presentation.settings.pages.SettingGroupContent
@@ -67,6 +68,8 @@ import anystream.ui.forms.FormSheet
 import anystream.ui.forms.LocalFormServer
 import anystream.ui.forms.StepsScreen
 import anystream.ui.forms.ThingListItems
+import anystream.ui.forms.thingIcon
+import anystream.ui.policies.PolicyGroups
 import anystream.ui.profile.PinDialog
 import anystream.ui.profile.ScrobblingRows
 import anystream.ui.profile.SignInRows
@@ -75,6 +78,7 @@ import anystream.ui.settings.ExpandableRow
 import anystream.ui.settings.LoadingRows
 import anystream.ui.settings.SettingsGroup
 import anystream.ui.settings.SubtitlePreview
+import anystream.ui.sites.AddSiteScreen
 import anystream.ui.theme.Space
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.bottomInset
@@ -124,7 +128,7 @@ internal fun SettingsPageScreen(
     onBackClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     place: SettingsPlace? = null,
-    slots: SettingsSlots = rememberSettingsSlots(model.page),
+    slots: SettingsSlots = rememberSettingsSlots(model.page, onOpen),
 ) {
     CompositionLocalProvider(LocalFormServer provides (slots.formServer ?: LocalFormServer.current)) {
         val page = settings.findPage(model.page)
@@ -170,7 +174,10 @@ internal fun SettingsPageScreen(
             Feedback(settings, model, slots, feedbackPlace)
         }
         settings.form?.let { form -> if (page?.hasForm(form.id) == true) FormSheet(form) }
-        model.things.values.forEach { things -> things.steps?.let { StepsScreen(it) } }
+        model.things.values.forEach { things ->
+            things.steps?.let { StepsScreen(it) }
+            things.addSite?.let { AddSiteScreen(it) }
+        }
     }
 }
 
@@ -237,13 +244,23 @@ private fun PageContent(
 ) {
     if (settings.sections.any { it.id == SERVER_SECTION && page in it.pages }) ListProblem(settings)
 
-    val first = page.groups.find { it.content != SettingGroupContent.Heading && it.isShown(model, slots) }
+    val isAutomationSetUp = model.isAutomationSetUp
+    // Afterwards it's rarely needed.
+    val pageGroups = if (isAutomationSetUp) page.groups.sortedBy { it.isAutomation } else page.groups
+    val first = pageGroups.find { it.content != SettingGroupContent.Heading && it.isShown(model, slots) }
 
     @Composable
     fun Groups(groups: List<SettingGroupModel>) =
         groups.filter { it.isShown(model, slots) }.toCards().forEach { card ->
             val group = card.groups.first()
             val scope = group.scope?.takeIf { page.id in PAGES_WITH_SCOPE }
+            val policies = slots.policies.takeIf { group.isPolicies && it?.list != PolicyListModel.Unsupported }
+            if (policies != null) {
+                key(group.id) {
+                    PolicyGroups(policies, group.title, isFirst = group === first, Modifier.showsPlace(marked == group.id))
+                }
+                return@forEach
+            }
             key(group.id) {
                 SettingsGroup(
                     title = card.title,
@@ -261,7 +278,7 @@ private fun PageContent(
             }
         }
 
-    Groups(page.groups)
+    Groups(pageGroups)
     if (page.advanced.isEmpty()) return
     SettingsGroup(title = null) {
         ExpandableRow(
@@ -309,8 +326,20 @@ private fun List<SettingGroupModel>.toCards(): List<GroupCard> {
     return cards
 }
 
+/** Older servers have a list of qualities in its place. */
+private val SettingGroupModel.isPolicies: Boolean
+    get() = (content as? SettingGroupContent.Screen)?.name == ThingKind.QUALITY.screen
+
+private const val AUTOMATION = "downloads.automatic"
+
+private val SettingGroupModel.isAutomation: Boolean get() = (content as? SettingGroupContent.Screen)?.name == AUTOMATION
+
+/** Also while nobody knows it, so that nothing moves on most servers. */
+private val SettingsPageScreenModel.isAutomationSetUp: Boolean
+    get() = listOf(ThingKind.DOWNLOAD_CLIENT, ThingKind.SEARCH_SITE).none { things[it]?.items?.isEmpty() == true }
+
 /** The overview and the statistics are screens of their own. */
-private val OWN_SLOTS = setOf("home.rows", "help", "import", "transcoding.cards", "downloads.automatic", "program-imports")
+private val OWN_SLOTS = setOf("home.rows", "help", "import", "transcoding.cards", AUTOMATION, "program-imports")
 
 /** Without anything in it a group would only be a title. */
 private fun SettingGroupModel.isShown(
@@ -321,6 +350,7 @@ private fun SettingGroupModel.isShown(
     val kind = ThingKind.ofScreen(name)
     val account = slots.account
     return when {
+        kind == ThingKind.QUALITY && slots.policies?.list is PolicyListModel.Ready -> true
         kind != null -> model.things[kind]?.isForbidden != true
         name == "account.sign-in" -> account == null || account.hasPassword || account.twoStep.state != null
         name == "account.connections" -> account != null && account.scrobbling.connections.isNotEmpty()
@@ -374,7 +404,7 @@ private fun GroupContent(
         is SettingGroupContent.Screen -> {
             val kind = ThingKind.ofScreen(content.name)
             if (kind == null) {
-                SlotContent(content.name, slots, isFirst, onOpen)
+                SlotContent(content.name, slots, isFirst, isSetUp = model.isAutomationSetUp, onOpen)
             } else {
                 val things = model.things[kind]
                 if (things == null) {
@@ -384,6 +414,8 @@ private fun GroupContent(
                         model = things,
                         isFirst = isFirst,
                         onOpen = { onOpen(Routes.SettingsThing(model.page, kind, it)) },
+                        emptyIcon = thingIcon(kind.path).takeIf { kind == ThingKind.SEARCH_SITE },
+                        isAddFirst = kind == ThingKind.SEARCH_SITE,
                         moreActions = { id ->
                             slots.backups
                                 ?.takeIf { kind == ThingKind.BACKUP }
@@ -411,6 +443,7 @@ private fun SlotContent(
     name: String,
     slots: SettingsSlots,
     isFirst: Boolean,
+    isSetUp: Boolean,
     onOpen: (Routes) -> Unit,
 ) {
     when (name) {
@@ -420,7 +453,7 @@ private fun SlotContent(
         "help" -> HelpRows(slots, onOpen)
         "import" -> ImportRow(slots, isFirst)
         "transcoding.cards" -> slots.hardware?.let { HardwareRows(it) }
-        "downloads.automatic" -> AutomationRow(slots, isFirst)
+        AUTOMATION -> AutomationRow(slots, isSetUp, isFirst)
         "program-imports" -> ProgramImportRow(slots, isFirst)
     }
 }
@@ -459,9 +492,10 @@ private fun ImportRow(
 @Composable
 private fun AutomationRow(
     slots: SettingsSlots,
+    isSetUp: Boolean,
     isFirst: Boolean,
 ) = WebRow(
-    title = "Set up automatic downloads",
+    title = if (isSetUp) "Open in the web app" else "Set up automatic downloads",
     address = slots.webAddress("/settings/downloads#downloads.automatic"),
     detail = "Finds releases for monitored movies and episodes",
     isFirst = isFirst,
@@ -474,7 +508,7 @@ private fun ProgramImportRow(
 ) = WebRow(
     title = "Import from Radarr, Sonarr or Prowlarr",
     address = slots.webAddress("/settings/backups#program-imports"),
-    detail = "Movies, shows, quality profiles and sites",
+    detail = "Movies, shows, policies and sites",
     isFirst = isFirst,
 )
 
@@ -491,15 +525,16 @@ private fun Feedback(
     val home = slots.home as? HomeSettingsScreenModel.Loaded
     val homeMessage = home?.message?.let { SettingFeedback(it, onShown = home.onMessageShown) }
     val things = model.things.mapValues { (kind, list) -> slots.backups?.takeIf { kind == ThingKind.BACKUP }?.withFeedback(list) ?: list }
+    val policyMessage = slots.policies?.let { slot -> slot.message?.let { SettingFeedback(it, onShown = slot.onMessageShown) } }
     settings.pinPrompt?.let {
         PinDialog(it.prompt, isLocked = it.isChecking, title = "PIN for ${it.prompt.profile.user.displayName}", action = "Continue")
     }
-    val feedback = settings.feedback ?: things.values.firstNotNullOfOrNull { it.feedback } ?: homeMessage
+    val feedback = settings.feedback ?: policyMessage ?: things.values.firstNotNullOfOrNull { it.feedback } ?: homeMessage
     val left by rememberUpdatedState(settings.feedback)
     // What was saved isn't told on the next page again.
     DisposableEffect(Unit) { onDispose { left?.onShown?.invoke() } }
     // The same text can come twice in a row.
-    key(feedback.takeIf { it !== homeMessage }) {
+    key(feedback.takeIf { it !== homeMessage && it !== policyMessage }) {
         // A remote control can't reach the button in time.
         val undo = feedback?.onUndo.takeUnless { LocalKeyFocus.current.isTelevision }
         MessageBar(feedback?.text, onDismiss = { feedback?.onShown?.invoke() }, modifier = modifier, onUndo = undo)

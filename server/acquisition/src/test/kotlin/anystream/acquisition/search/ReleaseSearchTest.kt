@@ -18,6 +18,9 @@
 package anystream.acquisition.search
 
 import anystream.acquisition.AcquisitionException
+import anystream.acquisition.decision.PolicyType
+import anystream.acquisition.decision.item
+import anystream.acquisition.decision.withPolicy
 import anystream.acquisition.importing.ImportEpisode
 import anystream.acquisition.importing.ImportTitle
 import anystream.acquisition.provider.ReleaseCategory
@@ -28,7 +31,12 @@ import anystream.acquisition.release.NumberedEpisode
 import anystream.acquisition.release.NumberedOrder
 import anystream.acquisition.tracking.MOVIE
 import anystream.acquisition.tracking.targetOf
+import anystream.acquisition.wanted.toProfile
+import anystream.acquisition.wanted.toRow
+import anystream.db.QualityProfileDao
 import anystream.db.ReleaseBlocking
+import anystream.db.TEST_PROFILE
+import anystream.db.TitleSearchDao
 import anystream.db.WantedTitleDao
 import anystream.db.bindTestDatabase
 import anystream.db.createAcquisition
@@ -48,8 +56,11 @@ import anystream.models.RequestPurpose
 import anystream.models.SearchCategory
 import anystream.models.TitleReleaseDateRow
 import anystream.models.api.AcquisitionProblem
+import anystream.models.api.PolicyMissing
+import anystream.models.api.ReleasePolicy
 import anystream.models.api.SearchedProviderState
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
@@ -59,8 +70,11 @@ import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
@@ -68,6 +82,7 @@ import kotlinx.datetime.LocalDate
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 private const val EPISODE = "Dark.Harbor.S01E02.1080p.WEB-DL.x264-GROUP"
 
@@ -116,6 +131,23 @@ class ReleaseSearchTest :
             }
         }
 
+        test("a policy goes on with names as long as something is missing that it waits for") {
+            setUp().run {
+                val profiles = QualityProfileDao(db)
+                val profile = profiles.find(TEST_PROFILE).shouldNotBeNull().toProfile()
+                val codec = item(PolicyType.CODEC, "hevc", "h264", missing = PolicyMissing.WAIT)
+                profiles.save(profile.withPolicy(ReleasePolicy(listOf(codec)), savedAt = null).toRow())
+                addMovie(imdbId = "tt1234567")
+                val some = sites.add(FakeSite("some") { findsImdbIds = true })
+                some.answer = { query -> listOf(match(MOVIE, if (query.imdbId == null) 2 else 1)) }
+                val all = sites.add(FakeSite("all") { findsImdbIds = true })
+                all.answer = { listOf(match("Quiet.River.2024.1080p.WEB-DL.x265-GROUP", 3)) }
+                searchAll(movie)
+                some.texts shouldContainExactly listOf(null, "quiet river 2024")
+                all.texts shouldContainExactly listOf(null)
+            }
+        }
+
         test("other names are searched without accents, and at most three of them") {
             setUp().run {
                 addMovie()
@@ -159,6 +191,24 @@ class ReleaseSearchTest :
                         .first { it.stateOf(fast).state == SearchedProviderState.DONE }
                         .stateOf(slow)
                         .state shouldBe SearchedProviderState.RUNNING
+                }
+            }
+        }
+
+        test("two accounts at the same site have more time, as they wait for each other") {
+            setUp().run {
+                addMovie()
+                val accounts = listOf("first", "second", "alone").map { name ->
+                    sites.add(FakeSite(name), host = if (name == "alone") name else "shared").apply {
+                        answer = {
+                            delay(45.seconds)
+                            emptyList()
+                        }
+                    }
+                }
+                runTest {
+                    val result = search.search(ReleaseSearchRequest(targetOf("movie"), usesOtherNames = false)).last()
+                    accounts.map { result.stateOf(it).problem } shouldContainExactly listOf(null, null, ProviderProblem.TOO_SLOW)
                 }
             }
         }
@@ -217,6 +267,80 @@ class ReleaseSearchTest :
                     .map { it.id.value } shouldBe listOf("chosen")
                 chosen.queries.size shouldBe 1
                 (paused.queries + anime.queries).shouldBeEmpty()
+            }
+        }
+
+        test("a site that only has anime is asked for shows and movies that are anime, and for no others") {
+            setUp().run {
+                addMovie()
+                addShow()
+                val site = sites.add(FakeSite("anime") { categories = setOf(ReleaseCategory.ANIME) })
+                sites.add(FakeSite("adult") { categories = setOf(ReleaseCategory.ADULT) }).answer = { error("It isn't asked") }
+                val requests = listOf(movie, ReleaseSearchRequest(targetOf("show-s1e2")))
+                val ids = listOf("movie", "show")
+                ids.forEach { addNames(it, language = "en") }
+                requests.forEach { searchAll(it) }
+                site.queries.shouldBeEmpty()
+                ids.forEach { addNames(it, language = "ja") }
+                requests.forEach { request ->
+                    searchAll(request).providers.single { it.id.value == "adult" }.state shouldBe SearchedProviderState.SKIPPED
+                    site.queries.isEmpty().shouldBeFalse()
+                    site.queries.all { it.category == ReleaseCategory.ANIME }.shouldBeTrue()
+                    site.queries.clear()
+                }
+            }
+        }
+
+        test("a site that only has anime isn't asked for a title that a person says isn't any") {
+            setUp().run {
+                addMovie()
+                val site = sites.add(FakeSite("anime") { categories = setOf(ReleaseCategory.ANIME) })
+                for (language in listOf(null, "ja")) {
+                    withClue(language) {
+                        addNames("movie", language = language)
+                        TitleSearchDao(db).chooseAnime(MetadataId("movie"), null)
+                        searchAll(movie)
+                        site.queries.isEmpty().shouldBeFalse()
+                        site.queries.clear()
+                        TitleSearchDao(db).chooseAnime(MetadataId("movie"), false)
+                        searchAll(movie)
+                        site.queries.shouldBeEmpty()
+                    }
+                }
+            }
+        }
+
+        test("a site without a filter is only asked once for shows and movies that are anime") {
+            setUp().run {
+                addMovie()
+                addShow()
+                listOf("movie", "show").forEach { addNames(it, language = "ja") }
+                val all = setOf(ReleaseCategory.MOVIES, ReleaseCategory.SHOWS, ReleaseCategory.ANIME)
+                val open = sites.add(
+                    FakeSite("open") {
+                        categories = all
+                        unfilteredCategories = all
+                    },
+                )
+                val sorted = sites.add(
+                    FakeSite("sorted") {
+                        categories = all
+                        unfilteredCategories = setOf(ReleaseCategory.ANIME)
+                    },
+                )
+                searchAll(movie)
+                open.queries.single().run {
+                    text shouldBe "quiet river 2024"
+                    category shouldBe ReleaseCategory.MOVIES
+                    otherCategories shouldBe setOf(ReleaseCategory.ANIME)
+                }
+                sorted.queries.map { it.category to it.otherCategories } shouldContainExactly
+                    listOf(ReleaseCategory.MOVIES to emptySet(), ReleaseCategory.ANIME to emptySet())
+
+                open.queries.clear()
+                searchAll(ReleaseSearchRequest(targetOf("show-s1e2")))
+                open.texts shouldContain "dark harbor S01E02"
+                open.texts.distinct() shouldBe open.texts
             }
         }
 
@@ -380,6 +504,7 @@ class ReleaseSearchTest :
                     },
                 )
                 pages.answer = { query -> if (query.page == 1) listOf(match(EPISODE, 1)) else emptyList() }
+                pages.hasMore = { it.page == 1 }
                 val text = sites.add(FakeSite("text"))
                 val result = searchAll(ReleaseSearchRequest(targetOf("show-s1e2")))
                 numbers.queries.map { listOf(it.text, it.imdbId, it.season, it.episode) } shouldContainExactly listOf(

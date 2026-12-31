@@ -184,4 +184,23 @@ class ThingsStateTest :
             }
             lastLoaded.content.shouldBeNull()
         }
+
+        test("another thing that was opened meanwhile stays open") {
+            openId = "lights"
+            run {
+                val state = await { it.content == 1 }.state
+                val gate = CompletableDeferred<Unit>()
+                state.ask("Delete it?", null, "Delete", busyText = "It takes long.") {
+                    gate.await()
+                    fail(HttpStatusCode.NotFound)
+                }
+                await { it.question != null }.question.shouldNotBeNull().onConfirm()
+                await { it.question?.isBusy == true }.question?.busyText shouldBe "It takes long."
+                openId = "phone"
+                await { it.question == null }
+                gate.complete(Unit)
+                await { it.feedback == GONE }.question.shouldBeNull()
+                openId shouldBe "phone"
+            }
+        }
     })

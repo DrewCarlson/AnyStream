@@ -31,6 +31,9 @@ import anystream.models.api.SearchedProviderState
 import anystream.presentation.account.count
 import anystream.presentation.account.timeAgo
 import anystream.presentation.downloads.formatBytes
+import anystream.presentation.policies.ReleaseScoreModel
+import anystream.presentation.policies.toModel
+import anystream.presentation.server.languagesLabel
 import anystream.presentation.server.languagesText
 import anystream.presentation.server.text
 import anystream.presentation.settings.things.toDayAndTime
@@ -84,8 +87,25 @@ class ReleaseModel(
     val isAdding: Boolean = false,
     val isAdded: Boolean = false,
     val release: FoundRelease,
+    /** The team that made it, null when the name doesn't have one. */
+    val group: String? = null,
+    /** What to know at a glance, like "1080p WEB-DL", "French + English", "H.264", "5.1", "1.9 GB" and "84 seeders". */
+    val labels: List<String> = emptyList(),
+    /** How well it fits the policy, item by item. Null without a policy and for older servers. */
+    val score: ReleaseScoreModel? = null,
+    /** "Why this one" for the best release, in one sentence. Null for all others. */
+    val explanation: String? = null,
 ) {
     val isSuitable: Boolean get() = reasons.isEmpty()
+
+    /** Whether neither the present file nor another version is as good already. */
+    val isBetter: Boolean get() = release.isBetter
+
+    /** Whether its button is the main one. */
+    val isAdvised: Boolean get() = isSuitable && isBetter
+
+    /** For the first line of a row, above the complete [name]. */
+    val heading: String get() = group ?: quality
 }
 
 /** What the person can do with the files of [ReleaseModel.keptFiles], and whether that replaces them. */
@@ -155,15 +175,18 @@ internal fun FoundRelease.toModel(
     /** See [ReleaseSearchInfo.files]. */
     files: List<PresentFileInfo>? = null,
     now: Instant = Clock.System.now(),
+    explanation: String? = null,
 ): ReleaseModel {
     // Reasons that nobody can ignore say why there is no button, so they come first.
     val sorted = refusals.filterNot { it.isNotice }.sortedBy { it.reason?.canBeIgnored != false }
+    val languageLabel = languagesLabel(languages)
     val languages = languagesText(languages).ifEmpty { "Language unknown" }
     val age = publishedAt?.let { ageText(now - it) }
     val seeding = seeders?.let { count(it.toLong(), "seeder") }
     val size = sizeBytes?.takeIf { it > 0 }?.let(::formatBytes)
     val sites = locations.map { it.providerName }.distinct()
     val episodes = items.size.takeIf { it > 1 }?.let { "$it episodes" }
+    val popularity = if (protocol == DownloadProtocol.USENET) age else seeding ?: age
     val fileNames = files.orEmpty().associate { it.id to it.name }
     val replacedFiles = filesToConfirm.mapNotNull { fileNames[it] }
     val hasSeveral = items.size > 1 || replacedFiles.size > 1
@@ -177,11 +200,14 @@ internal fun FoundRelease.toModel(
         details = listOfNotNull(
             episodes,
             size,
-            if (protocol == DownloadProtocol.USENET) age else seeding ?: age,
+            popularity,
             languages,
             sites.joinToString().ifEmpty { null },
         ),
-        reasons = sorted.map { it.text },
+        reasons = sorted.map { refusal ->
+            // Newer servers have reasons that this version doesn't know.
+            score?.refused?.takeIf { refusal.reason == null }?.let { "The policy doesn't allow $it" } ?: refusal.text
+        },
         hints = refusals.filter { it.reason in COMPARISONS }.map { it.text },
         action = when {
             !canDownload -> null
@@ -222,14 +248,37 @@ internal fun FoundRelease.toModel(
         isAdding = isAdding,
         isAdded = isAdded,
         release = this,
+        group = group,
+        labels = (labels.ifEmpty { listOfNotNull(quality, languageLabel) } + listOfNotNull(size, popularity)).distinct(),
+        score = score?.toModel(),
+        explanation = explanation,
     )
 }
 
+/** Of a release for one movie or episode, others can also bring missing episodes. */
+internal val FoundRelease.isBetter: Boolean get() = items.size > 1 || refusals.none { it.reason in NOT_ADVISED }
+
+/** The present file, or another version of the title, is enough. */
+private val NOT_ADVISED = setOf(RefusalReason.FILE_AS_GOOD, RefusalReason.FOR_OTHER_VERSION)
+
 /** They say how a release compares to the present file, and differ between the releases. */
 private val COMPARISONS =
-    setOf(RefusalReason.FILE_AS_GOOD, RefusalReason.FILE_HAS_OTHER_EDITION, RefusalReason.CORRECTION_OF_OTHER_GROUP)
+    setOf(
+        RefusalReason.FILE_AS_GOOD,
+        RefusalReason.FILE_HAS_OTHER_EDITION,
+        RefusalReason.CORRECTION_OF_OTHER_GROUP,
+        RefusalReason.FOR_OTHER_VERSION,
+    )
 
-private val Refusal.isAboutFile: Boolean get() = isNotice && reason != RefusalReason.MANAGED_ELSEWHERE
+private val OTHER_NOTICES =
+    setOf(
+        RefusalReason.MANAGED_ELSEWHERE,
+        RefusalReason.UNKNOWN_FOR_POLICY,
+        RefusalReason.THANKS_NEEDED,
+        RefusalReason.FOR_OTHER_VERSION,
+    )
+
+private val Refusal.isAboutFile: Boolean get() = isNotice && reason !in OTHER_NOTICES
 
 /** What counts for all releases of a search, so that it's only said once. */
 internal fun ReleaseSearchInfo.findNotices(): List<String> {

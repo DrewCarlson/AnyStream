@@ -31,6 +31,8 @@ import anystream.components.DialogError
 import anystream.components.DialogFrame
 import anystream.components.EmptyState
 import anystream.components.ErrorState
+import anystream.components.LocalToaster
+import anystream.components.ToastLevel
 import anystream.components.activity.Disclosure
 import anystream.components.settings.FooterButton
 import anystream.components.settings.focusInPlace
@@ -72,6 +74,9 @@ import kotlin.time.TimeSource
 /** Longer lists are only shown on request. */
 internal const val RELEASES_SHOWN = 50
 
+/** For those who can't add one. */
+internal const val ASK_FOR_SITE = "Ask a server administrator to add a site."
+
 /** The part of a title that is looked at first. */
 internal class ReleasesStart(
     val seasonId: MetadataId? = null,
@@ -100,7 +105,9 @@ internal fun ReleasesDialog(
         state.loadWanted(client)
         target = state.toTarget(client)
     }
-    val model = remember(client) { ReleaseListPresenter(client) }.model(ReleaseListProps(target, onAdded))
+    val toaster = LocalToaster.current
+    val model = remember(client) { ReleaseListPresenter(client) }
+        .model(ReleaseListProps(target, onAdded, onLateProblem = { toaster.show(it, ToastLevel.Error) }))
     LaunchedEffect(model.needsLibrary) {
         if (model.needsLibrary) state.onFailure(AcquisitionsException(AcquisitionProblem.LIBRARY_REQUIRED))
     }
@@ -149,6 +156,15 @@ internal fun RequestReleasesDialog(
         when {
             failure != null -> {
                 ErrorState(failure, body = null, model.onRetry)
+                model.onSetUpFileNames?.let { onSetUp ->
+                    Div({ classes("as-release-setup") }) {
+                        Button({
+                            classes("as-btn-secondary")
+                            type(ButtonType.Button)
+                            onClick { onSetUp() }
+                        }) { Text("Set up file names") }
+                    }
+                }
             }
 
             list == null -> {
@@ -212,6 +228,7 @@ private fun ReleasesFrame(
                     tabIndex(-1)
                     attr("autofocus", "")
                 }) { Text(heading) }
+                model?.policyText?.let { P({ classes("as-setting-hint") }) { Text(it) } }
                 choices()
                 model?.let { ReleaseSearchStatus(it.status, it.sorting, it.onSearchAgain) }
             }
@@ -227,6 +244,7 @@ private fun ReleasesFrame(
                 onClose = { openId = null },
             )
         }
+        model?.fileChoice?.let { ReleaseFileDialog(it) }
     }
 }
 
@@ -253,6 +271,7 @@ private fun Releases(
     model: ReleaseListModel,
     onOpen: (ReleaseModel) -> Unit,
 ) {
+    model.noneBetterText?.let { P({ classes("as-release-none-better") }) { Text(it) } }
     model.notices.forEach { P({ classes("as-setting-hint", "as-release-notice") }) { Text(it) } }
     val suitable = model.suitable
     val order = model.sorting?.order
@@ -272,10 +291,20 @@ private fun Releases(
     val unsuitable = model.unsuitable
     if (unsuitable.isEmpty()) return
     val rows = @Composable {
-        ReleaseItems(unsuitable, order) { release, _ -> ReleaseRow(release, onOpen = { onOpen(release) }, onDownload = null) }
+        ReleaseItems(unsuitable, order) { release, _ ->
+            // The details have all reasons, so they come first.
+            val onDownload = { onOpen(release) }.takeIf { release.score != null && release.action != null }
+            ReleaseRow(release, onOpen = { onOpen(release) }, onDownload = onDownload)
+        }
     }
     val label = "Not suitable (${unsuitable.size})"
     when {
+        // With a policy, it's a part of the answer what it refuses.
+        suitable.isNotEmpty() && model.policyText != null -> {
+            H3 { Text(label) }
+            rows()
+        }
+
         suitable.isNotEmpty() || model.status.isSearching -> {
             Disclosure(label) { rows() }
         }
@@ -369,7 +398,7 @@ internal fun NoReleases(
     canConfigure: Boolean,
 ) {
     Div({ if (empty.isFailure) attr("role", "alert") }) {
-        val text = if (empty.needsSites && !canConfigure) "Ask a server administrator to turn on a site." else empty.text
+        val text = if (empty.needsSites && !canConfigure) ASK_FOR_SITE else empty.text
         EmptyState(if (empty.isFailure) "bi-exclamation-circle" else "bi-search", empty.title, text)
         if (empty.needsSites && canConfigure) {
             Div({ classes("as-release-setup") }) { SiteSettingsLink() }

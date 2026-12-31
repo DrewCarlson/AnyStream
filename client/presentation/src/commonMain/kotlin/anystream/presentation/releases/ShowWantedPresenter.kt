@@ -101,6 +101,8 @@ class ShowWantedModel(
     val season: SeasonActionsModel?,
     val episodes: Map<MetadataId, WantedItemModel>,
     val feedback: ServerFeedback,
+    /** Asked before a suggestion is downloaded, null most of the time. */
+    val fileChoice: ReleaseFileChoiceModel? = null,
 )
 
 class SeasonActionsModel(
@@ -200,6 +202,7 @@ class ShowWantedPresenter(
             season = season,
             episodes = episodes,
             feedback = runner.feedback,
+            fileChoice = runner.fileChoice,
         )
     }
 

@@ -60,6 +60,22 @@ class ReleaseRulesTest :
             decision.items shouldBe setOf(movieId)
         }
 
+        test("a version for a better picture leaves everything else to the earlier one") {
+            val wanted = wantedMovie.copy(items = listOf(movieItem.copy(otherResolution = Resolution.P1080)))
+            decide(wanted = wanted).run {
+                isAccepted shouldBe false
+                refusals.single().run {
+                    reason shouldBe RefusalReason.FOR_OTHER_VERSION
+                    (actual to expected) shouldBe ("1080p" to "1080p")
+                }
+            }
+            // A person can take it anyway.
+            val asked = decide(wanted = wanted, state = byHand)
+            asked.refusals.all { it.isNotice } shouldBe true
+            asked.items shouldBe setOf(movieId)
+            decide(wanted = wantedMovie.copy(items = listOf(movieItem.copy(otherResolution = Resolution.P720)))).isAccepted shouldBe true
+        }
+
         context("identity") {
             test("name not understood") {
                 decide(movieRelease(name = null)).reasons shouldContainExactly listOf(RefusalReason.NAME_NOT_UNDERSTOOD)
@@ -499,6 +515,10 @@ class ReleaseRulesTest :
                 decide(movieRelease().copy(isBlocked = true)).reasons shouldContainExactly listOf(RefusalReason.BLOCKED)
                 decide(movieRelease().copy(provider = ProviderRules(isPaused = true))).reasons shouldContainExactly
                     listOf(RefusalReason.PROVIDER_PAUSED)
+                decide(movieRelease().copy(provider = ProviderRules(needsThanks = true))).run {
+                    reasons shouldContainExactly listOf(RefusalReason.THANKS_NEEDED)
+                    refusals.isUpToPerson() shouldBe true
+                }
                 val dangerous = decide(movieRelease().copy(hasDangerousFile = true), state = byHand)
                 dangerous.reasons shouldContainExactly listOf(RefusalReason.DANGEROUS_FILE)
                 dangerous.refusals

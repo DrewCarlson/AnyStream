@@ -35,8 +35,6 @@ import anystream.models.api.DownloadClientBody
 import anystream.models.api.DownloadClientSettings
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MovieResponse
-import anystream.models.api.ReleaseProviderBody
-import anystream.models.api.ReleaseProviderSettings
 import anystream.models.api.RequestError
 import anystream.models.api.RequestOptions
 import anystream.models.api.RequestTitle
@@ -118,7 +116,7 @@ private suspend fun IntegrationTestScope.setUpDownloads(admin: String) {
         .put("/api/release-providers/piratebay") {
             withSession(admin)
             contentType(ContentType.Application.Json)
-            setBody(json.encodeToString(ReleaseProviderBody(ReleaseProviderSettings(isEnabled = true), null)))
+            setBody(createOldBody())
         }.status shouldBe HttpStatusCode.OK
 }
 

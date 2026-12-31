@@ -32,6 +32,7 @@ import anystream.presentation.settings.pages.SettingAmount
 import anystream.presentation.settings.pages.SettingControl
 import anystream.presentation.settings.pages.SettingInput
 import anystream.presentation.settings.pages.SettingRow
+import anystream.presentation.settings.things.FakeSites
 import anystream.presentation.settings.things.FakeThings
 import anystream.settle
 import anystream.waitUntil
@@ -372,15 +373,33 @@ class SettingRowViewTest {
         }
 
     @Test
-    fun everyKindOfControlIsDrawn() =
+    fun everyKindOfControlIsDrawn() = checkRows(FakeThings.rows)
+
+    @Test
+    fun everythingThatASiteAsksForIsDrawn() =
+        checkRows(FakeSites.rows) {
+            assertContains(
+                root
+                    .all("[role=alert]")
+                    .single()
+                    .textContent
+                    .orEmpty(),
+                "doesn't use https",
+            )
+        }
+
+    private fun checkRows(
+        rows: List<SettingRow>,
+        block: () -> Unit = {},
+    ): TestResult =
         runTest {
             composition = renderComposable(root) {
                 FakeApp(FakeServer().client, FakeRouter()) {
-                    FakeThings.rows.forEach { SettingRowView(it, isInForm = true, onOpen = {}) }
+                    rows.forEach { SettingRowView(it, isInForm = true, onOpen = {}) }
                 }
             }
-            waitUntil { root.all("[data-row]").size == FakeThings.rows.size }
-            assertEquals(FakeThings.rows.map { it.id }, root.all("[data-row]").map { it.getAttribute("data-row") })
+            waitUntil { root.all("[data-row]").size == rows.size }
+            assertEquals(rows.map { it.id }, root.all("[data-row]").map { it.getAttribute("data-row") })
             // Nobody would know what such a field is for.
             val unnamed = root.all("input, select, textarea, button").filter { control ->
                 val ids = control.getAttribute("aria-labelledby")?.split(' ').orEmpty()
@@ -389,5 +408,6 @@ class SettingRowViewTest {
                 names.all { it.isNullOrBlank() } && (labels ?: 0) == 0
             }
             assertEquals(emptyList(), unnamed.map { it.outerHTML })
+            block()
         }
 }

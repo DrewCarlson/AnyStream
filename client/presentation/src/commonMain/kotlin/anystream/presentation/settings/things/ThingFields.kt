@@ -37,6 +37,7 @@ import anystream.models.api.SettingProblemReason
 import anystream.models.api.SettingRejection
 import anystream.models.api.SettingValue
 import anystream.presentation.profile.maxAgeOptions
+import anystream.presentation.server.toMonthDay
 import anystream.presentation.settings.pages.FormField
 import anystream.presentation.settings.pages.FormValues
 import anystream.presentation.settings.pages.SAVE_FAILED
@@ -45,9 +46,8 @@ import anystream.presentation.settings.pages.SettingFormModel
 import anystream.presentation.settings.pages.SettingFormPresenter
 import anystream.presentation.settings.pages.SettingFormProps
 import anystream.presentation.settings.pages.toProblem
-import anystream.presentation.statistics.MONTH_NAMES
+import anystream.presentation.statistics.shortMonth
 import anystream.presentation.statistics.toClock
-import anystream.presentation.statistics.toShortDayText
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CancellationException
 import kotlinx.datetime.DateTimeUnit
@@ -64,7 +64,7 @@ internal const val DELETE_TEXT = "This can't be undone."
 /** The one of the present time zone. */
 internal fun currentZone(): TimeZone = TimeZoneContext.System.currentTimeZone()
 
-/** Like "today, 14:10" or "13 Dec, 14:10". */
+/** Like "today, 14:10" or "Dec 13, 14:10", with the year when it is another one. */
 internal fun Instant.toDayAndTime(
     now: Instant = Clock.System.now(),
     zone: TimeZone = currentZone(),
@@ -73,20 +73,16 @@ internal fun Instant.toDayAndTime(
     val name = when (val day = toLocalDateTime(zone).date) {
         today -> "today"
         today.minus(1, DateTimeUnit.DAY) -> "yesterday"
-        else -> day.toShortDayText(today)
+        else -> "${shortMonth(day.month.number)} ${day.day}" + if (day.year != today.year) ", ${day.year}" else ""
     }
     return "$name, ${toClock(zone)}"
 }
 
-/** Like "27 December", with the year when it is another one. */
+/** Like "December 27", with the year when it is another one. */
 internal fun Instant.toDateText(
     now: Instant = Clock.System.now(),
     zone: TimeZone = currentZone(),
-): String {
-    val date = toLocalDateTime(zone).date
-    val year = " ${date.year}".takeIf { date.year != now.toLocalDateTime(zone).year }.orEmpty()
-    return "${date.day} ${MONTH_NAMES[date.month.number - 1]}$year"
-}
+): String = toLocalDateTime(zone).date.toMonthDay(now.toLocalDateTime(zone).date)
 
 internal fun valueOf(value: String) = SettingValue(value = value, text = value, version = "")
 
@@ -137,19 +133,21 @@ internal suspend fun ThingsState<*>.saveForm(
     gone: String,
     field: String = "",
     action: suspend () -> SettingRejection?,
-): SettingRejection? =
-    try {
+): SettingRejection? {
+    val startedAt = openId
+    return try {
         action().also { reload() }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Throwable) {
-        if (leaveWhenGone(e)) {
+        if (leaveWhenGone(e, startedAt)) {
             refused("", gone)
         } else {
             reload()
             refused(field, e.explanation ?: throw e)
         }
     }
+}
 
 /** One of several requests that a form needs. */
 internal class SavePart(
@@ -167,6 +165,7 @@ internal suspend fun ThingsState<*>.saveParts(
     parts: List<SavePart>,
 ): SettingRejection? {
     var isAnySaved = false
+    val startedAt = openId
     val problem = parts.firstNotNullOfOrNull { part ->
         try {
             val refusal = part.save()
@@ -176,7 +175,11 @@ internal suspend fun ThingsState<*>.saveParts(
             throw e
         } catch (e: Throwable) {
             val text = "${part.failure} Try again."
-            if (leaveWhenGone(e)) refused("", gone) else refused("", if (isAnySaved) text else e.explanation ?: e.toProblem(text))
+            if (leaveWhenGone(e, startedAt)) {
+                refused("", gone)
+            } else {
+                refused("", if (isAnySaved) text else e.explanation ?: e.toProblem(text))
+            }
         }
     }
     reload()

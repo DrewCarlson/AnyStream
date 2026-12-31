@@ -83,7 +83,7 @@ fun AutomationInfo.notices(
             }
         },
         AutomationNotice("The clock of the server is wrong").takeIf { obstacle == StartObstacle.CLOCK_WRONG },
-        AutomationNotice("No search site is on").takeUnless { hasProviders },
+        AutomationNotice("No site to search").takeUnless { hasProviders },
         AutomationNotice("No download client is on").takeUnless { hasClients },
         AutomationNotice("Not enough space on ${fullFolders.joinToString()}").takeIf { fullFolders.isNotEmpty() },
     )
@@ -135,11 +135,11 @@ fun MonitoringPreview.sentences(
     return present + listOfNotNull(mode?.effect)
 }
 
-/** Like "62 episodes have aired, about 90 GB. 1.1 TB is free.", null when none of them is missing. */
+/** Like "62 aired episodes are missing, about 90 GB. 1.1 TB is free.", null when none is. */
 val MonitoringPreview.airedText: String?
     get() {
         if (missingCount == 0) return null
-        val episodes = if (missingCount == 1) "1 episode has aired" else "$missingCount episodes have aired"
+        val episodes = if (missingCount == 1) "1 aired episode is missing" else "$missingCount aired episodes are missing"
         return episodes + sizeText(missingBytes, freeBytes)
     }
 

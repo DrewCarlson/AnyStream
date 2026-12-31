@@ -17,6 +17,7 @@
  */
 package anystream.service.acquisition
 
+import anystream.acquisition.provider.ReleaseFileRequest
 import anystream.acquisition.provider.ReleaseProviderException
 import anystream.acquisition.provider.ReleaseProviderProblem
 import anystream.models.api.MAX_DOWNLOAD_FILE_BYTES
@@ -25,6 +26,7 @@ import com.sun.net.httpserver.HttpServer
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.comparables.shouldBeGreaterThanOrEqualTo
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldNotContain
@@ -32,6 +34,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import java.io.IOException
@@ -39,6 +42,8 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.measureTime
 
 private const val LINK = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Some+Movie+2020"
 private val TORRENT = "d8:announce19:http://tracker.test4:infod4:name5:Movieee".encodeToByteArray()
@@ -88,13 +93,87 @@ class PublicReleaseFilesTest :
 
         suspend fun findError(path: String): ReleaseProviderException {
             requests.set(0)
-            return shouldThrow { files.load("https://site.test/$path?key=hidden") }
+            return shouldThrow { files.load(ReleaseFileRequest("https://site.test/$path?key=hidden")) }
         }
 
         test("files and links to magnet links are loaded") {
-            files.load("https://site.test/file.torrent").torrentFile shouldBe TORRENT
-            files.load("https://site.test/file.nzb").nzbFile shouldBe NZB
-            files.load("https://site.test/magnet").magnetLink shouldBe LINK
+            files.load(ReleaseFileRequest("https://site.test/file.torrent")).torrentFile shouldBe TORRENT
+            files.load(ReleaseFileRequest("https://site.test/file.nzb")).nzbFile shouldBe NZB
+            files.load(ReleaseFileRequest("https://site.test/magnet")).magnetLink shouldBe LINK
+        }
+
+        test("what the site asks for is sent, but never to another website") {
+            val asked = mutableListOf<List<String?>>()
+            val site = PublicHttp {
+                HttpClient(
+                    MockEngine { request ->
+                        val names = listOf(HttpHeaders.Cookie, HttpHeaders.Authorization, HttpHeaders.UserAgent)
+                        asked += listOf(request.method.value, "${request.url}") + names.map { request.headers[it] }
+                        when (request.url.encodedPath) {
+                            "/file" -> respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "/other"))
+                            "/other" -> respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "https://files.test/back"))
+                            "/back" -> respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "https://site.test/end"))
+                            else -> respond(TORRENT)
+                        }
+                    },
+                )
+            }
+            val headers = mapOf(HttpHeaders.Cookie to "a=b", HttpHeaders.Authorization to "Bearer c", HttpHeaders.UserAgent to "Browser")
+            val request = ReleaseFileRequest("https://site.test/file?id=1%202", headers, HttpMethod.Post)
+            PublicReleaseFiles(DownloadSourceReader(site)).load(request).torrentFile shouldBe TORRENT
+            asked shouldBe listOf(
+                listOf("POST", "https://site.test/file?id=1%202", "a=b", "Bearer c", "Browser"),
+                listOf("GET", "https://site.test/other", "a=b", "Bearer c", "Browser"),
+                listOf("GET", "https://files.test/back", null, null, "Browser"),
+                listOf("GET", "https://site.test/end", null, null, "Browser"),
+            )
+        }
+
+        test("a key in any header stays with the address it was meant for") {
+            suspend fun send(location: String): List<String?> {
+                val keys = mutableListOf<String?>()
+                val site = PublicHttp {
+                    HttpClient(
+                        MockEngine { request ->
+                            keys += request.headers["X-Api-Key"]
+                            if (keys.size > 1) return@MockEngine respond(NZB)
+                            respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, location))
+                        },
+                    )
+                }
+                val request = ReleaseFileRequest("https://site.test/file", mapOf("X-Api-Key" to "hidden"))
+                PublicReleaseFiles(DownloadSourceReader(site)).load(request).nzbFile shouldBe NZB
+                return keys
+            }
+            send("/other") shouldBe listOf("hidden", "hidden")
+            listOf("https://files.test/other", "http://site.test/other", "https://site.test:8443/other", "https://www.site.test/").forEach {
+                withClue(it) { send(it) shouldBe listOf("hidden", null) }
+            }
+        }
+
+        test("a form is only sent again to its own website") {
+            suspend fun send(location: String): List<String> {
+                val asked = mutableListOf<String>()
+                val site = PublicHttp {
+                    HttpClient(
+                        MockEngine { request ->
+                            asked += "${request.method.value} ${request.url}"
+                            if (asked.size > 1) return@MockEngine respond(TORRENT)
+                            respond("", HttpStatusCode.TemporaryRedirect, headersOf(HttpHeaders.Location, location))
+                        },
+                    )
+                }
+                val request = ReleaseFileRequest("https://site.test/file", mapOf(HttpHeaders.Cookie to "a=b"), HttpMethod.Post)
+                val result =
+                    runCatching { PublicReleaseFiles(DownloadSourceReader(site), pauseBetweenAttempts = Duration.ZERO).load(request) }
+                result.isSuccess shouldBe location.startsWith("/")
+                // The site isn't paused for it.
+                (result.exceptionOrNull() as? ReleaseProviderException)?.problem shouldBe
+                    ReleaseProviderProblem.UNEXPECTED_ANSWER.takeUnless { result.isSuccess }
+                return asked
+            }
+            send("/next") shouldBe listOf("POST https://site.test/file", "POST https://site.test/next")
+            send("https://files.test/next") shouldBe listOf("POST https://site.test/file")
         }
 
         test("every problem has its name, and shows no address") {
@@ -137,7 +216,7 @@ class PublicReleaseFilesTest :
 
         test("only an error of the server is tried again") {
             requests.set(0)
-            files.load("https://site.test/once").nzbFile shouldBe NZB
+            files.load(ReleaseFileRequest("https://site.test/once")).nzbFile shouldBe NZB
             requests.get() shouldBe 2
             findError("502")
             requests.get() shouldBe 3
@@ -145,11 +224,19 @@ class PublicReleaseFilesTest :
             requests.get() shouldBe 1
         }
 
+        test("another attempt waits as long as the site asks for") {
+            requests.set(0)
+            measureTime {
+                files.load(ReleaseFileRequest("https://site.test/once", pause = 200.milliseconds)).nzbFile shouldBe NZB
+            } shouldBeGreaterThanOrEqualTo 200.milliseconds
+        }
+
         test("other addresses aren't loaded") {
             requests.set(0)
             listOf("", "file:///etc/passwd", "ftp://site.test/file.nzb", "https://site.test/a b", LINK).forEach {
                 withClue(it) {
-                    shouldThrow<ReleaseProviderException> { files.load(it) }.problem shouldBe ReleaseProviderProblem.UNEXPECTED_ANSWER
+                    shouldThrow<ReleaseProviderException> { files.load(ReleaseFileRequest(it)) }.problem shouldBe
+                        ReleaseProviderProblem.UNEXPECTED_ANSWER
                 }
             }
             requests.get() shouldBe 0
@@ -168,7 +255,11 @@ class PublicReleaseFilesTest :
                 val real = PublicReleaseFiles(DownloadSourceReader(PublicHttp()), pauseBetweenAttempts = Duration.ZERO)
                 listOf("127.0.0.1", "localhost").forEach { host ->
                     withClue(host) {
-                        shouldThrow<ReleaseProviderException> { real.load("http://$host:${server.address.port}/file.nzb") }.problem shouldBe
+                        shouldThrow<ReleaseProviderException> {
+                            real.load(
+                                ReleaseFileRequest("http://$host:${server.address.port}/file.nzb"),
+                            )
+                        }.problem shouldBe
                             ReleaseProviderProblem.UNEXPECTED_ANSWER
                     }
                 }

@@ -1863,7 +1863,7 @@
         "response": "RequestsResult"
       },
       "POST /api/requests/target": {
-        "summary": "What to search releases for to choose one for requests. Adds the title when the server doesn't have it, and decides nothing",
+        "summary": "What to search releases for to choose one for requests. Adds the title when the server doesn't have it, and decides nothing. Answers with a `RequestError` when it isn't possible, whose `serverIssue` says what the server lacks",
         "body": "RequestTargetBody",
         "response": "RequestTarget"
       },
@@ -2061,6 +2061,28 @@
         "body": "UpdateEpisodesBody",
         "response": "MonitoringPreview"
       },
+      "GET /api/wanted/{metadataId}/policy": {
+        "summary": "Whether a movie or show is anime, and which of its files can be replaced",
+        "response": "TitlePolicy"
+      },
+      "PUT /api/wanted/{metadataId}/policy": {
+        "summary": "Say whether a movie or show is anime, and which of its files can be replaced",
+        "body": "TitlePolicy"
+      },
+      "GET /api/wanted/{metadataId}/groups": {
+        "summary": "The release group whose episodes each season of a show has, and which episodes come from others. Without versions whose policy treats all groups alike, and empty for a show that isn't monitored",
+        "query": {
+          "season": "integer: Only this season, 0 for specials"
+        },
+        "response": "SeasonGroupsResponse"
+      },
+      "PUT /api/wanted/versions/{versionId}/seasons/{season}/group": {
+        "summary": "Choose the release group of a season. Files that are in the library stay",
+        "body": "ChooseGroupBody"
+      },
+      "POST /api/wanted/versions/{versionId}/seasons/{season}/group/replace": {
+        "summary": "Look for releases of the season's group for the episodes that have a file of another one. Each file stays until a better one was imported"
+      },
       "PUT /api/wanted/{metadataId}/name": {
         "summary": "Say whether there is another show with the same name, so that releases have to tell them apart",
         "body": "UpdateNamesakeBody"
@@ -2087,7 +2109,10 @@
         "response": "SearchNowResponse"
       },
       "POST /api/wanted/suggestions/{searchId}": {
-        "summary": "Download a suggested release",
+        "summary": "Download a suggested release. When it has several files, the answer is 409 with a ReleaseFileChoice",
+        "query": {
+          "fileId": "string: The chosen file of a ReleaseFileChoice"
+        },
         "response": "AcquisitionInfo"
       },
       "DELETE /api/wanted/suggestions/{searchId}": {
@@ -2132,7 +2157,7 @@
         "summary": "Stop a search and forget its results"
       },
       "POST /api/releases/searches/{id}/download": {
-        "summary": "Download a result of a search. Without a title, it's never imported. With `requestIds`, it answers 409 with a `RequestError` when nobody waits for it anymore",
+        "summary": "Download a result of a search. Without a title, it's never imported. When it has several files, the answer is 409 with a ReleaseFileChoice, and the request is repeated with a `fileId`. With `requestIds`, it answers 409 with a `RequestError` when nobody waits for it anymore",
         "body": "DownloadReleaseBody",
         "response": "AcquisitionInfo"
       },
@@ -2142,6 +2167,51 @@
       },
       "PUT /api/quality-profiles/{id}/default": {
         "summary": "Use a quality for all titles that are added without choosing one"
+      },
+      "GET /api/policies": {
+        "summary": "How releases are chosen, which movies and shows use which policy, and everything a policy can have",
+        "response": "PoliciesResponse"
+      },
+      "POST /api/policies": {
+        "summary": "Create a policy",
+        "body": "SavePolicyBody"
+      },
+      "PUT /api/policies/{id}": {
+        "summary": "Change a policy. Files that are in the library stay. Answers 409 when `version` is set and somebody else has changed it since",
+        "body": "SavePolicyBody"
+      },
+      "DELETE /api/policies/{id}": {
+        "summary": "Delete a policy. Answers 409 when titles use it or new ones get it"
+      },
+      "PUT /api/policies/assignments": {
+        "summary": "Choose the policies that new movies, shows and anime get, and whether they get a second version",
+        "body": "SaveAssignmentsBody"
+      },
+      "POST /api/policies/preview": {
+        "summary": "What a policy would pick from releases that the server has seen, or from examples. Nothing is saved",
+        "body": "PolicyPreviewBody",
+        "response": "PolicyPreview"
+      },
+      "GET /api/policies/setup": {
+        "summary": "A few questions that policies can be made from",
+        "response": "PolicySetup"
+      },
+      "POST /api/policies/setup/preview": {
+        "summary": "What the answers would pick for some titles, without saving anything",
+        "body": "PolicySetupBody",
+        "response": "PolicySetupResult"
+      },
+      "POST /api/policies/setup": {
+        "summary": "Create or update the policies from the answers, and use them for new titles",
+        "body": "PolicySetupBody"
+      },
+      "POST /api/policies/{id}/effect": {
+        "summary": "The files that aren't as good as this policy wants, without replacing anything",
+        "body": "ReleasePolicy",
+        "response": "PolicyEffect"
+      },
+      "POST /api/policies/{id}/replace": {
+        "summary": "Look for better releases for files from before the policy was saved, too. Answers 409 for a quality of an older version, which always does that"
       },
       "GET /api/library-imports": {
         "summary": "How imported files are named in each library",
@@ -2161,13 +2231,30 @@
         "response": "FileNamePreviewResponse"
       },
       "GET /api/release-providers": {
-        "summary": "All sites that the server can search for releases, with their settings and state, but without their keys",
+        "summary": "The accounts at sites that were added, also those that are off, with their settings and state. Nothing that signs in is part of it",
         "response": "ReleaseProvidersResponse"
       },
+      "POST /api/release-providers": {
+        "summary": "Add a site, or another account of one. Answers with 201",
+        "body": "NewReleaseProviderBody",
+        "response": "ReleaseProviderInfo"
+      },
+      "GET /api/release-providers/catalog": {
+        "summary": "All sites that can be added, with the ways to connect to them and what each needs to sign in",
+        "response": "SiteCatalog"
+      },
+      "POST /api/release-providers/check": {
+        "summary": "Test a new site with a small search, without adding it",
+        "body": "NewReleaseProviderBody",
+        "response": "ReleaseProviderCheck"
+      },
       "PUT /api/release-providers/{id}": {
-        "summary": "Change the settings of a site. Without a key, the current one is kept, unless the address changes",
+        "summary": "Change the settings of a site. What signs in and isn't sent is kept, unless the address changes. Without credentials in the body, the name, user agent and thanks are kept too",
         "body": "ReleaseProviderBody",
         "response": "ReleaseProviderInfo"
+      },
+      "DELETE /api/release-providers/{id}": {
+        "summary": "Remove a site with its account and everything that was found with it. Waits until its running searches are done. Downloads and files stay"
       },
       "POST /api/release-providers/{id}/check": {
         "summary": "Test the settings of a site with a small search, without saving them",

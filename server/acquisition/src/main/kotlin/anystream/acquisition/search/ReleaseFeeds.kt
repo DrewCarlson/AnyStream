@@ -19,6 +19,7 @@ package anystream.acquisition.search
 
 import anystream.acquisition.automation.AutomationState
 import anystream.acquisition.decision.PASSING_REASONS
+import anystream.acquisition.decision.toLanguage
 import anystream.acquisition.download.DownloadClients
 import anystream.acquisition.provider.EnabledReleaseProvider
 import anystream.acquisition.provider.ReleaseCategory
@@ -72,6 +73,9 @@ import kotlin.time.Instant
 private val INTERVAL = 15.minutes
 private const val MAX_PAGES = 10
 
+/** Files are only known a bit after their import, so those from right before the last round count as well. */
+private val IMPORT_OVERLAP = 15.minutes
+
 /** With the time between its requests, as other searches can go before them. */
 private val SITE_TIME = 3.minutes
 
@@ -109,6 +113,7 @@ class ReleaseFeeds(
     private val metadataDao: MetadataDao,
     private val searchDao: TitleSearchDao,
     private val automationDao: AutomationStateDao,
+    private val statistics: GroupStatistics,
     private val clock: Clock,
 ) {
     /** What somebody waits for. */
@@ -183,17 +188,19 @@ class ReleaseFeeds(
      */
     suspend fun run(all: Boolean = false) =
         running.withLock {
+            val startedAt = clock.now()
             val wanted = findWanted() ?: return@withLock
             val sources = findSources(wanted).filter { all || findDueTime(it) <= clock.now() }
             if (sources.isEmpty()) return@withLock
             // The best release can be on the slowest site.
             val readings = coroutineScope { sources.map { async { read(it) } }.awaitAll() }.filterNotNull()
             choose(readings, wanted)
+            statistics.save()
             // Somebody has paused it meanwhile, so these are new again when it goes on.
             if (automation.findGeneralObstacle() != null) return@withLock
             if (readings.any { it.hasGap }) spreadSearches()
             // Only now, so that nothing is missed when the server stops before.
-            readings.forEach { save(it) }
+            readings.forEach { save(it, startedAt) }
         }
 
     /** How long to wait for the next round, null when nothing is read at the moment. */
@@ -224,14 +231,16 @@ class ReleaseFeeds(
         if (titles.isEmpty()) return null
         val movieIds = wantedDao.findMovies().map { it.title.metadataId }.toSet()
         val (movies, shows) = titles.partition { (title, _) -> title.metadataId in movieIds }
-        val animeIds = if (shows.isEmpty()) emptySet() else feedDao.findAnime()
+        val ids = titles.map { (title, _) -> title.metadataId }
+        val anime = searchDao.findAnimeStates(ids)
+        val languages = searchDao.findInfos(ids).associate { it.metadataId to toLanguage(it.originalLanguage) }
         return Wanted(
             movies = movies.associate { (title, versions) -> title.metadataId to versions },
             shows = shows.associate { (title, versions) -> title.metadataId to versions },
-            hasAnime = shows.any { (title, _) ->
-                // What a person says about the numbers comes first.
-                val numbering = title.numbering
-                if (numbering == null) title.metadataId in animeIds else numbering == ReleaseNumbering.ABSOLUTE
+            // Sites can list anime apart from others, whatever its releases are numbered like.
+            hasAnime = titles.any { (title, _) ->
+                val id = title.metadataId
+                title.numbering == ReleaseNumbering.ABSOLUTE || anime.getValue(id).canBeListedAsAnime(languages[id])
             },
         )
     }
@@ -283,14 +292,20 @@ class ReleaseFeeds(
         var hasGap = true
         try {
             withTimeoutOrNull(SITE_TIME) {
+                var emptyCount = 0
                 for (page in 1..pages) {
-                    val found = site.provider.findLatest(source.category, page)
+                    val latest = site.provider.findLatest(source.category, page)
+                    val found = latest.releases
                     val added = found.filter { matches.putIfAbsent(it.id, it) == null }
-                    // Some give the last page again and again.
-                    if (added.isEmpty() || found.any { it.id in known }) {
+                    if (found.isEmpty()) emptyCount++
+                    // Some give the last page again and again. Nothing of a page can fit, although there is more.
+                    val isLast = !latest.hasMore || (added.isEmpty() && found.isNotEmpty())
+                    if (isLast || found.any { it.id in known }) {
                         hasGap = false
                         break
                     }
+                    // What is behind them stays unseen.
+                    if (emptyCount > MAX_EMPTY_PAGES) break
                 }
                 if (pages < MAX_PAGES) hasGap = false
             }
@@ -309,14 +324,24 @@ class ReleaseFeeds(
         readings: List<Reading>,
         wanted: Wanted,
     ) {
-        if (readings.all { it.newMatches.isEmpty() }) return
+        // A release that wasn't needed yet can replace a file that has come since.
+        val improvable = readings
+            .mapNotNull { reading -> reading.source.feed?.let { it.startedAt ?: it.readAt } }
+            .minOrNull()
+            ?.let { itemDao.findImprovableSince(it - IMPORT_OVERLAP) }
+            .orEmpty()
+        if (improvable.isEmpty() && readings.all { it.newMatches.isEmpty() }) return
         val index = WantedIndex.load(wanted.titles.keys, metadataDao, searchDao)
         val hits = HashMap<MetadataId, MutableList<LocatedRelease>>()
         for (reading in readings) {
-            for (match in reading.newMatches) {
+            val new = reading.newMatches.map { it.id }.toSet()
+            for (match in if (improvable.isEmpty()) reading.newMatches else reading.matches) {
                 val name = cleanReleaseTitle(match.title)?.let(parser::parse)
+                // Some sites have music and programs in the same list, whose groups make no movies.
+                val isVideo = match.category == null || match.category in CATEGORIES
+                if (match.id in new && isVideo) name?.let(statistics::add)
                 for (id in index.find(match, name, reading.source.hasShow(match))) {
-                    hits.getOrPut(id, ::mutableListOf) += reading.site.locate(match)
+                    if (match.id in new || id in improvable) hits.getOrPut(id, ::mutableListOf) += reading.site.locate(match)
                 }
             }
         }
@@ -375,6 +400,7 @@ class ReleaseFeeds(
         round: JudgingRound,
     ) {
         val offered = downloads.offerEpisodes(title.version, title.items, locations, AcquisitionStart.FEED, round = round)
+        statistics.addDelays(offered.releases, title.items.associate { it.metadataId to it.availableAt })
         val left = offered.releases.filter { !it.isGood }
         val early = left.filter { it.isEarly }.findItems() - offered.items
         rememberEarlyRelease(title.version, early)
@@ -417,11 +443,14 @@ class ReleaseFeeds(
         }
     }
 
-    private suspend fun save(reading: Reading) {
+    private suspend fun save(
+        reading: Reading,
+        startedAt: Instant,
+    ) {
         val source = reading.source
         val ids = (reading.matches.map { it.id } + source.feed?.knownIds.orEmpty()).distinct()
         for (category in source.categories) {
-            feedDao.save(ReleaseFeedRow(source.site.id, CATEGORIES.getValue(category), ids, clock.now()))
+            feedDao.save(ReleaseFeedRow(source.site.id, CATEGORIES.getValue(category), ids, readAt = clock.now(), startedAt))
         }
     }
 }

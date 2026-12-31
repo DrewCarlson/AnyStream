@@ -24,6 +24,7 @@ import anystream.acquisition.provider.ReleaseQuery
 import anystream.acquisition.provider.canSearch
 import anystream.acquisition.release.NumberedEpisode
 import anystream.acquisition.release.searchText
+import anystream.db.AnimeState
 import anystream.models.ReleaseNumbering
 import anystream.models.SearchCategory
 
@@ -33,8 +34,14 @@ private const val MAX_SINGLE_EPISODES = 3
 /** Sites that only find a show and not its episodes have the newest on the first pages. */
 private const val MAX_PAGES = 5
 
-/** Where most shows are called anime. */
+/** Nothing on them is of the right kind, although the site has more. */
+internal const val MAX_EMPTY_PAGES = 2
+
+/** Sites often list shows from there as anime, also those that aren't. */
 private val ANIME_LANGUAGES = setOf("jpn", "zho", "kor")
+
+/** Whether it's looked for where sites have their anime, unless a person says that it isn't any. */
+internal fun AnimeState.canBeListedAsAnime(language: String?): Boolean = isAnime || (chosen == null && language in ANIME_LANGUAGES)
 
 /** Queries that are asked together. The next step is only needed when they find nothing good. */
 internal class SearchStep(
@@ -77,9 +84,25 @@ internal class SearchQueries(
             }
         }
         return steps
-            .map { queries -> SearchStep(queries.filter { abilities.canSearch(it.create(1)) }) }
+            .map { queries -> SearchStep(queries.filter { abilities.canSearch(it.create(1)) }.merge()) }
             .filter { it.queries.isNotEmpty() }
     }
+
+    /** The answer is the same for all categories that the site has no filter for. */
+    private fun List<SiteQuery>.merge(): List<SiteQuery> =
+        groupBy { query -> query.create(1).takeIf { it.category in abilities.unfilteredCategories }?.toQuestion() ?: query }
+            .values
+            .map { same ->
+                val others = same.drop(1).mapNotNull { it.create(1).category }.toSet()
+                if (others.isEmpty()) same.first() else same.first().with(others)
+            }
+
+    /** Everything but the category. */
+    private fun ReleaseQuery.toQuestion(): List<Any?> =
+        listOf(text, year, season, episode, absoluteEpisode, airDate, imdbId, tmdbId, tvdbId)
+
+    private fun SiteQuery.with(others: Set<ReleaseCategory>): SiteQuery =
+        SiteQuery(create = { page -> create(page).apply { otherCategories = others } }, pages = pages)
 
     /** All at once when the site can do that. */
     private fun findTextCategories(): List<ReleaseCategory?> =
@@ -94,8 +117,9 @@ internal class SearchQueries(
         if (chosen != null) return listOf(chosen.toProvider()).filter { it in abilities.categories }
         val main = if (isShow) ReleaseCategory.SHOWS else ReleaseCategory.MOVIES
         val language = names?.originalLanguage
-        val isAnime = numbering == ReleaseNumbering.ABSOLUTE || language in ANIME_LANGUAGES ||
-            (language == null && main !in abilities.categories)
+        val anime = subject?.anime ?: AnimeState()
+        val isAnime = numbering == ReleaseNumbering.ABSOLUTE || anime.canBeListedAsAnime(language) ||
+            (anime.chosen == null && language == null && main !in abilities.categories)
         return listOfNotNull(main, ReleaseCategory.ANIME.takeIf { isAnime }).filter { it in abilities.categories }
     }
 

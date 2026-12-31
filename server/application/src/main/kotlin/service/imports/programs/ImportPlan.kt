@@ -167,6 +167,8 @@ internal data class SiteRecord(
     val name: String,
     /** Null as long as it couldn't be taken over. */
     val values: SiteValues? = null,
+    /** What it is here, also after its account was removed. */
+    val routeId: String? = null,
 )
 
 @OptIn(ExperimentalSerializationApi::class)
@@ -254,7 +256,7 @@ internal class PlannedNames(
     val row: LibraryImportRow,
 )
 
-internal class PlannedSite(
+internal data class PlannedSite(
     val item: ProgramPreviewItem,
     val present: ReleaseProviderRow?,
     /** Null when nothing changes. */

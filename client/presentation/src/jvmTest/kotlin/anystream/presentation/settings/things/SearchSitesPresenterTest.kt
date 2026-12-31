@@ -45,7 +45,6 @@ import io.kotest.matchers.string.shouldNotContain
 import io.ktor.http.HttpMethod
 import kotlin.time.Clock
 
-private const val SITES = "/api/release-providers"
 private const val PROFILES = "/api/quality-profiles"
 
 class SearchSitesPresenterTest :
@@ -82,7 +81,7 @@ class SearchSitesPresenterTest :
                 }
             }
 
-        fun FakeServer.presenter() = SearchSitesPresenter(client(), SettingFormPresenter())
+        fun FakeServer.presenter() = sitesPresenter()
 
         test("the list says what a site has and what is wrong with it") {
             val failed = ReleaseProviderStatus(ProviderProblem.UNREACHABLE, failedAt = Clock.System.now(), needsAttention = true)
@@ -125,18 +124,31 @@ class SearchSitesPresenterTest :
             body.settings shouldBe saved.with(minimumSeeders = 5)
         }
 
-        test("days of a seeding goal are saved as minutes") {
+        test("the time of a seeding goal is saved as minutes") {
             val server = server(site())
             showThings(server.presenter(), openId = "bay", isOneForm = true) {
                 enter("seeding", "own")
-                enter("seeding.days", "1.5")
+                enter("seeding.time", "7200")
                 awaitForm().onSave()
                 await { server.count(HttpMethod.Put, "$SITES/bay") == 1 }
             }
             server
                 .sent<ReleaseProviderBody>(HttpMethod.Put, "$SITES/bay")
                 .single()
-                .settings.seedingGoal shouldBe SeedingGoalSettings(ratio = null, minutes = 2160)
+                .settings.seedingGoal shouldBe SeedingGoalSettings(ratio = null, minutes = 120)
+        }
+
+        test("a seeding goal is shown in hours or days") {
+            fun text(minutes: Int): String? {
+                val settings = ReleaseProviderSettings(isEnabled = true, seedingGoal = SeedingGoalSettings(minutes = minutes))
+                var found: String? = null
+                showThings(server(site(settings = settings)).presenter(), openId = "bay") {
+                    found = awaitPage().topic("seeding").text
+                }
+                return found
+            }
+            text(120) shouldBe "Until 2 hours"
+            text(1440) shouldBe "Until 1 day"
         }
 
         test("a goal without a ratio and a time isn't one") {
@@ -211,6 +223,17 @@ class SearchSitesPresenterTest :
                 .sent<ReleaseProviderBody>(HttpMethod.Put, "$SITES/bay")
                 .single()
                 .settings.isEnabled shouldBe false
+        }
+
+        test("a site of an older server can't be added or removed") {
+            val server = server(site())
+            showThings(server.presenter()) {
+                await { it.items != null }.item("bay").actions.map { it.id } shouldContainExactly listOf("test", "turn")
+                openId = NEW_THING
+                await { openId == null && it.feedback != null }.feedback?.text shouldBe "Update your server to add sites."
+                await().addSite.shouldBeNull()
+            }
+            server.requests.none { "catalog" in it.url.encodedPath } shouldBe true
         }
 
         test("another quality is used for new titles") {

@@ -28,6 +28,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import anystream.components.Avatar
+import anystream.components.EmptyAction
+import anystream.components.EmptyState
 import anystream.components.ErrorBar
 import anystream.components.OverflowMenu
 import anystream.components.TextSkeleton
@@ -54,12 +56,14 @@ private const val AVATAR_SIZE = 32
 /**
  * @param onOpen with the id of an item.
  * @param moreActions of an item that only the browser has, like downloading a backup.
+ * @param isAddFirst for a list that is empty until somebody chooses from many: adding is above it, and a button as long as it's empty.
  */
 @Composable
 internal fun ThingList(
     model: ThingsModel,
     onOpen: (id: String) -> Unit,
     moreActions: (id: String) -> List<ThingAction> = { emptyList() },
+    isAddFirst: Boolean = false,
 ) {
     if (model.isForbidden) {
         // The styles hide the group that it is in, which has the title.
@@ -93,6 +97,11 @@ internal fun ThingList(
             return
         }
 
+        items.isEmpty() && isAddFirst -> {
+            val add = model.add?.let { EmptyAction(it.title, "bi-plus-lg", it.onRun) }
+            EmptyState("bi-globe2", model.emptyTitle, model.emptyText, add)
+        }
+
         items.isEmpty() -> {
             Div({ classes("as-things-empty") }) {
                 BiIcon("bi-inbox")
@@ -102,12 +111,13 @@ internal fun ThingList(
         }
 
         else -> {
+            if (isAddFirst) model.add?.let { ActionRow(it, isAdding = true) }
             Ul({ classes("as-things") }) {
                 items.forEach { item -> key(item.id) { ItemView(item, moreActions(item.id) + item.actions, onOpen) } }
             }
         }
     }
-    model.add?.let { ActionRow(it, isAdding = true) }
+    if (!isAddFirst) model.add?.let { ActionRow(it, isAdding = true) }
     model.actions.forEach { action -> key(action.id) { ActionRow(action) } }
     model.fold?.let { fold ->
         var isOpen by remember { mutableStateOf(false) }
@@ -205,8 +215,9 @@ private fun BannerView(banner: ThingBanner) {
     }
 }
 
+/** Nobody tells about changes that were made in another tab. */
 @Composable
-private fun RetryWhenVisible(onRetry: () -> Unit) {
+internal fun RetryWhenVisible(onRetry: () -> Unit) {
     val currentOnRetry by rememberUpdatedState(onRetry)
     DisposableEffect(Unit) {
         val listener = { _: Event -> if (document.asDynamic().visibilityState == "visible") currentOnRetry() }

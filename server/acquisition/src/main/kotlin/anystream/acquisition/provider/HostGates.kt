@@ -46,19 +46,31 @@ internal class HostGates(
 
     private val gates = ConcurrentHashMap<String, Gate>()
 
-    /** @param check throws when it isn't allowed anymore after the waiting for others. */
+    /**
+     * @param isAlone for an account that is asked nothing else meanwhile, so that a password that was refused isn't sent again.
+     * @param check throws when it isn't allowed anymore after the waiting for others.
+     */
     suspend fun <T> pass(
         host: String,
         spacing: Duration,
         isInBackground: Boolean = false,
+        isAlone: Boolean = false,
         check: suspend () -> Unit = {},
         request: suspend () -> T,
     ): T {
         val gate = gates.computeIfAbsent(host) { Gate() }
         if (isInBackground) {
             return gate.background.withLock {
-                gate.waitForPeople(spacing, check)
-                gate.finish(request)
+                do {
+                    gate.waitForPeople(spacing, check)
+                } while (isAlone && !gate.people.tryLock())
+                try {
+                    // A person can have been faster.
+                    if (isAlone) check()
+                    gate.finish(request)
+                } finally {
+                    if (isAlone) gate.people.unlock()
+                }
             }
         }
         gate.urgentCount.update { it + 1 }

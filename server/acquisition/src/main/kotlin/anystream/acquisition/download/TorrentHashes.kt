@@ -29,6 +29,7 @@ private const val MAX_DEPTH = 64
 
 /** What stays of a .torrent file besides its trackers, in the order of the format. */
 private val TORRENT_FILE_KEYS = listOf("comment", "created by", "creation date", "encoding", "info", "piece layers")
+private val TRACKER_KEYS = listOf("announce", "announce-list")
 private const val MAX_DIGITS = 9
 private val HASH = Regex("[0-9a-f]{40}|[0-9a-f]{64}")
 private val V1_TOPIC = Regex("urn:btih:(?:([0-9a-f]{40})|([a-z2-7]{32}))")
@@ -100,6 +101,10 @@ internal fun findTorrentFileTrackers(content: ByteArray): List<List<String>>? =
     } catch (_: IllegalArgumentException) {
         null
     }
+
+/** Whether a .torrent file has more than its trackers that a client could connect to. */
+internal fun hasOtherAddresses(content: ByteArray): Boolean =
+    !(TORRENT_FILE_KEYS + TRACKER_KEYS).containsAll(BencodeReader(content).findValues().keys)
 
 /** The same torrent with these [trackers], and without everything else that a client would connect to. */
 internal fun replaceTorrentFileTrackers(

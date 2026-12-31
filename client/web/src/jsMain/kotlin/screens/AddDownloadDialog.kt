@@ -329,9 +329,11 @@ internal fun DownloadDialog(
     }
 
     var button by remember { mutableStateOf<HTMLElement?>(null) }
+    var wasWorking by remember { mutableStateOf(false) }
     LaunchedEffect(isWorking) {
-        // It was off meanwhile, so it couldn't keep the focus.
-        if (!isWorking && error != null && hasLostFocus) button?.focusInPlace()
+        // It was off meanwhile, so it couldn't keep the focus. Without an error, no file was chosen.
+        if (wasWorking && !isWorking && hasLostFocus) button?.focusInPlace()
+        wasWorking = isWorking
     }
     Dialog(heading, onClose) {
         Form(attrs = {

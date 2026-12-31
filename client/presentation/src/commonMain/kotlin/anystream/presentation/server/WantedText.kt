@@ -103,7 +103,7 @@ fun WantedStatus.details(
         }
 
         WantedState.NEEDS_ATTENTION -> {
-            listOf("The download needs attention")
+            listOfNotNull("The download needs attention", pausedText)
         }
 
         WantedState.FILE_GONE -> {
@@ -120,6 +120,7 @@ fun WantedStatus.details(
                 suggestionText ?: "A release was found",
                 suggestion?.episodeCount?.takeIf { it > 1 }?.let { "$it episodes" },
                 if (suggestsBecause == null && topReason == RefusalReason.UNCERTAIN_EPISODE) OTHER_NUMBERS else suggestsBecause?.text,
+                THANKS_NEEDED.takeIf { suggestion?.needsThanks == true },
             )
         }
 
@@ -164,7 +165,7 @@ fun WantedStatus.details(
         }
 
         WantedState.MISSING -> {
-            listOf(NOT_FOUND) + searchText(now, zone, kind)
+            listOf(missingText) + searchText(now, zone, kind)
         }
 
         null -> {
@@ -172,7 +173,13 @@ fun WantedStatus.details(
         }
     }
 
-private const val NOT_FOUND = "Not found yet"
+/** Null while the server looks for other releases, or when nothing is wrong. */
+val WantedStatus.pausedText: String? get() = SEARCH_PAUSED.takeIf { isSearchPaused }
+
+internal const val SEARCH_PAUSED = "The search is paused until it's fixed"
+
+private val WantedStatus.missingText: String get() = if (wasSearched == false) "Not searched yet" else "Not found yet"
+
 private const val OTHER_NUMBERS = "The seasons are numbered differently, choose the release yourself"
 
 /** @param program null when its name isn't known. */
@@ -203,7 +210,7 @@ fun WantedStatus.episodeText(
 
         WantedState.NO_DATE -> "No air date yet".takeUnless { hasFile }
 
-        WantedState.MISSING -> NOT_FOUND
+        WantedState.MISSING -> missingText
 
         WantedState.SUGGESTED -> "Release found"
 

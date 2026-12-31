@@ -57,6 +57,7 @@ import anystream.ui.settings.ExpandableRow
 import anystream.ui.settings.ICON_LINE
 import anystream.ui.settings.LoadingRows
 import anystream.ui.settings.SettingsGroup
+import anystream.ui.sites.AddSiteScreen
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.theme.colors
@@ -96,7 +97,7 @@ internal fun ThingScreen(
                     ErrorState("Couldn't load this. Check your connection.", model.onRetry)
                 }
 
-                model.steps == null -> {
+                model.steps == null && model.addSite == null -> {
                     LoadingRows(count = 5)
                 }
             }
@@ -115,6 +116,7 @@ internal fun ThingScreen(
     page?.form?.let { FormSheet(it) }
     page?.question?.let { QuestionDialog(it) }
     model.steps?.let { StepsScreen(it) }
+    model.addSite?.let { AddSiteScreen(it) }
 }
 
 @Composable

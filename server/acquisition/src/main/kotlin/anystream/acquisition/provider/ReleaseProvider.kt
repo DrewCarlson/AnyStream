@@ -24,15 +24,18 @@ import kotlin.time.Instant
  *
  * All functions throw a [ReleaseProviderException] when the provider can't answer.
  */
-public interface ReleaseProvider {
+public interface ReleaseProvider : AutoCloseable {
     /** Never changes, settings and blocked releases are stored with it. */
     public val id: String
     public val name: String
     public val protocol: ReleaseProtocol
     public val abilities: ReleaseProviderAbilities
 
+    /** Whether it has to be asked at all. Otherwise nothing can be found there. */
+    public fun canSearch(query: ReleaseQuery): Boolean = abilities.canSearch(query)
+
     /** Everything that fits the [query]. The server checks the names itself. */
-    public suspend fun search(query: ReleaseQuery): List<ReleaseMatch>
+    public suspend fun search(query: ReleaseQuery): ReleasePage
 
     /**
      * The newest releases, the latest one first. Only called for one of [ReleaseProviderAbilities.latestCategories].
@@ -42,11 +45,42 @@ public interface ReleaseProvider {
     public suspend fun findLatest(
         category: ReleaseCategory,
         page: Int,
-    ): List<ReleaseMatch> = emptyList()
+    ): ReleasePage = ReleasePage(emptyList())
 
-    /** Loads what the download client needs. Only called for a release that was chosen. */
-    public suspend fun open(release: ReleaseMatch): DownloadSource
+    /**
+     * Loads what the download client needs. Only called for a release that was chosen.
+     *
+     * Throws a [SeveralFilesException] when it has several files and none was chosen.
+     *
+     * @param fileId the [ReleaseFile] that was chosen.
+     */
+    public suspend fun open(
+        release: ReleaseMatch,
+        fileId: String? = null,
+    ): DownloadSource
+
+    /** Ends its session at the site. Nothing can be asked afterwards. */
+    public override fun close() {}
 }
+
+public class ReleasePage(
+    public val releases: List<ReleaseMatch>,
+    /** Whether the site has more of them on the next page. */
+    public val hasMore: Boolean = false,
+)
+
+/** One of the files of a release, like the same movie in another quality. */
+public class ReleaseFile(
+    /** Known to the site only. */
+    public val id: String,
+    public val title: String,
+    public val sizeBytes: Long? = null,
+)
+
+/** Somebody has to choose one of the [files] before the release can be loaded. */
+public class SeveralFilesException(
+    public val files: List<ReleaseFile>,
+) : Exception("The release has several files")
 
 public enum class ReleaseProtocol { TORRENT, USENET }
 
@@ -55,6 +89,9 @@ public enum class ReleaseCategory { MOVIES, SHOWS, ANIME, MUSIC, BOOKS, AUDIOBOO
 public class ReleaseProviderAbilities {
     /** Those that it can search. The server doesn't ask for others. */
     public var categories: Set<ReleaseCategory> = emptySet()
+
+    /** Those of the [categories] that it has no filter for, so that one request answers for all of them. */
+    public var unfilteredCategories: Set<ReleaseCategory> = emptySet()
 
     /** Whether it can search in all categories at once, for a [ReleaseQuery.category] of null. */
     public var hasAllCategories: Boolean = false
@@ -85,6 +122,9 @@ public class ReleaseQuery(
     /** Null for everything, which only people search. */
     public val category: ReleaseCategory?,
 ) {
+    /** What is also wanted from the same answer, see [ReleaseProviderAbilities.unfilteredCategories]. */
+    public var otherCategories: Set<ReleaseCategory> = emptySet()
+
     /** Null when only the ids are searched. */
     public var text: String? = null
     public var year: Int? = null
@@ -112,11 +152,14 @@ public class ReleaseMatch(
     /** The complete name of the release. */
     public val title: String,
 ) {
-    /**
-     * What [ReleaseProvider.open] needs, like a magnet link or an address with a key. It's stored encrypted, also across
-     * restarts, and never shown or logged.
-     */
+    /** A link that needs nothing else, like the magnet link of a public site. It's never stored, shown or logged. */
     public var link: String? = null
+
+    /** What the provider needs to find the release again, also after a restart and with another key. It's stored encrypted. */
+    public var reference: String? = null
+
+    /** What the provider still knows about it since it was found. Only in memory. */
+    internal var origin: Any? = null
     public var category: ReleaseCategory? = null
 
     /** Null when unknown, like all others. */
@@ -149,6 +192,27 @@ public class ReleaseMatch(
     public var hasPassword: Boolean? = null
 
     override fun toString(): String = "ReleaseMatch($id, $title)"
+
+    /** The same release with only this [file], to decide about it. It can't be opened. */
+    internal fun withFile(file: ReleaseFile): ReleaseMatch {
+        val release = this
+        return ReleaseMatch(id, file.title).apply {
+            sizeBytes = file.sizeBytes ?: release.sizeBytes
+            category = release.category
+            publishedAt = release.publishedAt
+            detailsUrl = release.detailsUrl
+            grabs = release.grabs
+            imdbId = release.imdbId
+            tmdbId = release.tmdbId
+            tvdbId = release.tvdbId
+            seeders = release.seeders
+            leechers = release.leechers
+            minimumRatio = release.minimumRatio
+            minimumSeedMinutes = release.minimumSeedMinutes
+            downloadFactor = release.downloadFactor
+            hasPassword = release.hasPassword
+        }
+    }
 }
 
 /** What a download client needs to download a release. Can contain the key of a user, so it's never logged. */
@@ -162,6 +226,9 @@ public class DownloadSource private constructor(
     /** The address of an .nzb file that the client loads itself. It has to reach that address, so a file is better. */
     public val nzbLink: String? = null,
 ) {
+    /** Which one it is, when the release has several. */
+    internal var file: ReleaseFile? = null
+
     override fun toString(): String = "DownloadSource($protocol)"
 
     public companion object {
@@ -183,4 +250,17 @@ public class ReleaseProviderException(
     cause: Throwable? = null,
 ) : Exception(message, cause)
 
-public enum class ReleaseProviderProblem { UNREACHABLE, BLOCKED, LIMIT_REACHED, LOGIN_REFUSED, UNEXPECTED_ANSWER, NOT_FOUND }
+public enum class ReleaseProviderProblem {
+    UNREACHABLE,
+    BLOCKED,
+
+    /** The site sends the server to another address, which can be its new one. It isn't followed there. */
+    MOVED,
+    LIMIT_REACHED,
+    LOGIN_REFUSED,
+    UNEXPECTED_ANSWER,
+    NOT_FOUND,
+
+    /** The site only gives its files to those who post thanks, which has to be allowed first. */
+    THANKS_NEEDED,
+}

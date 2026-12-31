@@ -135,10 +135,10 @@ class FormDialogTest {
         }
 
     @Test
-    fun advancedRowsAreFoldedUntilOneIsWrong() {
+    fun advancedRowsAreFoldedUntilOneIsWrong(): TestResult {
         val sections = listOf(FormSection("Advanced", listOf("address"), isAdvanced = true))
         form = form().copy(sections = sections)
-        check {
+        return check {
             assertEquals(1, root.all("input").size)
             form = form(wrongRow = "address", errorCount = 1).copy(sections = sections)
             waitUntil { root.all("input").size == 2 }
@@ -148,7 +148,7 @@ class FormDialogTest {
     }
 
     @Test
-    fun theFirstLineOfATableIsCopiedToTheOthers() {
+    fun theFirstLineOfATableIsCopiedToTheOthers(): TestResult {
         val options = listOf(SettingOption("a", "A"), SettingOption("b", "B"))
         val copied = mutableListOf<String>()
 
@@ -163,7 +163,7 @@ class FormDialogTest {
             rows = listOf(choice("1", "b"), choice("2", "a")),
             sections = listOf(FormSection("Days", listOf("1", "2"), table = table)),
         )
-        check {
+        return check {
             root.all("[aria-label='Copy to all days']").single().click()
             assertEquals(listOf("2=b"), copied)
         }

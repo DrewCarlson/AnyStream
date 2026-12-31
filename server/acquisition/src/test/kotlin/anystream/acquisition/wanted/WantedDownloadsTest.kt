@@ -479,6 +479,10 @@ class WantedDownloadsTest :
             AutomationFixture(db).setUp(AutomationMode.SUGGEST).run {
                 val site = addSite()
                 val movies = addMovies(2, site)
+                // One site is only asked for one thing at a time.
+                val title = "Some.Movie.1.2026.1080p.WEB-DL.x264-GROUP"
+                site.remove(title)
+                addSite("other").publish(title, 2)
                 feeds.run()
                 val answer = CompletableDeferred<Unit>()
                 site.beforeAnswer = { if (it.kind == SiteRequestKind.OPEN && "Movie.0" in it.text) answer.await() }

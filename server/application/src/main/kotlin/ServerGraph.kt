@@ -27,6 +27,7 @@ import anystream.acquisition.importing.Importer
 import anystream.acquisition.provider.BuiltInReleaseProviders
 import anystream.acquisition.provider.ReleaseFileLoader
 import anystream.acquisition.provider.ReleaseProviderFactory
+import anystream.acquisition.provider.StoredReleaseProviders
 import anystream.acquisition.search.NextRelease
 import anystream.acquisition.search.ReleaseSearches
 import anystream.acquisition.search.SearchPlanner
@@ -43,6 +44,7 @@ import anystream.db.createDatabase
 import anystream.di.DATA_PATH
 import anystream.di.ServerScope
 import anystream.di.TRANSCODE_PATH
+import anystream.jobs.AnimeCastScheduler
 import anystream.jobs.DownloadConversions
 import anystream.jobs.LogoScheduler
 import anystream.jobs.LoudnessScheduler
@@ -144,6 +146,7 @@ interface ServerGraph {
     val markerScheduler: MarkerScheduler
     val loudnessScheduler: LoudnessScheduler
     val logoScheduler: LogoScheduler
+    val animeCastScheduler: AnimeCastScheduler
     val preparedVersionScheduler: PreparedVersionScheduler
     val downloadConversions: DownloadConversions
     val sessionStorage: SqlSessionStorage
@@ -154,6 +157,7 @@ interface ServerGraph {
     val scrobbling: Scrobbling
     val downloadSettings: DownloadSettings
     val providerSettings: ProviderSettings
+    val releaseProviders: StoredReleaseProviders
     val releaseSearches: ReleaseSearches
     val nextRelease: NextRelease
     val wantedItems: WantedItems

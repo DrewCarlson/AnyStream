@@ -227,9 +227,9 @@ fun RequestIssue.text(
         RequestIssue.PROVIDER_UNREACHABLE -> AcquisitionProblem.PROVIDER_UNREACHABLE.text
         RequestIssue.LIBRARY_DISCONNECTED -> "The library is disconnected."
         RequestIssue.NO_LIBRARY -> "${requesters.names()} ${requesters.dont()} have access to a library for this title."
-        RequestIssue.LIBRARY_NOT_SET_UP -> "Set up file names for this library first."
+        RequestIssue.LIBRARY_NOT_SET_UP -> FILE_NAMES_FIRST
         RequestIssue.NO_CLIENT -> "Connect a download client first."
-        RequestIssue.NO_SITES -> "Turn on a search site first."
+        RequestIssue.NO_SITES -> "Add a search site first, or turn one on."
         RequestIssue.NO_SPACE -> "There isn't enough free space."
         RequestIssue.SPACE_UNKNOWN -> "The free space isn't known. Check the download client and the library."
         RequestIssue.TITLE_NOT_FOUND -> AcquisitionProblem.TITLE_NOT_FOUND.text
@@ -296,7 +296,15 @@ internal fun Throwable.withdrawExplanation(): String =
 
 /** Why nothing was changed, for those who manage downloads. */
 internal fun Throwable.reviewExplanation(failure: String): String =
-    if (this is RequestsException) problem.reviewText(emptyList(), failure) else failure
+    when {
+        needsFileNames -> FILE_NAMES_FIRST
+        this is RequestsException -> problem.reviewText(emptyList(), failure)
+        else -> failure
+    }
+
+private const val FILE_NAMES_FIRST = "Set up file names for this library first."
+
+internal val Throwable.needsFileNames: Boolean get() = (this as? RequestsException)?.serverIssue == RequestIssue.LIBRARY_NOT_SET_UP
 
 /**
  * @param failure for what only newer servers know.

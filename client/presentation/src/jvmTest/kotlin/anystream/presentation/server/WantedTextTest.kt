@@ -111,6 +111,9 @@ class WantedTextTest :
                 listOf("Suggested", "1080p WEB-DL, 6.2 GB")
             WantedStatus(WantedState.SUGGESTED, suggestion = suggestion, suggestsBecause = SuggestReason.CANCELLED).shown() shouldBe
                 listOf("Suggested", "1080p WEB-DL, 6.2 GB", "Its automatic download was removed")
+            val withThanks = WantedSuggestion(ReleaseSearchId("s"), "Varnholm.2020.1080p", foundAt = now, needsThanks = true)
+            WantedStatus(WantedState.SUGGESTED, suggestion = withThanks).shown() shouldBe
+                listOf("Suggested", "A release was found", "The site needs thanks for downloads, which are off in its settings")
             WantedStatus(WantedState.WAITING, suggestion = suggestion, waitsUntil = now + 6.hours).shown() shouldBe
                 listOf("1080p found", "Waiting for a better release until 18:00")
             WantedStatus(WantedState.WAITING, suggestion = suggestion, waitsUntil = now + 30.minutes).shown() shouldBe
@@ -209,6 +212,16 @@ class WantedTextTest :
             listOf(WantedCount(WantedState.COMPLETE, 60)).episodeTexts().shouldBeEmpty()
         }
 
+        test("what was never searched isn't called not found, and a download can stop the search") {
+            val waiting = WantedStatus(WantedState.MISSING, wasSearched = false)
+            waiting.details(now = now, zone = zone) shouldBe listOf("Not searched yet")
+            waiting.episodeText(hasFile = false, isSeasonMonitored = true) shouldBe "Not searched yet"
+            WantedStatus(WantedState.MISSING, wasSearched = true).details(now = now, zone = zone) shouldBe listOf("Not found yet")
+            WantedStatus(WantedState.NEEDS_ATTENTION, isSearchPaused = true).details() shouldBe
+                listOf("The download needs attention", "The search is paused until it's fixed")
+            WantedStatus(WantedState.NEEDS_ATTENTION).details() shouldBe listOf("The download needs attention")
+        }
+
         test("a person who turns on episodes is told how many have aired and what they need") {
             val preview = MonitoringPreview(
                 missingCount = 62,
@@ -217,9 +230,9 @@ class WantedTextTest :
                 goneCount = 3,
                 freeBytes = 1_100_000_000_000,
             )
-            preview.airedText shouldBe "62 episodes have aired, about 90 GB. 1.1 TB is free."
+            preview.airedText shouldBe "62 aired episodes are missing, about 90 GB. 1.1 TB is free."
             preview.otherTexts shouldBe listOf("3 deleted episodes stay away.", "2 episodes could get a better file.")
-            MonitoringPreview(missingCount = 1).airedText shouldBe "1 episode has aired."
+            MonitoringPreview(missingCount = 1).airedText shouldBe "1 aired episode is missing."
             MonitoringPreview().airedText.shouldBeNull()
         }
 

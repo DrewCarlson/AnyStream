@@ -97,8 +97,8 @@ private val UNUSED_AGE = 1.hours
 /** These end by themselves or soon after a person has looked. With all others, the server shouldn't download anything anymore. */
 private val PASSING_OBSTACLES = setOf(StartObstacle.PAUSED, StartObstacle.STOPPED, StartObstacle.CLOCK_WRONG)
 
-/** The site doesn't have it anymore, or something else. */
-private val LOST_PROBLEMS = setOf(ProviderProblem.NOT_FOUND, ProviderProblem.UNEXPECTED_ANSWER)
+/** The site doesn't have it anymore, or something else, or only gives it to a person. */
+private val LOST_PROBLEMS = setOf(ProviderProblem.NOT_FOUND, ProviderProblem.UNEXPECTED_ANSWER, ProviderProblem.THANKS_NEEDED)
 
 /**
  * Downloads the next result of a search when a release turned out to be bad. It never removes or replaces a file itself, that is
@@ -390,7 +390,20 @@ class NextRelease(
             if (row.providerId in brokenSites) continue
             // A person can have cancelled or resumed it meanwhile.
             if (!dao.isWithoutNext(failed.id)) return Outcome.NOT_NEEDED
-            when (val opened = providers.open(release.locations.first(), purpose)) {
+            val location = release.locations.first()
+            // Also after a release that a person has picked, as nobody has picked this one.
+            var opened = providers.open(location, purpose, canThankAgain = false)
+            if (opened is OpenedRelease.Several) {
+                val file = loadNeed(failed, stored)?.judge?.chooseFile(release, location, opened.files)
+                opened = file?.let { providers.open(location, purpose, canThankAgain = true, it.id) }
+                    ?: OpenedRelease.Failed(ProviderProblem.NOT_FOUND)
+            }
+            when (opened) {
+                // Nobody is there to choose one.
+                is OpenedRelease.Several -> {
+                    dao.takeResult(stored.id, row.position)
+                }
+
                 is OpenedRelease.Failed -> {
                     if (opened.problem in LOST_PROBLEMS) dao.takeResult(stored.id, row.position) else brokenSites += row.providerId
                 }
@@ -455,7 +468,7 @@ class NextRelease(
         opened: OpenedRelease.Loaded,
     ): Outcome {
         val chosen = release.choose(
-            location = release.locations.first(),
+            location = release.locations.first().withLoaded(opened),
             site = opened.site,
             start = AcquisitionStart.NEXT_RELEASE,
             chosenBy = stored.picker,
@@ -499,7 +512,7 @@ class NextRelease(
 
 private fun SearchedRelease.brings(items: Collection<MetadataId>): Boolean = broughtItems.containsAll(items)
 
-private val SearchedRelease.canBecomeUsable: Boolean get() = !isAccepted && isGood
+private val SearchedRelease.canBecomeUsable: Boolean get() = !isAccepted && isGood && !isUpToPerson
 
 private val ReleaseSearchRow.picker: ChosenBy get() = chosenBy ?: ChosenBy.PERSON
 
@@ -516,7 +529,7 @@ internal fun List<SearchedRelease>.toRows(
             protocol = location.protocol,
             releaseKey = location.match.id,
             releaseTitle = location.match.title,
-            link = location.match.link?.let(secrets::encrypt),
+            reference = location.match.reference?.let(secrets::encrypt),
             infoHash = location.match.infoHash,
             detailsUrl = location.match.detailsUrl,
             sizeBytes = location.match.sizeBytes,
@@ -527,6 +540,7 @@ internal fun List<SearchedRelease>.toRows(
             imdbId = location.match.imdbId,
             tmdbId = location.match.tmdbId,
             tvdbId = location.match.tvdbId,
+            downloadFactor = location.match.downloadFactor,
         )
     }
 
@@ -536,7 +550,8 @@ internal fun ReleaseSearchResultRow.toLocation(
 ): LocatedRelease {
     val row = this
     val match = ReleaseMatch(releaseKey, releaseTitle).apply {
-        // Null when it can't be read anymore, then the site says that it isn't there.
+        // Null when it can't be read anymore, then the site is searched for the title.
+        reference = row.reference?.let(secrets::decrypt)
         link = row.link?.let(secrets::decrypt)
         infoHash = row.infoHash
         detailsUrl = row.detailsUrl
@@ -548,6 +563,7 @@ internal fun ReleaseSearchResultRow.toLocation(
         imdbId = row.imdbId
         tmdbId = row.tmdbId
         tvdbId = row.tvdbId
+        downloadFactor = row.downloadFactor
     }
     return site.locate(match)
 }

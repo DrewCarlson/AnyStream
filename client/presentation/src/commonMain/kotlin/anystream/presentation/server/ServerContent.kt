@@ -141,6 +141,11 @@ internal class ServerActions(
         message = text
     }
 
+    fun tellProblem(text: String) {
+        hasFailed = true
+        message = text
+    }
+
     /** @param action what to tell afterwards, or null when the page already shows it. */
     fun run(
         failure: String,

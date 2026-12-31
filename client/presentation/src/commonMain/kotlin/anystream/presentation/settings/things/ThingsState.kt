@@ -37,6 +37,7 @@ import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 
+private const val STILL_BUSY = "Something else is still running. Try again in a moment."
 private const val FAILED = "That didn't work. Try again."
 
 /**
@@ -69,7 +70,10 @@ class ThingsState<T : Any> internal constructor(
     internal var onClose: () -> Unit = {}
     internal var reloads by mutableIntStateOf(0)
         private set
-    private var openId: String? = null
+
+    /** The thing that is open now, for what ends later. */
+    internal var openId: String? by mutableStateOf(null)
+        private set
     private val busy = mutableStateMapOf<String, Unit>()
     private val problems = mutableStateMapOf<String, String>()
     private var asked: Asked? by mutableStateOf(null)
@@ -89,13 +93,15 @@ class ThingsState<T : Any> internal constructor(
     var topic: String? by mutableStateOf(null)
 
     val question: ThingQuestion?
-        get() = asked?.run {
+        // While it's busy another thing can be opened, which it isn't about.
+        get() = asked?.takeIf { it.openId == openId }?.run {
             ThingQuestion(
                 title = title,
                 text = text,
                 confirm = confirm,
                 isDangerous = isDangerous,
                 isBusy = isBusy(QUESTION),
+                busyText = busyText,
                 error = problems[QUESTION],
                 onConfirm = {
                     run(QUESTION) {
@@ -108,10 +114,12 @@ class ThingsState<T : Any> internal constructor(
         }
 
     private class Asked(
+        val openId: String?,
         val title: String,
         val text: String?,
         val confirm: String,
         val isDangerous: Boolean,
+        val busyText: String?,
         val action: suspend () -> Unit,
     )
 
@@ -161,17 +169,21 @@ class ThingsState<T : Any> internal constructor(
 
     fun tellProblem(text: String) = tell(text, isError = true)
 
-    /** @param action is the confirmed one. When it fails the question stays with the reason. */
+    /**
+     * @param busyText why it can take long.
+     * @param action is the confirmed one. When it fails the question stays with the reason.
+     */
     fun ask(
         title: String,
         text: String?,
         confirm: String,
         isDangerous: Boolean = true,
+        busyText: String? = null,
         action: suspend () -> Unit,
     ) {
-        if (isBusy(QUESTION)) return
+        if (isBusy(QUESTION)) return tellProblem(STILL_BUSY)
         problems.remove(QUESTION)
-        asked = Asked(title, text, confirm, isDangerous, action)
+        asked = Asked(openId, title, text, confirm, isDangerous, busyText, action)
     }
 
     /**
@@ -196,7 +208,7 @@ class ThingsState<T : Any> internal constructor(
                 throw e
             } catch (e: Throwable) {
                 when {
-                    leaveWhenGone(e) -> {
+                    leaveWhenGone(e, startedAt) -> {
                         asked = null
                     }
 
@@ -217,21 +229,33 @@ class ThingsState<T : Any> internal constructor(
         }
     }
 
-    /** For what isn't started with [run], for example the saving of a form. True when the thing was deleted meanwhile. */
-    fun leaveWhenGone(error: Throwable): Boolean {
+    /**
+     * For what isn't started with [run], for example the saving of a form. True when the thing was deleted meanwhile.
+     *
+     * @param startedAt see [close].
+     */
+    fun leaveWhenGone(
+        error: Throwable,
+        startedAt: String? = openId,
+    ): Boolean {
         if (error.status != HttpStatusCode.NotFound) return false
-        close(gone, isError = true)
+        close(gone, isError = true, startedAt)
         return true
     }
 
-    /** Leads back to the list, when the page of a thing is open. */
+    /**
+     * Leads back to the list, when the page of a thing is open.
+     *
+     * @param startedAt what was open when it began. Another one that was opened meanwhile stays.
+     */
     fun close(
         text: String? = null,
         isError: Boolean = false,
+        startedAt: String? = openId,
     ) {
         if (text != null) tell(text, isError)
         reload()
-        if (openId != null) onClose()
+        if (openId != null && openId == startedAt) onClose()
     }
 
     internal fun leave(openId: String?) {

@@ -133,7 +133,7 @@ class ServerHealth(
         val automatic = checkAutomation(
             state = automation.find(),
             isClockWrong = clockCheck.isWrong,
-            hasProviders = sites.any { it.settings.isEnabled },
+            hasProviders = sites.any { it.settings.isEnabled && !it.isGone },
             hasClients = downloadClients.findEnabled().isNotEmpty(),
         )
         return automatic + checkReleaseProviders(sites)

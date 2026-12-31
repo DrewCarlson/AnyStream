@@ -95,6 +95,7 @@ internal fun WantedTab(
     val client = LocalAnyStreamClient.current
     val model = remember(client) { WantedListPresenter(client) }.model(WantedListProps)
     ShowFeedback(model.feedback)
+    model.fileChoice?.let { ReleaseFileDialog(it) }
     val focus = rememberRowFocus(model.items?.map { it.key }) { key -> model.items.orEmpty().any { it.key == key && it.isBusy } }
     // Before the list, which can become empty while one of them is open.
     val onRun = { item: WantedItemModel -> focus.note(item.key) }
@@ -187,6 +188,7 @@ private fun WantedEpisodes(
         ),
     )
     ShowFeedback(model.feedback)
+    model.fileChoice?.let { ReleaseFileDialog(it) }
     val dialogs = rememberWantedDialogs(canConfigure, onAdded, onRun = { onRun() })
     val seasons = model.seasons
     if (seasons == null) {

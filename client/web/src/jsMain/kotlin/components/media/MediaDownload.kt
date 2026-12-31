@@ -44,6 +44,8 @@ import anystream.models.api.SeasonResponse
 import anystream.models.api.TitleAcquisition
 import anystream.models.api.TvShowResponse
 import anystream.models.api.WantedTitleInfo
+import anystream.presentation.policies.TitlePolicyPresenter
+import anystream.presentation.policies.TitlePolicyProps
 import anystream.presentation.releases.DownloadTitle
 import anystream.presentation.releases.SeasonActionsModel
 import anystream.presentation.releases.ShowMonitoringProps
@@ -63,6 +65,7 @@ import anystream.presentation.server.goesOn
 import anystream.presentation.server.text
 import anystream.screens.AddDownloadDialog
 import anystream.screens.DownloadHistoryDialog
+import anystream.screens.ReleaseFileDialog
 import anystream.screens.ReleasesDialog
 import anystream.screens.ReleasesStart
 import anystream.screens.ShowFeedback
@@ -115,6 +118,8 @@ internal class TitleDownloads(
     val onAddVersion: (() -> Unit)? = null,
     /** In place of the two above once there are several. */
     val onShowVersions: (() -> Unit)? = null,
+    /** Null when the server has no policies. */
+    val onShowOptions: (() -> Unit)? = null,
     /** What the server does for a movie by itself, one for each version, or for an episode. */
     val wanted: List<WantedItemModel> = emptyList(),
     /** Null for a movie and an episode. */
@@ -147,9 +152,10 @@ internal class TitleDownloads(
             onAdd?.takeIf { it != shown?.onClick }?.let { ContextMenuItem.action("Add download", icon = "bi-download", onClick = it) },
             *wantedItems().toTypedArray(),
             onShowHistory?.let { ContextMenuItem.action("Download history", icon = "bi-clock-history", onClick = it) },
-            onChangeQuality?.let { ContextMenuItem.action("Change quality", icon = "bi-badge-hd", onClick = it) },
+            onChangeQuality?.let { ContextMenuItem.action("Change policy", icon = "bi-list-check", onClick = it) },
             onAddVersion?.let { ContextMenuItem.action("Add another version", icon = "bi-plus-square", onClick = it) },
             onShowVersions?.let { ContextMenuItem.action("Wanted versions", icon = "bi-collection", onClick = it) },
+            onShowOptions?.let { ContextMenuItem.action("Download options", icon = "bi-sliders", onClick = it) },
         )
 
     /** Several versions are changed in their list. */
@@ -319,7 +325,7 @@ internal fun rememberTitleDownloads(
     var form by remember(id) { mutableStateOf<VersionForm?>(null) }
     form?.let { shown ->
         VersionDialog(
-            heading = if (shown is VersionForm.Change) "Change quality" else "Add another version",
+            heading = if (shown is VersionForm.Change) "Change policy" else "Add another version",
             confirmLabel = if (shown is VersionForm.Change) "Save" else "Add",
             form = shown,
             onSaved = {
@@ -336,6 +342,11 @@ internal fun rememberTitleDownloads(
     if (areVersionsShown && known != null) {
         VersionsDialog(details.title, kind, known, onChanged = { wanted = it }, onClose = { areVersionsShown = false })
     }
+    var areOptionsShown by remember(id) { mutableStateOf(false) }
+    val policy = known?.let {
+        remember(client) { TitlePolicyPresenter(client) }.model(TitlePolicyProps(details.rootId, onChanged = { currentOnChanged() }))
+    }
+    if (areOptionsShown && policy != null) TitlePolicyDialog(policy) { areOptionsShown = false }
     val single = known?.versions?.singleOrNull()
     val canConfigure = Permission.check(Permission.ConfigureSystem, permissions.orEmpty())
     val dialogs = rememberWantedDialogs(
@@ -357,6 +368,7 @@ internal fun rememberTitleDownloads(
         currentOnChanged()
     }
     ShowFeedback(parts.feedback)
+    (watched.fileChoice ?: parts.fileChoice)?.let { ReleaseFileDialog(it) }
     val scope = rememberCoroutineScope()
     var monitoring by remember(id) { mutableStateOf<ShownMonitoring?>(null) }
     monitoring?.let { shown ->
@@ -383,6 +395,7 @@ internal fun rememberTitleDownloads(
         onChangeQuality = single?.let { version -> { form = VersionForm.Change(kind, known, version) } },
         onAddVersion = single?.let { { form = VersionForm.NewVersion(kind, known) } },
         onShowVersions = { areVersionsShown = true }.takeIf { known != null && single == null },
+        onShowOptions = { areOptionsShown = true }.takeIf { policy != null },
         wanted = watched.versions + listOfNotNull(parts.episodes[id]),
         show = if (kind == MediaKind.TV) parts.toDownloads(isShowPage = id == details.rootId, onMonitorShow) else null,
         onMonitor = watched.onMonitor,

@@ -18,8 +18,10 @@
 package anystream.acquisition.search
 
 import anystream.acquisition.AcquisitionException
+import anystream.acquisition.FileChoiceException
 import anystream.acquisition.SecretStore
 import anystream.acquisition.automation.AutomationGate
+import anystream.acquisition.provider.ReleaseFile
 import anystream.acquisition.provider.ReleaseProviders
 import anystream.acquisition.tracking.AcquisitionQueue
 import anystream.acquisition.tracking.AcquisitionTargets
@@ -48,6 +50,7 @@ import anystream.models.api.AcquisitionInfo
 import anystream.models.api.AcquisitionProblem
 import anystream.models.api.AcquisitionTarget
 import anystream.models.api.PresentFileInfo
+import anystream.models.api.ReleaseFileChoice
 import anystream.util.ObjectId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -78,6 +81,10 @@ class StartRequest(
     val ignoresRefusals: Boolean = false,
     /** The files that a person has agreed to replace, as they were shown. Nothing else allows to replace those of others. */
     val agreedFiles: List<PresentFileInfo> = emptyList(),
+    /** See [anystream.models.api.ReleaseFileOption], when a person has chosen one of several files. */
+    val fileId: String? = null,
+    /** Whether a person takes it although its name doesn't say everything that the policy asks for. */
+    val isConfirmed: Boolean = false,
     /**
      * Asked for the last time what the release brings, right before its download is added. Nothing else
      * is decided about the title until then. Returns the requests that wait for it, and nothing is added without any.
@@ -100,6 +107,11 @@ sealed interface StartResult {
     /** No site gave it. */
     class NotLoaded(
         val problem: ProviderProblem,
+    ) : StartResult
+
+    /** A person has to choose one of its files. */
+    class SeveralFiles(
+        val choice: ReleaseFileChoice,
     ) : StartResult
 
     /** Nobody wants it anymore, see [StartRequest.confirm]. */
@@ -141,9 +153,17 @@ class ReleaseStarter(
         }
         val release = checked.release
         return try {
-            providers.load(release, findPurpose(request.chosenBy, request.start)) { location, opened ->
+            providers.load(
+                release = release,
+                purpose = findPurpose(request.chosenBy, request.start),
+                isPicked = request.isPicked,
+                fileId = request.fileId,
+                chooseFile = { location, files -> if (request.isPicked) null else checked.judge.chooseFile(release, location, files) },
+            ) { location, opened ->
                 judges.decide(checked.subject.found.title.id) { decide(request, location, opened) }
             }
+        } catch (e: FileChoiceException) {
+            StartResult.SeveralFiles(e.choice)
         } catch (e: AcquisitionException) {
             when (e.problem) {
                 AcquisitionProblem.RELEASE_NOT_LOADED -> StartResult.NotLoaded(e.providerProblem ?: ProviderProblem.NOT_FOUND)
@@ -153,6 +173,9 @@ class ReleaseStarter(
             }
         }
     }
+
+    /** Whether a person wants exactly this release and waits for the answer. */
+    private val StartRequest.isPicked: Boolean get() = chosenBy == ChosenBy.PERSON || isConfirmed
 
     private sealed interface Check {
         class Passed(
@@ -210,7 +233,7 @@ class ReleaseStarter(
     private fun StartRequest.allows(release: SearchedRelease): Boolean {
         // Nobody has agreed to lose a file that has come or was exchanged since.
         if (release.replacedByChoice.any { !it.isAgreed }) return false
-        if (release.isAccepted) return true
+        if (release.isAccepted || (isConfirmed && release.isOnlyUpToPerson)) return true
         if (chosenBy != ChosenBy.PERSON || release.finalRefusals.isNotEmpty()) return false
         return ignoresRefusals || release.refusals.all { it.isNotice }
     }
@@ -316,6 +339,17 @@ class ReleaseStarter(
         if (items.isNotEmpty()) storedDao.save(items.map { it.key }, stored, storedResults)
     }
 }
+
+/** The only one that the server would download by its name, for all that the [release] is wanted for. Null when a person has to decide. */
+internal fun ReleaseJudge.chooseFile(
+    release: SearchedRelease,
+    location: LocatedRelease,
+    files: List<ReleaseFile>,
+): ReleaseFile? =
+    files.singleOrNull { file ->
+        val judged = judge(listOf(location.withFile(file)))
+        judged.isAccepted && judged.broughtItems.containsAll(release.broughtItems)
+    }
 
 private fun SearchedRelease.refusedFor(reason: RefusalReason): SearchedRelease =
     if (refusals.any { it.reason == reason }) this else withRefusals(refusals + Refusal(reason))

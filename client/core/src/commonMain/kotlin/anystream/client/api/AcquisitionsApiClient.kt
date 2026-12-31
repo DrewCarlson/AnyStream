@@ -69,6 +69,7 @@ import anystream.models.api.QualityProfilesResponse
 import anystream.models.api.RecycledFileInfo
 import anystream.models.api.RecycledFilesResponse
 import anystream.models.api.RefusedRelease
+import anystream.models.api.ReleaseFileChoice
 import anystream.models.api.ReleaseSearchInfo
 import anystream.models.api.RequestError
 import anystream.models.api.SearchNowResponse
@@ -120,6 +121,11 @@ class AcquisitionsException(
     /** Set when something speaks against a release that a person has chosen. */
     val refused: RefusedRelease? = null,
 ) : Exception("Download: ${clientProblem ?: providerProblem ?: problem}")
+
+/** Nothing is downloaded yet, as a person has to choose one of the files of the release. */
+class ReleaseFileChoiceException(
+    val choice: ReleaseFileChoice,
+) : Exception("The release has ${choice.files.size} files to choose from")
 
 /** Nothing was changed, because something else would be searched by now than a person has seen before. */
 class MonitoringPreviewException(
@@ -331,12 +337,16 @@ class AcquisitionsApiClient(
         core.http.delete("$SEARCHES/$id").checkAcquisition()
     }
 
-    /** Throws a [RequestsException] when somebody has decided about [DownloadReleaseBody.requestIds] meanwhile. */
+    /**
+     * Throws a [RequestsException] when somebody has decided about [DownloadReleaseBody.requestIds] meanwhile, and a
+     * [ReleaseFileChoiceException] when it needs a [DownloadReleaseBody.fileId].
+     */
     suspend fun downloadRelease(
         id: ReleaseSearchId,
         body: DownloadReleaseBody,
     ): AcquisitionInfo {
         val response = core.http.post("$SEARCHES/$id/download") { jsonBody(body) }
+        response.checkFiles()
         if (body.requestIds.isNotEmpty() && !response.status.isSuccess()) response.checkRequestIds()
         return response.checkAcquisition().body()
     }
@@ -527,11 +537,19 @@ class AcquisitionsApiClient(
         return emptyList()
     }
 
-    suspend fun downloadSuggestion(id: ReleaseSearchId): AcquisitionInfo =
-        core.http
-            .post("$WANTED/suggestions/$id")
-            .checkAcquisition()
-            .body()
+    /**
+     * Throws a [ReleaseFileChoiceException] when it needs a [fileId].
+     *
+     * @param fileId see [DownloadReleaseBody.fileId].
+     */
+    suspend fun downloadSuggestion(
+        id: ReleaseSearchId,
+        fileId: String? = null,
+    ): AcquisitionInfo {
+        val response = core.http.post("$WANTED/suggestions/$id") { parameter("fileId", fileId) }
+        response.checkFiles()
+        return response.checkAcquisition().body()
+    }
 
     /** The release isn't suggested or downloaded for the title again. The next one can be suggested then. */
     suspend fun rejectSuggestion(id: ReleaseSearchId) {
@@ -594,6 +612,10 @@ internal inline fun <reified T : Any> String.readOrNull(): T? =
     } catch (_: SerializationException) {
         null
     }
+
+private suspend fun HttpResponse.checkFiles() {
+    readConflict<ReleaseFileChoice>()?.takeIf { it.files.isNotEmpty() }?.let { throw ReleaseFileChoiceException(it) }
+}
 
 private suspend fun HttpResponse.checkMonitoring(): HttpResponse {
     readConflict<MonitoringPreview>()?.let { throw MonitoringPreviewException(it) }

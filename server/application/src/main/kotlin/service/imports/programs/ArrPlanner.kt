@@ -61,6 +61,8 @@ internal class ImportChoices(
     /** By the ids of the program. */
     val profiles: Map<Int, QualityProfileId>,
     val isSame: Boolean?,
+    /** By the ids of the program. */
+    val sites: Map<Int, String> = emptyMap(),
 )
 
 /** What is known from the last import. */

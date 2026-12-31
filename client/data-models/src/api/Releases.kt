@@ -144,6 +144,11 @@ class FoundRelease(
     val filesToConfirm: List<MediaLinkId> = emptyList(),
     /** Those that stay although it has the same episodes, unless a person wants them to be replaced as well. */
     val keptFiles: List<MediaLinkId> = emptyList(),
+    /** Everything its name says, like `1080p WEB`, `French + English`, `HEVC` and `Atmos 5.1`. Empty for older servers. */
+    val labels: List<String> = emptyList(),
+    val group: String? = null,
+    /** Null without a policy, like for profiles of older versions. */
+    val score: ReleaseScore? = null,
 ) {
     val isAccepted: Boolean get() = refusals.isEmpty()
 
@@ -186,6 +191,8 @@ class ReleaseSearchInfo(
     val releases: List<FoundRelease> = emptyList(),
     /** Those that a person is asked about before a release replaces them. Null for older servers, which don't ask. */
     val files: List<PresentFileInfo>? = null,
+    /** Of the policy that the order comes from. Null without a title, and when the policy is one of an older version. */
+    val policyName: String? = null,
 )
 
 /** A release that isn't downloaded for a title without a person who knows what speaks against it. */
@@ -221,6 +228,8 @@ class DownloadReleaseBody(
      * nothing about them has changed. A release that would replace others that the server keeps is refused.
      */
     val replacedFiles: List<PresentFileInfo> = emptyList(),
+    /** Of the [ReleaseFileOption] that was chosen, after the server has answered with a [ReleaseFileChoice]. */
+    val fileId: String? = null,
 )
 
 /** A site that can be chosen for a search, without its settings. */

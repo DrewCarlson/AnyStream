@@ -37,6 +37,7 @@ import anystream.models.api.SearchableProvidersResponse
 import anystream.presentation.FakeServer
 import anystream.presentation.awaitModel
 import anystream.presentation.present
+import anystream.presentation.settings.things.FakeSites
 import anystream.presentation.settings.things.answer
 import anystream.presentation.settings.things.count
 import anystream.presentation.settings.things.sent
@@ -46,8 +47,12 @@ import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeInstanceOf
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.StateFlow
 
 private const val SITES = "/api/releases/providers"
@@ -239,6 +244,45 @@ class ManualSearchPresenterTest :
                 DownloadReleaseBody("1", target),
                 DownloadReleaseBody("1", target, replacedFiles = listOf(file)),
             )
+        }
+
+        test("the download waits while a person chooses one of several files") {
+            val server = server()
+            val path = "$SEARCHES/s/download"
+            server.answer(SEARCHES, search(release("1")))
+            server.answer(path, FakeSites.files)
+            server.statuses[path] = HttpStatusCode.Conflict
+            server.show { models ->
+                val model = models.search("varnholm")
+                val release = checkNotNull(model.results).releases.single()
+                coroutineScope {
+                    val dismissed = async { runCatching { model.download(release, null, emptyList(), null) } }
+                    models
+                        .awaitModel<ManualSearchModel> { it.fileChoice != null }
+                        .fileChoice
+                        ?.onDismiss
+                        ?.invoke()
+                    dismissed.await().exceptionOrNull().shouldBeInstanceOf<CancellationException>()
+                    models.awaitModel<ManualSearchModel> { it.fileChoice == null }
+                    val chosen = async { model.download(release, null, emptyList(), null) }
+                    val asked = models.awaitModel<ManualSearchModel> { it.fileChoice != null }
+                    server.statuses -= path
+                    server.answer(path, startedDownload)
+                    asked.fileChoice
+                        ?.files
+                        ?.first()
+                        ?.onChoose
+                        ?.invoke()
+                    chosen.await().id shouldBe startedDownload.id
+                }
+                models.awaitModel<ManualSearchModel> {
+                    it.fileChoice == null && it.results
+                        ?.releases
+                        ?.single()
+                        ?.isAdded == true
+                }
+            }
+            server.sent<DownloadReleaseBody>(HttpMethod.Post, path).map { it.fileId } shouldBe listOf(null, null, "a")
         }
 
         test("sites that couldn't be loaded can be tried again") {

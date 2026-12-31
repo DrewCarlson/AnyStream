@@ -18,12 +18,18 @@
 package anystream.presentation.settings.things
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
 import anystream.client.api.SettingsAnswer
 import anystream.models.DownloadProtocol
 import anystream.models.KNOWN_LANGUAGES
+import anystream.models.ProviderProblem
 import anystream.models.ReleaseProviderId
 import anystream.models.api.ReleaseProviderBody
 import anystream.models.api.ReleaseProviderCheck
@@ -39,11 +45,9 @@ import anystream.models.api.SettingOption
 import anystream.models.api.SettingRejection
 import anystream.models.api.SettingUnit
 import anystream.models.api.SettingValue
+import anystream.models.api.SiteCredential
 import anystream.models.api.formatSettingNumber
 import anystream.models.languageName
-import anystream.presentation.server.siteCategoriesText
-import anystream.presentation.server.text
-import anystream.presentation.settings.pages.FieldKind
 import anystream.presentation.settings.pages.FormField
 import anystream.presentation.settings.pages.FormSection
 import anystream.presentation.settings.pages.FormValues
@@ -53,18 +57,19 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import io.ktor.http.parseUrl
 import kotlinx.coroutines.CancellationException
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
 
-private const val GONE = "This site is no longer supported by your server."
+private const val GONE = "This site no longer exists."
+private const val UNSUPPORTED = "Your server doesn't support this site anymore. It can only be removed."
+private const val OLDER_SERVER = "Update your server to add sites."
 
 private const val ON = "on"
-private const val ADDRESS = "address"
-private const val OTHER_ADDRESS = "other-address"
-private const val KEY = "key"
 private const val PRIORITY = "priority"
 private const val SEEDERS = "seeders"
 private const val SEEDING = "seeding"
@@ -72,27 +77,36 @@ private const val SEASONS = "seasons"
 private const val LANGUAGES = "languages"
 private const val SEARCHES = "searches"
 private const val DOWNLOADS = "downloads"
+private const val THANKS = "thanks"
+private const val THANKS_COMMENT = "thanks-comment"
 
 private const val CONNECTION = "connection"
 private const val CHOICE = "choice"
 private const val LIMITS = "limits"
 private const val TEST = "test"
 
-/** The value of [ADDRESS] for one that isn't known. */
-private const val OTHER = "other"
 private const val OWN = "own"
 private const val EITHER = "either"
 private const val BOTH = "both"
 private const val NONE = "0"
 
 private const val LOST_KEY = "The saved API key can't be read anymore. Enter it again."
+private const val LOST_SIGN_IN = "What you sign in with can't be read anymore. Enter it again."
+private const val NEW_CODE = "If your account asks for a two-factor code, enter a new one"
+private const val NO_THANKS = "Only searched, as thanks are off"
+private const val NO_THANKS_WARNING = "Nothing is downloaded from this site until you allow thanks."
+private const val REMOVE_TEXT = "Its settings and what you sign in with are deleted. Downloads and the files in your libraries stay."
+private const val REMOVE_BUSY_TEXT = "Removing it. This can take up to 90 seconds while the site is being searched."
 private const val KEY_AGAIN = "Enter it again for this address"
+private const val OPTIONAL_AGAIN = "Enter it again for this address, or remove it"
 private const val LANGUAGES_HELP = "The languages of releases from this site that are only marked as MULTI."
 private const val PRIORITY_HELP = "Between equally good releases, the site with the higher priority is used."
 
-private const val MINUTES_PER_DAY = 24 * 60
+private const val SECONDS_PER_MINUTE = 60
+private const val MINUTES_PER_HOUR = 60
+private const val MINUTES_PER_DAY = 24 * MINUTES_PER_HOUR
 private const val LANGUAGES_MAX = 20
-private val WEB_ADDRESS = Regex("https?://[^/?#\\s]\\S*", RegexOption.IGNORE_CASE)
+private const val THANKS_LENGTH_MAX = 500
 
 /** The server compares numbers, the lowest comes first. */
 private enum class SitePriority(
@@ -109,42 +123,147 @@ private enum class SitePriority(
     }
 }
 
-private val String.host: String get() = parseUrl(this)?.host?.removePrefix("www.") ?: this
-
-private val String.origin: String? get() = parseUrl(trim())?.let { "${it.protocol.name}://${it.host.lowercase()}:${it.port}" }
-
 private val ReleaseProviderInfo.address: String get() = settings.address ?: addresses.firstOrNull().orEmpty()
 
 private val ReleaseProviderInfo.hasTorrents: Boolean get() = protocol != DownloadProtocol.USENET
 
+/** The one of the site itself. Older servers don't send it, then only the host tells it from a name that a person gave the account. */
+private val ReleaseProviderInfo.ownName: String
+    get() = siteName ?: if (settings.name == null) name else address.host.ifEmpty { name }
+
 private val onField = switchField(ON, "On")
 
-private fun connectionFields(info: ReleaseProviderInfo): List<FormField> {
-    val key = FormField(
-        SettingField(KEY, SettingFieldType.SECRET, "API key", "You find it in your ${info.name} account."),
-    ) { value, all ->
-        val isOn = all[ON]?.firstOrNull() == "true"
-        "Enter the API key.".takeIf { isOn && value.isEmpty() && (!info.hasKey || info.isKeyUnreadable) }
+/** What an account can sign in with, and what of it is saved. */
+private class SiteSignIns(
+    info: ReleaseProviderInfo,
+) {
+    private val all: List<List<SiteCredential>> = when {
+        info.route != null -> {
+            info.route
+                ?.knownSignIns
+                .orEmpty()
+                .ifEmpty { listOf(emptyList()) }
+        }
+
+        info.needsKey -> {
+            listOf(listOf(SiteCredential.API_KEY))
+        }
+
+        else -> {
+            listOf(emptyList())
+        }
     }
-    return listOfNotNull(
-        key.takeIf { info.needsKey },
-        choiceField(
-            id = ADDRESS,
-            title = "Address",
-            options = info.addresses.map { SettingOption(it, it.host) } + SettingOption(OTHER, "Other address"),
+    private val optional = info.route
+        ?.optionalFields
+        .orEmpty()
+        .toCredentials()
+
+    /** With an old two-factor code, which is of no use anymore. */
+    val stored: List<SiteCredential> =
+        info.savedFields
+            .toCredentials()
+            .union(listOfNotNull(SiteCredential.API_KEY.takeIf { info.hasKey }))
+            .toList()
+    val saved: List<SiteCredential> = if (info.isKeyUnreadable) emptyList() else stored - SiteCredential.PIN
+
+    /** The one that has everything it needs, null without one. */
+    private val complete: Int? = all.indices
+        .filter { saved.containsAll(all[it] - SiteCredential.PIN) }
+        .maxByOrNull { all[it].size }
+    val present: Int = complete ?: 0
+    val isComplete: Boolean = complete != null
+
+    /** All that a form can ask for. */
+    val credentials: List<SiteCredential> = (all.flatten() + optional).map { it.name }.toCredentials()
+    val texts: List<String> = all.map(::signInText)
+
+    fun find(index: String?): Int = index?.toIntOrNull()?.takeIf { it in all.indices } ?: present
+
+    fun needed(index: Int): List<SiteCredential> = all[index]
+
+    /** With those that aren't necessary. */
+    fun shown(index: Int): List<SiteCredential> = (all[index] + optional).distinct()
+
+    fun isOptional(credential: SiteCredential): Boolean = all.none { credential in it }
+
+    /** What the account signs in with at the moment. The code isn't the one that the site refuses later. */
+    val used: List<SiteCredential> = (needed(present) + optional.filter { it in saved }).distinct() - SiteCredential.PIN
+
+    /** What the entered values sign in with. */
+    fun findUsed(entered: FormValues): List<SiteCredential> {
+        val index = find(entered.text(SITE_SIGN_IN))
+        return shown(index).filter { credential ->
+            val isEmpty = if (entered.isChanged(credential.id)) entered.text(credential.id).isBlank() else credential !in saved
+            credential in needed(index) || !isEmpty
+        }
+    }
+}
+
+private fun Map<String, List<String>>.first(id: String): String? = get(id)?.firstOrNull()
+
+/** The present answer in all fields. */
+private fun Map<String, List<String>>.toAddress(): String =
+    first(SITE_ADDRESS)?.takeUnless { it == SITE_OTHER } ?: first(SITE_OTHER_ADDRESS).orEmpty()
+
+private fun connectionFields(info: ReleaseProviderInfo): List<FormField> {
+    val signIns = SiteSignIns(info)
+    val choice = choiceField(
+        id = SITE_SIGN_IN,
+        title = "Sign in with",
+        options = signIns.texts.mapIndexed { index, text -> SettingOption("$index", text) },
+    )
+
+    fun find(all: Map<String, List<String>>): Int = signIns.find(all.first(SITE_SIGN_IN))
+    val credentials = signIns.credentials.map { credential ->
+        credentialField(
+            credential = credential,
+            site = info.ownName,
+            isOptional = signIns.isOptional(credential),
+            isShown = { all -> credential in signIns.shown(find(all)) },
+        ) { all ->
+            // The switch isn't in every form.
+            val isOn = (all.first(ON) ?: info.settings.isEnabled.toString()) == "true"
+            val isKnown = credential == SiteCredential.PIN && credential in signIns.stored
+            isOn && !isKnown && credential in signIns.needed(find(all))
+        }
+    }
+    val userAgent = userAgentField { all -> SiteCredential.COOKIES in signIns.shown(find(all)) }
+    val notEncrypted = notEncryptedField { all ->
+        val index = find(all)
+        // A saved one has no values here.
+        val isUsed = signIns.needed(index).isNotEmpty() || signIns.shown(index).any { all[it.id]?.all(String::isBlank) != true }
+        isUsed && !all.toAddress().isEncrypted
+    }
+    return listOfNotNull(choice.takeIf { signIns.texts.size > 1 }) +
+        credentials +
+        listOfNotNull(userAgent.takeIf { SiteCredential.COOKIES in signIns.credentials }) +
+        addressFields(info.addresses) +
+        listOfNotNull(notEncrypted.takeIf { signIns.credentials.isNotEmpty() })
+}
+
+private fun thanksFields(info: ReleaseProviderInfo): List<FormField> {
+    val site = info.ownName
+    val comment = FormField(
+        SettingField(
+            id = THANKS_COMMENT,
+            type = SettingFieldType.TEXT,
+            title = "Comment",
+            help = "$site shows it to everyone, with the name of your account.",
+            example = "Thank you!",
+            shownIf = SettingCondition(THANKS, "true"),
         ),
-        FormField(
-            SettingField(
-                id = OTHER_ADDRESS,
-                type = SettingFieldType.TEXT,
-                title = "Other address",
-                help = "Such as a mirror of the site.",
-                shownIf = SettingCondition(ADDRESS, OTHER),
-            ),
-            kind = FieldKind.URL,
-            isRequired = true,
-            requiredText = "Enter an address.",
-        ) { value, _ -> if (WEB_ADDRESS.matches(value)) null else "Enter an address that starts with http:// or https://" },
+        isRequired = true,
+        requiredText = "Enter a comment.",
+        maxLength = THANKS_LENGTH_MAX,
+    )
+    return listOfNotNull(
+        switchField(
+            THANKS,
+            "Post thanks before a download",
+            "$site only gives out a file after your account has thanked for it, which others can see. Until you allow it, the site is " +
+                "searched but nothing is downloaded from it.",
+        ),
+        comment.takeIf { info.route?.needsThanksComment == true },
     )
 }
 
@@ -177,7 +296,7 @@ private class GoalFields(
     help: String? = null,
 ) {
     val ratio = "$id.ratio"
-    val days = "$id.days"
+    val time = "$id.time"
     val stop = "$id.stop"
     private val isOwn = SettingCondition(id, OWN)
     val all: List<FormField> = listOf(
@@ -195,19 +314,19 @@ private class GoalFields(
             ),
         ) { value, all ->
             "Enter a ratio or a time.".takeIf {
-                all[id]?.firstOrNull() == OWN && value == NONE && all[days]?.firstOrNull() == NONE
+                all[id]?.firstOrNull() == OWN && value == NONE && all[time]?.firstOrNull() == NONE
             }
         },
         FormField(
             SettingField(
-                id = days,
-                type = SettingFieldType.NUMBER,
+                id = time,
+                type = SettingFieldType.DURATION,
                 title = "Time",
-                min = "0.5",
-                max = "365",
-                unit = SettingUnit.DAYS.name,
+                min = "${1.hours.inWholeSeconds}",
+                max = "${365.days.inWholeSeconds}",
+                units = listOf(SettingUnit.HOURS.name, SettingUnit.DAYS.name),
                 named = listOf(SettingOption(NONE, "Any")),
-                presets = listOf("1", "3", "7", "14", "30"),
+                presets = listOf(1, 3, 7, 14, 30).map { "${it.days.inWholeSeconds}" },
                 shownIf = isOwn,
             ),
         ),
@@ -223,7 +342,7 @@ private class GoalFields(
         mapOf(
             id to valueOf(if (goal == null) "" else OWN),
             ratio to valueOf(formatSettingNumber(goal?.ratio ?: 0.0)),
-            days to valueOf(formatSettingNumber((goal?.minutes ?: 0) / MINUTES_PER_DAY.toDouble())),
+            time to valueOf("${(goal?.minutes ?: 0).minutes.inWholeSeconds}"),
             stop to valueOf(if (goal?.needsBoth == true) BOTH else EITHER),
         )
 
@@ -233,7 +352,7 @@ private class GoalFields(
         saved: SeedingGoalSettings?,
     ): SeedingGoalSettings? =
         when {
-            !entered.isAnyChanged(id, ratio, days, stop) -> {
+            !entered.isAnyChanged(id, ratio, time, stop) -> {
                 saved
             }
 
@@ -244,8 +363,8 @@ private class GoalFields(
             else -> {
                 SeedingGoalSettings(
                     ratio = if (entered.isChanged(ratio)) entered.number(ratio)?.takeIf { it > 0 } else saved?.ratio,
-                    minutes = if (entered.isChanged(days)) {
-                        entered.number(days)?.takeIf { it > 0 }?.let { (it * MINUTES_PER_DAY).roundToInt() }
+                    minutes = if (entered.isChanged(time)) {
+                        entered.number(time)?.takeIf { it > 0 }?.let { (it / SECONDS_PER_MINUTE).roundToInt() }
                     } else {
                         saved?.minutes
                     },
@@ -287,7 +406,7 @@ private fun limitField(
 
 private val limitFields = listOf(limitField(SEARCHES, "Searches in 24 hours"), limitField(DOWNLOADS, "Downloads in 24 hours"))
 
-/** The sites that the server knows and searches for releases. None can be added or deleted. */
+/** The sites that were added to be searched for releases. Older servers have all that they know, and none can be added or removed. */
 @ContributesIntoMap(AppScope::class)
 @ThingKindKey(ThingKind.SEARCH_SITE)
 @SingleIn(AppScope::class)
@@ -295,6 +414,7 @@ private val limitFields = listOf(limitField(SEARCHES, "Searches in 24 hours"), l
 class SearchSitesPresenter(
     private val client: AnyStreamClient,
     private val forms: SettingFormPresenter,
+    private val sites: AddSitePresenter,
 ) : ThingsPresenter {
     @Composable
     override fun model(props: ThingsProps): ThingsModel {
@@ -302,27 +422,74 @@ class SearchSitesPresenter(
         val checks = remember(props.openId) { mutableStateMapOf<ReleaseProviderId, ReleaseProviderCheck>() }
         val info = state.content?.find { it.id.value == props.openId }
         state.CloseWhenMissing(props, isKnown = info != null, GONE)
-        return state.toModel(
-            props = props,
-            items = state.content?.map { state.item(it) },
-            emptyTitle = "No sites",
-            emptyText = "Your server doesn't know any sites to search.",
-            add = null,
-            open = info?.let { state.page(props, it, checks, form(props, state, it)) },
-        )
+        val catalog = remember { SiteCatalogState() }
+        val isOlderServer = state.content?.isOfOlderServer
+        val isAdding = props.openId == NEW_THING
+        LaunchedEffect(isAdding, isOlderServer) {
+            if (isAdding && isOlderServer == true) state.close(OLDER_SERVER, isError = true)
+        }
+        return state
+            .toModel(
+                props = props,
+                items = state.content?.map { state.item(it) },
+                emptyTitle = "No sites yet",
+                emptyText = "Add the sites that your server searches for movies and shows.",
+                add = if (isOlderServer == false) addAction(props, "Add a site") else null,
+                open = info?.let { state.page(props, it, checks, form(props, state, it)) },
+            ).copy(addSite = if (isAdding && isOlderServer == false) addSite(props, state, catalog) else null)
     }
+
+    @Composable
+    private fun addSite(
+        props: ThingsProps,
+        state: ThingsState<List<ReleaseProviderInfo>>,
+        catalog: SiteCatalogState,
+    ): AddSiteModel =
+        sites.model(
+            AddSiteProps(
+                catalog = catalog,
+                added = state.content.orEmpty(),
+                onAdded = { added ->
+                    state.update { sites -> sites.filter { it.id != added.id } + added }
+                    // Another site can be open by then.
+                    val next = " Allow thanks in its settings to download from it.".takeIf { added.lacksThanks }.orEmpty()
+                    state.tell("${added.name} was added.$next")
+                    state.reload()
+                },
+                onClose = props.onClose,
+                onLateProblem = state::tellProblem,
+                numbers = props.numbers,
+            ),
+        )
 
     private fun ThingsState<List<ReleaseProviderInfo>>.item(info: ReleaseProviderInfo): ThingItem {
         val isOn = info.settings.isEnabled
         val problem = info.problemText.takeIf { isOn }
-        val canTurnOn = !info.needsKey || (info.hasKey && !info.isKeyUnreadable)
+        val canTurnOn = SiteSignIns(info).isComplete
+        if (info.isGone) {
+            return ThingItem(
+                id = info.id.value,
+                title = info.name,
+                text = UNSUPPORTED,
+                state = ThingState.WARNING,
+                icon = ThingKind.SEARCH_SITE.path,
+                actions = listOf(remove(info)),
+            )
+        }
+        // The host tells which site it is when it has a name of its own.
+        val details = listOfNotNull(
+            info.address.host.takeIf { info.settings.name != null && it.isNotEmpty() },
+            info.contentText,
+            NO_THANKS.takeIf { isOn && info.lacksThanks },
+            "Off".takeUnless { isOn },
+        )
         return ThingItem(
             id = info.id.value,
             title = info.name,
-            text = problem ?: listOfNotNull(info.contentText, "Off".takeUnless { isOn }).joinToString(" · "),
+            text = problem ?: details.joinToString(" · "),
             state = when {
                 !isOn -> ThingState.OFF
-                info.isKeyUnreadable || info.status.needsAttention -> ThingState.WARNING
+                info.isKeyUnreadable || info.route?.problem != null || info.status.needsAttention -> ThingState.WARNING
                 else -> ThingState.NORMAL
             },
             icon = ThingKind.SEARCH_SITE.path,
@@ -331,6 +498,7 @@ class SearchSitesPresenter(
                 ThingAction("turn", if (isOn) "Turn off" else "Turn on", icon = "power", isBusy = isBusy("$ON.${info.id}")) {
                     runExplained("$ON.${info.id}") { save(info, info.settings.with(isEnabled = !isOn)) }
                 }.takeIf { isOn || canTurnOn },
+                remove(info).takeUnless { info.isOfOlderServer },
             ),
             words = info.addresses + info.address,
         )
@@ -342,6 +510,19 @@ class SearchSitesPresenter(
         checks: MutableMap<ReleaseProviderId, ReleaseProviderCheck>,
         form: SettingFormModel?,
     ): ThingPage {
+        if (info.isGone) {
+            return ThingPage(
+                id = info.id.value,
+                title = info.name,
+                text = null,
+                icon = ThingKind.SEARCH_SITE.path,
+                warning = UNSUPPORTED,
+                groups = if (props.isOneForm) emptyList() else listOf(dangerGroup(remove(info))),
+                question = question,
+                actions = listOf(remove(info)),
+            )
+        }
+        val remove = remove(info).takeUnless { info.isOfOlderServer }
         val test = test(info, checks)
         val result = checks[info.id]?.toResult(info) ?: findProblem(TEST)?.let(::failed)
         return ThingPage(
@@ -349,13 +530,17 @@ class SearchSitesPresenter(
             title = info.name,
             text = info.contentText,
             icon = ThingKind.SEARCH_SITE.path,
-            warning = LOST_KEY.takeIf { info.isKeyUnreadable } ?: info.problemText.takeIf { info.settings.isEnabled },
-            groups = if (props.isOneForm) emptyList() else groups(info, test, result),
+            warning = when {
+                info.isKeyUnreadable -> info.lostText
+                info.settings.isEnabled -> info.problemText ?: NO_THANKS_WARNING.takeIf { info.lacksThanks }
+                else -> null
+            },
+            groups = if (props.isOneForm) emptyList() else groups(info, test, result) + listOfNotNull(remove?.let { dangerGroup(it) }),
             advanced = if (props.isOneForm) emptyList() else advanced(info),
             form = form,
             question = question,
             // The form of the web has its own test.
-            actions = if (props.isOneForm) emptyList() else listOf(test),
+            actions = listOfNotNull(test.takeUnless { props.isOneForm }, remove),
         )
     }
 
@@ -373,9 +558,10 @@ class SearchSitesPresenter(
             ThingGroup(
                 title = null,
                 help = null,
-                rows = listOf(
+                rows = listOfNotNull(
                     switchRow(ON, "On", null, settings.isEnabled) { save(info, settings.with(isEnabled = it)) },
                     topicRow(CONNECTION, "Connection", info.address, isMono = true),
+                    topicRow(SITE_NAME, "Name", settings.name ?: "Not set").takeUnless { info.isOfOlderServer },
                     ThingRow.Run(test, result),
                 ),
             ),
@@ -385,6 +571,7 @@ class SearchSitesPresenter(
                 rows = listOfNotNull(
                     topicRow(CHOICE, "Choice of releases", priority),
                     topicRow(SEEDING, "Seeding", settings.seedingGoal.text).takeIf { info.hasTorrents },
+                    topicRow(THANKS, "Thanks", if (settings.allowsThanks) "On" else "Off").takeIf { info.needsThanks },
                 ),
             ),
         )
@@ -415,11 +602,24 @@ class SearchSitesPresenter(
     private suspend fun ThingsState<List<ReleaseProviderInfo>>.save(
         info: ReleaseProviderInfo,
         settings: ReleaseProviderSettings,
-        key: String? = null,
+    ) = save(info, ReleaseProviderBody(settings))
+
+    private suspend fun ThingsState<List<ReleaseProviderInfo>>.save(
+        info: ReleaseProviderInfo,
+        body: ReleaseProviderBody,
     ) {
-        val saved = client.releaseProviders.update(info.id, ReleaseProviderBody(settings, key))
+        val saved = client.releaseProviders.update(info.id, body)
         update { sites -> sites.map { if (it.id == saved.id) saved else it } }
     }
+
+    private fun ThingsState<List<ReleaseProviderInfo>>.remove(info: ReleaseProviderInfo) =
+        ThingAction("remove", "Remove site", icon = "trash", isDangerous = true) {
+            ask("Remove ${info.name}?", REMOVE_TEXT, "Remove", busyText = REMOVE_BUSY_TEXT) {
+                client.releaseProviders.remove(info.id)
+                update { sites -> sites.filter { it.id != info.id } }
+                close("${info.name} was removed", startedAt = info.id.value)
+            }
+        }
 
     /** @param checks keeps the answer for the open page, without it the list tells it. */
     private fun ThingsState<List<ReleaseProviderInfo>>.test(
@@ -431,7 +631,13 @@ class SearchSitesPresenter(
             checks?.remove(info.id)
             runExplained(id) {
                 val check = client.releaseProviders.check(info.id, ReleaseProviderBody(info.settings))
-                if (checks != null) checks[info.id] = check else check.toResult(info).run { tell(text, isError = !isSuccessful) }
+                if (checks !=
+                    null
+                ) {
+                    checks[info.id] = check
+                } else {
+                    check.toResult(info).run { tell(if (isSuccessful) text else "${info.name}: $text", isError = !isSuccessful) }
+                }
             }
         }
     }
@@ -443,32 +649,59 @@ class SearchSitesPresenter(
         info: ReleaseProviderInfo,
     ): SettingFormModel? {
         val topic = (if (props.isOneForm) "all" else state.topic) ?: return null
-        val connection = remember(info.id, info.addresses, info.needsKey, info.hasKey, info.isKeyUnreadable) { connectionFields(info) }
+        if (info.isGone) return null
+        val connection = remember(info) { connectionFields(info) }
         val seeding = if (info.hasTorrents) seedingGoal.all + seasonGoal.all else emptyList()
+        val name = listOf(siteNameField(info.name.takeIf { info.settings.name == null })).takeUnless { info.isOfOlderServer }.orEmpty()
+        val thanks = if (info.needsThanks) thanksFields(info) else emptyList()
         val (title, help, fields) = when (topic) {
-            "all" -> Triple(info.name, null, listOf(onField) + connection + choiceFields(info) + seeding + languagesField + limitFields)
-            CONNECTION -> Triple("Connection", null, connection)
-            CHOICE -> Triple("Choice of releases", null, choiceFields(info))
-            SEEDING -> Triple("Seeding", null, seeding)
-            LANGUAGES -> Triple(languagesField.field.title, null, listOf(languagesField))
-            LIMITS -> Triple("Limits", null, limitFields)
-            else -> return null
+            "all" -> {
+                val first = listOf(onField) + connection + name + thanks
+                Triple(info.name, null, first + choiceFields(info) + seeding + languagesField + limitFields)
+            }
+
+            CONNECTION -> {
+                Triple("Connection", null, connection)
+            }
+
+            SITE_NAME -> {
+                Triple("Name", null, name)
+            }
+
+            THANKS -> {
+                Triple("Thanks", null, thanks)
+            }
+
+            CHOICE -> {
+                Triple("Choice of releases", null, choiceFields(info))
+            }
+
+            SEEDING -> {
+                Triple("Seeding", null, seeding)
+            }
+
+            LANGUAGES -> {
+                Triple(languagesField.field.title, null, listOf(languagesField))
+            }
+
+            LIMITS -> {
+                Triple("Limits", null, limitFields)
+            }
+
+            else -> {
+                return null
+            }
         }
         val values = info.toValues()
+        val warnings = remember(info.id, topic) { SiteWarnings() }
 
-        suspend fun save(
-            changes: List<SettingChange>,
-            isTested: Boolean,
-        ): SettingRejection? {
+        suspend fun save(changes: List<SettingChange>): SettingRejection? {
             val entered = FormValues(fields, values, changes)
             return state.saveForm(GONE, changes.changedField) {
-                val body = entered.toBody(info) ?: return@saveForm refused(KEY, KEY_AGAIN)
-                // A wrong key would only be noticed at the next search.
-                if (isTested && !body.key.isNullOrEmpty()) {
-                    val check = client.releaseProviders.check(info.id, body)
-                    if (!check.isWorking) return@saveForm refused(KEY, "${check.problem.text}.")
-                }
-                state.save(info, body.settings, body.key)
+                entered.findMissing(info)?.let { return@saveForm it }
+                val body = entered.toBody(info)
+                findObjection(info, entered, body, warnings)?.let { return@saveForm it }
+                state.save(info, body)
                 null
             }
         }
@@ -482,10 +715,60 @@ class SearchSitesPresenter(
                 fields = fields,
                 values = values,
                 help = help,
-                onTest = if (isConnection) ({ changes -> test(info, FormValues(fields, values, changes)) }) else null,
-                onSaveAnyway = if (isConnection && info.needsKey) ({ changes -> save(changes, isTested = false) }) else null,
-            ) { changes -> save(changes, isTested = true) }
-            .copy(sections = if (topic == "all") sections() else emptyList())
+                onTest = if (isConnection) ({ changes -> state.test(info, FormValues(fields, values, changes), warnings) }) else null,
+                onSaveAnyway = if (warnings.isAny) {
+                    (
+                        { changes ->
+                            warnings.accept()
+                            save(changes)
+                        }
+                    )
+                } else {
+                    null
+                },
+            ) { changes ->
+                warnings.forgetAccepted()
+                save(changes)
+            }.copy(sections = if (topic == "all") sections() else emptyList())
+    }
+
+    /** What a person should know before it's saved. */
+    private suspend fun findObjection(
+        info: ReleaseProviderInfo,
+        entered: FormValues,
+        body: ReleaseProviderBody,
+        warnings: SiteWarnings,
+    ): SettingRejection? {
+        warnings.warned = null
+        val signIns = SiteSignIns(info)
+        val changed = signIns.shown(signIns.find(entered.text(SITE_SIGN_IN))).filter {
+            entered.text(it.id).isNotBlank() &&
+                entered.isChanged(it.id)
+        }
+        val address = body.settings.address ?: info.addresses.firstOrNull().orEmpty()
+        val hasSignIn = signIns.needed(signIns.find(entered.text(SITE_SIGN_IN))).isNotEmpty()
+        val isNew = changed.isNotEmpty() || (hasSignIn && address != info.address)
+        if (isNew && !address.isEncrypted && warnings.accepted == null) {
+            warnings.warned = SiteWarning.NOT_ENCRYPTED
+            return refused(
+                if (entered.text(SITE_ADDRESS) == SITE_OTHER ||
+                    info.addresses.isEmpty()
+                ) {
+                    SITE_OTHER_ADDRESS
+                } else {
+                    SITE_ADDRESS
+                },
+                NOT_ENCRYPTED_TEXT,
+            )
+        }
+        // A wrong key would only be noticed at the next search.
+        val first = changed.firstOrNull() ?: return null
+        if (warnings.accepted == SiteWarning.TEST_FAILED || warnings.isTested(body)) return null
+        val check = client.releaseProviders.check(info.id, body)
+        warnings.keep(body, check)
+        if (check.isWorking) return null
+        warnings.warned = SiteWarning.TEST_FAILED
+        return refused(first.id, "${check.problem.siteText(signIns.findUsed(entered))}.")
     }
 
     private fun sections() =
@@ -495,41 +778,95 @@ class SearchSitesPresenter(
             FormSection("Advanced", listOf(LANGUAGES, SEARCHES, DOWNLOADS), isAdvanced = true),
         )
 
-    private suspend fun test(
+    private suspend fun ThingsState<List<ReleaseProviderInfo>>.test(
         info: ReleaseProviderInfo,
         entered: FormValues,
+        warnings: SiteWarnings,
     ): SettingsAnswer<SettingActionResult> {
-        val body = entered.toBody(info) ?: return SettingsAnswer.Refused(refused(KEY, KEY_AGAIN))
+        entered.findMissing(info)?.let { return SettingsAnswer.Refused(it) }
+        val body = entered.toBody(info)
         return try {
-            SettingsAnswer.Done(client.releaseProviders.check(info.id, body).toResult(info))
+            val check = client.releaseProviders.check(info.id, body)
+            warnings.keep(body, check)
+            SettingsAnswer.Done(check.toResult(info.name, SiteSignIns(info).findUsed(entered)))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
+            if (leaveWhenGone(e, startedAt = info.id.value)) return SettingsAnswer.Refused(refused("", GONE))
             SettingsAnswer.Refused(refused("", e.explanation ?: throw e))
         }
     }
 }
 
-/** Like "Torrents · Movies, shows". */
-private val ReleaseProviderInfo.contentText: String
-    get() = listOfNotNull(
-        when (protocol) {
-            DownloadProtocol.TORRENT -> "Torrents"
-            DownloadProtocol.USENET -> "Usenet"
-            null -> null
-        },
-        siteCategoriesText(categories),
-    ).joinToString(" · ")
+/** What the person was told in one form, and what was tried there. */
+@Stable
+private class SiteWarnings {
+    /** The one of the last try. */
+    var warned: SiteWarning? by mutableStateOf(null)
+
+    /** What the person wants anyway. */
+    var accepted: SiteWarning? = null
+        private set
+
+    /** Of the last test that worked, so that it isn't repeated. A two-factor code is only valid once. */
+    private var tested: List<Any?>? = null
+
+    /** Whether there is something to agree to. */
+    val isAny: Boolean get() = warned != null
+
+    fun accept() {
+        accepted = warned ?: accepted
+    }
+
+    fun forgetAccepted() {
+        accepted = null
+    }
+
+    fun isTested(body: ReleaseProviderBody): Boolean = tested == body.tried
+
+    fun keep(
+        body: ReleaseProviderBody,
+        check: ReleaseProviderCheck,
+    ) {
+        tested = if (check.isWorking) body.tried else null
+    }
+
+    /** Nothing else matters for a test. */
+    private val ReleaseProviderBody.tried: List<Any?> get() = listOf(settings.address, settings.userAgent, credentials, key)
+}
+
+private val ReleaseProviderInfo.contentText: String? get() = siteContentText(protocol, categories)
+
+private val ReleaseProviderInfo.isOfOlderServer: Boolean get() = route == null && siteId == null && !isGone
+
+/** They always have some sites, so without any it's a newer one. */
+private val List<ReleaseProviderInfo>.isOfOlderServer: Boolean get() = isNotEmpty() && all { it.isOfOlderServer }
+
+private val ReleaseProviderInfo.needsThanks: Boolean get() = route?.needsThanks == true
+
+private val ReleaseProviderInfo.lacksThanks: Boolean get() = needsThanks && !settings.allowsThanks
+
+private val ReleaseProviderInfo.lostText: String get() = if (SiteSignIns(this).credentials ==
+    listOf(SiteCredential.API_KEY)
+) {
+    LOST_KEY
+} else {
+    LOST_SIGN_IN
+}
 
 private val ReleaseProviderInfo.problemText: String?
     get() {
-        if (isKeyUnreadable) return LOST_KEY
+        if (isKeyUnreadable) return lostText
+        // It could be added before something about the site has changed.
+        route?.problem?.let { return it }
         val success = status.succeededAt
         val failure = status.failedAt
         // Without a problem it's an old failure, or a new one that only newer clients know.
         if (status.problem == null && (failure == null || (success != null && success >= failure))) return null
         val pause = status.pausedUntil?.takeIf { it > Clock.System.now() }?.let { "Paused until ${it.toDayAndTime()}" }
-        return listOfNotNull(status.problem.text, pause).joinToString(" · ")
+        val signIns = SiteSignIns(this)
+        val code = NEW_CODE.takeIf { status.problem == ProviderProblem.LOGIN_REFUSED && SiteCredential.PIN in signIns.credentials }
+        return listOfNotNull(status.problem.siteText(signIns.used), code, pause).joinToString(" · ")
     }
 
 private fun seedersText(minimum: Int): String =
@@ -539,49 +876,80 @@ private fun seedersText(minimum: Int): String =
         else -> "at least $minimum seeders"
     }
 
+private fun timeText(minutes: Int): String {
+    val isWhole = minutes % MINUTES_PER_DAY == 0
+    val number = formatSettingNumber(minutes / (if (isWhole) MINUTES_PER_DAY else MINUTES_PER_HOUR).toDouble())
+    val unit = if (isWhole) SettingUnit.DAYS else SettingUnit.HOURS
+    return "$number ${if (number == "1") unit.singular else unit.plural}"
+}
+
 private val SeedingGoalSettings?.text: String
     get() {
         val goals = listOfNotNull(
             this?.ratio?.let { "a ratio of ${formatSettingNumber(it)}" },
-            this?.minutes?.let { formatSettingNumber(it / MINUTES_PER_DAY.toDouble()) }?.let { if (it == "1") "1 day" else "$it days" },
+            this?.minutes?.let(::timeText),
         )
         if (this == null || goals.isEmpty()) return "As set for the download client"
         return "Until " + goals.joinToString(if (needsBoth) " and " else " or ")
     }
 
-private fun ReleaseProviderCheck.toResult(info: ReleaseProviderInfo): SettingActionResult =
-    when {
-        !isWorking -> failed("${problem.text}.")
-        resultCount == 0 -> SettingActionResult(isSuccessful = true, "${info.name} answers, but the test search found nothing.")
-        else -> SettingActionResult(isSuccessful = true, "${info.name} works.")
-    }
+private fun ReleaseProviderCheck.toResult(info: ReleaseProviderInfo) = toResult(info.name, SiteSignIns(info).used)
 
 private fun ReleaseProviderInfo.toValues(): Map<String, SettingValue> {
-    val isKnownAddress = settings.address == null || settings.address in addresses
+    val isKnownAddress = settings.address.let { if (it == null) addresses.isNotEmpty() else it in addresses }
+    val signIns = SiteSignIns(this)
     return mapOf(
         ON to valueOf(settings.isEnabled),
-        KEY to secretValue(hasKey && !isKeyUnreadable),
-        ADDRESS to valueOf(if (isKnownAddress) address else OTHER),
-        OTHER_ADDRESS to valueOf(if (isKnownAddress) "" else address),
+        SITE_SIGN_IN to valueOf("${signIns.present}"),
+        SITE_USER_AGENT to valueOf(settings.userAgent.orEmpty()),
+        NOT_ENCRYPTED to valueOf(NOT_ENCRYPTED_TEXT),
+        SITE_NAME to valueOf(settings.name.orEmpty()),
+        THANKS to valueOf(settings.allowsThanks),
+        THANKS_COMMENT to valueOf(settings.thanksComment.orEmpty()),
+        SITE_ADDRESS to valueOf(if (isKnownAddress) address else SITE_OTHER),
+        SITE_OTHER_ADDRESS to valueOf(if (isKnownAddress) "" else address),
         PRIORITY to valueOf(SitePriority.of(settings.priority).name),
         SEEDERS to valueOf("${settings.minimumSeeders}"),
         LANGUAGES to valueOf(settings.multiLanguages),
         SEARCHES to valueOf("${settings.searchLimit ?: 0}"),
         DOWNLOADS to valueOf("${settings.downloadLimit ?: 0}"),
-    ) + seedingGoal.toValues(settings.seedingGoal) + seasonGoal.toValues(settings.packSeedingGoal)
+    ) + signIns.credentials.associate { it.id to secretValue(it in signIns.saved) } +
+        seedingGoal.toValues(settings.seedingGoal) + seasonGoal.toValues(settings.packSeedingGoal)
 }
 
-/** Null when the key has to be entered again, as the saved one is only for its address. */
-private fun FormValues.toBody(info: ReleaseProviderInfo): ReleaseProviderBody? {
-    val saved = info.settings
-    val address = when {
-        !isAnyChanged(ADDRESS, OTHER_ADDRESS) -> saved.address
-        text(ADDRESS) == OTHER -> text(OTHER_ADDRESS).trim()
-        else -> text(ADDRESS)
+private fun FormValues.toAddress(info: ReleaseProviderInfo): String? =
+    when {
+        !isAnyChanged(SITE_ADDRESS, SITE_OTHER_ADDRESS) -> info.settings.address
+        info.addresses.isEmpty() || text(SITE_ADDRESS) == SITE_OTHER -> text(SITE_OTHER_ADDRESS).trim()
+        else -> text(SITE_ADDRESS)
     }
-    val isOtherAddress = (address ?: info.addresses.firstOrNull().orEmpty()).origin != info.address.origin
-    val key = text(KEY).trim()
-    if (info.needsKey && info.hasKey && isOtherAddress && !isChanged(KEY)) return null
+
+private fun FormValues.isOtherOrigin(info: ReleaseProviderInfo): Boolean =
+    (toAddress(info) ?: info.addresses.firstOrNull().orEmpty()).siteOrigin != info.address.siteOrigin
+
+/** What has to be entered again, as everything that is saved is only for its address. */
+private fun FormValues.findMissing(info: ReleaseProviderInfo): SettingRejection? {
+    if (!isOtherOrigin(info)) return null
+    val signIns = SiteSignIns(info)
+    val index = signIns.find(text(SITE_SIGN_IN))
+    val needed = signIns.needed(index)
+    val missing = signIns.shown(index).find { credential ->
+        !isChanged(credential.id) && credential in (if (credential in needed) signIns.stored else signIns.saved)
+    } ?: return null
+    return refused(missing.id, if (missing in needed) KEY_AGAIN else OPTIONAL_AGAIN)
+}
+
+/** By the name of the credential. Those that stay as they are aren't in it. */
+private fun FormValues.toCredentials(info: ReleaseProviderInfo): Map<String, String> {
+    val signIns = SiteSignIns(info)
+    val shown = signIns.shown(signIns.find(text(SITE_SIGN_IN)))
+    val entered = shown.filter { isChanged(it.id) }.associateWith { text(it.id) }
+    val removed = signIns.stored.filter { it !in entered && (isOtherOrigin(info) || (isChanged(SITE_SIGN_IN) && it !in shown)) }
+    return (entered + removed.associateWith { "" }).mapKeys { (credential, _) -> credential.name }
+}
+
+private fun FormValues.toBody(info: ReleaseProviderInfo): ReleaseProviderBody {
+    val saved = info.settings
 
     fun limit(
         id: String,
@@ -589,7 +957,7 @@ private fun FormValues.toBody(info: ReleaseProviderInfo): ReleaseProviderBody? {
     ) = if (isChanged(id)) number(id)?.roundToInt()?.takeIf { it > 0 } else saved
     val settings = saved.with(
         isEnabled = if (isChanged(ON)) isOn(ON) else saved.isEnabled,
-        address = address,
+        address = toAddress(info),
         priority = if (isChanged(PRIORITY)) SitePriority.valueOf(text(PRIORITY)).number else saved.priority,
         minimumSeeders = if (isChanged(SEEDERS)) number(SEEDERS)?.roundToInt() ?: saved.minimumSeeders else saved.minimumSeeders,
         seedingGoal = seedingGoal.read(this, saved.seedingGoal),
@@ -597,8 +965,18 @@ private fun FormValues.toBody(info: ReleaseProviderInfo): ReleaseProviderBody? {
         multiLanguages = if (isChanged(LANGUAGES)) list(LANGUAGES) else saved.multiLanguages,
         searchLimit = limit(SEARCHES, saved.searchLimit),
         downloadLimit = limit(DOWNLOADS, saved.downloadLimit),
+        name = if (isChanged(SITE_NAME)) text(SITE_NAME).trim().ifEmpty { null } else saved.name,
+        userAgent = if (isChanged(SITE_USER_AGENT)) text(SITE_USER_AGENT).trim().ifEmpty { null } else saved.userAgent,
+        allowsThanks = if (isChanged(THANKS)) isOn(THANKS) else saved.allowsThanks,
+        thanksComment = if (isChanged(THANKS_COMMENT)) text(THANKS_COMMENT).trim().ifEmpty { null } else saved.thanksComment,
     )
-    return ReleaseProviderBody(settings, key.takeIf { isChanged(KEY) })
+    val credentials = toCredentials(info)
+    // Older servers only know the key.
+    return if (info.isOfOlderServer) {
+        ReleaseProviderBody(settings, key = credentials[SiteCredential.API_KEY.name])
+    } else {
+        ReleaseProviderBody(settings, credentials = credentials)
+    }
 }
 
 internal fun ReleaseProviderSettings.with(
@@ -611,6 +989,10 @@ internal fun ReleaseProviderSettings.with(
     multiLanguages: List<String> = this.multiLanguages,
     searchLimit: Int? = this.searchLimit,
     downloadLimit: Int? = this.downloadLimit,
+    name: String? = this.name,
+    userAgent: String? = this.userAgent,
+    allowsThanks: Boolean = this.allowsThanks,
+    thanksComment: String? = this.thanksComment,
 ) = ReleaseProviderSettings(
     isEnabled = isEnabled,
     address = address,
@@ -621,4 +1003,8 @@ internal fun ReleaseProviderSettings.with(
     multiLanguages = multiLanguages,
     searchLimit = searchLimit,
     downloadLimit = downloadLimit,
+    name = name,
+    userAgent = userAgent,
+    allowsThanks = allowsThanks,
+    thanksComment = thanksComment,
 )

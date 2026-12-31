@@ -186,7 +186,8 @@ private class OpenSteps(
         if (end == null) form.test(settings, known, props.numbers, onTest)
     }
 
-    private fun PresentSteps.shownIn(step: FormStep): List<KnownSetting> = form.findShown(step.fields.map(FormField::field), known)
+    private fun PresentSteps.shownIn(step: FormStep): List<KnownSetting> =
+        form.findShown(step.fields.map(FormField::field), known, props.numbers)
 
     private fun close() {
         // What was made is there, and the secret would be lost.

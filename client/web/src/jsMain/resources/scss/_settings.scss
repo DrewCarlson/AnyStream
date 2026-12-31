@@ -348,6 +348,7 @@ button.as-thing-main {
 .as-release-sort { display: flex; align-items: center; gap: var(--as-space-4); .as-dialog-field { flex: 1; min-width: 130px; margin: 0; } .as-iconbtn { flex: none; } }
 .as-release-error { flex: none; margin: 0; padding: var(--as-space-12) var(--as-space-24); }
 .as-release-list .as-btn-primary[aria-disabled="true"], .as-form-footer [aria-disabled="true"] { opacity: .5; cursor: default; }
+.as-release-none-better { margin: 0 0 var(--as-space-8); font-size: var(--as-text-item); font-weight: 600; }
 .as-release-none { padding: var(--as-space-8) 0; font-size: var(--as-text-item); }
 .as-release-setup { display: flex; justify-content: center; }
 
@@ -397,6 +398,8 @@ button.as-thing-main {
 
 // ── Wanted movies ───────────────────────────────────────────────
 .as-wanted-filters {
+  display: grid;
+  gap: var(--as-space-8);
   margin-bottom: var(--as-space-8);
   // Otherwise they would take half of the screen.
   @media (max-width: 767px) {
@@ -481,6 +484,8 @@ button.as-thing-main {
 .as-import-keeps { padding: var(--as-space-12) var(--as-space-16); border-radius: var(--as-radius-medium); background: var(--as-surface-hover); font-size: var(--as-text-item); }
 .as-import-answers { display: flex; flex-wrap: wrap; gap: var(--as-space-8); margin-top: var(--as-space-12); }
 .as-import-steps { margin: var(--as-space-12) 0; padding-left: var(--as-space-24); font-size: var(--as-text-item); line-height: 1.5; }
+// Below the text of its row, next to the checkbox.
+.as-import-site { margin: 0 0 var(--as-space-12); padding-left: calc(1em + var(--as-space-16)); }
 .as-setting-row.as-import-row {
   flex-wrap: nowrap;
   align-items: flex-start;
@@ -488,3 +493,33 @@ button.as-thing-main {
   > input { flex: none; margin-top: 3px; }
   .as-setting-text { flex-basis: 0; }
 }
+
+// ── Search sites ────────────────────────────────────────────────
+.as-settings-group > .as-empty-state { padding-block: var(--as-space-24); }
+
+// Stays as high while the list gets shorter.
+.as-dialog.as-form-dialog.as-site-search {
+  @media (min-width: 768px) { width: 720px; > .as-form { height: calc(100dvh - 50px); max-height: 760px; } }
+  .as-form-header .form-control { margin-top: var(--as-space-16); }
+  .as-form-body { padding-top: 0; }
+  .as-row-chevron { margin-inline: 0; }
+  .as-loading { padding-top: var(--as-space-16); }
+}
+.as-site-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--as-space-8);
+  margin-top: var(--as-space-8);
+  .as-dialog-field { flex: 1 1 auto; min-width: 0; }
+  .as-dialog-field + .as-dialog-field { margin-top: 0; }
+  // Only as wide as what is chosen, so that all of it can be read.
+  .form-select { field-sizing: content; min-height: var(--as-control-size); font-size: var(--as-text-item); text-overflow: ellipsis; }
+  .as-chip { flex: 1 1 auto; justify-content: center; min-height: var(--as-control-size); }
+}
+.as-site-name { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--as-space-12); .as-setting-label { min-width: 0; } }
+.as-site-account { flex: none; color: var(--as-color-text-secondary); font-size: var(--as-text-detail); &.is-needed { color: var(--as-color-text); } }
+.as-form-body > .as-site-more { padding: var(--as-space-12) 0; font-size: var(--as-text-detail); }
+
+@media (max-width: 767px) { .as-site-filters { .form-select, .as-chip { min-height: 44px; } } }
+
+.as-dialog.as-form-dialog.as-file-choice { width: 560px; .as-thing-main > .bi { flex: none; color: var(--as-color-text-secondary); } }

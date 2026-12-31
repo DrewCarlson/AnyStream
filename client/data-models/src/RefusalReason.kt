@@ -59,6 +59,12 @@ enum class RefusalReason(
     QUALITY_NOT_WANTED,
     REQUIRED_PREFERENCE_MISSING,
     UNWANTED_PREFERENCE,
+
+    /** The policy refuses what it has, which is the actual value. The expected one is the name of the item, like "Video codec". */
+    REFUSED_BY_POLICY,
+
+    /** The same item could speak against it, but its name doesn't say. A person has to decide. */
+    UNKNOWN_FOR_POLICY(isNotice = true),
     TOO_FEW_POINTS,
     OTHER_LANGUAGE,
     BURNED_IN_SUBTITLES,
@@ -88,6 +94,9 @@ enum class RefusalReason(
     /** A person restored or chose the present file. */
     FILE_KEPT(isNotice = true),
 
+    /** An earlier version of the title is there for this resolution, and this one waits for a better one. */
+    FOR_OTHER_VERSION(isNotice = true),
+
     // Other downloads
     ALREADY_DOWNLOADING,
     CORRECTION_OF_OTHER_GROUP(isNotice = true),
@@ -106,6 +115,9 @@ enum class RefusalReason(
     BLOCKED,
     TOO_FEW_SEEDERS,
     PROVIDER_PAUSED,
+
+    /** The site only gives its files to those who post thanks, which nobody has allowed. A person has to decide. */
+    THANKS_NEEDED(isNotice = true),
 
     /** No client is set up for torrents or Usenet. */
     NO_CLIENT(canBeIgnored = false),

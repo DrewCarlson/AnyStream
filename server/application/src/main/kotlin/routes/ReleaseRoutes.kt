@@ -99,7 +99,16 @@ class ReleaseRoutes(
         return requests.choose(body.requestIds, body.findTarget(searched), requester) { target, ids ->
             searches.download(
                 id,
-                DownloadReleaseBody(body.releaseId, target, body.ignoresRefusals, body.episodeOrder, body.seeds, ids, body.replacedFiles),
+                DownloadReleaseBody(
+                    body.releaseId,
+                    target,
+                    body.ignoresRefusals,
+                    body.episodeOrder,
+                    body.seeds,
+                    ids,
+                    body.replacedFiles,
+                    body.fileId,
+                ),
                 requester,
             )
         }

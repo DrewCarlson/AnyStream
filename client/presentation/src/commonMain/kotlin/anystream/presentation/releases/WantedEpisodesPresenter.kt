@@ -69,6 +69,8 @@ class WantedEpisodesModel(
     val feedback: ServerFeedback,
     val onLoadMore: () -> Unit,
     val onRetry: () -> Unit,
+    /** Asked before a suggestion is downloaded, null most of the time. */
+    val fileChoice: ReleaseFileChoiceModel? = null,
 )
 
 /** The episodes of a season that something is to be said about. */
@@ -117,6 +119,7 @@ class WantedEpisodesPresenter(
             isLoading = page.loading,
             hasFailed = page.failed,
             feedback = runner.feedback,
+            fileChoice = runner.fileChoice,
             onLoadMore = { if (!page.loading) scope.launch { pager.loadMore() } },
             onRetry = { scope.launch { refresh() } },
         )
@@ -128,7 +131,7 @@ class WantedEpisodesPresenter(
     ): CursorPage<WantedEpisodeItem, Place> {
         val states = listOfNotNull(props.state).ifEmpty {
             props.counts
-                .filter { it.count > 0 && it.state?.filterLabel != null }
+                .filter { it.count > 0 && (it.state?.filterLabel != null || it.state == WantedState.NEEDS_ATTENTION) }
                 .mapNotNull { it.state }
                 .sortedBy { FILTER_ORDER.indexOf(it) }
         }

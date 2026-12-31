@@ -97,6 +97,8 @@ data class MediaScreenProps(
     /** Whether [MediaScreenModel.Loaded.status] is needed. */
     val hasStatus: Boolean = true,
     val onRequestSent: () -> Unit = {},
+    /** See [RequestReleasesProps.onSetUpFileNames]. */
+    val onSetUpFileNames: (() -> Unit)? = null,
 )
 
 @SingleIn(AppScope::class)
@@ -353,7 +355,15 @@ class MediaScreenPresenter(
             status = status,
             onChooseRelease = requestId?.let { { chosenRequestId = it } },
             releases = chosenRequestId?.let { id ->
-                requestReleases.model(RequestReleasesProps(setOf(id), details.title, onClose = { chosenRequestId = null }))
+                requestReleases.model(
+                    RequestReleasesProps(
+                        ids = setOf(id),
+                        title = details.title,
+                        onClose = { chosenRequestId = null },
+                        onLateProblem = { feedback = CommandFeedback(it, level = FeedbackLevel.Error) },
+                        onSetUpFileNames = props.onSetUpFileNames,
+                    ),
+                )
             },
             seasons = seasons,
             seasonEpisodes = seasonEpisodes,

@@ -22,7 +22,9 @@ import anystream.acquisition.automation.RIVER_1080
 import anystream.acquisition.automation.START_OF_DAY
 import anystream.acquisition.automation.ShowSimulation
 import anystream.acquisition.automation.SiteRequestKind
+import anystream.acquisition.provider.ReleaseCategory
 import anystream.acquisition.provider.ReleaseProviderProblem
+import anystream.db.TitleSearchDao
 import anystream.db.bindTestDatabase
 import anystream.models.AutomationMode
 import anystream.models.ReleaseNumbering
@@ -88,6 +90,19 @@ class ReleaseFeedsTest :
             }
         }
 
+        test("groups are only known by their videos") {
+            AutomationFixture(db).setUp().run {
+                val site = addSite()
+                addMovie()
+                site.publish("Other.Movie.2020.1080p.WEB-DL.x264-FOX", 1) { this.category = ReleaseCategory.MOVIES }
+                site.publish("Unknown.Movie.2020.1080p.WEB-DL.x264-OWL", 2)
+                site.publish("Artist.Album.2020.1080p.WEB-DL.x264-LYNX", 3) { this.category = ReleaseCategory.MUSIC }
+                feeds.run()
+                statistics.save()
+                listOf("FOX", "OWL", "LYNX").mapNotNull { statistics.find(it)?.name } shouldBe listOf("FOX", "OWL")
+            }
+        }
+
         test("only the first page is read at first, then all up to a known release") {
             AutomationFixture(db).setUp().run {
                 val site = addSite(pageSize = 2)
@@ -122,6 +137,22 @@ class ReleaseFeedsTest :
                 item(new).nextSearchAt shouldBe now + 24.hours
                 item(old).nextSearchAt shouldBe now - 15.minutes + 6.days
                 item(later).nextSearchAt shouldBe planned
+            }
+        }
+
+        test("what is behind pages without anything that fits counts as missed") {
+            AutomationFixture(db).setUp().run {
+                val site = addSite(pageSize = 1)
+                val new = addMovie("new", "New Movie", availableAt = START_OF_DAY - 1.days)
+                itemDao.update(new.id, new.metadataId) { it.copy(lastSearchAt = now, nextSearchAt = now + 6.days) }
+                site.publish("Other.Movie.2020.1080p.WEB-DL.x264-GROUP", null)
+                feeds.run()
+                repeat(8) { site.publish("Other.Movie.$it.2020.1080p.WEB-DL.x264-GROUP", null, now + 1.minutes) }
+                site.isFiltered = { it in 2..5 }
+                clock.advance(15.minutes)
+                feeds.run()
+                site.requests.map { it.text } shouldBe listOf("1", "1", "2", "3", "4")
+                item(new).nextSearchAt shouldBe now + 24.hours
             }
         }
 
@@ -258,6 +289,18 @@ class ReleaseFeedsTest :
                 }
                 base.feeds.run(all = true)
                 site.requests shouldHaveSize 6
+            }
+        }
+
+        test("titles that a search looks for as anime are also read there") {
+            ShowSimulation(db).setUp().run {
+                val site = addSite()
+                val version = addShow("show", "Silver Coast", mapOf(1 to listOf(START_OF_DAY + 9.days)), language = "zh")
+                base.feeds.run(all = true)
+                site.requests shouldHaveSize 2
+                TitleSearchDao(db).chooseAnime(version.metadataId, false)
+                base.feeds.run(all = true)
+                site.requests shouldHaveSize 3
             }
         }
 

@@ -66,6 +66,7 @@ internal class FormProblem(
  * A form that is saved as a whole. Leaving it asks first when something was changed.
  *
  * @param onClose leaves it without asking.
+ * @param onBack leads to what was before it, also without asking. Then its button is there in place of "Cancel".
  * @param actions what else can be done with the thing that is edited. Is at the left of the buttons.
  * @param content below the fields.
  */
@@ -74,6 +75,7 @@ internal fun FormDialog(
     title: String,
     form: SettingFormModel,
     onClose: () -> Unit = form.onDismiss,
+    onBack: (() -> Unit)? = null,
     actions: List<ThingAction> = emptyList(),
     help: String? = form.help,
     mainText: String = form.mainText,
@@ -83,16 +85,17 @@ internal fun FormDialog(
     problem: FormProblem? = form.onSaveAnyway?.let { FormProblem(form.error.orEmpty(), "Save anyway", it) },
     content: @Composable () -> Unit = {},
 ) {
-    var isAsking by remember { mutableStateOf(false) }
+    /** Where to go once the user has agreed to lose the changes. */
+    var leaving by remember { mutableStateOf<(() -> Unit)?>(null) }
     // A list or folder that needs all of the space, with a way back to the form.
     var openRow by remember { mutableStateOf<String?>(null) }
     var lastOpenRow by remember { mutableStateOf<String?>(null) }
     val row = form.rows.find { it.id == openRow }
 
-    fun close() {
+    fun leave(onLeave: () -> Unit) {
         if (!canClose) return
         // What is being saved is saved in any case.
-        if (isUnsaved && !form.isBusy) isAsking = true else onClose()
+        if (isUnsaved && !form.isBusy) leaving = onLeave else onLeave()
     }
     // Nothing else is asked for, so its folders are shown at once.
     val onlyRow = form.rows.singleOrNull()
@@ -118,7 +121,7 @@ internal fun FormDialog(
     AskBeforeUnload(isUnsaved)
     DialogFrame(
         title = title,
-        onClose = { if (row != null) openRow = null else close() },
+        onClose = { if (row != null) openRow = null else leave(onClose) },
         attrs = { classes("as-form-dialog") },
     ) {
         FormPart(
@@ -131,11 +134,21 @@ internal fun FormDialog(
             errorCount = form.errorCount,
             firstError = form.firstError,
             answers = { FormAnswers(form, problem) },
-            footer = { FormButtons(form, mainText, actions, canClose, ::close) },
+            footer = {
+                FormButtons(form, mainText, actions) {
+                    if (onBack == null) {
+                        FooterButton("Cancel", isEnabled = canClose) { leave(onClose) }
+                    } else {
+                        FooterButton("Back", isEnabled = canClose && !form.isBusy) { leave(onBack) }
+                    }
+                }
+            },
         ) {
             if (warning != null) Alert(warning)
+            // The answer has the same warning, with what can be done about it.
+            val shown = form.rows.filter { (it.control as? SettingControl.Info)?.text?.let(problem?.text.orEmpty()::contains) != true }
             FormRows(
-                form = form,
+                form = form.copy(rows = shown),
                 onOpen = { id ->
                     openRow = id
                     lastOpenRow = id
@@ -144,12 +157,12 @@ internal fun FormDialog(
             content()
         }
         if (row != null) ValueEditor(row, isInForm = true, onClose = { openRow = null })
-        if (isAsking) {
+        leaving?.let { onLeave ->
             DiscardQuestion(
-                onKeep = { isAsking = false },
+                onKeep = { leaving = null },
                 onDiscard = {
-                    isAsking = false
-                    onClose()
+                    leaving = null
+                    onLeave()
                 },
             )
         }
@@ -279,8 +292,7 @@ private fun FormButtons(
     form: SettingFormModel,
     mainText: String,
     actions: List<ThingAction>,
-    canClose: Boolean,
-    onClose: () -> Unit,
+    leaveButton: @Composable () -> Unit,
 ) {
     var isTesting by remember { mutableStateOf(false) }
     val onTest = form.onTest
@@ -293,7 +305,7 @@ private fun FormButtons(
     // The form tests what is entered, the action what was saved.
     ActionButtons(actions.filter { onTest == null || it.id != "test" }, isEnabled = !form.isBusy)
     Span({ classes("as-form-space") })
-    FooterButton("Cancel", isEnabled = canClose, onClick = onClose)
+    leaveButton()
     SubmitButton(if (form.isBusy && !isTesting) "Saving\u2026" else mainText, isEnabled = !form.isBusy) { isTesting = false }
 }
 
@@ -452,13 +464,18 @@ internal fun QuestionDialog(question: ThingQuestion) {
         text = question.text,
         confirm = question.confirm,
         isBusy = question.isBusy,
+        busyText = question.busyText,
         error = question.error,
         onConfirm = question.onConfirm,
         onDismiss = question.onDismiss,
     )
 }
 
-/** The harmless button gets the focus. */
+/**
+ * The harmless button gets the focus.
+ *
+ * @param busyText what to tell while it's busy, because it can take long.
+ */
 @Composable
 internal fun QuestionFrame(
     title: String,
@@ -466,6 +483,7 @@ internal fun QuestionFrame(
     confirm: String,
     cancel: String = "Cancel",
     isBusy: Boolean = false,
+    busyText: String? = null,
     error: String? = null,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
@@ -475,6 +493,7 @@ internal fun QuestionFrame(
             Div({ classes("as-form-header") }) { H2 { Text(title) } }
             Div({ classes("as-form-body") }) {
                 if (text != null) P { Text(text) }
+                P({ attr("role", "status") }) { if (isBusy && busyText != null) Text(busyText) }
                 if (error != null) DialogError(error)
             }
             Div({ classes("as-form-footer") }) {

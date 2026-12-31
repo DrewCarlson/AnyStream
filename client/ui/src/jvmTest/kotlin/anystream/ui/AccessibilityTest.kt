@@ -131,7 +131,10 @@ import anystream.presentation.server.ProblemsModel
 import anystream.presentation.server.RecentActivity
 import anystream.presentation.settings.HomeSettingsScreenModel
 import anystream.presentation.settings.pages.SettingPageModel
+import anystream.presentation.settings.things.FakeSites
 import anystream.presentation.settings.things.FakeThings
+import anystream.presentation.settings.things.ThingKind
+import anystream.presentation.settings.things.ThingsModel
 import anystream.presentation.welcome.WelcomeScreenModel
 import anystream.routing.OverviewPage
 import anystream.routing.Routes
@@ -166,6 +169,18 @@ import anystream.ui.music.MusicPlaylistScreen
 import anystream.ui.person.PersonScreen
 import anystream.ui.playlist.PlaylistScreen
 import anystream.ui.playlist.PlaylistsScreen
+import anystream.ui.policies.PolicyItemFrame
+import anystream.ui.policies.PolicyScreen
+import anystream.ui.policies.PolicySetupFrame
+import anystream.ui.policies.PolicySlot
+import anystream.ui.policies.TitlePolicies
+import anystream.ui.policies.policyEditor
+import anystream.ui.policies.policyItem
+import anystream.ui.policies.policyList
+import anystream.ui.policies.seasonGroups
+import anystream.ui.policies.setupQuestion
+import anystream.ui.policies.setupResult
+import anystream.ui.policies.titlePolicy
 import anystream.ui.profile.DevicePairingScannerScreen
 import anystream.ui.profile.HistoryScreen
 import anystream.ui.profile.NewEpisodesScreen
@@ -183,9 +198,11 @@ import anystream.ui.requests.form
 import anystream.ui.requests.newTitle
 import anystream.ui.requests.newTitles
 import anystream.ui.requests.ownRequests
+import anystream.ui.requests.releaseList
 import anystream.ui.requests.releases
 import anystream.ui.requests.requestsToReview
 import anystream.ui.requests.review
+import anystream.ui.requests.scoredReleases
 import anystream.ui.saved.SavedScreen
 import anystream.ui.search.SearchScreen
 import anystream.ui.server.OverviewPageScreen
@@ -198,6 +215,7 @@ import anystream.ui.settings.pages.page
 import anystream.ui.settings.pages.rowGroup
 import anystream.ui.settings.pages.screenGroup
 import anystream.ui.settings.pages.settings
+import anystream.ui.sites.AddSiteScreen
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -250,7 +268,12 @@ private val comicFile = BookFile(MediaLinkId("file"), BookFormat.COMIC, "comic.c
 private fun SettingsPage(
     page: SettingPageModel,
     slots: SettingsSlots = SettingsSlots(),
-) = SettingsPageScreen(SettingsPageScreenModel(page.id), settings(listOf(page)), {}, onBackClick = {}, slots = slots)
+    things: Map<ThingKind, ThingsModel> = emptyMap(),
+) = SettingsPageScreen(SettingsPageScreenModel(page.id, things), settings(listOf(page)), {}, onBackClick = {}, slots = slots)
+
+@Composable
+private fun SitesPage(sites: ThingsModel) =
+    SettingsPage(page("downloads", "Downloads", screenGroup("downloads.sites", "Sites")), things = mapOf(ThingKind.SEARCH_SITE to sites))
 
 private val screens = mapOf<String, @Composable () -> Unit>(
     "home" to { HomeScreen(homeModel, {}, {}, {}, emptyFlow()) },
@@ -294,6 +317,24 @@ private val screens = mapOf<String, @Composable () -> Unit>(
     "review of a request" to { RequestReview(review) },
     "denial of a request" to { DenialForm(denial) },
     "releases for a request" to { ReleaseListScreen(releases) },
+    "files of a release" to { ReleaseListScreen(releases.copy(releases = releaseList(fileChoice = FakeSites.fileChoice()))) },
+    "no sites" to { SitesPage(FakeSites.emptyList) },
+    "sites" to { SitesPage(FakeSites.list) },
+    "search for a site" to { AddSiteScreen(FakeSites.model()) },
+    "form of a site" to { AddSiteScreen(FakeSites.model(form = FakeSites.refusedForm)) },
+    "releases with a policy" to { ReleaseListScreen(releases.copy(releases = scoredReleases)) },
+    "policies" to
+        {
+            SettingsPage(
+                page("downloads", "Downloads", screenGroup("downloads.quality")),
+                SettingsSlots(policies = PolicySlot(policyList())),
+            )
+        },
+    "policy" to { PolicyScreen(policyEditor(hasChanges = true), onBackClick = {}) },
+    "item of a policy" to { PolicyItemFrame(policyItem(), onClose = {}) },
+    "question about policies" to { PolicySetupFrame(setupQuestion(), onClose = {}) },
+    "result of the questions" to { PolicySetupFrame(setupResult(), onClose = {}) },
+    "season with a group" to { MediaScreen(seasonModel, {}, {}, {}, {}, policies = TitlePolicies(titlePolicy(), seasonGroups())) },
     "person" to {
         val titles = (1..4).map { PersonTitleModel(TitleModel(MetadataId("$it"), "Movie $it", "2020"), "Role") }
         PersonScreen(PersonScreenModel.Loaded(Person(TagId("person"), "Actor", null), titles, emptyList(), emptyMap()), {}, {})

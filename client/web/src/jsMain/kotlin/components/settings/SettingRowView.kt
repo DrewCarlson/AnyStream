@@ -34,6 +34,9 @@ import org.jetbrains.compose.web.dom.Label
 import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
 
+/** The id of a line that warns about what is entered above it. */
+private const val NOT_ENCRYPTED = "not-encrypted"
+
 /** Too large to stand beside the name. */
 private fun SettingRow.isStacked(isInForm: Boolean): Boolean =
     when (val control = control) {
@@ -62,6 +65,10 @@ internal fun SettingRowView(
         classes("as-setting-row")
         if (row.isStacked(isInForm)) classes("is-stacked")
         attr(ROW_ID, row.id)
+    }
+    if (row.id == NOT_ENCRYPTED && control is SettingControl.Info) {
+        Div({ attr(ROW_ID, row.id) }) { Alert(control.text) }
+        return
     }
     when (control) {
         // Pressing the text works, too.

@@ -439,7 +439,7 @@ class ProgramImports(
     /**
      * Reads everything in the background, and compares it.
      *
-     * @throws ImportException when a chosen profile is gone.
+     * @throws ImportException when a chosen profile is gone, or a chosen site can't be added.
      */
     internal suspend fun startPreview(
         body: PreviewProgramBody,
@@ -448,7 +448,8 @@ class ProgramImports(
         val connection = connections.find(body.connectionId, userId) ?: return PreviewStart.NOT_CONNECTED
         val presentIds = profiles.findAll().mapTo(mutableSetOf()) { it.id }
         if (body.profiles.values.any { it !in presentIds }) throw ImportException("One of the profiles was deleted. Choose another one.")
-        val choices = ImportChoices(body.folders, body.profiles, body.isSame)
+        if (!body.sites.values.all(providers::canAdd)) throw ImportException("One of the sites can't be added. Choose another one.")
+        val choices = ImportChoices(body.folders, body.profiles, body.isSame, body.sites)
         synchronized(lock) {
             if (isImporting || preview?.job?.isCompleted == false) return PreviewStart.BUSY
             val new = PreviewRun(ObjectId.next(), connection.program, clock.now())
@@ -477,7 +478,7 @@ class ProgramImports(
                 }
 
                 ImportProgram.PROWLARR -> {
-                    planner.plan(connection.address, ProwlarrProgram(connection.connection).readAll(onProgress))
+                    planner.plan(connection.address, ProwlarrProgram(connection.connection).readAll(onProgress), choices)
                 }
 
                 ImportProgram.SONARR -> {

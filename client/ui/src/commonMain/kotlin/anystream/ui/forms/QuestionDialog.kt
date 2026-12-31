@@ -34,7 +34,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -54,6 +56,7 @@ import anystream.ui.util.scrollsVertically
  * Asks before something is lost. The focus starts at the button that changes nothing.
  *
  * @param stay of the button that changes nothing.
+ * @param busyText what to tell while it's busy, because it can take long.
  * @param error why it didn't work, the question stays then.
  */
 @Composable
@@ -67,6 +70,7 @@ internal fun QuestionDialog(
     stay: String = "Cancel",
     isDangerous: Boolean = true,
     isBusy: Boolean = false,
+    busyText: String? = null,
     error: String? = null,
 ) {
     Dialog(onDismissRequest = { if (!isBusy) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -100,6 +104,13 @@ internal fun QuestionDialog(
                         modifier = Modifier.padding(top = Space.xs),
                     )
                 }
+                if (isBusy && busyText != null) {
+                    Text(
+                        text = busyText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(top = Space.s).semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
                 if (error != null) FieldError(error, Modifier.padding(top = Space.xxs))
                 ButtonRow(Modifier.fillMaxWidth().padding(top = 18.dp)) {
                     FormButton(stay, onDismiss, modifier = Modifier.focusRequester(first), isEnabled = !isBusy)
@@ -128,5 +139,6 @@ internal fun QuestionDialog(
     modifier = modifier,
     isDangerous = question.isDangerous,
     isBusy = question.isBusy,
+    busyText = question.busyText,
     error = question.error,
 )

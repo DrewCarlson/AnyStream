@@ -146,6 +146,8 @@ class PreviewProgramBody(
     val profiles: Map<Int, QualityProfileId> = emptyMap(),
     /** The answer to [ProgramPreview.asksIfSame]. */
     val isSame: Boolean? = null,
+    /** The ids of the [SiteRoute]s that were chosen, by the ids of the sites there. See [ProgramPreviewItem.siteChoices]. */
+    val sites: Map<Int, String> = emptyMap(),
 )
 
 /** What a line of the preview is about, also decides whether it's selected at first. */
@@ -236,6 +238,24 @@ class ProgramPreviewItem(
     val noteCount: Int = 0,
     /** Whether it's selected at first. Null when [ProgramPreviewGroup.isPreselected] says it. */
     val isPreselected: Boolean? = null,
+    /**
+     * What a site can be when the server can't tell it by its address and name, for [PreviewProgramBody.sites]. Empty when it can only be
+     * chosen from the whole [SiteCatalog], and null when there is nothing to choose.
+     */
+    val siteChoices: List<ProgramSiteChoice>? = null,
+    /** The [SiteRoute] that was chosen, also at an earlier import. */
+    val chosenSite: String? = null,
+    /** Of the site in the other program, for [PreviewProgramBody.sites]. */
+    val siteId: Int? = null,
+)
+
+/** One of the ways to connect to a site that could be meant. */
+@Poko
+@Serializable
+class ProgramSiteChoice(
+    /** Of the [SiteRoute]. */
+    val routeId: String,
+    val name: String,
 )
 
 /** One value, for people. */

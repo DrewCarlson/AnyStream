@@ -32,6 +32,10 @@ import anystream.components.settings.SettingsPageView
 import anystream.components.settings.ThingDialog
 import anystream.components.settings.ThingList
 import anystream.presentation.core.LastLoaded
+import anystream.presentation.policies.PolicyListModel
+import anystream.presentation.policies.PolicyListPresenter
+import anystream.presentation.policies.PolicyListProps
+import anystream.presentation.policies.PolicyPresenters
 import anystream.presentation.settings.pages.SettingGroupContent
 import anystream.presentation.settings.pages.SettingPageModel
 import anystream.presentation.settings.pages.SettingsModel
@@ -42,6 +46,10 @@ import anystream.presentation.settings.things.ThingsPresenter
 import anystream.presentation.settings.things.ThingsProps
 import anystream.screens.settings.overview.BackLink
 import anystream.screens.settings.overview.OverviewPages
+import anystream.screens.settings.policies.POLICIES_PAGE
+import anystream.screens.settings.policies.POLICIES_PATH
+import anystream.screens.settings.policies.PoliciesEntry
+import anystream.screens.settings.policies.PolicyPages
 import anystream.screens.statistics.StatisticsPage
 import anystream.util.browserZoneId
 import app.softwork.routingcompose.Router
@@ -58,7 +66,10 @@ private val SERVER_PAGES = ThingKind.entries.map { it.page }.toSet() - setOf("ac
 
 /** The page of the settings at the present address. The list of all pages is next to it, or a page of its own in narrow windows. */
 @Composable
-fun SettingsScreen(things: Map<ThingKind, ThingsPresenter>) {
+fun SettingsScreen(
+    things: Map<ThingKind, ThingsPresenter>,
+    policies: PolicyPresenters,
+) {
     val model = LocalSettings.current ?: return
     val path by Router.current.getPath("/")
     val isNarrow = LocalMobileNavigation.current?.mobile == true
@@ -66,11 +77,25 @@ fun SettingsScreen(things: Map<ThingKind, ThingsPresenter>) {
     val pageId = parts.firstOrNull()
     // What was loaded of each kind is there at once when its page is opened again.
     val lastLoaded = remember { mutableMapOf<ThingKind, LastLoaded>() }
+    val lastPolicies = remember { LastLoaded() }
+    val policyParts = parts.drop(2).takeIf { pageId == POLICIES_PAGE && parts.getOrNull(1) == POLICIES_PATH }
     when {
-        pageId != null -> SettingsFrame(path, isWide = pageId == OVERVIEW_PAGE) {
+        pageId != null -> SettingsFrame(path, isWide = pageId == OVERVIEW_PAGE || policyParts?.isNotEmpty() == true) {
             // The pages below others have a way back of their own.
             if (isNarrow && (parts.size == 1 || openThing(path) != null)) BackLink(SETTINGS_ADDRESS, "Settings")
-            key(pageId) { OpenPage(model, pageId, path, things) { kind -> lastLoaded.getOrPut(kind) { LastLoaded() } } }
+            key(pageId) {
+                OpenPage(
+                    model = model,
+                    id = pageId,
+                    path = path,
+                    policyPages = policyParts?.let { { PolicyPages(it, policies, lastPolicies) } },
+                    described = { page, opened ->
+                        DescribedPage(model, page, opened, things, policies.list, lastPolicies) { kind ->
+                            lastLoaded.getOrPut(kind) { LastLoaded() }
+                        }
+                    },
+                )
+            }
         }
 
         isNarrow -> SettingsMenu(model, activePage = null, onLeave = {})
@@ -122,8 +147,8 @@ private fun OpenPage(
     model: SettingsModel,
     id: String,
     path: String,
-    things: Map<ThingKind, ThingsPresenter>,
-    lastLoadedOf: (ThingKind) -> LastLoaded,
+    policyPages: (@Composable () -> Unit)?,
+    described: @Composable (page: SettingPageModel, opened: Pair<ThingKind, String>?) -> Unit,
 ) {
     val router = Router.current
     val page = model.findPage(id)
@@ -143,9 +168,10 @@ private fun OpenPage(
     when {
         page == null -> MissingPage(model, id)
         id == OVERVIEW_PAGE -> OverviewPages(parts)
+        policyPages != null -> policyPages()
         parts.isNotEmpty() && opened == null -> PageMissing()
         id == STATISTICS_PAGE -> StatisticsPage(isServer = true)
-        else -> DescribedPage(model, page, opened, things, lastLoadedOf)
+        else -> described(page, opened)
     }
 }
 
@@ -191,14 +217,25 @@ private fun DescribedPage(
     page: SettingPageModel,
     opened: Pair<ThingKind, String>?,
     things: Map<ThingKind, ThingsPresenter>,
+    policyPresenter: PolicyListPresenter,
+    lastPolicies: LastLoaded,
     lastLoadedOf: (ThingKind) -> LastLoaded,
 ) {
     val router = Router.current
     val changes = LocalUnsavedChanges.current
     val address = settingsAddress(page.id)
-    val kinds = (page.groups + page.advanced).mapNotNull { group ->
+    val allKinds = (page.groups + page.advanced).mapNotNull { group ->
         (group.content as? SettingGroupContent.Screen)?.let { ThingKind.ofScreen(it.name) }
     }
+    val policies = if (ThingKind.QUALITY in allKinds) {
+        policyPresenter.model(PolicyListProps(onOpen = { router.navigateTo(policyAddress(it)) }, lastLoaded = lastPolicies))
+    } else {
+        null
+    }
+    // Servers with policies have them in place of the qualities.
+    val kinds = if (policies == PolicyListModel.Unsupported) allKinds else allKinds - ThingKind.QUALITY
+    val openedPolicy = opened?.takeIf { it.first == ThingKind.QUALITY && policies is PolicyListModel.Ready }?.second
+    LaunchedEffect(openedPolicy) { if (openedPolicy != null) router.navigateTo(policyAddress(openedPolicy), replace = true) }
 
     fun close() {
         // It was saved or deleted, or the user has decided about it.
@@ -232,6 +269,8 @@ private fun DescribedPage(
         val kind = ThingKind.ofScreen(name)
         if (kind == null) {
             SettingsSlot(name, model.serverVersion)
+        } else if (kind == ThingKind.QUALITY && policies != null && policies != PolicyListModel.Unsupported) {
+            PoliciesEntry(policies)
         } else {
             lists[kind]?.let { list ->
                 val backupActions = if (kind == ThingKind.BACKUP) rememberBackupDownload() else null
@@ -239,13 +278,15 @@ private fun DescribedPage(
                     model = if (kind == ThingKind.API_KEY) list.copy(actions = list.actions + apiDescription) else list,
                     onOpen = { id -> router.navigateTo(thingAddress(kind, id)) },
                     moreActions = { backupActions?.invoke(it).orEmpty() },
+                    isAddFirst = kind == ThingKind.SEARCH_SITE,
                 )
             }
         }
     }
     lists.forEach { (kind, list) ->
         key(kind) {
-            val hasChanges = list.open?.form?.hasChanges == true || list.steps?.isUnsaved == true
+            val hasChanges = list.open?.form?.hasChanges == true || list.steps?.isUnsaved == true ||
+                list.addSite?.form?.isUnsaved == true
             HoldUnsavedChanges(hasChanges, thingAddress(kind, opened?.second.orEmpty()), onDiscard = {})
             ThingDialog(list, onClose = ::close)
         }

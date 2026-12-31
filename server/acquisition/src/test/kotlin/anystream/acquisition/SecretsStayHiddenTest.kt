@@ -20,6 +20,7 @@ package anystream.acquisition
 import anystream.acquisition.download.DownloadClientConfig
 import anystream.acquisition.download.DownloadRequest
 import anystream.acquisition.provider.DownloadSource
+import anystream.acquisition.provider.ReleaseFileRequest
 import anystream.acquisition.provider.ReleaseMatch
 import anystream.acquisition.provider.ReleaseProviderConfig
 import anystream.models.DownloadClientType
@@ -28,6 +29,7 @@ import anystream.models.api.DownloadClientBody
 import anystream.models.api.DownloadClientSettings
 import anystream.models.api.ReleaseProviderBody
 import anystream.models.api.ReleaseProviderSettings
+import anystream.models.api.SiteCredential
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.string.shouldNotContain
 
@@ -39,11 +41,15 @@ class SecretsStayHiddenTest :
             listOf(
                 source,
                 DownloadRequest(source, "tag", "name").apply { password = "hidden" },
-                ReleaseMatch("id", "title").apply { link = "hidden" },
+                ReleaseMatch("id", "title").apply {
+                    link = "hidden"
+                    reference = "hidden"
+                },
+                ReleaseFileRequest("https://site.test/hidden", mapOf("Cookie" to "hidden")),
                 DownloadClientConfig("id", "name", "http://localhost", null, "hidden", "anystream", null),
                 DownloadClientBody(settings, secret = "hidden"),
-                ReleaseProviderConfig("https://site.test", "hidden"),
-                ReleaseProviderBody(ReleaseProviderSettings(), key = "hidden"),
+                ReleaseProviderConfig("https://site.test", mapOf(SiteCredential.API_KEY to "hidden", SiteCredential.COOKIES to "a=hidden")),
+                ReleaseProviderBody(ReleaseProviderSettings(), key = "hidden", credentials = mapOf("PASSWORD" to "hidden")),
                 AddClientDownloadBody(link = "hidden", file = "hidden"),
             ).forEach { it.toString() shouldNotContain "hidden" }
         }

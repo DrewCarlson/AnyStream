@@ -24,6 +24,7 @@ import anystream.FakeRouter
 import anystream.FakeServer
 import anystream.all
 import anystream.client.json
+import anystream.components.settings.press
 import anystream.models.AcquisitionEventKind
 import anystream.models.AcquisitionId
 import anystream.models.AcquisitionReason
@@ -71,6 +72,8 @@ import anystream.models.api.PresentFileInfo
 import anystream.models.api.QualityProfileInfo
 import anystream.models.api.QualityProfilesResponse
 import anystream.models.api.ReleaseLocation
+import anystream.models.api.ReleaseScore
+import anystream.models.api.ReleaseScorePart
 import anystream.models.api.ReleaseSearchInfo
 import anystream.models.api.SearchReleasesBody
 import anystream.models.api.SearchResponse
@@ -86,17 +89,20 @@ import anystream.models.api.WantedVersion
 import anystream.presentation.media.MediaScreenPresenter
 import anystream.presentation.media.MediaScreenProps
 import anystream.presentation.media.WatchedChanges
+import anystream.presentation.releases.ManualSearchSession
 import anystream.presentation.releases.ReleaseListPresenter
 import anystream.presentation.requests.NewTitleScreenPresenter
 import anystream.presentation.requests.NewTitleScreenProps
 import anystream.presentation.requests.RequestReleasesPresenter
 import anystream.presentation.requests.TitleStatusPresenter
+import anystream.presentation.settings.things.FakeSites
 import anystream.routing.newTitleAddress
 import anystream.settle
 import anystream.util.RecentSearches
 import anystream.waitUntil
 import kotlinx.browser.document
 import kotlinx.browser.window
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -201,7 +207,7 @@ class ReleasesTest {
         id = id,
         title = "Varnholm.2020.1080p-$id",
         protocol = DownloadProtocol.TORRENT,
-        locations = listOf(ReleaseLocation(ReleaseProviderId("a"), "Site a")),
+        locations = listOf(ReleaseLocation(ReleaseProviderId("a"), "Site a", detailsUrl = "https://site.test/$id")),
         sizeBytes = sizeBytes,
         filesToConfirm = filesToConfirm,
         languages = listOf("eng"),
@@ -371,6 +377,108 @@ class ReleasesTest {
         }
 
     @Test
+    fun oneOfSeveralFilesIsChosen() =
+        runTest {
+            answer()
+            server.results[SEARCHES] = search(release("a"))
+            openReleases()
+            waitUntil { root.all(".as-release.is-primary").isNotEmpty() }
+            val download = root.all(".as-release.is-primary .as-btn-primary").single()
+            server.conflicts["POST $SEARCHES/s/download"] = json.encodeToString(FakeSites.files)
+            download.focus()
+            download.click()
+            waitUntil { root.all("dialog").size == 2 }
+            assertContains(text(), "There are 3 files for Varnholm.2020.1080p-a.")
+            assertContains(text(), "Varnholm.2020.2160p.WEB-DL-FOX16.0 GB")
+            assertEquals("https://site.test/a", root.all(".as-file-choice a").single().getAttribute("href"))
+            // None of them is downloaded by accident.
+            assertEquals("H2", document.activeElement?.tagName)
+            root.all("dialog").last().press("Escape")
+            waitUntil { root.all("dialog").size == 1 }
+            assertEquals(1, server.changes.count { "releaseId" in it })
+
+            server.conflicts["POST $SEARCHES/s/download"] = json.encodeToString(FakeSites.files)
+            server.results["$SEARCHES/s/download"] = json.encodeToString(acquisition("new"))
+            root.all(".as-release.is-primary .as-btn-primary").single().click()
+            waitUntil { root.all("dialog").size == 2 }
+            root.all(".as-file-choice .as-thing-main")[1].click()
+            waitUntil { root.all("dialog").isEmpty() }
+            val body = json.decodeFromString<DownloadReleaseBody>(server.changes.last { "releaseId" in it })
+            assertEquals(DownloadReleaseBody("a", fileId = "b"), body)
+        }
+
+    @Test
+    fun noReleaseIsRecommendedWhenTheFileIsAsGood() =
+        runTest {
+            answer()
+            server.results[SEARCHES] = search(release("a", RefusalReason.FILE_AS_GOOD), release("b", RefusalReason.FILE_AS_GOOD))
+            openReleases()
+            waitUntil { "No release is better than your file." in text() }
+            assertEquals(2, root.all(".as-release").size)
+            assertTrue(root.all(".as-release .as-btn-primary").isEmpty())
+        }
+
+    @Test
+    fun aClosedDialogStillTellsThatNothingWasDownloaded() =
+        runTest {
+            answer()
+            server.results[SEARCHES] = search(release("a"))
+            openReleases()
+            waitUntil { root.all(".as-release.is-primary").isNotEmpty() }
+            server.conflicts["POST $SEARCHES/s/download"] = json.encodeToString(FakeSites.files)
+            val gate = CompletableDeferred<Unit>()
+            server.beforeChange = { gate.await() }
+            root.all(".as-release.is-primary .as-btn-primary").single().click()
+            waitUntil { server.changes.any { "releaseId" in it } }
+            root.all("dialog").single().press("Escape")
+            waitUntil { root.all("dialog").isEmpty() }
+            gate.complete(Unit)
+            waitUntil { "Nothing was downloaded, as a file has to be chosen." in text() }
+        }
+
+    @Test
+    fun theManualSearchAsksForTheFileInFrontOfItsDialog() =
+        runTest {
+            answer()
+            server.results[SEARCHES] = search(release("a"))
+            var added: AcquisitionInfo? = null
+            val session = ManualSearchSession()
+            show { ManualSearch(session, canConfigure = true, onAdded = { added = it }) }
+            waitUntil { root.all("[aria-label='Search for']").isNotEmpty() }
+            enter(root.all("[aria-label='Search for']").single(), "varnholm")
+            button("Search").click()
+            waitUntil { root.all(".as-release").isNotEmpty() }
+            root.all(".as-release > button").last().click()
+            waitUntil { root.all("dialog").size == 1 }
+            server.conflicts["POST $SEARCHES/s/download"] = json.encodeToString(FakeSites.files)
+            val submit = root.all("dialog [type=submit]").single()
+            submit.focus()
+            submit.click()
+            waitUntil { root.all("dialog").size == 2 }
+            assertEquals<String?>("Which file?", root.all("dialog").last().getAttribute("aria-label"))
+            root
+                .all("dialog")
+                .last()
+                .all("button")
+                .single { it.textContent == "Cancel" }
+                .click()
+            waitUntil { root.all("dialog").size == 1 && document.activeElement?.getAttribute("type") == "submit" }
+            // Everything can be tried again.
+            assertEquals<Any?>(submit, document.activeElement)
+            assertFalse(submit.hasAttribute("disabled"))
+            assertNull(added)
+
+            server.conflicts["POST $SEARCHES/s/download"] = json.encodeToString(FakeSites.files)
+            server.results["$SEARCHES/s/download"] = json.encodeToString(acquisition("new"))
+            root.all("dialog [type=submit]").single().click()
+            waitUntil { root.all("dialog").size == 2 }
+            root.all(".as-file-choice .as-thing-main").first().click()
+            waitUntil { added != null && root.all("dialog").isEmpty() }
+            assertEquals("a", json.decodeFromString<DownloadReleaseBody>(server.changes.last { "releaseId" in it }).fileId)
+            assertEquals(0, root.all("dialog").size)
+        }
+
+    @Test
     fun theFullNameAndLanguagesOfAReleaseAreShown() =
         runTest {
             answer()
@@ -427,8 +535,11 @@ class ReleasesTest {
             settle()
             assertFalse("ersion" in text())
             root.all(".as-media-actions [aria-haspopup=menu]").single().click()
+            waitUntil { root.all("[role=menuitem]").isNotEmpty() }
+            assertEquals(1, root.all("[role=menuitem]").count { it.textContent?.trim() == "Change policy" })
             choose("Add another version")
             waitUntil { root.all("dialog select").isNotEmpty() }
+            assertFalse("Quality" in root.all("dialog").single().textContent!!)
             server.results["/api/wanted/movie"] = json.encodeToString(WantedTitleInfo(movie.id, versions = listOf(first, first)))
             button("Add").click()
             waitUntil { root.all("dialog").isEmpty() }
@@ -682,9 +793,9 @@ class ReleasesTest {
         runTest {
             answer(sites = emptyList())
             show { DownloadsScreen(DownloadsTab.SEARCH) }
-            waitUntil { "No sites are turned on" in text() }
-            assertContains(text(), "Ask a server administrator to turn on a site.")
-            assertTrue(root.all("a").none { it.textContent == "Choose sites" })
+            waitUntil { "No sites to search" in text() }
+            assertContains(text(), "Ask a server administrator to add a site.")
+            assertTrue(root.all("a").none { it.textContent == "Set up sites" })
         }
 
     @Test
@@ -732,6 +843,69 @@ class ReleasesTest {
             show { DownloadsScreen(DownloadsTab.QUEUE) }
             waitUntil { "Instead of a release that failed: Parts" in text() }
             assertContains(text(), "Instead of a release that failed: Parts of the download are missing")
+        }
+
+    /** Like [release], judged by a policy. */
+    private fun scored(
+        id: String,
+        percent: Int,
+        refused: String? = null,
+    ) = release(id, *listOfNotNull(RefusalReason.TOO_SMALL.takeIf { refused != null }).toTypedArray()).let {
+        FoundRelease(
+            id = it.id,
+            title = it.title,
+            protocol = it.protocol,
+            locations = it.locations,
+            sizeBytes = it.sizeBytes,
+            quality = it.quality,
+            refusals = it.refusals,
+            canDownload = true,
+            labels = listOf("1080p WEB", "HEVC", "4.0 GB"),
+            score = ReleaseScore(
+                percent = percent,
+                parts = listOf(
+                    ReleaseScorePart("picture", "Picture quality", 10.0, 10, "1080p WEB"),
+                    ReleaseScorePart("codec", "Video codec", percent / 50.0, 3, "HEVC"),
+                ),
+                refused = refused,
+            ),
+        )
+    }
+
+    @Test
+    fun aPolicyTellsWhyAReleaseIsTheBest() =
+        runTest {
+            answer()
+            val found = json.decodeFromString<ReleaseSearchInfo>(search())
+            server.results[SEARCHES] = json.encodeToString(
+                ReleaseSearchInfo(
+                    id = found.id,
+                    target = found.target,
+                    isRunning = false,
+                    startedAt = found.startedAt,
+                    expiresAt = found.expiresAt,
+                    providers = found.providers,
+                    releases = listOf(scored("FOX", 88), scored("LYNX", 70), scored("OWL", 90, refused = "4K")),
+                    policyName = "Movies",
+                ),
+            )
+            openReleases()
+            waitUntil { root.all(".as-release").size == 3 }
+            assertContains(text(), "Policy: Movies")
+            val rows = root.all(".as-release")
+            assertContains(rows[0].textContent.orEmpty(), "88% · Best match")
+            assertFalse("Best match" in rows[1].textContent.orEmpty())
+            assertEquals(1, root.all(".as-release-why").size)
+            assertEquals(2, rows[0].querySelectorAll(".as-score li").length)
+            // What is refused is there at once, with the reason.
+            assertContains(text(), "Not suitable (1)")
+            assertTrue(rows[2].all(".as-btn-primary").isEmpty())
+
+            // It doesn't start before all reasons were seen.
+            rows[2].all("button").last().click()
+            waitUntil { root.all("dialog").size == 2 }
+            assertEquals(2, root.all("dialog").size)
+            assertTrue(server.requests.none { it.endsWith("/download") })
         }
 
     @Test

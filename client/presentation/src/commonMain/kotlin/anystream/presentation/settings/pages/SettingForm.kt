@@ -171,7 +171,7 @@ internal class SettingForm(
         mainText: String = "Save",
         onSaveAnyway: (suspend (List<SettingChange>) -> SettingRejection?)? = null,
     ): SettingFormModel {
-        val settings = findShown(fields, known)
+        val settings = findShown(fields, known, numbers)
 
         fun save(action: suspend (List<SettingChange>) -> SettingRejection?) = save(settings, known, numbers, isNew, action, onLateProblem)
         return SettingFormModel(
@@ -206,7 +206,9 @@ internal class SettingForm(
     fun findShown(
         fields: List<SettingField>,
         known: KnownSettings,
+        numbers: NumberStyle,
     ): List<KnownSetting> {
+        val all by lazy { findValues(known, numbers).trimmed() }
         val shown = fields.filter { field ->
             field.shownIf.isMet { id ->
                 when (val input = drafts[id]?.input) {
@@ -216,7 +218,7 @@ internal class SettingForm(
                 }
             }
         }
-        return shown.map(known::find)
+        return shown.map(known::find).filter { it.form?.isShown?.invoke(all) != false }
     }
 
     fun rows(
@@ -301,7 +303,10 @@ internal class SettingForm(
         // An empty field leaves the saved secret as it is.
         val isUntouched = setting.field.type == SettingFieldType.SECRET &&
             (input as? SettingInput.Values)?.values?.all { it.isBlank() } == true
-        return if (isUntouched) Result.success(null) else setting.field.toChange(input, draft.seen, numbers)
+        if (isUntouched) return Result.success(null)
+        val change = setting.field.toChange(input, draft.seen, numbers)
+        val entered = (input as? SettingInput.Values)?.values?.singleOrNull()
+        return if (setting.form?.keepsSpaces == true && entered != null) change.map { it?.copy(value = entered) } else change
     }
 
     private fun save(

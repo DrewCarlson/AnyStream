@@ -18,8 +18,10 @@
 package anystream.routes
 
 import anystream.acquisition.AcquisitionException
+import anystream.acquisition.FileChoiceException
 import anystream.acquisition.download.DownloadClientException
 import anystream.acquisition.download.toModel
+import anystream.models.RequestIssue
 import anystream.models.RequestProblem
 import anystream.models.api.AcquisitionError
 import anystream.models.api.AcquisitionProblem
@@ -51,11 +53,13 @@ private const val MAX_CAUSES = 10
 /** Something isn't possible with a request of a user. */
 class RequestException(
     val problem: RequestProblem,
+    val serverIssue: RequestIssue? = null,
 ) : Exception("Request: $problem")
 
 /**
  * Answers with the result of the [request], or with an [AcquisitionError] that says why it didn't work. An outdated preview is answered
  * with the present one, a file that can't be chosen with its episodes, and what isn't possible with a request with a [RequestError].
+ * When one of several files has to be chosen first, they are the answer.
  */
 internal suspend inline fun <reified T : Any> RoutingContext.answerAcquisition(
     status: HttpStatusCode? = null,
@@ -70,9 +74,11 @@ internal suspend inline fun <reified T : Any> RoutingContext.answerAcquisition(
     } catch (e: ClientDownloadsException) {
         return call.respond(e.problem.sourceStatus, AcquisitionError(AcquisitionProblem.CLIENT, e.problem))
     } catch (e: RequestException) {
-        return call.respond(e.problem.status, RequestError(e.problem))
+        return call.respond(e.problem.status, RequestError(e.problem, e.serverIssue))
     } catch (e: OutdatedPreviewException) {
         return call.respond(Conflict, e.preview)
+    } catch (e: FileChoiceException) {
+        return call.respond(Conflict, e.choice)
     } catch (e: ChooseFileConflictException) {
         return call.respond(Conflict, ChooseFileConflict(e.episodes))
     } catch (_: InvalidWantedTitleException) {

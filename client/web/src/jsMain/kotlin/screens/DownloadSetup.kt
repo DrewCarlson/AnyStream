@@ -44,11 +44,11 @@ internal fun DownloadSetup(model: DownloadSetupModel) {
             address = settingsAddress("downloads", "downloads.clients"),
             isDone = model.hasClient,
         )
-        SetupStep("Search sites", "Turn on the sites that are searched for releases.", SITES_ADDRESS, model.hasSites)
+        SetupStep("Search sites", "Add the sites that are searched for releases.", SITES_ADDRESS, model.hasSites)
         SetupStep(
             title = "File names",
             text = "Choose how files are named, so downloads are added to your libraries.",
-            address = settingsAddress("downloads", "downloads.names"),
+            address = FILE_NAMES_ADDRESS,
             isDone = model.hasFileNames,
         )
     }
@@ -80,5 +80,5 @@ private fun SetupStep(
 
 @Composable
 internal fun SiteSettingsLink() {
-    CardLink(SITES_ADDRESS, { classes("as-btn-primary") }) { Text("Choose sites") }
+    CardLink(SITES_ADDRESS, { classes("as-btn-primary") }) { Text("Set up sites") }
 }

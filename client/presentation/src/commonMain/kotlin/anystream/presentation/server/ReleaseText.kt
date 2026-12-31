@@ -27,6 +27,7 @@ import anystream.models.languageName
 import anystream.presentation.downloads.formatBytes
 
 private const val MANY_LANGUAGES = "MULTI"
+internal const val THANKS_NEEDED = "The site needs thanks for downloads, which are off in its settings"
 
 /** What speaks against a release, as a short sentence without a dot at the end. */
 val Refusal.text: String
@@ -92,15 +93,23 @@ val Refusal.text: String
         }
 
         RefusalReason.QUALITY_NOT_WANTED -> {
-            actual?.let { "$it isn't in the quality profile" } ?: "Its quality isn't in the quality profile"
+            actual?.let { "$it isn't in the policy" } ?: "Its quality isn't in the policy"
         }
 
         RefusalReason.REQUIRED_PREFERENCE_MISSING -> {
-            "It doesn't have what the quality profile requires" + expected.inBrackets()
+            "It doesn't have what the policy requires" + expected.inBrackets()
         }
 
         RefusalReason.UNWANTED_PREFERENCE -> {
-            "It has what the quality profile excludes" + actual.inBrackets()
+            "It has what the policy excludes" + actual.inBrackets()
+        }
+
+        RefusalReason.REFUSED_BY_POLICY -> {
+            actual?.let { "The policy doesn't allow $it" } ?: "The policy doesn't allow it"
+        }
+
+        RefusalReason.UNKNOWN_FOR_POLICY -> {
+            "The name doesn't say everything that the policy asks for" + expected?.lowercase().inBrackets()
         }
 
         RefusalReason.TOO_FEW_POINTS -> {
@@ -136,7 +145,7 @@ val Refusal.text: String
         }
 
         RefusalReason.UPGRADES_OFF -> {
-            "The quality profile doesn't replace files"
+            "The policy doesn't replace files"
         }
 
         RefusalReason.FILE_SOURCE_UNKNOWN -> {
@@ -153,6 +162,10 @@ val Refusal.text: String
 
         RefusalReason.FILE_HAS_MORE_EPISODES -> {
             "Your file has more episodes, which would be lost"
+        }
+
+        RefusalReason.FOR_OTHER_VERSION -> {
+            expected?.let { "You have another version for $it" } ?: "You have another version for this quality"
         }
 
         RefusalReason.ALREADY_DOWNLOADING -> {
@@ -250,6 +263,10 @@ val Refusal.text: String
             "Another program manages the title"
         }
 
+        RefusalReason.THANKS_NEEDED -> {
+            THANKS_NEEDED
+        }
+
         null -> {
             "The server refused it"
         }
@@ -261,10 +278,12 @@ val ProviderProblem?.text: String
         ProviderProblem.UNREACHABLE -> "The site can't be reached"
         ProviderProblem.TOO_SLOW -> "The site took too long to answer"
         ProviderProblem.BLOCKED -> "The site refuses requests from this server"
+        ProviderProblem.MOVED -> "The site redirects to another address"
         ProviderProblem.LIMIT_REACHED -> "The limit of the site is reached"
-        ProviderProblem.LOGIN_REFUSED -> "The site refused the API key"
+        ProviderProblem.LOGIN_REFUSED -> "The site refused the sign-in"
         ProviderProblem.UNEXPECTED_ANSWER -> "The site sent an unexpected answer"
         ProviderProblem.NOT_FOUND -> "The site doesn't have the release anymore"
+        ProviderProblem.THANKS_NEEDED -> THANKS_NEEDED
         null -> "The site can't be searched"
     }
 
@@ -333,6 +352,17 @@ val QualityProfileInfo.qualitiesText: String?
             else -> "Up to ${resolutions.first()}"
         }
     }
+
+/** Like "French + English" or "French + others", short enough for a label. Null when nothing is known. */
+internal fun languagesLabel(codes: List<String>): String? {
+    val named = codes.filter { it != MANY_LANGUAGES }.map(::languageName)
+    return when {
+        codes.isEmpty() -> null
+        named.isEmpty() -> "Several languages"
+        MANY_LANGUAGES in codes -> "${named.joinToString(" + ")} + others"
+        else -> named.joinToString(" + ")
+    }
+}
 
 /** What the name of a release says about its sound. Empty when it says nothing, which is usually the original language. */
 fun languagesText(codes: List<String>): String {

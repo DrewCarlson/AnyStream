@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
 import anystream.client.api.AcquisitionsException
+import anystream.client.api.ReleaseFileChoiceException
 import anystream.models.DownloadProtocol
 import anystream.models.ReleaseProviderId
 import anystream.models.SearchCategory
@@ -38,6 +39,7 @@ import anystream.models.api.FoundRelease
 import anystream.models.api.PresentFileInfo
 import anystream.models.api.RELEASE_SEARCH_LENGTH_MAX
 import anystream.models.api.RefusedRelease
+import anystream.models.api.ReleaseFileChoice
 import anystream.models.api.SearchReleasesBody
 import anystream.models.api.SearchableProvider
 import anystream.presentation.core.Presenter
@@ -45,6 +47,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlin.time.Clock
 
 /** What is left of the results. Null shows everything. */
@@ -72,7 +75,23 @@ class ManualSearchSession {
 
     /** The releases that were downloaded from here. */
     internal var added by mutableStateOf(emptySet<String>())
+    internal var fileChoice by mutableStateOf<ReleaseFileChoiceModel?>(null)
     internal val search = ReleaseSearch()
+
+    /** Waits for the person, and is cancelled when no file is chosen. */
+    internal suspend fun chooseFile(
+        release: ReleaseModel,
+        choice: ReleaseFileChoice,
+    ): String {
+        val chosen = CompletableDeferred<String?>()
+        val question = choice.toModel(release.name, release.links, { chosen.complete(it) }) { chosen.complete(null) }
+        fileChoice = question
+        try {
+            return chosen.await() ?: throw CancellationException("No file was chosen")
+        } finally {
+            if (fileChoice === question) fileChoice = null
+        }
+    }
 }
 
 data class ManualSearchProps(
@@ -96,7 +115,8 @@ class ManualSearchModel(
     val results: ManualSearchResults?,
     /**
      * Fails with an [AcquisitionsException] that has [AcquisitionProblem.RELEASE_REFUSED] when something speaks against the release
-     * for its target, or when it would replace a file that the server keeps by itself.
+     * for its target, or when it would replace a file that the server keeps by itself. Waits while [fileChoice] is shown, and ends
+     * with a [CancellationException] when that is dismissed.
      *
      * @param target what the release is for, null for a download without a title.
      * @param replacedFiles what the person was shown and wants to replace.
@@ -108,6 +128,8 @@ class ManualSearchModel(
         replacedFiles: List<PresentFileInfo>,
         confirmed: RefusedModel?,
     ) -> AcquisitionInfo,
+    /** Asked by [download], in front of everything else. */
+    val fileChoice: ReleaseFileChoiceModel? = null,
 )
 
 /** Why the server doesn't download a release for a title without a question. */
@@ -220,10 +242,15 @@ class ManualSearchPresenter(
                 val id = search.info?.id ?: throw AcquisitionsException(AcquisitionProblem.SEARCH_NOT_FOUND)
                 val body = confirmed?.toBody(release.id, target, replacedFiles)
                     ?: DownloadReleaseBody(release.id, target, replacedFiles = replacedFiles)
-                val acquisition = client.acquisitions.downloadRelease(id, body)
+                val acquisition = try {
+                    client.acquisitions.downloadRelease(id, body)
+                } catch (e: ReleaseFileChoiceException) {
+                    client.acquisitions.downloadRelease(id, body.withFile(session.chooseFile(release, e.choice)))
+                }
                 session.added += release.id
                 acquisition
             },
+            fileChoice = session.fileChoice,
         )
     }
 

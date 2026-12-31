@@ -23,32 +23,35 @@ import kotlin.coroutines.CoroutineContext
 
 /**
  * Sees every request of a single question to a site, which can take several pages and attempts. All of them count for the limits
- * of the site.
+ * of the site, pages as searches and only files as downloads.
  *
- * @param throwIfLimited when no more requests are allowed.
- * @param count isn't called for the first one, which was counted before.
+ * @param isDownload whether a file is wanted. Otherwise the first page was counted before.
+ * @param throwIfLimited when no more searches or downloads are allowed.
  */
 internal class RequestCounter(
-    private val throwIfLimited: suspend () -> Unit,
-    private val count: suspend () -> Unit,
+    private val isDownload: Boolean,
+    private val throwIfLimited: suspend (isDownload: Boolean) -> Unit,
+    private val count: suspend (isDownload: Boolean) -> Unit,
 ) : AbstractCoroutineContextElement(RequestCounter) {
-    private var hasStarted = false
+    /** Whether the site was asked something already. */
+    var hasAsked = false
+        private set
 
     /** Why no more were allowed. The search library only sees a failed connection. */
     var refusal: ReleaseProviderException? = null
         private set
 
-    suspend fun next() {
-        if (hasStarted) {
-            check()
-            count()
+    suspend fun next(isFile: Boolean) {
+        if (isDownload || hasAsked) {
+            check(isFile)
+            count(isFile)
         }
-        hasStarted = true
+        hasAsked = true
     }
 
-    suspend fun check() {
+    suspend fun check(isFile: Boolean) {
         try {
-            throwIfLimited()
+            throwIfLimited(isFile)
         } catch (e: ReleaseProviderException) {
             refusal = e
             throw e
@@ -58,12 +61,24 @@ internal class RequestCounter(
     companion object Key : CoroutineContext.Key<RequestCounter>
 }
 
-/** Has to be called before each request to a site. Throws a [ReleaseProviderException] when no more are allowed. */
-suspend fun countSiteRequest() {
-    currentCoroutineContext()[RequestCounter]?.next()
+/**
+ * Has to be called before each request to a site. Throws a [ReleaseProviderException] when no more are allowed.
+ *
+ * @param isFile whether it's for the file of a release, which is the only thing that counts as a download.
+ */
+suspend fun countSiteRequest(isFile: Boolean = false) {
+    currentCoroutineContext()[RequestCounter]?.next(isFile)
 }
 
-/** Before waiting for another attempt that isn't allowed. */
+/** Before waiting for another page that isn't allowed. */
 internal suspend fun checkRequestLimit() {
-    currentCoroutineContext()[RequestCounter]?.check()
+    currentCoroutineContext()[RequestCounter]?.check(isFile = false)
+}
+
+/** Whether this question has asked the site already, so that the next request has to wait. */
+internal suspend fun hasAskedSite(): Boolean = currentCoroutineContext()[RequestCounter]?.hasAsked == true
+
+/** A release is only loaded with it when no thanks could have been posted for it before, which can change while the request waits. */
+internal class FirstTry : AbstractCoroutineContextElement(FirstTry) {
+    companion object Key : CoroutineContext.Key<FirstTry>
 }
