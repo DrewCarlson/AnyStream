@@ -3545,7 +3545,7 @@
 </tr>
 <tr>
 <td><code>POST /api/requests/target</code></td>
-<td>What to search releases for to choose one for requests. Adds the title when the server doesn't have it, and decides nothing.<br>Send: <code>RequestTargetBody</code><br>Response: <code>RequestTarget</code></td>
+<td>What to search releases for to choose one for requests. Adds the title when the server doesn't have it, and decides nothing. Answers with a <code>RequestError</code> when it isn't possible, whose <code>serverIssue</code> says what the server lacks.<br>Send: <code>RequestTargetBody</code><br>Response: <code>RequestTarget</code></td>
 </tr>
 <tr>
 <td><code>POST /api/requests/deny</code></td>
@@ -3715,6 +3715,26 @@
 <td>How many episodes would be downloaded after such a change, without changing anything.<br>Send: <code>UpdateEpisodesBody</code><br>Response: <code>MonitoringPreview</code></td>
 </tr>
 <tr>
+<td><code>GET /api/wanted/{metadataId}/policy</code></td>
+<td>Whether a movie or show is anime, and which of its files can be replaced.<br>Response: <code>TitlePolicy</code></td>
+</tr>
+<tr>
+<td><code>PUT /api/wanted/{metadataId}/policy</code></td>
+<td>Say whether a movie or show is anime, and which of its files can be replaced.<br>Send: <code>TitlePolicy</code></td>
+</tr>
+<tr>
+<td><code>GET /api/wanted/{metadataId}/groups</code></td>
+<td>The release group whose episodes each season of a show has, and which episodes come from others. Without versions whose policy treats all groups alike, and empty for a show that isn't monitored.<br>Response: <code>SeasonGroupsResponse</code><br>Parameters:<br><code>season</code> (integer): Only this season, 0 for specials</td>
+</tr>
+<tr>
+<td><code>PUT /api/wanted/versions/{versionId}/seasons/{season}/group</code></td>
+<td>Choose the release group of a season. Files that are in the library stay.<br>Send: <code>ChooseGroupBody</code></td>
+</tr>
+<tr>
+<td><code>POST /api/wanted/versions/{versionId}/seasons/{season}/group/replace</code></td>
+<td>Look for releases of the season's group for the episodes that have a file of another one. Each file stays until a better one was imported.</td>
+</tr>
+<tr>
 <td><code>PUT /api/wanted/{metadataId}/name</code></td>
 <td>Say whether there is another show with the same name, so that releases have to tell them apart.<br>Send: <code>UpdateNamesakeBody</code></td>
 </tr>
@@ -3740,7 +3760,7 @@
 </tr>
 <tr>
 <td><code>POST /api/wanted/suggestions/{searchId}</code></td>
-<td>Download a suggested release.<br>Response: <code>AcquisitionInfo</code></td>
+<td>Download a suggested release. When it has several files, the answer is 409 with a ReleaseFileChoice.<br>Response: <code>AcquisitionInfo</code><br>Parameters:<br><code>fileId</code> (string): The chosen file of a ReleaseFileChoice</td>
 </tr>
 <tr>
 <td><code>DELETE /api/wanted/suggestions/{searchId}</code></td>
@@ -3784,7 +3804,7 @@
 </tr>
 <tr>
 <td><code>POST /api/releases/searches/{id}/download</code></td>
-<td>Download a result of a search. Without a title, it's never imported. With <code>requestIds</code>, it answers 409 with a <code>RequestError</code> when nobody waits for it anymore.<br>Send: <code>DownloadReleaseBody</code><br>Response: <code>AcquisitionInfo</code></td>
+<td>Download a result of a search. Without a title, it's never imported. When it has several files, the answer is 409 with a ReleaseFileChoice, and the request is repeated with a <code>fileId</code>. With <code>requestIds</code>, it answers 409 with a <code>RequestError</code> when nobody waits for it anymore.<br>Send: <code>DownloadReleaseBody</code><br>Response: <code>AcquisitionInfo</code></td>
 </tr>
 <tr>
 <td><code>GET /api/quality-profiles</code></td>
@@ -3793,6 +3813,50 @@
 <tr>
 <td><code>PUT /api/quality-profiles/{id}/default</code></td>
 <td>Use a quality for all titles that are added without choosing one.</td>
+</tr>
+<tr>
+<td><code>GET /api/policies</code></td>
+<td>How releases are chosen, which movies and shows use which policy, and everything a policy can have.<br>Response: <code>PoliciesResponse</code></td>
+</tr>
+<tr>
+<td><code>POST /api/policies</code></td>
+<td>Create a policy.<br>Send: <code>SavePolicyBody</code></td>
+</tr>
+<tr>
+<td><code>PUT /api/policies/{id}</code></td>
+<td>Change a policy. Files that are in the library stay. Answers 409 when <code>version</code> is set and somebody else has changed it since.<br>Send: <code>SavePolicyBody</code></td>
+</tr>
+<tr>
+<td><code>DELETE /api/policies/{id}</code></td>
+<td>Delete a policy. Answers 409 when titles use it or new ones get it.</td>
+</tr>
+<tr>
+<td><code>PUT /api/policies/assignments</code></td>
+<td>Choose the policies that new movies, shows and anime get, and whether they get a second version.<br>Send: <code>SaveAssignmentsBody</code></td>
+</tr>
+<tr>
+<td><code>POST /api/policies/preview</code></td>
+<td>What a policy would pick from releases that the server has seen, or from examples. Nothing is saved.<br>Send: <code>PolicyPreviewBody</code><br>Response: <code>PolicyPreview</code></td>
+</tr>
+<tr>
+<td><code>GET /api/policies/setup</code></td>
+<td>A few questions that policies can be made from.<br>Response: <code>PolicySetup</code></td>
+</tr>
+<tr>
+<td><code>POST /api/policies/setup/preview</code></td>
+<td>What the answers would pick for some titles, without saving anything.<br>Send: <code>PolicySetupBody</code><br>Response: <code>PolicySetupResult</code></td>
+</tr>
+<tr>
+<td><code>POST /api/policies/setup</code></td>
+<td>Create or update the policies from the answers, and use them for new titles.<br>Send: <code>PolicySetupBody</code></td>
+</tr>
+<tr>
+<td><code>POST /api/policies/{id}/effect</code></td>
+<td>The files that aren't as good as this policy wants, without replacing anything.<br>Send: <code>ReleasePolicy</code><br>Response: <code>PolicyEffect</code></td>
+</tr>
+<tr>
+<td><code>POST /api/policies/{id}/replace</code></td>
+<td>Look for better releases for files from before the policy was saved, too. Answers 409 for a quality of an older version, which always does that.</td>
 </tr>
 <tr>
 <td><code>GET /api/library-imports</code></td>
@@ -3812,11 +3876,27 @@
 </tr>
 <tr>
 <td><code>GET /api/release-providers</code></td>
-<td>All sites that the server can search for releases, with their settings and state, but without their keys.<br>Response: <code>ReleaseProvidersResponse</code></td>
+<td>The accounts at sites that were added, also those that are off, with their settings and state. Nothing that signs in is part of it.<br>Response: <code>ReleaseProvidersResponse</code></td>
+</tr>
+<tr>
+<td><code>POST /api/release-providers</code></td>
+<td>Add a site, or another account of one. Answers with 201.<br>Send: <code>NewReleaseProviderBody</code><br>Response: <code>ReleaseProviderInfo</code></td>
+</tr>
+<tr>
+<td><code>GET /api/release-providers/catalog</code></td>
+<td>All sites that can be added, with the ways to connect to them and what each needs to sign in.<br>Response: <code>SiteCatalog</code></td>
+</tr>
+<tr>
+<td><code>POST /api/release-providers/check</code></td>
+<td>Test a new site with a small search, without adding it.<br>Send: <code>NewReleaseProviderBody</code><br>Response: <code>ReleaseProviderCheck</code></td>
 </tr>
 <tr>
 <td><code>PUT /api/release-providers/{id}</code></td>
-<td>Change the settings of a site. Without a key, the current one is kept, unless the address changes.<br>Send: <code>ReleaseProviderBody</code><br>Response: <code>ReleaseProviderInfo</code></td>
+<td>Change the settings of a site. What signs in and isn't sent is kept, unless the address changes. Without credentials in the body, the name, user agent and thanks are kept too.<br>Send: <code>ReleaseProviderBody</code><br>Response: <code>ReleaseProviderInfo</code></td>
+</tr>
+<tr>
+<td><code>DELETE /api/release-providers/{id}</code></td>
+<td>Remove a site with its account and everything that was found with it. Waits until its running searches are done. Downloads and files stay.</td>
 </tr>
 <tr>
 <td><code>POST /api/release-providers/{id}/check</code></td>
