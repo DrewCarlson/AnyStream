@@ -347,10 +347,11 @@ class MediaScreenPresenter(
         // The list of releases stays open until the user closes it, also when nothing else can be chosen by then.
         var chosenRequestId by remember { mutableStateOf<Int?>(null) }
         val requestId = status?.request?.id?.takeIf { status.canChooseRelease }
+        val management = produceManagement(client, onReload, onMoveFiles = onMoveEpisodes)
         return MediaScreenModel.Loaded(
             response = response,
             menuOptions = menuOptions,
-            management = produceManagement(client, onReload),
+            management = management,
             play = play,
             status = status,
             onChooseRelease = requestId?.let { { chosenRequestId = it } },
@@ -412,8 +413,14 @@ class MediaScreenPresenter(
             onSelectFile = { selectedFile = it },
             scenes = produceScenes(client, play?.mediaLinkId?.takeIf { response is MovieResponse }),
             shareUrl = client.core.serverUrl?.let { "$it/${Routes.Details(details.mediaId).path}" },
-            feedback = feedback ?: changes.message?.let { failedFeedback(it.removeSuffix(".")) },
-            onFeedbackShown = { if (feedback != null) feedback = null else changes.message = null },
+            feedback = feedback ?: management.feedback ?: changes.message?.let { failedFeedback(it.removeSuffix(".")) },
+            onFeedbackShown = {
+                when {
+                    feedback != null -> feedback = null
+                    management.feedback != null -> management.onFeedbackShown()
+                    else -> changes.message = null
+                }
+            },
         )
     }
 

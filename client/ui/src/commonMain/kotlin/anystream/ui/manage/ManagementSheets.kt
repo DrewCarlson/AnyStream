@@ -92,7 +92,6 @@ import anystream.presentation.manage.ManagedTitle
 import anystream.presentation.manage.ManagementAction
 import anystream.presentation.manage.ManagementModel
 import anystream.presentation.manage.MatchFinderModel
-import anystream.presentation.manage.MatchKind
 import anystream.presentation.manage.MatchOption
 import anystream.presentation.manage.isRequired
 import anystream.presentation.server.TitleFinderModel
@@ -240,14 +239,16 @@ private fun MatchSheet(model: MatchFinderModel) {
         SearchField(model.kind.titleLabel, model.title, model.onTitleChange, model.onSearch, Modifier.takesFocus())
         model.kind.creatorLabel?.let { SearchField(it, model.creator, model.onCreatorChange, model.onSearch) }
         MenuRow("Search", Icons.Rounded.Search, model.onSearch, isEnabled = model.canSearch)
-        model.options?.forEach { MatchRow(it, if (model.kind == MatchKind.BOOK) POSTER_RATIO else 1f, isEnabled = !model.isChoosing) }
-        MenuRow(
-            label = "Find automatically",
-            icon = Icons.Rounded.AutoAwesome,
-            onClick = model.onFindAutomatically,
-            detail = "Undo what was chosen here",
-            isEnabled = !model.isChoosing,
-        )
+        model.options?.forEach { MatchRow(it, if (model.kind.hasPoster) POSTER_RATIO else 1f, isEnabled = !model.isChoosing) }
+        if (model.kind.canFindAutomatically) {
+            MenuRow(
+                label = "Find automatically",
+                icon = Icons.Rounded.AutoAwesome,
+                onClick = model.onFindAutomatically,
+                detail = "Undo what was chosen here",
+                isEnabled = !model.isChoosing,
+            )
+        }
     }
 }
 

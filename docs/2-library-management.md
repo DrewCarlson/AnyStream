@@ -410,7 +410,14 @@ If a book, audiobook, album, or artist has the details of something else or none
 for the right one and choose it. Its details are loaded right away and are used from then on, also if looking up details online is
 turned off. **Find automatically** takes your choice back. What you edited yourself stays as it is.
 
-For movies and episodes, open **Settings > Overview > Files** in the web client and choose **All files**.
+If a show was mistaken for another one, select **Fix match** in the menu of its page. All of its files are then matched with the
+show you choose, in every folder and library. The names of the files tell their episodes, also for those you matched one by one
+before. Files whose episode the show doesn't have are listed under
+[Files That Need Attention](#files-that-need-attention). What everyone has watched moves with the files. Ratings, playlists,
+collections, and what's monitored stay with the old show. Your files aren't renamed or moved. To match all files by their names
+once more, choose the current match again.
+
+For movies and single episodes, open **Settings > Overview > Files** in the web client and choose **All files**.
 
 ### Episode Order
 

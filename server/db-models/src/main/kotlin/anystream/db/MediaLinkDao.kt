@@ -29,6 +29,7 @@ import anystream.db.tables.references.DETECTED_MARKER
 import anystream.db.tables.references.DIRECTORY
 import anystream.db.tables.references.DOWNLOADED_SUBTITLE
 import anystream.db.tables.references.JOB
+import anystream.db.tables.references.KEPT_WATCHED
 import anystream.db.tables.references.MARKER_SCAN
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.MEDIA_LINK_EPISODE
@@ -41,6 +42,7 @@ import anystream.db.tables.references.PREPARED_VERSION
 import anystream.db.tables.references.READING_STATE
 import anystream.db.tables.references.RECYCLED_FILE
 import anystream.db.tables.references.STREAM_ENCODING
+import anystream.db.tables.references.WATCHED_MEDIA
 import anystream.db.util.*
 import anystream.db.util.awaitFirst
 import anystream.db.util.awaitFirstOrNull
@@ -53,6 +55,7 @@ import anystream.models.ContentAccess
 import anystream.models.Descriptor
 import anystream.models.DirectoryId
 import anystream.models.ImportStep
+import anystream.models.KeptWatched
 import anystream.models.LibraryId
 import anystream.models.LifecycleState
 import anystream.models.MediaLink
@@ -74,6 +77,8 @@ import kotlinx.coroutines.future.await
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Field
+import org.jooq.Record1
+import org.jooq.Select
 import org.jooq.impl.DSL
 import org.jooq.impl.DSL.length
 import kotlin.time.Clock
@@ -93,6 +98,7 @@ data class MediaLinkBaseCounts(
  * @property additionalEpisodeIds The episodes in the file after [metadataId].
  * @property filePath Where the file has to be, null when its name doesn't matter.
  * @property isChosen whether the user chose the title, see [MediaLink.chosenAt].
+ * @property isNumberFromName whether the user only chose the show then, see [isEpisodeChosen].
  */
 data class MediaLinkMetadataUpdate(
     val mediaLinkId: MediaLinkId,
@@ -101,7 +107,11 @@ data class MediaLinkMetadataUpdate(
     val additionalEpisodeIds: List<MetadataId> = emptyList(),
     val filePath: String? = null,
     val isChosen: Boolean = false,
+    val isNumberFromName: Boolean = false,
 )
+
+/** Whether a user chose the episode too. Otherwise its number can still change with the order of the show. */
+val MediaLink.isEpisodeChosen: Boolean get() = chosenAt != null && isNumberFromName != true
 
 /** What happens to the title of a file that has a new name. */
 enum class RenamedTitle {
@@ -252,6 +262,8 @@ class MediaLinkDao(
         val isSameTitle = MEDIA_LINK.METADATA_ID
             .isNotDistinctFrom(update.metadataId)
             .and(MEDIA_LINK.ROOT_METADATA_ID.isNotDistinctFrom(update.rootMetadataId))
+        val isChosenShow = MEDIA_LINK.IS_NUMBER_FROM_NAME.isTrue.and(MEDIA_LINK.ROOT_METADATA_ID.eq(update.rootMetadataId))
+        val isStillChosen = isSameTitle.or(isChosenShow)
         val episodesBefore = if (update.isChosen) emptyList() else findEpisodeIds(update.mediaLinkId, update.rootMetadataId)
         val isUpdated = update(MEDIA_LINK)
             .set(MEDIA_LINK.METADATA_ID, update.metadataId)
@@ -263,7 +275,14 @@ class MediaLinkDao(
                 if (update.isChosen) {
                     DSL.value(updateTime.toEpochMilliseconds())
                 } else {
-                    DSL.`when`(isSameTitle, MEDIA_LINK.CHOSEN_AT)
+                    DSL.`when`(isStillChosen, MEDIA_LINK.CHOSEN_AT)
+                },
+            ).set(
+                MEDIA_LINK.IS_NUMBER_FROM_NAME,
+                if (update.isChosen) {
+                    DSL.value(update.isNumberFromName)
+                } else {
+                    DSL.`when`(isStillChosen, MEDIA_LINK.IS_NUMBER_FROM_NAME)
                 },
             ).run { if (update.metadataId == null) this else setNull(MEDIA_LINK.EXTRA_TYPE) }
             .where(MEDIA_LINK.ID.eq(update.mediaLinkId), isAt(update.filePath))
@@ -511,10 +530,124 @@ class MediaLinkDao(
             ).orderBy(METADATA.PARENT_INDEX, METADATA.INDEX, AUDIOBOOK_FILE.PLACE, MEDIA_LINK.FILE_PATH)
             .awaitInto()
 
-    /** The files with an episode of the show [showId] that nobody chose. */
+    /** The files with an episode of the show [showId] that nobody chose, unless they only chose the show. */
     suspend fun findFilesToRenumber(showId: MetadataId): List<MediaLink> =
         findByRootMetadataIds(listOf(showId), ContentAccess.All)
-            .filter { it.metadataId != null && it.descriptor.isMediaFileLink() && it.chosenAt == null }
+            .filter { it.metadataId != null && it.descriptor.isMediaFileLink() && !it.isEpisodeChosen }
+
+    /**
+     * All files that belong to the show [showId], also those whose episode it doesn't have. Unlike with [findFilesMissingEpisode],
+     * those are never files of a show next to it. Extras follow the files around them, only those that were chosen are found.
+     */
+    suspend fun findFilesOfShow(showId: MetadataId): List<MediaLink> {
+        val isIdentified = MEDIA_LINK.ID.`in`(findIdentifiedWithoutEpisode(showId))
+        val withoutEpisode = DSL
+            .select(MEDIA_LINK_PROBLEM.MEDIA_LINK_ID)
+            .from(MEDIA_LINK_PROBLEM)
+            .where(MEDIA_LINK_PROBLEM.CODE.eq(ProblemCode.NEEDS_EPISODE.name))
+        // A renamed file keeps its old title when its new show doesn't have the episode.
+        val isElsewhere = MEDIA_LINK.RENAMED_AT.isNotNull.and(MEDIA_LINK.ID.`in`(withoutEpisode))
+        return db
+            .selectFrom(MEDIA_LINK)
+            .where(
+                isIdentified
+                    .and(MEDIA_LINK.ROOT_METADATA_ID.isNull.or(MEDIA_LINK.RENAMED_AT.isNotNull))
+                    .or(MEDIA_LINK.ROOT_METADATA_ID.eq(showId).andNot(isElsewhere)),
+                MEDIA_LINK.EXTRA_TYPE.isNull.or(MEDIA_LINK.CHOSEN_AT.isNotNull),
+                isPresent(),
+            ).orderBy(MEDIA_LINK.FILE_PATH)
+            .awaitInto<MediaLink>()
+            .filter { it.descriptor.isMediaFileLink() }
+    }
+
+    /**
+     * Remembers who has watched the episodes of [files], which are about to be matched again. The episodes of a show stay,
+     * unless only the names of files told them.
+     *
+     * @param isSameShow whether the files get episodes of the same show again.
+     */
+    suspend fun keepWatched(
+        files: Collection<MediaLinkId>,
+        isSameShow: Boolean,
+    ) {
+        db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            files.chunked(MAX_VALUES).forEach { ids ->
+                // What the others have watched is still from their last episode.
+                val linked = DSL.select(MEDIA_LINK.ID).from(MEDIA_LINK).where(MEDIA_LINK.ID.`in`(ids), MEDIA_LINK.METADATA_ID.isNotNull)
+                tx.deleteFrom(KEPT_WATCHED).where(KEPT_WATCHED.MEDIA_LINK_ID.`in`(linked)).awaitFirstOrNull()
+                val isLost = if (isSameShow) METADATA.PROVIDER_ID.eq(FILE_PROVIDER) else DSL.noCondition()
+                val episodeCount = DSL
+                    .field(DSL.selectCount().from(MEDIA_LINK_EPISODE).where(MEDIA_LINK_EPISODE.MEDIA_LINK_ID.eq(MEDIA_LINK.ID)))
+                    .plus(1)
+                val first = DSL
+                    .select(MEDIA_LINK.ID, DSL.`val`(0), WATCHED_MEDIA.USER_ID, WATCHED_MEDIA.WATCHED_AT, episodeCount)
+                    .from(MEDIA_LINK)
+                    .join(WATCHED_MEDIA)
+                    .on(WATCHED_MEDIA.METADATA_ID.eq(MEDIA_LINK.METADATA_ID))
+                    .join(METADATA)
+                    .on(METADATA.ID.eq(MEDIA_LINK.METADATA_ID))
+                    .where(MEDIA_LINK.ID.`in`(ids), isLost)
+                val others = DSL
+                    .select(
+                        MEDIA_LINK.ID,
+                        MEDIA_LINK_EPISODE.POSITION,
+                        WATCHED_MEDIA.USER_ID,
+                        WATCHED_MEDIA.WATCHED_AT,
+                        episodeCount,
+                    ).from(MEDIA_LINK_EPISODE)
+                    .join(MEDIA_LINK)
+                    .on(MEDIA_LINK.ID.eq(MEDIA_LINK_EPISODE.MEDIA_LINK_ID))
+                    .join(WATCHED_MEDIA)
+                    .on(WATCHED_MEDIA.METADATA_ID.eq(MEDIA_LINK_EPISODE.METADATA_ID))
+                    .join(METADATA)
+                    .on(METADATA.ID.eq(MEDIA_LINK_EPISODE.METADATA_ID))
+                    .where(MEDIA_LINK_EPISODE.MEDIA_LINK_ID.`in`(ids), isLost)
+                for (watched in listOf(first, others)) {
+                    tx
+                        .insertInto(
+                            KEPT_WATCHED,
+                            KEPT_WATCHED.MEDIA_LINK_ID,
+                            KEPT_WATCHED.POSITION,
+                            KEPT_WATCHED.USER_ID,
+                            KEPT_WATCHED.WATCHED_AT,
+                            KEPT_WATCHED.EPISODE_COUNT,
+                        ).select(watched)
+                        .awaitFirstOrNull()
+                }
+            }
+        }
+    }
+
+    /** Marks [episodeIds], which are in the file [id] now, as watched by those of [keepWatched]. */
+    suspend fun restoreWatched(
+        id: MediaLinkId,
+        episodeIds: List<MetadataId>,
+    ) {
+        db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            val kept = tx.selectFrom(KEPT_WATCHED).where(KEPT_WATCHED.MEDIA_LINK_ID.eq(id)).awaitInto<KeptWatched>()
+            // The name can tell more episodes than the file had before.
+            val last = (kept.firstOrNull() ?: return@transactionCoroutine).episodeCount - 1
+            episodeIds.forEachIndexed { index, episodeId ->
+                for (watched in kept.filter { it.position == minOf(index, last) }) {
+                    tx
+                        .insertInto(WATCHED_MEDIA)
+                        .set(WATCHED_MEDIA.USER_ID, watched.userId)
+                        .set(WATCHED_MEDIA.METADATA_ID, episodeId)
+                        .set(WATCHED_MEDIA.WATCHED_AT, watched.watchedAt)
+                        .onConflictDoNothing()
+                        .awaitFirstOrNull()
+                }
+            }
+            tx.deleteFrom(KEPT_WATCHED).where(KEPT_WATCHED.MEDIA_LINK_ID.eq(id)).awaitFirstOrNull()
+        }
+    }
+
+    /** The file [id] got an episode in another way than by the match that [keepWatched] was called for. */
+    suspend fun forgetWatched(id: MediaLinkId) {
+        db.deleteFrom(KEPT_WATCHED).where(KEPT_WATCHED.MEDIA_LINK_ID.eq(id)).awaitFirstOrNull()
+    }
 
     /** The extras of the movie or show [titleId], with the subtitles next to them. */
     suspend fun findExtras(
@@ -602,23 +735,28 @@ class MediaLinkDao(
             .awaitFirstOrNullInto()
     }
 
-    /**
-     * Unlinked or renamed files whose episode the metadata of the show [showId] didn't contain. They are next to its
-     * other files, or were identified as this show, which can be without any other file.
-     */
-    suspend fun findFilesMissingEpisode(showId: MetadataId): List<MediaLink> {
+    /** The files that were identified as the show [showId], which doesn't have their episode. */
+    private suspend fun findIdentifiedWithoutEpisode(showId: MetadataId): Select<Record1<MediaLinkId?>> {
         val remoteId: String? = db
             .select(METADATA.REMOTE_ID)
             .from(METADATA)
             .where(METADATA.ID.eq(showId))
             .awaitFirstOrNullInto()
-        val identified = DSL
+        return DSL
             .select(MEDIA_LINK_PROBLEM.MEDIA_LINK_ID)
             .from(MEDIA_LINK_PROBLEM)
             .where(
                 MEDIA_LINK_PROBLEM.CODE.eq(ProblemCode.NEEDS_EPISODE.name),
                 MEDIA_LINK_PROBLEM.MESSAGE.endsWith(missingEpisodeSuffix(remoteId ?: showId.value)),
             )
+    }
+
+    /**
+     * Unlinked or renamed files whose episode the metadata of the show [showId] didn't contain. They are next to its
+     * other files, or were identified as this show, which can be without any other file.
+     */
+    suspend fun findFilesMissingEpisode(showId: MetadataId): List<MediaLink> {
+        val identified = findIdentifiedWithoutEpisode(showId)
         val showFiles = MEDIA_LINK.`as`("show_files")
         val seasonFolder = DIRECTORY.`as`("season_folder")
         return db
@@ -1182,6 +1320,7 @@ class MediaLinkDao(
                     .setNull(MEDIA_LINK.ROOT_METADATA_ID)
                     .setNull(MEDIA_LINK.RENAMED_AT)
                     .setNull(MEDIA_LINK.CHOSEN_AT)
+                    .setNull(MEDIA_LINK.IS_NUMBER_FROM_NAME)
                     .set(MEDIA_LINK.LIFECYCLE_STATE, LifecycleState.NEW.name)
                     .set(MEDIA_LINK.EXTRA_TYPE, link.extraType)
                     .where(
@@ -1412,6 +1551,7 @@ class MediaLinkDao(
                         .setNull(MEDIA_LINK.ROOT_METADATA_ID)
                         .setNull(MEDIA_LINK.RENAMED_AT)
                         .setNull(MEDIA_LINK.CHOSEN_AT)
+                        .setNull(MEDIA_LINK.IS_NUMBER_FROM_NAME)
                         .set(MEDIA_LINK.LIFECYCLE_STATE, LifecycleState.NEW.name)
                 }
             }
@@ -1462,6 +1602,7 @@ class MediaLinkDao(
                     .set(MEDIA_LINK.ROOT_METADATA_ID, from.rootMetadataId)
                     .set(MEDIA_LINK.RENAMED_AT, renamedAt)
                     .set(MEDIA_LINK.CHOSEN_AT, from.chosenAt)
+                    .set(MEDIA_LINK.IS_NUMBER_FROM_NAME, from.isNumberFromName)
                     .setNull(MEDIA_LINK.EXTRA_TYPE)
                     .set(MEDIA_LINK.LIFECYCLE_STATE, LifecycleState.NEW.name)
                     .where(MEDIA_LINK.ID.eq(new))
@@ -1501,6 +1642,14 @@ class MediaLinkDao(
                     .where(MEDIA_LINK.ID.eq(new))
                     .awaitFirstOrNull()
             }
+            val keptOfNew = KEPT_WATCHED.`as`("kept_of_new")
+            tx
+                .update(KEPT_WATCHED)
+                .set(KEPT_WATCHED.MEDIA_LINK_ID, new)
+                .where(
+                    KEPT_WATCHED.MEDIA_LINK_ID.eq(old),
+                    DSL.notExists(DSL.selectOne().from(keptOfNew).where(keptOfNew.MEDIA_LINK_ID.eq(new))),
+                ).awaitFirstOrNull()
             tx.moveRelease(old, new)
             tx.deleteFrom(MEDIA_LINK).where(MEDIA_LINK.ID.eq(old)).awaitFirstOrNull() == 1
         }
@@ -1599,10 +1748,12 @@ class MediaLinkDao(
     suspend fun setChosen(
         id: MediaLinkId,
         at: Long,
+        isNumberFromName: Boolean? = null,
     ) {
         db
             .update(MEDIA_LINK)
             .set(MEDIA_LINK.CHOSEN_AT, at)
+            .set(MEDIA_LINK.IS_NUMBER_FROM_NAME, isNumberFromName)
             .where(MEDIA_LINK.ID.eq(id))
             .awaitFirstOrNull()
     }

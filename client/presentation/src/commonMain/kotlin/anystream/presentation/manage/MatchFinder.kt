@@ -18,6 +18,7 @@
 package anystream.presentation.manage
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,8 +27,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
+import anystream.client.util.CommandFeedback
+import anystream.client.util.FeedbackLevel
 import anystream.models.MetadataId
+import anystream.models.api.ProblemGroupResult
+import anystream.presentation.account.count
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -44,6 +50,16 @@ enum class MatchKind(
     BOOK("Title", "Author", "books", "No matches found. Check the spelling or leave out the author."),
     ALBUM("Title", "Artist", "albums", "No matches found. Check the spelling or leave out the artist."),
     ARTIST("Name", null, "artists", "No matches found. Check the spelling."),
+
+    /** All of its files move to the one that is chosen. */
+    SHOW("Title", null, "shows", "No matches found. Check the spelling."),
+    ;
+
+    /** Whether its picture is a poster and not a square. */
+    val hasPoster: Boolean get() = this == BOOK || this == SHOW
+
+    /** Whether a choice can be taken back without choosing another one. */
+    val canFindAutomatically: Boolean get() = this != SHOW
 }
 
 data class MatchOption(
@@ -77,7 +93,11 @@ data class MatchFinderModel(
     val canSearch: Boolean get() = !isChoosing && title.isNotBlank()
 }
 
-/** @param onDismiss also after one was chosen, unless its details follow later. */
+/**
+ * @param onFeedback what happens after a choice, when that takes a while.
+ * @param onDismiss also after one was chosen, unless its details follow later.
+ * @param choiceScope outlives the dialog, as the server goes on with a choice when it is closed.
+ */
 @Composable
 fun produceMatchFinder(
     client: AnyStreamClient,
@@ -86,10 +106,13 @@ fun produceMatchFinder(
     title: String,
     creator: String,
     onChange: () -> Unit,
+    onFeedback: (CommandFeedback) -> Unit,
     onDismiss: () -> Unit,
+    choiceScope: CoroutineScope,
 ): MatchFinderModel {
     val scope = rememberCoroutineScope()
     val currentOnChange by rememberUpdatedState(onChange)
+    val currentOnFeedback by rememberUpdatedState(onFeedback)
     val currentOnDismiss by rememberUpdatedState(onDismiss)
     var titleText by remember(id) { mutableStateOf(title) }
     var creatorText by remember(id) { mutableStateOf(creator) }
@@ -101,6 +124,13 @@ fun produceMatchFinder(
     var error by remember(id) { mutableStateOf<String?>(null) }
     // Differs from what was found when the details follow later.
     var chosenId by remember(id) { mutableStateOf<String?>(null) }
+    var isClosed by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) { onDispose { isClosed = true } }
+
+    fun fail(message: String) {
+        error = message
+        if (isClosed) currentOnFeedback(CommandFeedback(message.removeSuffix("."), level = FeedbackLevel.Error))
+    }
 
     fun request(
         failure: String,
@@ -112,13 +142,13 @@ fun produceMatchFinder(
         isSearching = !isChoice
         isChoosing = isChoice
         error = null
-        request = scope.launch {
+        request = (if (isChoice) choiceScope else scope).launch {
             try {
                 block()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
-                error = failure
+                fail(failure)
             }
             isSearching = false
             isChoosing = false
@@ -134,12 +164,21 @@ fun produceMatchFinder(
 
     fun choose(
         matchId: String?,
-        choice: suspend () -> Boolean,
+        choice: suspend () -> MatchResult,
     ) = request("Couldn't change the match. Try again later.", isChoice = true) {
-        val isComplete = choice()
+        val result = choice()
+        if (result is MatchResult.Refused) {
+            fail(result.message)
+            return@request
+        }
         chosenId = matchId.orEmpty()
         currentOnChange()
-        if (isComplete) currentOnDismiss() else error = LATER_MESSAGE
+        if (result is MatchResult.Later) {
+            error = LATER_MESSAGE
+        } else {
+            (result as? MatchResult.Done)?.feedback?.let(currentOnFeedback)
+            currentOnDismiss()
+        }
     }
 
     LaunchedEffect(id) { search() }
@@ -163,8 +202,9 @@ fun produceMatchFinder(
         onFindAutomatically = {
             choose(matchId = null) {
                 when (kind) {
-                    MatchKind.BOOK -> client.books.chooseMatch(id, null)
-                    MatchKind.ALBUM, MatchKind.ARTIST -> client.music.chooseMatch(id, null)
+                    MatchKind.BOOK -> client.books.chooseMatch(id, null).toResult()
+                    MatchKind.ALBUM, MatchKind.ARTIST -> client.music.chooseMatch(id, null).toResult()
+                    MatchKind.SHOW -> error("A show needs a choice")
                 }
             }
         },
@@ -172,9 +212,25 @@ fun produceMatchFinder(
     )
 }
 
+private sealed interface MatchResult {
+    /** @property feedback when the rest goes on in the background. */
+    class Done(
+        val feedback: CommandFeedback? = null,
+    ) : MatchResult
+
+    /** The details follow when they are available. */
+    data object Later : MatchResult
+
+    class Refused(
+        val message: String,
+    ) : MatchResult
+}
+
+private fun Boolean.toResult(): MatchResult = if (this) MatchResult.Done() else MatchResult.Later
+
 private class FoundMatch(
     val option: MatchOption,
-    val choose: suspend () -> Boolean,
+    val choose: suspend () -> MatchResult,
 )
 
 private suspend fun AnyStreamClient.findMatches(
@@ -193,7 +249,20 @@ private suspend fun AnyStreamClient.findMatches(
                 pictureUrl = match.coverUrl,
                 isCurrent = match.workId == response.currentWorkId,
             )
-            FoundMatch(option) { books.chooseMatch(id, match) }
+            FoundMatch(option) { books.chooseMatch(id, match).toResult() }
+        }
+    }
+    if (kind == MatchKind.SHOW) {
+        val response = library.findShowMatches(id, title)
+        return response.matches.map { match ->
+            val option = MatchOption(
+                id = match.remoteId,
+                title = match.title,
+                detail = details(text = null, match.year),
+                pictureUrl = match.posterUrl,
+                isCurrent = match.remoteId == response.currentId,
+            )
+            FoundMatch(option) { library.chooseShowMatch(id, match.remoteId).toMatchResult(match.title) }
         }
     }
     val response = music.findMatches(id, title, creator)
@@ -205,8 +274,21 @@ private suspend fun AnyStreamClient.findMatches(
             pictureUrl = match.pictureUrl,
             isCurrent = match.id == response.currentId,
         )
-        FoundMatch(option) { music.chooseMatch(id, match.id) }
+        FoundMatch(option) { music.chooseMatch(id, match.id).toResult() }
     }
+}
+
+private fun ProblemGroupResult.toMatchResult(title: String): MatchResult {
+    if (files == 0) {
+        return MatchResult.Refused(if (skipped > 0) "The files are still being processed. Try again later." else "This show has no files.")
+    }
+    return MatchResult.Done(
+        CommandFeedback(
+            title = "Matching ${count(files.toLong(), "file")} with $title",
+            detail = if (skipped > 0) "${count(skipped.toLong(), "file")} skipped, still being processed" else null,
+            level = if (skipped > 0) FeedbackLevel.Warning else FeedbackLevel.Info,
+        ),
+    )
 }
 
 private fun details(

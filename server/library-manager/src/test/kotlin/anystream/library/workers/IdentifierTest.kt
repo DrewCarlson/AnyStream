@@ -28,17 +28,21 @@ import anystream.db.MediaLinkDao
 import anystream.db.MediaLinkMetadataUpdate
 import anystream.db.MetadataDao
 import anystream.db.PlaybackStatesDao
+import anystream.db.RenamedTitle
 import anystream.db.ShowOrderDao
 import anystream.db.TestLibrary
 import anystream.db.bindFileSystem
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
+import anystream.db.isEpisodeChosen
 import anystream.db.isFromFile
 import anystream.db.pojos.toMediaLink
+import anystream.db.tables.references.KEPT_WATCHED
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.WATCHED_MEDIA
 import anystream.library.CommandCoordinator
+import anystream.library.ShowMatcher
 import anystream.library.jobs.JobPayload
 import anystream.library.jobs.JobProblem
 import anystream.library.jobs.JobResult
@@ -80,6 +84,7 @@ import anystream.models.MetadataId
 import anystream.models.ProblemCode
 import anystream.models.RemoteId
 import anystream.models.Stage
+import anystream.models.api.ProblemGroupResult
 import anystream.music.MusicFileResult
 import anystream.music.MusicLibrary
 import anystream.music.MusicPlace
@@ -87,6 +92,7 @@ import anystream.util.ObjectId
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -2627,6 +2633,171 @@ class IdentifierTest :
             val episodes = listOfNotNull(mediaLinkDao.findById(file)!!.metadataId) + mediaLinkDao.findAdditionalEpisodeIds(file)
             episodes.intersect(own.toSet()) shouldBe emptySet()
             db.fetchCount(WATCHED_MEDIA, WATCHED_MEDIA.METADATA_ID.`in`(episodes)) shouldBe 2
+        }
+
+        test("all files of a show move to another one with what was watched, and those of the shows next to it stay") {
+            val wrong = seedShow("Dark", "wire:tv:1")
+            val right = seedShow("Dark", "wire:tv:2", episodes = 1..2)
+            val neighbor = seedShow("Ozark", "wire:tv:3")
+            val user = TestLibrary(db).addUser("user")
+            val first = seedEpisodeFile("/tv/Dark/Season 1/Dark - S01E01.mkv").also { linkTo(it, wrong) }
+            val version = seedEpisodeFile("/tv/Dark (2017)/Season 1/Dark - S01E01.mkv").also { linkTo(it, wrong) }
+            // The user chose another episode for it than its name tells.
+            val chosen = seedEpisodeFile("/tv/Dark/Season 1/Dark - S01E02.mkv")
+            identify(chosen, chosen = "wire:tv:1", episodes = listOf("wire:tv:1-1-3"))
+            val missing = seedEpisodeFile("/tv/Dark/Season 1/Dark - S01E03.mkv").also { linkTo(it, wrong, episode = 2) }
+            val withoutEpisode = seedEpisodeFile("/tv/Dark/Season 2/Dark - S02E01.mkv")
+            val ofNeighbor = seedEpisodeFile("/tv/Ozark/Season 1/Ozark - S01E01.mkv").also { linkTo(it, neighbor) }
+            val openOfNeighbor = seedEpisodeFile("/tv/Ozark/Season 1/Ozark - S01E09.mkv")
+            val flat = seedEpisodeFile("/tv/Ozark/Ozark - S01E08.mkv")
+            identifyReloaded(withoutEpisode, chosen = "wire:tv:1")
+            identifyReloaded(openOfNeighbor, chosen = "wire:tv:3")
+            identifyReloaded(flat, chosen = "wire:tv:3")
+
+            suspend fun watch(file: MediaLinkId) {
+                val episode = mediaLinkDao.findById(file)!!.metadataId!!.value
+                db.execute(
+                    "INSERT INTO watched_media (user_id, metadata_id, watched_at) VALUES (?, ?, '2026-01-01T00:00:00.000000000Z')",
+                    user.value,
+                    episode,
+                )
+            }
+            watch(first)
+            watch(chosen)
+
+            val matcher = ShowMatcher(mediaLinkDao, libraryDao, SqliteJobDao(db))
+            matcher.match(metadataDao.find(wrong)!!, RemoteId.parseOrThrow("wire:tv:2"), userId = null) shouldBe ProblemGroupResult(5)
+            runAll(SearchOnlyProvider(emptyList()), emptyList())
+
+            listOf(first, version, chosen, missing, withoutEpisode).map { showOf(it) } shouldBe List(5) { right }
+            listOf(first, version, chosen).map { episodesOf(it) } shouldBe listOf("1x01", "1x01", "1x02")
+            listOf(missing, withoutEpisode).map { mediaLinkDao.findById(it)!!.metadataId } shouldBe listOf(null, null)
+            listOf(ofNeighbor, openOfNeighbor, flat).map { showOf(it) } shouldBe List(3) { neighbor }
+            val episodes = listOf(first, chosen).map { mediaLinkDao.findById(it)!!.metadataId }
+            db.fetchCount(WATCHED_MEDIA, WATCHED_MEDIA.METADATA_ID.`in`(episodes)) shouldBe 2
+
+            matcher.match(metadataDao.find(wrong)!!, RemoteId.parseOrThrow("wire:tv:2"), userId = null) shouldBe ProblemGroupResult(0)
+        }
+
+        suspend fun MediaLinkId.episodeId() = mediaLinkDao.findById(this)!!.metadataId
+
+        suspend fun watch(file: MediaLinkId) {
+            val user = TestLibrary(db).addUser("user-${file.value}")
+            val episode = file.episodeId()!!.value
+            db.execute(
+                "INSERT INTO watched_media (user_id, metadata_id, watched_at) VALUES (?, ?, '2026-01-01T00:00:00.000000000Z')",
+                user.value,
+                episode,
+            )
+        }
+
+        fun watchedCount(episodeId: MetadataId?) = db.fetchCount(WATCHED_MEDIA, WATCHED_MEDIA.METADATA_ID.eq(episodeId))
+
+        suspend fun matchShow(
+            showId: MetadataId,
+            remoteId: String,
+        ) {
+            ShowMatcher(mediaLinkDao, libraryDao, SqliteJobDao(db))
+                .match(metadataDao.find(showId)!!, RemoteId.parseOrThrow(remoteId), userId = null)
+            runAll(SearchOnlyProvider(emptyList()), emptyList())
+        }
+
+        test("what was watched stays with files whose episode the chosen show doesn't have, until they have one") {
+            val wrong = seedShow("Dark", "wire:tv:1", episodes = 1..4)
+            val other = seedShow("Dark", "wire:tv:2", episodes = 1..2)
+            val right = seedShow("Dark", "wire:tv:3", episodes = 1..4)
+            val file = seedEpisodeFile("/tv/Dark/Season 1/Dark - S01E04.mkv").also { linkTo(it, wrong, episode = 4) }
+            watch(file)
+            matchShow(wrong, "wire:tv:2")
+            file.episodeId() shouldBe null
+            matchShow(other, "wire:tv:3")
+            showOf(file) shouldBe right
+            watchedCount(file.episodeId()) shouldBe 1
+            db.fetchCount(KEPT_WATCHED) shouldBe 0
+        }
+
+        test("episodes that only the names of files tell stay watched when their show is matched again") {
+            val show = seedShow("Dark", "wire:tv:1")
+            val other = seedShow("Dark", "wire:tv:2")
+            val files = listOf("S01E08 - The Cave", "S01E09 - The Lake").map { seedEpisodeFile("/tv/Dark/Season 1/Dark - $it.mkv") }
+            files.forEach { identifyReloaded(it, chosen = "wire:tv:1") }
+            files.map { metadataDao.find(it.episodeId()!!)!!.isFromFile } shouldBe listOf(true, true)
+            files.forEach { watch(it) }
+
+            matchShow(show, "wire:tv:1")
+            files.map { showOf(it) to watchedCount(it.episodeId()) } shouldBe List(2) { show to 1 }
+
+            // One of them is known there.
+            addEpisode(other, season = 1, 9)
+            matchShow(show, "wire:tv:2")
+            files.map { showOf(it) to watchedCount(it.episodeId()) } shouldBe List(2) { other to 1 }
+            files.map { metadataDao.find(it.episodeId()!!)!!.isFromFile } shouldBe listOf(true, false)
+
+            // The user chose their show, but not that nobody knows them.
+            addEpisode(other, season = 1, 8)
+            runAll(SearchOnlyProvider(emptyList()), files)
+            metadataDao.find(files.first().episodeId()!!)!!.isFromFile shouldBe false
+            files.map { showOf(it) to watchedCount(it.episodeId()) } shouldBe List(2) { other to 1 }
+        }
+
+        test("only the episodes that were watched stay watched, also when copies of a file become one") {
+            val wrong = seedShow("Dark", "wire:tv:1")
+            val short = seedShow("Dark", "wire:tv:2", episodes = 1..1)
+            seedShow("Dark", "wire:tv:3")
+            val files = listOf("Dark", "Dark (2017)").map { seedEpisodeFile("/tv/$it/Season 1/Dark - S01E02E03.mkv") }
+            val episodes = metadataDao.findAllByRootIdAndType(wrong, MediaType.TV_EPISODE).sortedBy { it.index }.map { it.id }
+            files.forEach { mediaLinkDao.updateMetadataIds(MediaLinkMetadataUpdate(it, episodes[1], wrong, listOf(episodes[2]))) }
+            watch(files.first())
+            matchShow(wrong, "wire:tv:2")
+            files.map { it.episodeId() } shouldBe listOf(null, null)
+            mediaLinkDao.mergeInto(files.first(), files.last(), RenamedTitle.KEEP) shouldBe true
+            matchShow(short, "wire:tv:3")
+            val linked = listOfNotNull(files.last().episodeId()) + mediaLinkDao.findAdditionalEpisodeIds(files.last())
+            linked.map { watchedCount(it) } shouldBe listOf(1, 0)
+        }
+
+        test("a chosen show stays when the match was interrupted, and a number that was chosen with it too") {
+            seedShow("Dark", "wire:tv:1").also { addEpisode(it, season = 1, 9) }
+            val show = seedShow("Dark", "wire:tv:2")
+            val file = seedEpisodeFile("/tv/Dark/Season 1/Dark - S01E09.mkv")
+            identify(file, chosen = "wire:tv:2")
+            db.execute("DELETE FROM job")
+            db.execute("DELETE FROM media_link_problem")
+            addEpisode(show, season = 1, 9)
+            identify(file)
+            mediaLinkDao.findById(file)!!.run { listOf(rootMetadataId, chosenAt != null, isNumberFromName) } shouldBe
+                listOf(show, true, true)
+
+            val other = seedEpisodeFile("/tv/Dark/Season 1/Dark - S01E08.mkv")
+            identifyReloaded(other, chosen = "wire:tv:2-1-8")
+            other.episodeId() shouldBe null
+            addEpisode(show, season = 1, 8)
+            identifyReloaded(other)
+            episodesOf(other) shouldBe "1x08"
+            mediaLinkDao.findById(other)!!.isEpisodeChosen shouldBe true
+        }
+
+        test("a single file doesn't take what was watched of the other show with it") {
+            val wrong = seedShow("Frasier", "wire:tv:1")
+            seedShow("Frasier", "wire:tv:2")
+            val old = seedEpisodeFile("/tv/Frasier (1993)/Season 1/Frasier - S01E01.mkv").also { linkTo(it, wrong) }
+            val new = seedEpisodeFile("/tv/Frasier (2023)/Season 1/Frasier - S01E01.mkv").also { linkTo(it, wrong) }
+            watch(old)
+            identify(new, chosen = "wire:tv:2")
+            watchedCount(new.episodeId()) shouldBe 0
+            watchedCount(old.episodeId()) shouldBe 1
+        }
+
+        test("renamed files belong to the show that they were identified as") {
+            val dark = seedShow("Dark", "wire:tv:1")
+            val ozark = seedShow("Ozark", "wire:tv:2")
+            val file = seedEpisodeFile("/tv/Ozark/Season 1/Ozark - S01E09.mkv")
+            identifyReloaded(file, chosen = "wire:tv:2")
+            // It keeps the episode of its old name.
+            linkTo(file, dark)
+            db.execute("UPDATE media_link SET renamed_at = 5")
+            mediaLinkDao.findFilesOfShow(dark).shouldBeEmpty()
+            mediaLinkDao.findFilesOfShow(ozark).map { it.id } shouldBe listOf(file)
         }
 
         test("a title that couldn't be loaded before is loaded when the match is tried again") {

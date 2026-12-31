@@ -33,6 +33,7 @@ import anystream.models.PersonalRating
 import anystream.models.RefreshDepth
 import anystream.models.TagId
 import anystream.models.api.AddLibraryFolderRequest
+import anystream.models.api.ChooseShowMatchBody
 import anystream.models.api.CurrentlyWatching
 import anystream.models.api.HomeLayout
 import anystream.models.api.HomeResponse
@@ -49,10 +50,13 @@ import anystream.models.api.MoviesResponse
 import anystream.models.api.PersonResponse
 import anystream.models.api.PinnedRowId
 import anystream.models.api.Popular
+import anystream.models.api.ProblemGroupResult
 import anystream.models.api.RandomTitle
 import anystream.models.api.RefreshMetadataRequest
 import anystream.models.api.RemoveMissingFilesResponse
 import anystream.models.api.SearchResponse
+import anystream.models.api.ShowMatchProgress
+import anystream.models.api.ShowMatchesResponse
 import anystream.models.api.TvShowsResponse
 import anystream.models.api.WatchlistResponse
 import io.ktor.client.request.HttpRequestBuilder
@@ -426,6 +430,29 @@ class LibraryApiClient(
 
     /** Of any title and its parts, like the tracks of an album. */
     suspend fun getFiles(metadataId: MetadataId): MediaFilesResponse = core.http.get("/api/media/${metadataId.value}/files").bodyOrThrow()
+
+    /** The shows that the files of the show [id] could belong to. */
+    suspend fun findShowMatches(
+        id: MetadataId,
+        title: String,
+    ): ShowMatchesResponse = core.http.get("/api/media/${id.value}/show-matches") { parameter("title", title) }.bodyOrThrow()
+
+    /** Matches all files of the show [id] with the show [remoteId], which goes on after this. */
+    suspend fun chooseShowMatch(
+        id: MetadataId,
+        remoteId: String,
+    ): ProblemGroupResult =
+        core.http
+            .put("/api/media/${id.value}/show-matches") {
+                contentType(ContentType.Application.Json)
+                setBody(ChooseShowMatchBody(remoteId))
+            }.bodyOrThrow()
+
+    suspend fun isMatchingShow(id: MetadataId): Boolean =
+        core.http
+            .get("/api/media/${id.value}/show-matches/progress")
+            .bodyOrThrow<ShowMatchProgress>()
+            .isMatching
 
     suspend fun findMediaLink(
         mediaLinkId: MediaLinkId,

@@ -25,6 +25,7 @@ import anystream.models.ImageType
 import anystream.models.MetadataId
 import anystream.models.api.ChooseEpisodeOrderBody
 import anystream.models.api.ChooseImageBody
+import anystream.models.api.ChooseShowMatchBody
 import anystream.models.api.DEFAULT_EPISODE_ORDER
 import anystream.models.api.EpisodeOrderKind
 import anystream.models.api.EpisodeOrdersResponse
@@ -35,6 +36,8 @@ import anystream.models.api.MediaEditBody
 import anystream.models.api.MediaEditResponse
 import anystream.models.api.MediaField
 import anystream.models.api.MovieResponse
+import anystream.models.api.ProblemGroupResult
+import anystream.models.api.ShowMatchProgress
 import anystream.models.api.TvShowResponse
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
@@ -170,6 +173,38 @@ class MediaEditIntegrationTest :
                     }
                 }
                 send(HttpMethod.Delete, "media/memento/images/banner", admin).status shouldBe HttpStatusCode.NotFound
+            }
+        }
+
+        test("only shows can be matched with another one, by those who manage the collection") {
+            integrationTest {
+                val admin = signupAdmin()
+                val viewer = signupInvited(admin, "viewer", ContentAccess.All)
+                val library = TestLibrary(db)
+                library.addMovie("memento")
+                library.addShow("show", mapOf(1 to 2))
+
+                suspend fun choose(
+                    title: String,
+                    remoteId: String,
+                    session: String = admin,
+                ) = send(HttpMethod.Put, "media/$title/show-matches", session) {
+                    contentType(ContentType.Application.Json)
+                    setBody(ChooseShowMatchBody(remoteId))
+                }
+                choose("show", "wire:tv:2", viewer).status shouldBe HttpStatusCode.Forbidden
+                choose("memento", "wire:tv:2").status shouldBe HttpStatusCode.NotFound
+                listOf("wire:movie:2", "wire:tv:2-1", "wire:tv:2-1-1", "x").forEach {
+                    withClue(it) { choose("show", it).status shouldBe HttpStatusCode.UnprocessableEntity }
+                }
+                send(HttpMethod.Get, "media/show/show-matches", admin).status shouldBe HttpStatusCode.UnprocessableEntity
+                send(HttpMethod.Get, "media/show/show-matches?title=x", viewer).status shouldBe HttpStatusCode.Forbidden
+                send(HttpMethod.Get, "media/show/show-matches/progress", viewer).status shouldBe HttpStatusCode.Forbidden
+                send(HttpMethod.Get, "media/show/show-matches/progress", admin).body<ShowMatchProgress>().isMatching shouldBe false
+                choose("show", "wire:tv:2").run {
+                    status shouldBe HttpStatusCode.OK
+                    body<ProblemGroupResult>().skipped shouldBe 0
+                }
             }
         }
 

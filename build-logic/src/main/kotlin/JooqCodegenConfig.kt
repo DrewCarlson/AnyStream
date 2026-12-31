@@ -222,6 +222,7 @@ fun forcedTypes(): List<ForcedType> =
                 "invite_use.user_id",
                 "playback_state.user_id",
                 "watched_media.user_id",
+                "kept_watched.user_id",
                 "hidden_next_up.user_id",
                 "user_title_tracks.user_id",
                 "user_access.user_id",
@@ -353,6 +354,7 @@ fun forcedTypes(): List<ForcedType> =
             includeExpression = listOf(
                 "media_link.id",
                 "media_link_episode.media_link_id",
+                "kept_watched.media_link_id",
                 "playback_state.media_link_id",
                 "playback_history.media_link_id",
                 "stream_encoding.media_link_id",

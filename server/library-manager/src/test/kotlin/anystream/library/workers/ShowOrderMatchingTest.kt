@@ -30,9 +30,11 @@ import anystream.db.WatchedMediaDao
 import anystream.db.bindFileSystem
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
+import anystream.db.isEpisodeChosen
 import anystream.db.pojos.toMediaLink
 import anystream.library.CommandCoordinator
 import anystream.library.EpisodeOrderEditor
+import anystream.library.ShowMatcher
 import anystream.library.jobs.SqliteJobDao
 import anystream.library.jobs.SqliteJobQueue
 import anystream.library.jobs.TargetKind
@@ -73,6 +75,7 @@ import anystream.models.api.ChooseEpisodeOrderBody
 import anystream.models.api.DEFAULT_EPISODE_ORDER
 import anystream.models.api.EpisodeOrderKind
 import anystream.models.api.EpisodeOrdersResponse
+import anystream.models.api.ProblemGroupResult
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.maps.shouldContainAll
@@ -458,6 +461,29 @@ class ShowOrderMatchingTest :
                 // Somebody chose it.
                 "S01E06" to "1-6",
             )
+        }
+
+        test("files follow the order of their show after a user chose only the show") {
+            provider.orders["dvd"] = EpisodeOrderKind.DVD to listOf((12 downTo 7).map { "1-$it" }, (1..6).map { "1-$it" })
+            val names = season(1, 1..3)
+            add(names)
+            process()
+            val matcher = ShowMatcher(mediaLinkDao, libraryDao, jobDao)
+            matcher.match(show(), SHOW_ID, userId = null) shouldBe ProblemGroupResult(3)
+            findOrders().isUpdating shouldBe true
+            process()
+            findOrders().isUpdating shouldBe false
+            matches() shouldBe names.associateWith { "1-${it.takeLast(1)}" }
+
+            val links = names.map { mediaLinkDao.findByFilePath("/tv/Show/$it.mkv").shouldNotBeNull() }
+            links.map { it.isEpisodeChosen } shouldBe listOf(false, false, false)
+            val chosen = links.last()
+            mediaLinkDao.updateMetadataIds(MediaLinkMetadataUpdate(chosen.id, chosen.metadataId, show().id, isChosen = true))
+            editor.choose(show(), ChooseEpisodeOrderBody("dvd", matchFiles = true), userId = null)
+            process()
+            matches() shouldBe mapOf("S01E01" to "1-12", "S01E02" to "1-11", "S01E03" to "1-3")
+            // The show is still the one that the user chose.
+            links.map { mediaLinkDao.findById(it.id)?.chosenAt.shouldNotBeNull() }
         }
 
         test("numbers behind the last season of an order don't mean the episodes that it leaves out") {

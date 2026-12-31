@@ -23,10 +23,12 @@ import anystream.db.tables.references.JOB
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.MEDIA_LINK_PROBLEM
 import anystream.models.Directory
+import anystream.models.MediaLink
 import anystream.models.ProblemCode
 import anystream.models.RefreshDepth
 import anystream.models.RunCause
 import anystream.models.Stage
+import anystream.models.UserId
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -236,3 +238,30 @@ internal fun Directory.newJob(
     priority = priority,
     cause = cause,
 )
+
+/**
+ * Identifies the [files] again with their payloads because the user [userId] wants it, with a run for each library folder.
+ *
+ * @return the files that are being processed at the moment, which were left out.
+ */
+internal suspend fun JobDao.identifyAgain(
+    files: Map<MediaLink, String?>,
+    roots: List<Directory>,
+    userId: UserId?,
+): Set<String> {
+    val now = System.currentTimeMillis()
+    val rows = files.mapNotNull { (link, payload) ->
+        roots
+            .containing(link.filePath)
+            ?.newJob(
+                stage = Stage.IDENTIFY,
+                kind = TargetKind.MEDIA_LINK,
+                targetId = link.id.value,
+                path = "/${link.directoryId.value}/${link.id.value}",
+                payload = payload,
+                now = now,
+                cause = RunCause.USER,
+            )?.copy(trigger = JobTrigger.MANUAL, requestedBy = userId)
+    }
+    return rows.groupBy { it.directoryId }.values.flatMapTo(mutableSetOf()) { enqueueRun(it, ExistingWork.REPLACE, now) }
+}

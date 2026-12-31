@@ -51,7 +51,6 @@ import anystream.library.problems.ProblemGroupActions
 import anystream.library.problems.ProblemGroupQueries
 import anystream.metadata.core.api.ProviderQuery
 import anystream.models.DirectoryId
-import anystream.models.ImageType
 import anystream.models.LibraryId
 import anystream.models.LifecycleState
 import anystream.models.MediaKind
@@ -70,7 +69,6 @@ import anystream.models.api.FolderView
 import anystream.models.api.ItemChangeView
 import anystream.models.api.ItemDetailView
 import anystream.models.api.ItemListView
-import anystream.models.api.ItemMatchCandidate
 import anystream.models.api.ItemMatchRequest
 import anystream.models.api.ItemProblemView
 import anystream.models.api.ItemSummaryView
@@ -396,18 +394,7 @@ class ActivityRoutes(
         val query = call.parameters["query"]?.trim()?.takeIf { it.isNotEmpty() } ?: return call.respond(UnprocessableEntity)
         when (val result = metadata.search(ProviderQuery(kind, text = query))) {
             is WorkerOutcome.Success -> {
-                call.respond(
-                    result.value.take(20).map {
-                        ItemMatchCandidate(
-                            remoteId = it.remoteId.canonical,
-                            title = it.title,
-                            year = it.year,
-                            overview = it.overview?.take(500),
-                            posterUrl = it.images.firstOrNull { image -> image.imageType == ImageType.POSTER }?.remoteUrl,
-                            mediaKind = it.mediaKind,
-                        )
-                    },
-                )
+                call.respond(result.value.toCandidates())
             }
 
             is WorkerOutcome.Failure -> {

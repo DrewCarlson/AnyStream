@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
 import anystream.client.util.CommandAction
@@ -32,7 +33,11 @@ import anystream.models.MetadataId
 import anystream.models.RefreshDepth
 import anystream.presentation.collection.canEditCollections
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 /** A title that a user may want to correct. */
 data class ManagedTitle(
@@ -76,7 +81,7 @@ enum class ManagementAction(
             MATCH -> type.matchKind != null
 
             // A track is only known with its album. Movies and shows have an entry of their own.
-            REFRESH -> type.matchKind != null
+            REFRESH -> type.matchKind != null && type != MediaType.TV_SHOW
         }
 }
 
@@ -85,16 +90,25 @@ internal val MediaType.matchKind: MatchKind?
         MediaType.BOOK, MediaType.AUDIOBOOK -> MatchKind.BOOK
         MediaType.MUSIC_ALBUM -> MatchKind.ALBUM
         MediaType.MUSIC_ARTIST -> MatchKind.ARTIST
+        MediaType.TV_SHOW -> MatchKind.SHOW
         else -> null
     }
 
-/** @param onChange when a title has other details, the server also tells it to all clients. */
+private val MATCHING_INTERVAL = 2.seconds
+private val MAX_MATCHING_TIME = 10.minutes
+
+/**
+ * @param onChange when a title has other details, the server also tells it to all clients.
+ * @param onMoveFiles when the files of a show belong to another one.
+ */
 @Composable
 internal fun produceManagement(
     client: AnyStreamClient,
     onChange: () -> Unit = {},
+    onMoveFiles: () -> Unit = onChange,
 ): ManagementModel {
     val scope = rememberCoroutineScope()
+    val currentOnMoveFiles by rememberUpdatedState(onMoveFiles)
     var open by remember { mutableStateOf<Pair<ManagedTitle, ManagementAction>?>(null) }
     var feedback by remember { mutableStateOf<CommandFeedback?>(null) }
     if (!client.canEditCollections()) return ManagementModel()
@@ -111,6 +125,26 @@ internal fun produceManagement(
         }
     }
 
+    // Goes on after the dialog is closed.
+    fun awaitFiles(showId: MetadataId) {
+        scope.launch {
+            withTimeoutOrNull(MAX_MATCHING_TIME) {
+                do {
+                    delay(MATCHING_INTERVAL)
+                    val isMatching = try {
+                        client.library.isMatchingShow(showId)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        // The server can be away for a moment.
+                        true
+                    }
+                } while (isMatching)
+            }
+            currentOnMoveFiles()
+        }
+    }
+
     val (title, action) = open ?: (null to null)
     val dismiss = { open = null }
     val kind = title?.type?.matchKind
@@ -119,7 +153,18 @@ internal fun produceManagement(
         onAction = { chosen, next -> if (next == ManagementAction.REFRESH) refresh(chosen.id) else open = chosen to next },
         editing = if (title != null && action == ManagementAction.EDIT) produceEditDetails(client, title.id, onChange, dismiss) else null,
         matching = if (title != null && kind != null && action == ManagementAction.MATCH) {
-            produceMatchFinder(client, title.id, kind, title.title, title.creator, onChange, dismiss)
+            produceMatchFinder(
+                client = client,
+                id = title.id,
+                kind = kind,
+                title = title.title,
+                creator = title.creator,
+                onChange = { if (kind == MatchKind.SHOW) awaitFiles(title.id) else onChange() },
+                onFeedback = { feedback = it },
+                // Another one can be open by the time that a choice is sent.
+                onDismiss = { if (open == title to action) open = null },
+                choiceScope = scope,
+            )
         } else {
             null
         },

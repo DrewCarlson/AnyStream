@@ -920,7 +920,7 @@ class DiskLibraryFilesTest :
             val id = match("/movies/A.mkv", movie).id
             val subtitles = DownloadedSubtitleDao(db)
             subtitles.insert(id, DownloadedSubtitle("subtitle", "provider", "1", "en", createdAt = ACQUISITION_TIME))
-            mediaLinkDao.setChosen(id, 42)
+            mediaLinkDao.setChosen(id, 42, isNumberFromName = true)
             val old = find("/movies/A.mkv").shouldNotBeNull()
             write("/movies/B.mkv", "new")
             val new = files.register(known("/movies/B.mkv", root, listOf(movie)))
@@ -929,7 +929,7 @@ class DiskLibraryFilesTest :
             subtitles.find(new.id) shouldHaveSize 1
 
             val restored = files.restore(recycled.id).shouldBeInstanceOf<RestoreResult.Restored>().link
-            find("/movies/A.mkv")?.chosenAt shouldBe 42
+            find("/movies/A.mkv")?.run { chosenAt to isNumberFromName } shouldBe (42L to true)
             files.recycleOrFail(request(new, keepsRecord = false, replacedBy = restored.id))
             subtitles.find(restored.id) shouldHaveSize 1
         }

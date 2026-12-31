@@ -399,6 +399,25 @@ data class ItemMatchCandidate(
     val mediaKind: anystream.models.MediaKind = anystream.models.MediaKind.MOVIE,
 )
 
+@Serializable
+data class ShowMatchesResponse(
+    val matches: List<ItemMatchCandidate>,
+    /** The [ItemMatchCandidate.remoteId] of the one that the show has now. */
+    val currentId: String? = null,
+)
+
+/** @property remoteId The [ItemMatchCandidate.remoteId] of the show that all files belong to. */
+@Serializable
+data class ChooseShowMatchBody(
+    val remoteId: String,
+)
+
+/** @property isMatching Whether files of the show still have to get their episodes. */
+@Serializable
+data class ShowMatchProgress(
+    val isMatching: Boolean,
+)
+
 /** @property episodeIds The [EpisodeOption.remoteId] of all episodes in the file, which belong to the show [remoteId]. */
 @Serializable
 data class ItemMatchRequest(

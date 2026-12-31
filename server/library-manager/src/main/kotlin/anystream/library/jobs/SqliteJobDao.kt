@@ -467,6 +467,7 @@ class SqliteJobDao(
             tx
                 .update(MEDIA_LINK)
                 .set(MEDIA_LINK.CHOSEN_AT, now)
+                .setNull(MEDIA_LINK.IS_NUMBER_FROM_NAME)
                 .where(MEDIA_LINK.ID.`in`(files), MEDIA_LINK.METADATA_ID.isNotNull)
                 .awaitFirstOrNull()
         }
@@ -1020,7 +1021,7 @@ class SqliteJobDao(
                     select(MEDIA_LINK.ID.cast(String::class.java)).from(MEDIA_LINK).where(MEDIA_LINK.ROOT_METADATA_ID.eq(showId)),
                 ),
             ).awaitInto<String?>()
-            .any { it.replacesTitle() }
+            .any { it.replacesTitle() || it.isManualMatch() }
 
     override suspend fun listByTarget(
         targetKind: String,

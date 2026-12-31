@@ -23,6 +23,7 @@ import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
 import anystream.db.ShowOrderDao
+import anystream.db.isEpisodeChosen
 import anystream.media.file.ParsedFileNameResult.Tv.EpisodeFile
 import anystream.media.file.titleFile
 import anystream.metadata.core.CoreMetadataService
@@ -163,7 +164,7 @@ internal class EpisodeOrders(
         val solved = fileOrders.solve(show, files.map { (_, name) -> name })
         val toCorrect = files.filter { (link, name) ->
             val found = solved[name]
-            val canChange = link.metadataId != null && link.rootMetadataId == show.id && link.chosenAt == null && link.renamedAt == null
+            val canChange = link.metadataId != null && link.rootMetadataId == show.id && !link.isEpisodeChosen && link.renamedAt == null
             if (!canChange || found == null || !found.isCertain || solved.waitingFor(name) != null) return@filter false
             val isOther = found.episodes.first().id != link.metadataId
             val isMoved = link.id in uncertain && (solved.isAbsolute(name) || solved.stored.files != null)

@@ -25,14 +25,11 @@ import anystream.db.MediaLinkDao
 import anystream.db.ShowOrder
 import anystream.db.ShowOrderDao
 import anystream.di.ServerScope
-import anystream.library.jobs.ExistingWork
 import anystream.library.jobs.JobDao
 import anystream.library.jobs.JobPayload
 import anystream.library.jobs.JobTrigger
-import anystream.library.jobs.TargetKind
-import anystream.library.jobs.containing
 import anystream.library.jobs.encode
-import anystream.library.jobs.newJob
+import anystream.library.jobs.identifyAgain
 import anystream.library.workers.places
 import anystream.metadata.core.CoreMetadataService
 import anystream.metadata.core.api.ProviderOrder
@@ -43,8 +40,6 @@ import anystream.models.Metadata
 import anystream.models.MetadataTarget
 import anystream.models.RefreshDepth
 import anystream.models.RemoteId
-import anystream.models.RunCause
-import anystream.models.Stage
 import anystream.models.UserId
 import anystream.models.api.ChooseEpisodeOrderBody
 import anystream.models.api.DEFAULT_EPISODE_ORDER
@@ -145,23 +140,7 @@ class EpisodeOrderEditor(
     ) {
         val files =
             matched.associateWith { JobPayload.Renumber.encode() } + mediaLinkDao.findFilesMissingEpisode(show.id).associateWith { null }
-        if (files.isEmpty()) return
-        val now = System.currentTimeMillis()
-        val roots = libraryDao.fetchLibraryRootDirectories()
-        val rows = files.mapNotNull { (link, payload) ->
-            roots
-                .containing(link.filePath)
-                ?.newJob(
-                    stage = Stage.IDENTIFY,
-                    kind = TargetKind.MEDIA_LINK,
-                    targetId = link.id.value,
-                    path = "/${link.directoryId.value}/${link.id.value}",
-                    payload = payload,
-                    now = now,
-                    cause = RunCause.USER,
-                )?.copy(trigger = JobTrigger.MANUAL, requestedBy = userId)
-        }
-        rows.groupBy { it.directoryId }.values.forEach { jobDao.enqueueRun(it, ExistingWork.REPLACE, now) }
+        if (files.isNotEmpty()) jobDao.identifyAgain(files, libraryDao.fetchLibraryRootDirectories(), userId)
     }
 
     /** The provider can have it with another id by now. */

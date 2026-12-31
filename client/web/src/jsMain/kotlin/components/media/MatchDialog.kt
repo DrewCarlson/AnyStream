@@ -76,12 +76,14 @@ internal fun MatchDialog(model: MatchFinderModel) {
             }
         }
         Div({ classes("as-dialog-actions") }) {
-            Button({
-                classes("as-btn-secondary")
-                type(ButtonType.Button)
-                if (model.isChoosing) disabled()
-                onClick { model.onFindAutomatically() }
-            }) { Text("Find automatically") }
+            if (model.kind.canFindAutomatically) {
+                Button({
+                    classes("as-btn-secondary")
+                    type(ButtonType.Button)
+                    if (model.isChoosing) disabled()
+                    onClick { model.onFindAutomatically() }
+                }) { Text("Find automatically") }
+            }
             CancelButton(model.onDismiss)
         }
     }
@@ -116,7 +118,7 @@ private fun MatchButton(
         if (!isEnabled) disabled()
         onClick { option.onChoose() }
     }) {
-        Span({ classes(listOfNotNull("as-match-poster", "is-square".takeIf { kind != MatchKind.BOOK })) }) {
+        Span({ classes(listOfNotNull("as-match-poster", "is-square".takeIf { !kind.hasPoster })) }) {
             // Not every album has the cover that is asked for.
             var isMissing by remember(option.pictureUrl) { mutableStateOf(false) }
             val pictureUrl = option.pictureUrl
@@ -144,4 +146,5 @@ private val MatchKind.icon: String
         MatchKind.BOOK -> "bi-book"
         MatchKind.ALBUM -> "bi-disc"
         MatchKind.ARTIST -> "bi-person"
+        MatchKind.SHOW -> "bi-tv"
     }

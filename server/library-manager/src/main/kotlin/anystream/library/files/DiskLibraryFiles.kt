@@ -355,6 +355,7 @@ class DiskLibraryFiles(
             sizeBytes = link.sizeBytes ?: 0,
             release = release,
             chosenAt = link.chosenAt,
+            isNumberFromName = link.isNumberFromName,
             plannedAt = clock.now(),
         )
 
@@ -533,7 +534,7 @@ class DiskLibraryFiles(
         } else {
             register(KnownFile(path, root.libraryId, titleIds, row.release?.let(::readRelease)), row.mediaLinkId)
         }
-        row.chosenAt?.takeIf { titleIds.isNotEmpty() }?.let { mediaLinkDao.setChosen(link.id, it) }
+        row.chosenAt?.takeIf { titleIds.isNotEmpty() }?.let { mediaLinkDao.setChosen(link.id, it, row.isNumberFromName) }
         for (subtitle in recycledFileDao.findSubtitles(row.id)) {
             restoreSubtitle(subtitle, root.libraryId, titleIds)
         }

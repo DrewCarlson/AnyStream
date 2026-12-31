@@ -29,6 +29,7 @@ import anystream.db.bindFileSystem
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.library.CommandCoordinator
+import anystream.library.ShowMatcher
 import anystream.library.jobs.JobPayload
 import anystream.library.jobs.SqliteJobDao
 import anystream.library.jobs.SqliteJobQueue
@@ -59,6 +60,7 @@ import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.RemoteId
 import anystream.models.Stage
+import anystream.models.api.ProblemGroupResult
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.nulls.shouldNotBeNull
@@ -151,11 +153,12 @@ class ExtrasTest :
         suspend fun addTitle(
             kind: MediaKind,
             title: String,
+            seasons: Map<Int, Int> = mapOf(1 to 3),
         ): MetadataId {
             val id = if (kind == MediaKind.MOVIE) {
                 titles.addMovie(title, hasFile = false)
             } else {
-                titles.addShow(title, mapOf(1 to 3), hasFile = { _, _ -> false })
+                titles.addShow(title, seasons, hasFile = { _, _ -> false })
             }
             val remoteId = RemoteId.parseOrThrow(
                 "wire:${if (kind == MediaKind.MOVIE) "movie" else "tv"}:${title.hashCode() and Int.MAX_VALUE}",
@@ -328,6 +331,34 @@ class ExtrasTest :
             fs.getPath("/tv/Dark/Extras").moveTo(fs.getPath("/tv/Dark/Bonus"))
             process(root)
             find("/tv/Dark/Bonus/Lost.mkv").metadataId shouldBe MetadataId("Dark-s1e3")
+        }
+
+        listOf(2, 0).forEach { count ->
+            test("extras follow the files of a show to another one that has $count of their episodes") {
+                val root = addRoot(MediaKind.TV)
+                val wrong = addTitle(MediaKind.TV, "Dark")
+                val names = (1..3).map { "/tv/Dark/Season 1/Dark - S01E0$it.mkv" }
+                val interview = "/tv/Dark/Extras/Interview.mkv"
+                val chosen = "/tv/Dark/Extras/Dark S01E01 Making of.mkv"
+                write(interview, chosen, *names.toTypedArray())
+                process(root)
+                choose(chosen, remoteIdOf(wrong))
+                db.execute("UPDATE media_link SET metadata_id = NULL, extra_type = 'OTHER' WHERE file_path = ?", chosen)
+                val right = addTitle(MediaKind.TV, "Other", if (count == 0) mapOf(2 to 1) else mapOf(1 to count))
+
+                val matcher = ShowMatcher(mediaLinkDao, libraryDao, jobDao)
+                val remoteId = RemoteId.parseOrThrow(remoteIdOf(right))
+                matcher.match(metadataDao.find(wrong).shouldNotBeNull(), remoteId, userId = null) shouldBe ProblemGroupResult(4)
+                while (true) {
+                    runJobs(isReversed = false)
+                    val refresh = queue.claimNext(Stage.REFRESH_METADATA, "test") ?: break
+                    jobDao.complete(refresh.row.id, 1)
+                }
+                names.map { find(it).run { rootMetadataId to (metadataId != null) } } shouldBe
+                    (1..3).map { right to (it <= count) }
+                shouldBeExtraOf(interview, right)
+                shouldBeExtraOf(chosen, right)
+            }
         }
 
         test("a scan corrects bonus files that older versions took for movies") {

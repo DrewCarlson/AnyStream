@@ -840,6 +840,22 @@
         "summary": "Choose what an album or artist is, or null to find it automatically",
         "body": "ChooseMusicMatchBody"
       },
+      "GET /api/media/{metadataId}/show-matches": {
+        "summary": "Search for the show that the files of a show could belong to",
+        "query": {
+          "title": "string: The title to search for"
+        },
+        "response": "ShowMatchesResponse"
+      },
+      "PUT /api/media/{metadataId}/show-matches": {
+        "summary": "Match all files of a show with another show. Their names tell their episodes",
+        "body": "ChooseShowMatchBody",
+        "response": "ProblemGroupResult"
+      },
+      "GET /api/media/{metadataId}/show-matches/progress": {
+        "summary": "Whether files of a show are still being matched",
+        "response": "ShowMatchProgress"
+      },
       "GET /api/media/{metadataId}/episode-order": {
         "summary": "The available episode orders of a show, and the current one",
         "response": "EpisodeOrdersResponse"
