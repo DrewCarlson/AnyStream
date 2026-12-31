@@ -28,6 +28,7 @@ import anystream.db.tables.references.METADATA_NFO
 import anystream.db.tables.references.METADATA_RATING
 import anystream.db.tables.references.SHOW_ORDER
 import anystream.db.tables.references.TAG
+import anystream.db.tables.references.TITLE_SEARCH_INFO
 import anystream.db.transactionCoroutine
 import anystream.db.util.awaitFirstOrNull
 import anystream.db.util.isWithinPath
@@ -227,7 +228,7 @@ class NfoMetadata(
                     } else {
                         findTags(METADATA_COMPANY, METADATA_COMPANY.METADATA_ID, METADATA_COMPANY.COMPANY_ID, id)
                     },
-                    credits = findCredits(id),
+                    credits = findCredits(id).withoutDubs(findOriginalLanguage(id)),
                     ratings = ratings.sortedBy { it.source },
                 ),
                 ids = ExternalIds(tmdb = row.tmdbId, imdb = row.imdbId),
@@ -253,23 +254,38 @@ class NfoMetadata(
             .toList()
             .mapNotNull { it.value1() }
 
+    private fun findOriginalLanguage(id: MetadataId): String? =
+        db
+            .select(TITLE_SEARCH_INFO.ORIGINAL_LANGUAGE)
+            .from(TITLE_SEARCH_INFO)
+            .where(TITLE_SEARCH_INFO.METADATA_ID.eq(id))
+            .fetchOne()
+            ?.value1()
+
     private suspend fun findCredits(id: MetadataId): List<ProviderCredit> =
         withContext(Dispatchers.IO) {
             db
                 .select(
                     TAG.NAME,
                     TAG.TMDB_ID,
+                    TAG.ANILIST_ID,
                     TAG.PROFILE_IMAGE_URL,
                     METADATA_CREDIT.TYPE,
                     METADATA_CREDIT.CHARACTER,
                     METADATA_CREDIT.JOB,
                     METADATA_CREDIT.ORDER,
+                    METADATA_CREDIT.LANGUAGE,
+                    METADATA_CREDIT.CHARACTER_IDS,
                 ).from(METADATA_CREDIT)
                 .join(TAG)
                 .on(TAG.ID.eq(METADATA_CREDIT.PERSON_ID))
                 .where(METADATA_CREDIT.METADATA_ID.eq(id))
-                .orderBy(METADATA_CREDIT.ORDER, TAG.NAME)
-                .fetch()
+                .orderBy(
+                    METADATA_CREDIT.ORDER,
+                    // The original voice of a character comes before the dubs.
+                    DSL.`when`(METADATA_CREDIT.TYPE.eq(CreditType.CREW), TAG.NAME),
+                    METADATA_CREDIT.rowid(),
+                ).fetch()
                 .toList()
                 .map { row ->
                     ProviderCredit(
@@ -280,6 +296,9 @@ class NfoMetadata(
                         job = row[METADATA_CREDIT.JOB]?.name,
                         order = row[METADATA_CREDIT.ORDER],
                         profileImageUrl = row[TAG.PROFILE_IMAGE_URL],
+                        personAnilistId = row[TAG.ANILIST_ID],
+                        language = row[METADATA_CREDIT.LANGUAGE],
+                        characterIds = row[METADATA_CREDIT.CHARACTER_IDS].orEmpty().split(',').mapNotNull(String::toIntOrNull),
                     )
                 }
         }

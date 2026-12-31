@@ -135,6 +135,8 @@ sealed interface ProviderRecord {
         val originalLanguage: String? = null,
         /** Other names, which releases can have. */
         val aliases: List<ProviderAlias> = emptyList(),
+        /** Null when the provider doesn't say it. The server then decides it by the language and the genres. */
+        val isAnime: Boolean? = null,
     ) : ProviderRecord
 
     @Serializable
@@ -173,6 +175,8 @@ sealed interface ProviderRecord {
         val originalLanguage: String? = null,
         /** Other names, which releases can have. */
         val aliases: List<ProviderAlias> = emptyList(),
+        /** Null when the provider doesn't say it. The server then decides it by the language and the genres. */
+        val isAnime: Boolean? = null,
     ) : ProviderRecord
 
     @Serializable
@@ -250,6 +254,21 @@ data class ProviderCredit(
     val job: String? = null,
     val order: Int? = null,
     val profileImageUrl: String? = null,
+    /** For people without a [personTmdbId], and to recognize the others in titles where they don't have it. */
+    val personAnilistId: Int? = null,
+    /** What the person speaks, ISO 639-1. */
+    val language: String? = null,
+    /** Those with one in common play the same character. */
+    val characterIds: List<Int> = emptyList(),
+) {
+    /** Whether more is known than who plays in the title. */
+    val isVoice: Boolean get() = type == ProviderCreditType.CAST && (language != null || characterIds.isNotEmpty())
+}
+
+/** @property isComplete false when the voice actors are missing for now, but can be there later. */
+data class ProviderCast(
+    val credits: List<ProviderCredit>,
+    val isComplete: Boolean,
 )
 
 @Serializable

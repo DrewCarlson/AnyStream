@@ -17,6 +17,10 @@
  */
 package anystream.components.media
 
+import anystream.FakeApp
+import anystream.FakeRouter
+import anystream.FakeServer
+import anystream.all
 import anystream.models.CastCredit
 import anystream.models.CreditJob
 import anystream.models.CrewCredit
@@ -31,6 +35,7 @@ import anystream.models.TvShow
 import anystream.models.api.MovieResponse
 import anystream.models.api.PersonResponse
 import anystream.models.api.SeasonResponse
+import anystream.presentation.media.PersonModel
 import anystream.presentation.media.TrackModel
 import anystream.waitUntil
 import kotlinx.browser.document
@@ -106,9 +111,47 @@ class MediaDetailsTest {
         val crew = listOf(CreditJob.DIRECTOR, CreditJob.WRITER, CreditJob.WRITER).map { CrewCredit(person, it) }
         val cast = listOf(CastCredit(actor, "", 0), CastCredit(person, "Ava", 1))
         assertEquals(
-            listOf(actor to "", person to "Ava, Director, Writer"),
+            listOf(PersonModel(actor, ""), PersonModel(person, "Ava, Director, Writer")),
             MediaDetails(MovieResponse(movie, cast = cast, crew = crew)).people,
         )
+    }
+
+    @Test
+    fun everyVoiceOfACharacterHasACard() {
+        val voices = listOf("Haru Sano" to "ja", "Dana Wells" to "en").map { (name, language) ->
+            CastCredit(Person(TagId(name.substringBefore(' ')), name, tmdbId = null), "Aki Morita", 0, language, listOf("1"))
+        }
+        val root = document.createElement("div")
+        val details = MediaDetails(MovieResponse(movie, cast = voices + CastCredit(person, "Ren", 1)))
+        val composition = renderComposable(root) { FakeApp(FakeServer().client, FakeRouter()) { MediaPeople(details) } }
+        assertEquals(
+            listOf<String?>("Haru Sano (JP)", "Dana Wells (EN)", "Person"),
+            root.all(".as-media-person-name").map { it.textContent },
+        )
+        assertEquals(listOf<String?>("Aki Morita", "Aki Morita", "Ren"), root.all(".as-media-person-part").map { it.textContent })
+        assertEquals(
+            listOf(
+                "/person/Haru" to "Haru Sano, Japanese, Aki Morita",
+                "/person/Dana" to "Dana Wells, English, Aki Morita",
+                "/person/person" to null,
+            ),
+            root.all("a.as-media-person").map { it.getAttribute("href") to it.getAttribute("aria-label") },
+        )
+        // Only the last one is about somebody else.
+        assertEquals(1, root.all(".as-media-person-group").size)
+        composition.dispose()
+    }
+
+    @Test
+    fun theSourceOfVoiceActorsHasALink() {
+        fun findLinks(language: String?): List<Pair<String?, String?>> {
+            val root = document.createElement("div")
+            val details = MediaDetails(MovieResponse(movie, cast = listOf(CastCredit(person, "Aki", 0, language))))
+            val composition = renderComposable(root) { MediaDetailsSection(details, response = null, canManage = false) }
+            return root.all(".as-media-facts a").map { it.textContent to it.getAttribute("href") }.also { composition.dispose() }
+        }
+        assertEquals(listOf<Pair<String?, String?>>("Voice actors from AniList" to "https://anilist.co"), findLinks("ja"))
+        assertEquals(emptyList(), findLinks(language = null))
     }
 
     @Test

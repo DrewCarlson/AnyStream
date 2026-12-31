@@ -52,6 +52,8 @@ import anystream.models.MetadataCredit
 import anystream.models.MetadataId
 import anystream.models.Movie
 import anystream.models.Permission
+import anystream.models.Person
+import anystream.models.TagId
 import anystream.models.TagType
 import anystream.models.TvShow
 import anystream.models.UserId
@@ -323,6 +325,29 @@ class LibraryBrowsingRoutesTest :
                 response.movies.map(Movie::title).shouldContainExactly("b", "a")
                 response.characters[MetadataId("a")] shouldBe listOf("Role a")
                 request("/people/unknown").status shouldBe HttpStatusCode.NotFound
+            }
+        }
+
+        test("people that only AniList knows have a page, and the cast has its languages") {
+            addLibrary(MediaKind.MOVIE, "a")
+            val tagsDao = TagsDao(db)
+            val (original, dub) = listOf(TagId("original") to 1, TagId("dub") to 2).map { (id, anilistId) ->
+                db.execute("INSERT INTO tag (id, name, type, anilist_id) VALUES (?, ?, 'PERSON', ?)", id.value, "Same Name", anilistId)
+                id
+            }
+            tagsDao.insertCredits(
+                listOf(original to "ja", dub to "en").map { (person, language) ->
+                    MetadataCredit(person, MetadataId("a"), CreditType.CAST, "Aki", order = 0, language = language, characterIds = "7,8")
+                },
+            )
+            withServer {
+                val response = read<PersonResponse>("/people/${dub.value}")
+                response.person shouldBe Person(dub, "Same Name", tmdbId = null, hasPicture = false)
+                response.movies.map(Movie::title) shouldContainExactly listOf("a")
+                response.characters[MetadataId("a")] shouldBe listOf("Aki")
+                val cast = tagsDao.findCastAndCrewForMetadata(MetadataId("a")).first
+                cast.map { Triple(it.person.id, it.language, it.characterIds) } shouldContainExactly
+                    listOf(Triple(original, "ja", listOf("7", "8")), Triple(dub, "en", listOf("7", "8")))
             }
         }
 

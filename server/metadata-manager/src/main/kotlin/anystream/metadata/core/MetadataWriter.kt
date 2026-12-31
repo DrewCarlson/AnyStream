@@ -19,17 +19,22 @@ package anystream.metadata.core
 
 import anystream.commands.WorkerOutcome
 import anystream.db.FILE_PROVIDER
+import anystream.db.TitleCastDao
 import anystream.db.TitleReleaseDateDao
+import anystream.db.TitleSearchDao
 import anystream.db.findMinimumAge
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.METADATA_FIELD_SOURCE
 import anystream.db.tables.references.SHOW_ORDER
 import anystream.db.util.awaitFirstOrNull
 import anystream.di.ServerScope
+import anystream.metadata.core.api.ProviderCast
 import anystream.metadata.core.api.ProviderId
 import anystream.metadata.core.api.ProviderImageSource
 import anystream.metadata.core.api.ProviderRecord
+import anystream.metadata.nfo.NfoTitle
 import anystream.metadata.nfo.findNfoTitles
+import anystream.metadata.nfo.hasCast
 import anystream.metadata.nfo.withNfo
 import anystream.models.MediaKind
 import anystream.models.MediaType
@@ -109,6 +114,8 @@ class MetadataWriter(
     internal val extrasWriter = MetadataExtrasWriter(db, tagMutex)
     private val orderWriter = ShowOrderWriter(db)
     private val releaseDateDao = TitleReleaseDateDao(db)
+    private val searchDao = TitleSearchDao(db)
+    private val castDao = TitleCastDao(db)
 
     /** The order that the show [remoteId], or the one of this season, is meant to have. Null for the default one and unknown titles. */
     suspend fun findOrder(remoteId: RemoteId): String? =
@@ -128,18 +135,48 @@ class MetadataWriter(
         providerId: ProviderId,
     ): WorkerOutcome<MetadataMutation> =
         try {
-            WorkerOutcome.Success(
-                when (record) {
-                    is ProviderRecord.Movie -> titleLocks.withLock(record.remoteId.canonical) { writeMovie(record, providerId) }
-                    is ProviderRecord.TvShow -> writeTvShow(record, providerId)
-                    is ProviderRecord.TvSeason -> error("Season-only writes are not supported in Step 6")
-                    is ProviderRecord.TvEpisode -> error("Episode-only writes are not supported in Step 6")
-                },
-            )
+            val written = when (record) {
+                is ProviderRecord.Movie -> titleLocks.withLock(record.remoteId.canonical) { writeMovie(record, providerId) }
+                is ProviderRecord.TvShow -> writeTvShow(record, providerId)
+                is ProviderRecord.TvSeason -> error("Season-only writes are not supported in Step 6")
+                is ProviderRecord.TvEpisode -> error("Episode-only writes are not supported in Step 6")
+            }
+            requestCast(written.metadataId)
+            WorkerOutcome.Success(written)
         } catch (e: Throwable) {
             currentCoroutineContext().ensureActive()
             logger.warn("MetadataWriter failure on ${record.remoteId}", e)
             WorkerOutcome.Failure.DatabaseFailure(cause = e)
+        }
+
+    /** The title is saved already, so it doesn't fail because of this. */
+    private suspend fun requestCast(id: MetadataId) {
+        try {
+            if (searchDao.isAnime(id)) castDao.request(id)
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            logger.warn("The voice actors of {} aren't requested", id, e)
+        }
+    }
+
+    /** Only anime have them, unless an NFO file says who plays in it. What the provider says about it has to be saved before. */
+    private suspend fun canHaveVoices(
+        id: MetadataId,
+        nfo: NfoTitle?,
+    ): Boolean = nfo?.hasCast != true && searchDao.isAnime(id)
+
+    /**
+     * Saves the voice actors of the title [id] when it can have some.
+     *
+     * @return whether its cast is another one now.
+     */
+    internal suspend fun writeCast(
+        remoteId: RemoteId,
+        id: MetadataId,
+        cast: ProviderCast,
+    ): Boolean =
+        titleLocks.withLock(remoteId.canonical) {
+            canHaveVoices(id, db.findNfoTitles(id)[id]) && creditsWriter.replaceCast(id, cast)
         }
 
     /** A title can be saved before the provider has its images or episodes. */
@@ -170,7 +207,8 @@ class MetadataWriter(
         val awaitedDates = dates.takeIf { releaseDateDao.isAwaited(provisionalId) }
         val nextRefreshAt = nextRefresh(provided, isComplete = provided.images.isNotEmpty(), now, awaitedDates)
         val locked = db.findLockedFields(provisionalId)
-        val record = provided.withNfo(db.findNfoTitles(provisionalId)[provisionalId])
+        val nfo = db.findNfoTitles(provisionalId)[provisionalId]
+        val record = provided.withNfo(nfo)
 
         val metadataId = upsertMetadataRow(
             id = provisionalId,
@@ -203,8 +241,8 @@ class MetadataWriter(
             fields = movieScalarFields(record),
         )
 
-        creditsWriter.replace(metadataId, record.credits)
         extrasWriter.replace(metadataId, record, dates.map { it.copy(metadataId = metadataId) }, locked[metadataId].orEmpty(), now)
+        creditsWriter.replace(metadataId, record.credits, keepsVoices = canHaveVoices(metadataId, nfo))
 
         val pending = record.images.distinctBy { it.imageType }.map { source ->
             PendingImageDownload(
@@ -256,7 +294,8 @@ class MetadataWriter(
         val hasEpisodes = provided.seasons.any { it.episodes.isNotEmpty() }
         val nextRefreshAt = nextRefresh(provided, isComplete = hasEpisodes && provided.images.isNotEmpty(), now)
         val locked = db.findLockedFields(provisionalShowId)
-        val record = provided.withNfo(db.findNfoTitles(provisionalShowId)[provisionalShowId])
+        val nfo = db.findNfoTitles(provisionalShowId)[provisionalShowId]
+        val record = provided.withNfo(nfo)
 
         val showId = upsertMetadataRow(
             id = provisionalShowId,
@@ -296,8 +335,8 @@ class MetadataWriter(
             ),
         )
 
-        creditsWriter.replace(showId, record.credits)
         extrasWriter.replace(showId, record, locked[showId].orEmpty())
+        creditsWriter.replace(showId, record.credits, keepsVoices = canHaveVoices(showId, nfo))
 
         return MetadataMutation.TvShow(
             metadataId = showId,

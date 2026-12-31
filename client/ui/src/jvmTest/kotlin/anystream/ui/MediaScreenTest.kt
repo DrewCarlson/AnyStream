@@ -37,7 +37,9 @@ import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.media.PersonModel
 import anystream.presentation.media.SeasonEpisodesModel
 import anystream.presentation.media.TrackModel
+import anystream.presentation.media.VoiceLanguage
 import anystream.ui.media.MediaScreen
+import anystream.ui.settings.pages.textsOf
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldContain
@@ -61,6 +63,13 @@ private val showModel = (seasonModel.response as SeasonResponse).show.let { show
         isWatched = false,
         onSetWatched = { _, _ -> },
     )
+}
+
+private val voices = listOf(
+    Triple("Haru Sano", "JP", "Japanese"),
+    Triple("Lena Alexandra Montgomery-Ford", "DE", "German"),
+).map { (name, label, language) ->
+    PersonModel(Person(TagId(name.substringBefore(' ')), name, tmdbId = null), "Aki Morita", VoiceLanguage(label, language))
 }
 
 private fun phone(content: @Composable () -> Unit) =
@@ -171,17 +180,41 @@ class MediaScreenTest :
         }
 
         test("the row of people is as high without a role as with a long one") {
-            fun bottomOf(role: String): Float {
-                val people = listOf(PersonModel(Person(TagId("person"), "Somebody", tmdbId = null), role))
-                val model = movieModel.copy(details = movieModel.details.copy(people = people, collection = null))
+            fun bottomOf(person: PersonModel): Float {
+                val model = movieModel.copy(details = movieModel.details.copy(people = listOf(person), collection = null))
                 val screens = phone { MediaScreen(model, {}, {}, {}, {}) }
                 return screens.use { screen ->
                     val related = checkNotNull(model.details.related).name
-                    screen.boundsOf(related).top - screen.boundsOf("Somebody").top
+                    screen.boundsOf(related).top - screen.boundsOf(person.spokenName).top
                 }
             }
-            val heights = listOf("", "Captain", "The very best friend of the captain, Narrator, Director, Producer").map(::bottomOf)
-            heights.distinct().size shouldBe 1
+            val people = listOf("", "Captain", "The very best friend of the captain, Narrator, Director, Producer").map { role ->
+                PersonModel(Person(TagId("person"), "Somebody", tmdbId = null), role)
+            }
+            (people + voices).map(::bottomOf).distinct().size shouldBe 1
+        }
+
+        test("everybody who speaks a character has a card that leads to them") {
+            val model = movieModel.copy(details = movieModel.details.copy(people = voices))
+            val opened = mutableListOf<TagId>()
+            phone { MediaScreen(model, {}, {}, { opened += it }, {}) }.use { screen ->
+                screen.textsOf("Haru Sano, Japanese") shouldContain "Aki Morita"
+                screen.click("Haru Sano, Japanese")
+                screen.click("Lena Alexandra Montgomery-Ford, German")
+            }
+            opened shouldBe listOf(TagId("Haru"), TagId("Lena"))
+        }
+
+        test("a remote control reaches both voices of a character") {
+            val model = movieModel.copy(details = movieModel.details.copy(people = voices))
+            val opened = mutableListOf<TagId>()
+            ScreenFixture { MediaScreen(model, {}, {}, { opened += it }, {}) }.use { screen ->
+                screen.moveTo("Haru Sano, Japanese", Key.DirectionDown)
+                screen.press(Key.DirectionRight)
+                screen.focused shouldBe "Lena Alexandra Montgomery-Ford, German"
+                screen.press(Key.Enter)
+            }
+            opened shouldBe listOf(TagId("Lena"))
         }
 
         test("what airs later says so below its title") {

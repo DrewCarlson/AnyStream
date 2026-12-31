@@ -18,6 +18,7 @@
 package anystream.metadata.core
 
 import anystream.commands.WorkerOutcome
+import anystream.db.AnimeState
 import anystream.db.TagsDao
 import anystream.db.TitleReleaseDateDao
 import anystream.db.TitleSearchDao
@@ -120,6 +121,22 @@ class MetadataExtrasWriterTest :
 
             write(movie().copy(aliases = listOf(ProviderAlias("El Film"))))
             dao.findAliases(id).map { it.title } shouldBe listOf("El Film")
+        }
+
+        test("a refresh keeps what a person says about anime") {
+            val dao = TitleSearchDao(db)
+            val id = write(movie().copy(originalLanguage = "ja", genres = listOf("Animation")))
+            dao.isAnime(id) shouldBe true
+            dao.chooseAnime(id, false)
+            write(movie().copy(originalLanguage = "ja", genres = listOf("Animation"), isAnime = true))
+            dao.findAnimeStates(listOf(id))[id] shouldBe AnimeState(byMetadata = true, chosen = false)
+            dao.chooseAnime(id, null)
+            dao.isAnime(id) shouldBe true
+
+            write(movie().copy(originalLanguage = "zh", isAnime = true))
+            dao.isAnime(id) shouldBe true
+            write(movie().copy(originalLanguage = "zh"))
+            dao.isAnime(id) shouldBe false
         }
 
         test("the release dates of a movie are replaced with each refresh") {

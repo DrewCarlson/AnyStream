@@ -67,6 +67,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -76,7 +78,6 @@ import anystream.models.CollectionId
 import anystream.models.MediaCollection
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
-import anystream.models.Person
 import anystream.models.TagId
 import anystream.models.UserMediaState
 import anystream.presentation.media.FileModel
@@ -123,9 +124,10 @@ internal fun <T> SectionRow(
     state: LazyListState = rememberLazyListState(),
     buildItem: @Composable (T) -> Unit,
 ) {
-    // The focus first comes to the start of what is shown, and not to whatever is right below.
+    // The focus first comes to the start of what is shown, and not to whatever is right below. Coming back, the same card has it.
+    var focusedKey by rememberSaveable { mutableStateOf<String?>(null) }
     val start = remember { FocusRequester() }
-    val startIndex = remember { state.firstVisibleItemIndex }
+    val startIndex = remember { items.indexOfFirst { key(it) == focusedKey }.takeIf { it >= 0 } ?: state.firstVisibleItemIndex }
     Column(modifier) {
         if (title != null) SectionHeader(title)
         FocusedInPlace {
@@ -136,16 +138,12 @@ internal fun <T> SectionRow(
                 modifier = Modifier.keepsFocusInside().focusRestorer(start),
             ) {
                 itemsIndexed(items, key = { _, item -> key(item) }, contentType = { _, _ -> title }) { index, item ->
+                    val itemKey = key(item)
+                    val requester = if (index == startIndex) Modifier.focusRequester(start) else Modifier
                     Box(
-                        (
-                            if (index ==
-                                startIndex
-                            ) {
-                                Modifier.focusRequester(start)
-                            } else {
-                                Modifier
-                            }
-                        ).endsRow(index == items.lastIndex),
+                        requester
+                            .onFocusChanged { if (it.hasFocus) focusedKey = itemKey }
+                            .endsRow(index == items.lastIndex),
                     ) { buildItem(item) }
                 }
             }
@@ -230,16 +228,15 @@ internal fun PeopleRow(
     onPersonClick: (personId: TagId) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    SectionRow("Cast & crew", people, key = { it.person.id.value }, modifier) { (person, role) ->
-        PersonCard(person, role, onClick = { onPersonClick(person.id) })
+    SectionRow("Cast & crew", people, key = { it.key }, modifier) { model ->
+        PersonCard(model, onClick = { onPersonClick(model.person.id) })
     }
 }
 
 /** Only the picture shows the focus and presses, a frame around its texts would be larger than the cards of titles. */
 @Composable
 private fun PersonCard(
-    person: Person,
-    role: String,
+    model: PersonModel,
     onClick: () -> Unit,
 ) {
     val isTelevision = LocalKeyFocus.current.isTelevision
@@ -247,40 +244,58 @@ private fun PersonCard(
     var isFocused by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier
+            .padding(start = if (model.startsGroup) Space.l else 0.dp)
             .keepsFocus()
             .onFocusChanged { isFocused = it.isFocused }
             .clickable(interactions, indication = null, onClickLabel = "Show titles", role = Role.Button, onClick = onClick)
             .padding(4.dp)
-            // Names are often longer than the smaller picture.
-            .width(if (isTelevision) personImageSize + Space.m else personImageSize),
+            // Names are often longer than the picture, above all with a language.
+            .width(
+                personImageSize + when {
+                    isTelevision && model.language != null -> Space.xl
+                    isTelevision || model.language != null -> Space.m
+                    else -> 0.dp
+                },
+            ),
         verticalArrangement = Arrangement.spacedBy(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         PersonImage(
-            person = person,
+            person = model.person,
             size = personImageSize,
             modifier = Modifier
                 .focusRing(CircleShape, isFocused)
                 .clip(CircleShape)
                 .indication(interactions, ripple(enableFocusIndication = false)),
         )
-        Text(
-            text = person.name,
-            style = MaterialTheme.typography.run { if (isTelevision) titleSmall else titleMedium },
-            textAlign = TextAlign.Center,
-            overflow = TextOverflow.Ellipsis,
-            maxLines = 1,
-        )
+        val typography = MaterialTheme.typography
+        val nameStyle = if (isTelevision || model.language != null) typography.titleSmall else typography.titleMedium
+        Box(contentAlignment = Alignment.Center) {
+            // As high as the names without a language, which are larger.
+            if (!isTelevision && model.language != null) Text("", Modifier.clearAndSetSemantics {}, style = typography.titleMedium)
+            // The end of a long name is cut off, but never the language.
+            Row(Modifier.clearAndSetSemantics { text = AnnotatedString(model.spokenName) }) {
+                Text(
+                    text = model.person.name,
+                    style = nameStyle,
+                    textAlign = TextAlign.Center,
+                    overflow = TextOverflow.Ellipsis,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                model.language?.let { Text(" (${it.label})", style = nameStyle, maxLines = 1) }
+            }
+        }
         // Always as high, otherwise the page would move while the row is scrolled.
         Text(
-            text = role,
+            text = model.role,
             style = MaterialTheme.typography.bodySmall,
             color = SecondaryTextColor,
             textAlign = TextAlign.Center,
             overflow = TextOverflow.Ellipsis,
             minLines = 2,
             maxLines = 2,
-            modifier = if (role.isEmpty()) Modifier.clearAndSetSemantics {} else Modifier,
+            modifier = if (model.role.isEmpty()) Modifier.clearAndSetSemantics {} else Modifier,
         )
     }
 }
@@ -290,11 +305,16 @@ internal fun InformationSection(
     information: List<Pair<String, String>>,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier.scrollsWithKeys(), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+    // The ring of the focus stays as far from the end of the window as from the text at the start.
+    val end = screenMargin
+    Column(
+        modifier = modifier.padding(end = (screenEndMargin - end).coerceAtLeast(0.dp)).scrollsWithKeys().padding(bottom = Space.s),
+        verticalArrangement = Arrangement.spacedBy(Space.xs),
+    ) {
         SectionHeader("Details")
         information.forEach { (label, value) ->
             Row(
-                modifier = Modifier.padding(start = screenMargin, end = screenEndMargin).semantics(mergeDescendants = true) {},
+                modifier = Modifier.padding(start = screenMargin, end = end).semantics(mergeDescendants = true) {},
                 horizontalArrangement = Arrangement.spacedBy(Space.m),
             ) {
                 Text(label, Modifier.width(112.dp), style = MaterialTheme.typography.bodyMedium, color = SecondaryTextColor)

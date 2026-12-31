@@ -22,6 +22,7 @@ import anystream.db.tables.records.TitleSearchInfoRecord
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.TITLE_ALIAS
 import anystream.db.tables.references.TITLE_SEARCH_INFO
+import anystream.db.util.awaitFirstOrNull
 import anystream.db.util.awaitFirstOrNullInto
 import anystream.db.util.awaitInto
 import anystream.di.ServerScope
@@ -33,6 +34,9 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import org.jooq.DSLContext
 import kotlin.time.Instant
+
+/** Not the official code, but the metadata has it. */
+private const val CANTONESE = "cn"
 
 /** The names that a movie or show has itself. */
 class TitleNamesRow(
@@ -52,9 +56,39 @@ class TitleSearchDao(
     suspend fun findInfo(metadataId: MetadataId): TitleSearchInfoRow? =
         db.selectFrom(TITLE_SEARCH_INFO).where(TITLE_SEARCH_INFO.METADATA_ID.eq(metadataId)).awaitFirstOrNullInto()
 
+    /** An ISO 639 code, null when it isn't known. */
+    suspend fun findOriginalLanguage(metadataId: MetadataId): String? =
+        findInfo(metadataId)?.originalLanguage?.let { if (it == CANTONESE) "zh" else it }
+
     /** Of several titles, without those that have none. */
     suspend fun findInfos(metadataIds: Collection<MetadataId>): List<TitleSearchInfoRow> =
         db.selectFrom(TITLE_SEARCH_INFO).where(TITLE_SEARCH_INFO.METADATA_ID.`in`(metadataIds)).awaitInto()
+
+    /** Of movies and shows, also of those without any metadata. */
+    suspend fun findAnimeStates(metadataIds: Collection<MetadataId>): Map<MetadataId, AnimeState> = db.findAnimeStates(metadataIds)
+
+    suspend fun isAnime(metadataId: MetadataId): Boolean = findAnimeStates(listOf(metadataId))[metadataId]?.isAnime == true
+
+    /**
+     * The voice actors are only known for anime, so they are asked for then, and not anymore for others.
+     *
+     * @param isAnime null for what the metadata says.
+     */
+    suspend fun chooseAnime(
+        metadataId: MetadataId,
+        isAnime: Boolean?,
+    ) {
+        db
+            .insertInto(TITLE_SEARCH_INFO)
+            .set(TITLE_SEARCH_INFO.METADATA_ID, metadataId)
+            .set(TITLE_SEARCH_INFO.IS_ANIME, isAnime)
+            .onConflict(TITLE_SEARCH_INFO.METADATA_ID)
+            .doUpdate()
+            .set(TITLE_SEARCH_INFO.IS_ANIME, isAnime)
+            .awaitFirstOrNull()
+        val casts = TitleCastDao(db)
+        if (isAnime(metadataId)) casts.request(metadataId) else casts.delete(metadataId)
+    }
 
     /** Without the title and the original one. */
     suspend fun findAliases(metadataId: MetadataId): List<TitleAliasRow> =
@@ -83,13 +117,18 @@ class TitleSearchDao(
             .awaitInto()
 }
 
-/** Part of the transaction that writes the metadata. */
+/** Part of the transaction that writes the metadata. What a person has chosen stays. */
 fun DSLContext.replaceTitleSearch(
     info: TitleSearchInfoRow,
     aliases: List<TitleAliasRow>,
 ) {
+    val isAnime = select(TITLE_SEARCH_INFO.IS_ANIME)
+        .from(TITLE_SEARCH_INFO)
+        .where(TITLE_SEARCH_INFO.METADATA_ID.eq(info.metadataId))
+        .fetchOne()
+        ?.value1()
     deleteFrom(TITLE_SEARCH_INFO).where(TITLE_SEARCH_INFO.METADATA_ID.eq(info.metadataId)).execute()
-    insertInto(TITLE_SEARCH_INFO).set(TitleSearchInfoRecord(info)).execute()
+    insertInto(TITLE_SEARCH_INFO).set(TitleSearchInfoRecord(info.copy(isAnime = isAnime))).execute()
     deleteFrom(TITLE_ALIAS).where(TITLE_ALIAS.METADATA_ID.eq(info.metadataId)).execute()
     batchInsert(aliases.distinctBy { it.title }.map(::TitleAliasRecord)).execute()
 }

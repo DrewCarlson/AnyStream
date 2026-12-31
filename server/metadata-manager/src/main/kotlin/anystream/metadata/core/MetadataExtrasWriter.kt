@@ -135,7 +135,13 @@ internal class MetadataExtrasWriter(
             tx.replaceRecommendations(metadataId, record.recommendations)
             tx.replaceCollection(record.remoteId, record.collection)
             tx.replaceReleaseDates(metadataId, dates)
-            val info = TitleSearchInfoRow(metadataId, record.imdbId, originalLanguage = record.originalLanguage, datesLoadedAt = now)
+            val info = TitleSearchInfoRow(
+                metadataId = metadataId,
+                imdbId = record.imdbId,
+                originalLanguage = record.originalLanguage,
+                datesLoadedAt = now,
+                providerIsAnime = record.isAnime,
+            )
             tx.replaceTitleSearch(info, record.aliases.toRows(metadataId, record.title, record.originalTitle))
         }
     }
@@ -168,7 +174,13 @@ internal class MetadataExtrasWriter(
             tx.replaceGenres(metadataId, record.genres)
             tx.replaceRatings(metadataId, record.ratings)
             tx.replaceRecommendations(metadataId, record.recommendations)
-            val info = TitleSearchInfoRow(metadataId, record.imdbId, record.tvdbId, record.originalLanguage)
+            val info = TitleSearchInfoRow(
+                metadataId = metadataId,
+                imdbId = record.imdbId,
+                tvdbId = record.tvdbId,
+                originalLanguage = record.originalLanguage,
+                providerIsAnime = record.isAnime,
+            )
             tx.replaceTitleSearch(info, record.aliases.toRows(metadataId, record.title, record.originalTitle))
         }
     }

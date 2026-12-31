@@ -182,6 +182,194 @@ class MediaDetailsModelTest :
             details.credits shouldContainExactly listOf("Directed by First & Other")
         }
 
+        fun PersonModel.line() = "${person.name}${language?.let { " (${it.label})" }.orEmpty()}: $role"
+
+        fun cards(vararg cast: CastCredit) = people(cast.toList(), emptyList()).map { it.line() }
+
+        fun voice(
+            name: String,
+            character: String,
+            order: Int,
+            language: String,
+            vararg ids: Int,
+        ) = CastCredit(person(name), character, order, language, ids.map(Int::toString))
+
+        test("the voices of a character are next to each other, the original first") {
+            val people = people(
+                listOf(
+                    CastCredit(person("Narrator"), "Himself", 1),
+                    voice("Haru", "Aki", 0, "ja", 1),
+                    voice("Dana", "Aki", 0, "en", 1),
+                    voice("Yuki", "Ren / Sora", 2, "ko", 2, 3),
+                    voice("Marcus", "Ren", 2, "zh", 2),
+                    voice("Lena", "Mayor (voice)", 3, "pt"),
+                ),
+                listOf(CrewCredit(person("Haru"), CreditJob.DIRECTOR)),
+            )
+            people.map { it.line() } shouldContainExactly listOf(
+                "Haru (JP): Aki",
+                "Dana (EN): Aki",
+                "Narrator: Himself",
+                "Yuki (KR): Ren",
+                "Marcus (CN): Ren",
+                "Yuki (KR): Sora",
+                "Lena (PT): Mayor",
+                "Haru: Director",
+            )
+            people.map { it.startsGroup } shouldContainExactly listOf(false, false, true, true, false, true, true, true)
+            people.map { it.spokenName }.take(3) shouldContainExactly listOf("Haru, Japanese", "Dana, English", "Narrator")
+            people.map { it.key }.distinct().size shouldBe people.size
+        }
+
+        test("one person with several characters, and one whose character isn't known") {
+            cards(
+                voice("Haru", "Aki / Ren", 0, "ja", 1, 2),
+                voice("Dana", "", 1, "xx"),
+            ) shouldContainExactly listOf("Haru (JP): Aki / Ren", "Dana (XX): ")
+        }
+
+        test("characters with the same voices are one pair, others with one of them have their own") {
+            cards(
+                voice("Haru", "Aki", 0, "ja", 1),
+                voice("Haru", "Ren", 1, "ja", 2),
+                voice("Haru", "Sora", 2, "ja", 3),
+                voice("Dana", "Aki", 0, "en", 1),
+                voice("Dana", "Ren", 1, "en", 2),
+                voice("Lena", "Sora", 2, "en", 3),
+            ) shouldContainExactly listOf("Haru (JP): Aki, Ren", "Dana (EN): Aki, Ren", "Haru (JP): Sora", "Lena (EN): Sora")
+        }
+
+        test("a pair has the plain name of the character and who speaks it most of the time, the others come after all pairs") {
+            cards(
+                voice("Mayumi Tanaka", "Monkey D. Luffy (voice)", 0, "ja", 40),
+                voice("Kazuya Nakai", "Roronoa Zoro (voice)", 1, "ja", 62),
+                voice("Megumi Urawa", "Roronoa Zoro (Young)", 1, "ja", 62),
+                voice("Brina Palencia", "Roronoa Zoro (Young) / Tony Tony Chopper", 1, "en", 62, 309),
+                voice("Christopher Sabat", "Roronoa Zoro", 1, "en", 62),
+                voice("Hiroaki Hirata", "Sanji (voice)", 4, "ja", 305),
+                voice("Ikue Otani", "Tony Tony Chopper (voice)", 5, "ja", 305, 309),
+                voice("Kazue Ikura", "Tony Tony Chopper (eps 254-264)", 5, "ja", 309),
+                voice("Daisuke Sakaguchi", "Ace Portgas (Young)", 35, "ja", 2072),
+                voice("Toshio Furukawa", "Ace Portgas", 35, "ja", 2072),
+                voice("Dwayne Tan", "Ace Portgas / Bentham", 7, "en", 2072, 4875),
+                voice("Travis Willingham", "Ace Portgas", 35, "en", 2072),
+                voice("Nobunaga Shimazaki", "Shanks (Young; eps 959-)", 36, "ja", 727),
+            ) shouldContainExactly listOf(
+                "Mayumi Tanaka (JP): Monkey D. Luffy",
+                "Kazuya Nakai (JP): Roronoa Zoro",
+                "Christopher Sabat (EN): Roronoa Zoro",
+                "Hiroaki Hirata (JP): Sanji",
+                "Ikue Otani (JP): Tony Tony Chopper",
+                "Brina Palencia (EN): Tony Tony Chopper",
+                "Dwayne Tan (EN): Bentham",
+                "Toshio Furukawa (JP): Ace Portgas",
+                "Travis Willingham (EN): Ace Portgas",
+                "Nobunaga Shimazaki (JP): Shanks",
+                "Megumi Urawa (JP): Roronoa Zoro (Young)",
+                "Brina Palencia (EN): Roronoa Zoro (Young)",
+                "Ikue Otani (JP): Sanji",
+                "Kazue Ikura (JP): Tony Tony Chopper (eps 254-264)",
+                "Daisuke Sakaguchi (JP): Ace Portgas (Young)",
+                "Dwayne Tan (EN): Ace Portgas",
+            )
+        }
+
+        test("further voices have one card with all of their characters, before those without a language") {
+            val cast = listOf(
+                voice("Haru", "Aki", 0, "ja", 1),
+                voice("Haru", "Aki (Young)", 0, "ja", 1),
+                voice("Dana", "Aki", 0, "en", 1),
+                voice("Lena", "Aki (eps 1-52)", 0, "en", 1),
+                voice("Yuki", "Ren", 2, "ja", 2),
+                voice("Marcus", "Ren", 2, "en", 2),
+                voice("Lena", "Ren (Young)", 2, "en", 2),
+                voice("Lena", "Ren (Young)", 2, "ja", 2),
+                CastCredit(person("Early"), "Guest", 1),
+                CastCredit(person("Late"), "Guest", 2),
+            )
+            val people = people(cast, emptyList())
+            people.map { it.line() } shouldContainExactly listOf(
+                "Haru (JP): Aki",
+                "Dana (EN): Aki",
+                "Early: Guest",
+                "Yuki (JP): Ren",
+                "Marcus (EN): Ren",
+                "Lena (EN): Aki (eps 1-52), Ren (Young)",
+                "Lena (JP): Ren (Young)",
+                "Late: Guest",
+            )
+            people.map { it.startsGroup } shouldContainExactly listOf(false, false, true, true, false, true, true, true)
+            people.map { it.key }.distinct().size shouldBe people.size
+        }
+
+        test("names in another order than the characters aren't mixed up") {
+            // Nothing says who is who.
+            cards(
+                voice("Mari Natsuki", "Yubaba / Zeniba (voice)", 2, "ja", 8305, 4716),
+                voice("Suzanne Pleshette", "Zeniba / Yubaba", 2, "en", 8305, 4716),
+            ) shouldContainExactly listOf("Mari Natsuki (JP): Yubaba / Zeniba", "Suzanne Pleshette (EN): Yubaba / Zeniba")
+            // Another credit does.
+            cards(
+                voice("Mari Natsuki", "Yubaba / Zeniba (voice)", 2, "ja", 8305, 4716),
+                voice("Somebody", "Zeniba (Young)", 2, "en", 8305),
+            ) shouldContainExactly listOf("Mari Natsuki (JP): Zeniba", "Somebody (EN): Zeniba", "Mari Natsuki (JP): Yubaba")
+        }
+
+        test("two characters that can't be told apart still have cards of their own") {
+            val people = people(
+                listOf(
+                    voice("Haru", "Aki / Ren", 0, "ja", 1, 2),
+                    voice("Dana", "", 0, "en", 1),
+                ),
+                emptyList(),
+            )
+            people.map { it.line() } shouldContainExactly listOf("Haru (JP): Aki / Ren", "Dana (EN): Aki / Ren", "Haru (JP): Aki / Ren")
+            people.map { it.key }.distinct().size shouldBe people.size
+        }
+
+        test("one name tells the next, and so does what credits have in common") {
+            cards(
+                voice("Ginzou Matsuo", "Smoker (eps 48-77)", 56, "ja", 2753),
+                voice("Mahito Ooba", "Smoker (eps 78-) / Narrator", 44, "ja", 36309, 2753),
+                voice("Bill Jenkins", "Marco / Narrator", 44, "en", 36309, 9323),
+            ) shouldContainExactly listOf(
+                "Mahito Ooba (JP): Narrator",
+                "Bill Jenkins (EN): Narrator",
+                "Mahito Ooba (JP): Smoker",
+                "Bill Jenkins (EN): Marco",
+                "Ginzou Matsuo (JP): Smoker (eps 48-77)",
+            )
+            cards(
+                voice("Mahito Ooba", "Smoker / Narrator", 1, "ja", 36309, 2753),
+                voice("Bill Jenkins", "Narrator / Marco", 1, "en", 9323, 36309),
+            ).map { it.substringAfter(": ") } shouldContainExactly listOf("Narrator", "Narrator", "Smoker", "Marco")
+        }
+
+        test("a credit with fewer names than characters doesn't name the others") {
+            cards(
+                voice("Kazuki Yao", "Franky (voice)", 7, "ja", 64, 4875),
+                voice("Patrick Seitz", "Franky", 7, "en", 64),
+            ) shouldContainExactly listOf("Kazuki Yao (JP): Franky", "Patrick Seitz (EN): Franky")
+            cards(
+                voice("Tatsuya Gashuin", "Aogaeru (voice)", 5, "ja", 8298, 279064),
+                voice("Bob Bergen", "Kaonashi", 5, "en", 8298),
+            ) shouldContainExactly listOf(
+                "Tatsuya Gashuin (JP): Kaonashi",
+                "Bob Bergen (EN): Kaonashi",
+                "Tatsuya Gashuin (JP): Aogaeru",
+            )
+        }
+
+        test("people without a language only have their part between characters") {
+            cards(
+                voice("Rumi Hiiragi", "Chihiro (voice)", 0, "ja", 384),
+                CastCredit(person("Yo Oizumi"), "Bandai Frog (voice)", 8),
+                CastCredit(person("Shigeru Wakita"), "(voice)", 13),
+            ) shouldContainExactly listOf("Rumi Hiiragi (JP): Chihiro", "Yo Oizumi: Bandai Frog", "Shigeru Wakita: ")
+            people(listOf(CastCredit(person("Tom"), "Woody (voice)", 0), CastCredit(person("Tim"), "Buzz", 1)), emptyList()) shouldBe
+                listOf(PersonModel(person("Tom"), "Woody (voice)"), PersonModel(person("Tim"), "Buzz"))
+        }
+
         test("a show counts its regular seasons") {
             val details = TvShowResponse(
                 show("Show"),
@@ -201,6 +389,14 @@ class MediaDetailsModelTest :
             TvShowResponse(show("Show"), listOf(season(1)), orderSources = sources).toDetails().information shouldBe credit
             SeasonResponse(show("Show"), season(1), orderSources = sources).toDetails().information shouldBe credit
             SeasonResponse(show("Show"), season(1)).toDetails().information.shouldBeEmpty()
+        }
+
+        test("the source of voice actors is credited where they are") {
+            val voices = listOf(CastCredit(person("Haru"), "Aki", 0, "ja", listOf("1")))
+            val credit = listOf("Cast" to "Voice actors from AniList\nanilist.co")
+            TvShowResponse(show("Show"), emptyList(), cast = voices).toDetails().information shouldBe credit
+            val usual = listOf(CastCredit(person("Haru"), "Aki", 0))
+            TvShowResponse(show("Show"), emptyList(), cast = usual).toDetails().information.shouldBeEmpty()
         }
 
         test("a show and a season tell when the next episode airs") {

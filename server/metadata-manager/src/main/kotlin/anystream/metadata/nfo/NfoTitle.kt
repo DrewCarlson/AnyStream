@@ -24,6 +24,7 @@ import anystream.metadata.core.api.ProviderCreditType
 import anystream.metadata.core.api.ProviderRating
 import anystream.metadata.core.api.ProviderRecord
 import anystream.models.api.MediaField
+import anystream.models.isSameLanguage
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
@@ -127,12 +128,24 @@ private val ProviderCredit.role: String
 /** The people of [nfo] in place of those with the same roles, who keep what is known about them. */
 internal fun List<ProviderCredit>.withNfo(nfo: List<ProviderCredit>): List<ProviderCredit> {
     if (nfo.isEmpty()) return this
-    val known = filter { it.personTmdbId != null }.associateBy { it.personName.lowercase() }
+    val known = filter { it.personTmdbId != null || it.personAnilistId != null }.associateBy { it.personName.lowercase() }
     val roles = nfo.map { it.role }.toSet()
     return filterNot { it.role in roles } + nfo.map { credit ->
         val person = known[credit.personName.lowercase()]
-        credit.copy(personTmdbId = person?.personTmdbId, profileImageUrl = person?.profileImageUrl)
+        credit.copy(
+            personTmdbId = person?.personTmdbId,
+            personAnilistId = person?.personAnilistId,
+            profileImageUrl = person?.profileImageUrl,
+        )
     }
+}
+
+internal val NfoTitle.hasCast: Boolean get() = credits.any { it.type == ProviderCreditType.CAST }
+
+/** NFO files have no place for the language, so every character would be there twice. */
+internal fun List<ProviderCredit>.withoutDubs(originalLanguage: String?): List<ProviderCredit> {
+    fun ProviderCredit.isOriginal() = language != null && isSameLanguage(language, originalLanguage)
+    return if (any { it.isOriginal() }) filter { it.language == null || it.isOriginal() } else this
 }
 
 internal fun ProviderRecord.Movie.withNfo(nfo: NfoTitle?): ProviderRecord.Movie {

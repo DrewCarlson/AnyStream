@@ -20,7 +20,11 @@ package anystream.metadata.providers.wire
 import anystream.commands.WorkerOutcome
 import anystream.commands.isRetriable
 import anystream.metadata.core.api.ExternalIds
+import anystream.metadata.core.api.MetadataProvider
+import anystream.metadata.core.api.ProviderCast
 import anystream.metadata.core.api.ProviderCollection
+import anystream.metadata.core.api.ProviderCredit
+import anystream.metadata.core.api.ProviderCreditType
 import anystream.metadata.core.api.ProviderImageSource
 import anystream.metadata.core.api.ProviderMatch
 import anystream.metadata.core.api.ProviderOrderEpisode
@@ -46,6 +50,7 @@ import io.kotest.matchers.types.shouldBeInstanceOf
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.respondError
 import io.ktor.client.plugins.defaultRequest
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -342,7 +347,7 @@ class WireMetadataProviderTest :
             val requested = mutableListOf<String>()
             var status = HttpStatusCode.OK
             val current = MockEngine { request ->
-                requested += request.url.encodedPathAndQuery
+                requested += request.url.run { "$encodedPath?$encodedQuery" }
                 respond(
                     show(1, "Current", 2020, mapOf(1 to listOf("New"))),
                     status,
@@ -748,5 +753,66 @@ class WireMetadataProviderTest :
             provider
                 .fetch(RemoteId.parseOrThrow("nfo:MOVIE:77"))
                 .shouldBeInstanceOf<WorkerOutcome.Failure.ProviderFailure>()
+        }
+
+        test("the cast of anime has languages, characters and people without a TMDB id") {
+            val requested = mutableListOf<String>()
+            val cast = """{"cast":[{"character":"Aki","order":0,"language":"ja","characterIds":[7],
+                "person":{"id":"p","tmdbId":5,"anilistId":50,"name":"Original","images":[]}},
+                {"character":"Aki / Ren","order":0,"language":"en","characterIds":[7,8],"person":{"tmdbId":0,"anilistId":60,"name":"Dub",
+                "images":[{"coverType":"Headshot","url":"https://images/dub.jpg"}]}},
+                {"character":"Narrator","order":3,"person":{"tmdbId":6,"name":"Unknown"}}],"isComplete":false}"""
+            val casts = providerWith(
+                MockEngine { request ->
+                    requested += request.url.run { "$encodedPath?$encodedQuery" }
+                    respond(cast, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+                },
+            )
+            val found = casts
+                .findCast(RemoteId.parseOrThrow("wire:movie:77"), "de")
+                .shouldBeInstanceOf<WorkerOutcome.Success<ProviderCast>>()
+                .value
+            casts.findCast(RemoteId.parseOrThrow("wire:tv:78"), "en")
+            requested shouldBe listOf("/movie/77/cast?dubs=de", "/tv/78/cast?dubs=en")
+            found.isComplete shouldBe false
+
+            fun credit(
+                name: String,
+                character: String,
+                order: Int,
+            ) = ProviderCredit(name, type = ProviderCreditType.CAST, character = character, order = order)
+            found.credits shouldBe listOf(
+                credit("Original", "Aki", 0).copy(personTmdbId = 5, personAnilistId = 50, language = "ja", characterIds = listOf(7)),
+                credit("Dub", "Aki / Ren", 0).copy(
+                    personAnilistId = 60,
+                    language = "en",
+                    characterIds = listOf(7, 8),
+                    profileImageUrl = "https://images/dub.jpg",
+                ),
+                credit("Unknown", "Narrator", 3).copy(personTmdbId = 6),
+            )
+        }
+
+        test("an older service has no cast, and one that is loading is asked later") {
+            val id = RemoteId.parseOrThrow("wire:movie:77")
+            providerWith(MockEngine { respondError(HttpStatusCode.NotFound) }).findCast(id, "en") shouldBe WorkerOutcome.Success(null)
+            providerWith(MockEngine { respondError(HttpStatusCode.Accepted) })
+                .findCast(id, "en")
+                .shouldBeInstanceOf<WorkerOutcome.Failure.NotReady>()
+            providerWith(MockEngine { respondError(HttpStatusCode.InternalServerError) })
+                .findCast(id, "en")
+                .shouldBeInstanceOf<WorkerOutcome.Failure.NotReady>()
+            // Without a request.
+            provider.findCast(RemoteId.parseOrThrow("other:movie:77"), "en") shouldBe WorkerOutcome.Success(null)
+        }
+
+        test("the service says what is anime, older ones don't") {
+            suspend fun isAnime(provider: MetadataProvider) =
+                provider
+                    .fetch(RemoteId.parseOrThrow("wire:movie:77"))
+                    .shouldBeInstanceOf<WorkerOutcome.Success<ProviderRecord.Movie>>()
+                    .value.isAnime
+            isAnime(provider) shouldBe null
+            isAnime(providerWithFixture("movie-memento") { it + ("isAnime" to JsonPrimitive(true)) }) shouldBe true
         }
     })

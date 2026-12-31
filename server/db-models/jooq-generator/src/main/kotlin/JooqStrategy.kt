@@ -83,10 +83,12 @@ class JooqStrategy : DefaultGeneratorStrategy() {
             "release_provider",
             "release_provider_status",
             "release_provider_request",
+            "release_thanks",
             "release_search",
             "release_search_result",
             "title_alias",
             "title_search_info",
+            "title_cast_request",
             "import_source",
             "import_record",
             "wanted_item",
@@ -97,6 +99,8 @@ class JooqStrategy : DefaultGeneratorStrategy() {
             "release_feed",
             "automation_state",
             "media_request",
+            "season_group",
+            "release_group_stats",
         )
     }
 }

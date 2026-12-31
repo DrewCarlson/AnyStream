@@ -56,6 +56,17 @@ interface MetadataProvider {
     suspend fun findOrders(showId: RemoteId): WorkerOutcome<ProviderOrders?> = WorkerOutcome.Success(null)
 
     /**
+     * The voice actors of the anime [remoteId] in the original language and in that of a dub. Null when the provider doesn't
+     * have them.
+     *
+     * @param dubLanguage an ISO 639-1 code.
+     */
+    suspend fun findCast(
+        remoteId: RemoteId,
+        dubLanguage: String,
+    ): WorkerOutcome<ProviderCast?> = WorkerOutcome.Success(null)
+
+    /**
      * The pictures to choose from for a title, whose id is [remoteId] and that of its movie or show [rootId].
      * A provider that has more than those in its [ProviderRecord] can return all of them here.
      */

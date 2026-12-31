@@ -18,6 +18,7 @@
 package anystream.metadata.providers.wire
 
 import anystream.metadata.core.api.ProviderAlias
+import anystream.metadata.core.api.ProviderCast
 import anystream.metadata.core.api.ProviderCollection
 import anystream.metadata.core.api.ProviderCredit
 import anystream.metadata.core.api.ProviderCreditType
@@ -43,6 +44,8 @@ import wire.models.WireAlternativeTitle
 import wire.models.WireArtworkList
 import wire.models.WireArtworkType
 import wire.models.WireAttribution
+import wire.models.WireCastCredit
+import wire.models.WireCastList
 import wire.models.WireCertification
 import wire.models.WireCoverType
 import wire.models.WireCredits
@@ -122,6 +125,7 @@ internal object WireMappers {
                 )
             },
             recommendations = recommendations.map { movieRemoteId(it.tmdbId) },
+            isAnime = isAnime,
         )
 
     fun WireTvShow.toRecord(): ProviderRecord.TvShow {
@@ -149,6 +153,7 @@ internal object WireMappers {
             ratings = ratings.toProviderRatings(),
             trailerId = youtubeTrailerId,
             recommendations = recommendations.map { showRemoteId(it.tmdbId) },
+            isAnime = isAnime,
             seasons = seasons.map { it.toRecord(showId) },
             order = order,
             orderSources = orders.firstOrNull { it.id == order }?.let { applied -> orderSources.toSources(applied.source) }.orEmpty(),
@@ -289,21 +294,27 @@ internal object WireMappers {
 
     // ---- Internal helpers ---------------------------------------------------
 
+    fun WireCastList.toProviderCast() = ProviderCast(cast.mapNotNull { it.toProviderCredit() }, isComplete)
+
+    private fun WireCastCredit.toProviderCredit(): ProviderCredit? {
+        val person = person ?: return null
+        return ProviderCredit(
+            personName = person.name,
+            // It is 0 for people that only AniList knows.
+            personTmdbId = person.tmdbId.takeIf { it > 0 },
+            type = ProviderCreditType.CAST,
+            character = character,
+            order = order,
+            profileImageUrl = person.images.firstOrNull()?.url,
+            personAnilistId = person.anilistId,
+            language = language?.ifBlank { null },
+            characterIds = characterIds,
+        )
+    }
+
     private fun WireCredits.toProviderCredits(): List<ProviderCredit> {
         val out = ArrayList<ProviderCredit>(cast.size + crew.size)
-        cast.forEach { castCredit ->
-            val person = castCredit.person ?: return@forEach
-            out.add(
-                ProviderCredit(
-                    personName = person.name,
-                    personTmdbId = person.tmdbId,
-                    type = ProviderCreditType.CAST,
-                    character = castCredit.character,
-                    order = castCredit.order,
-                    profileImageUrl = person.images.firstOrNull()?.url,
-                ),
-            )
-        }
+        cast.mapNotNullTo(out) { it.toProviderCredit() }
         crew.forEach { crewCredit ->
             val person = crewCredit.person ?: return@forEach
             out.add(

@@ -21,6 +21,7 @@ import anystream.commands.WorkerOutcome
 import anystream.di.ServerScope
 import anystream.metadata.core.api.ExternalIds
 import anystream.metadata.core.api.MetadataProvider
+import anystream.metadata.core.api.ProviderCast
 import anystream.metadata.core.api.ProviderId
 import anystream.metadata.core.api.ProviderImageBytes
 import anystream.metadata.core.api.ProviderImageSource
@@ -40,6 +41,7 @@ import anystream.metadata.core.toWords
 import anystream.metadata.core.withSuperscript
 import anystream.metadata.providers.wire.WireMappers.otherTitles
 import anystream.metadata.providers.wire.WireMappers.toImages
+import anystream.metadata.providers.wire.WireMappers.toProviderCast
 import anystream.metadata.providers.wire.WireMappers.toProviderOrders
 import anystream.metadata.providers.wire.WireMappers.toRecord
 import anystream.models.ImageType
@@ -65,6 +67,7 @@ import kotlinx.datetime.toLocalDateTime
 import org.slf4j.LoggerFactory
 import wire.client.WireApiClient
 import wire.models.WireArtworkList
+import wire.models.WireCastList
 import wire.models.WireMovie
 import wire.models.WireTvShow
 import wire.models.api.WireMovieSearchResult
@@ -145,6 +148,25 @@ class WireMetadataProvider(
         val tmdbId = findTmdbId(showId) ?: return WorkerOutcome.Success(null)
         return wireCall { waits.ask("orders/$tmdbId", isOptional = true) { wireApi.getTvShowOrders(tmdbId) }?.toProviderOrders() }
     }
+
+    /** Older services don't know this request, and answer like for an unknown title. */
+    override suspend fun findCast(
+        remoteId: RemoteId,
+        dubLanguage: String,
+    ): WorkerOutcome<ProviderCast?> {
+        val tmdbId = remoteId.id.toIntOrNull()?.takeIf { remoteId.provider == WireMappers.PROVIDER } ?: return WorkerOutcome.Success(null)
+        val languages = listOf(dubLanguage)
+        return when (remoteId.kind) {
+            MediaKind.MOVIE -> wireCall { askForCast("movie/$tmdbId") { wireApi.getMovieCast(tmdbId, languages) } }
+            MediaKind.TV -> wireCall { askForCast("show/$tmdbId") { wireApi.getTvShowCast(tmdbId, languages) } }
+            else -> WorkerOutcome.Success(null)
+        }
+    }
+
+    private suspend fun askForCast(
+        key: String,
+        question: suspend () -> WireCastList?,
+    ): ProviderCast? = waits.ask("cast/$key", isOptional = true, question = question)?.toProviderCast()
 
     private fun findTmdbId(showId: RemoteId): Int? =
         showId.takeIf { it.provider == WireMappers.PROVIDER && it.kind == MediaKind.TV }?.id?.toIntOrNull()

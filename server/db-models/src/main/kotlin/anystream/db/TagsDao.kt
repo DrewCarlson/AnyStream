@@ -59,7 +59,7 @@ class TagsDao(
         tmdbId: Int?,
     ): TagId {
         val id = TagId(ObjectId.next())
-        val record = TagRecord(id, name, tmdbId, type, null)
+        val record = TagRecord(id, name, tmdbId, type)
         val newTag: Tag = db.newRecordAsync(TAG, record)
         return newTag.id
     }
@@ -148,20 +148,21 @@ class TagsDao(
                 } else {
                     where(METADATA_CREDIT.METADATA_ID.`in`(metadataIds))
                 }
-            }.orderBy(METADATA_CREDIT.ORDER.asc())
+            }.orderBy(METADATA_CREDIT.ORDER.asc(), METADATA_CREDIT.rowid())
             .fetchAsync()
             .thenApplyAsync { records ->
                 records.forEach { (credit, tag) ->
-                    val person = Person(
-                        id = tag.id,
-                        name = tag.name,
-                        tmdbId = tag.tmdbId,
-                    )
+                    val person = tag.toPerson()
                     when (credit.type) {
                         CreditType.CAST -> CastCredit(
                             person = person,
                             character = credit.character!!,
                             order = credit.order!!,
+                            language = credit.language,
+                            characterIds = credit.characterIds
+                                .orEmpty()
+                                .split(',')
+                                .filter(String::isNotBlank),
                         ).run(cast::add)
 
                         CreditType.CREW -> CrewCredit(
@@ -172,7 +173,14 @@ class TagsDao(
                 }
             }.await()
 
-        return Pair(cast.distinctBy { it.person.id to it.character }, crew.distinctBy { it.person.id to it.job })
+        // An episode can have somebody of the show again, without the language.
+        val voices = cast.filter { it.language != null }.map { it.person.id to it.character }.toSet()
+        return Pair(
+            cast
+                .filter { it.language != null || (it.person.id to it.character) !in voices }
+                .distinctBy { Triple(it.person.id, it.character, it.language) },
+            crew.distinctBy { it.person.id to it.job },
+        )
     }
 
     suspend fun findPerson(personId: TagId): Person? {
@@ -180,7 +188,8 @@ class TagsDao(
             .selectFrom(TAG)
             .where(TAG.ID.eq(personId))
             .and(TAG.TYPE.eq(TagType.PERSON))
-            .awaitFirstOrNullInto()
+            .awaitFirstOrNull()
+            ?.toPerson()
     }
 
     /** Whether a person has a part in anything that the user can see. */
@@ -233,3 +242,5 @@ class TagsDao(
             .awaitFirstOrNullInto()
     }
 }
+
+private fun TagRecord.toPerson() = Person(id = id, name = name, tmdbId = tmdbId, hasPicture = profileImageUrl != null)

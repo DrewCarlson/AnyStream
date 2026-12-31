@@ -22,11 +22,32 @@ import anystream.LocalAnyStreamClient
 import anystream.components.LinkedText
 import anystream.components.MediaShelf
 import anystream.models.Person
+import anystream.presentation.media.PersonModel
 import org.jetbrains.compose.web.dom.*
 
 @Composable
 internal fun MediaPeople(details: MediaDetails) {
-    MediaShelf("Cast & crew", details.people, key = { (person) -> person.id.value }) { (person, part) -> PersonCard(person, part) }
+    MediaShelf("Cast & crew", details.people, key = { it.key }) { model ->
+        Div({ if (model.startsGroup) classes("as-media-person-group") }) {
+            if (model.language == null) PersonCard(model.person, model.role) else VoiceCard(model)
+        }
+    }
+}
+
+/** Somebody who speaks a character. The end of a long name is cut off, but never the language. */
+@Composable
+private fun VoiceCard(model: PersonModel) {
+    LinkedText("/person/${model.person.id}", attrs = {
+        classes("as-media-person", "has-language")
+        attr("aria-label", listOf(model.spokenName, model.role).filter(String::isNotEmpty).joinToString())
+    }) {
+        PersonImage(model.person)
+        Div({ classes("as-media-person-name") }) {
+            Span { Text(model.person.name) }
+            Text(" (${model.language?.label})")
+        }
+        Div({ classes("as-media-person-part", "as-media-muted") }) { Text(model.role) }
+    }
 }
 
 @Composable
@@ -54,7 +75,7 @@ internal fun PersonImage(
     imageType: String = "people",
 ) {
     val client = LocalAnyStreamClient.current
-    var failed by remember(person.id) { mutableStateOf(false) }
+    var failed by remember(person) { mutableStateOf(person.hasPicture == false) }
     Div({ classes("as-media-person-image") }) {
         if (failed) {
             Span({ attr("aria-hidden", "true") }) {

@@ -44,6 +44,7 @@ import anystream.models.audioFormatLabel
 import anystream.models.filename
 import anystream.models.label
 import anystream.models.languageName
+import anystream.models.languageTag
 import anystream.models.seasonLabel
 import anystream.presentation.newepisodes.toNextEpisodeLabel
 import anystream.presentation.newepisodes.toUpcomingDay
@@ -110,6 +111,23 @@ data class PersonModel(
     val person: Person,
     /** The characters and jobs, empty when unknown. */
     val role: String,
+    /** What the person speaks as the character of [role], null when it isn't known. */
+    val language: VoiceLanguage? = null,
+    /** Whether something else begins here, so that everybody who speaks one character is seen as a group. */
+    val startsGroup: Boolean = false,
+    /** Somebody who speaks several characters can be in the list several times. */
+    val key: String = person.id.value,
+) {
+    /** For screen readers, like "Haru Sano, Japanese". */
+    val spokenName: String get() = listOfNotNull(person.name, language?.name).joinToString()
+}
+
+@Immutable
+data class VoiceLanguage(
+    /** Like "JP". */
+    val label: String,
+    /** Like "Japanese". */
+    val name: String,
 )
 
 data class TitleListModel(
@@ -207,6 +225,7 @@ fun MediaLookupResponse.toDetails(
                     "Release date" to movie.releaseDate?.toDateString(),
                     "Written by" to crew.names("", CreditJob.WRITER, CreditJob.SCREENPLAY),
                     "Studio" to companies.joinToString { it.name },
+                    "Cast" to cast.findVoiceSource()?.credit,
                 ),
                 files = files(),
                 bonusFiles = bonusFiles,
@@ -252,6 +271,7 @@ fun MediaLookupResponse.toDetails(
                     "Network" to extras.network,
                     "Studio" to companies.joinToString { it.name },
                     "Episode order" to orderSources.joinToString("\n") { it.credit },
+                    "Cast" to cast.findVoiceSource()?.credit,
                 ),
                 bonusFiles = bonusFiles,
             )
@@ -302,6 +322,7 @@ fun MediaLookupResponse.toDetails(
                 people = people(cast, crew),
                 information = information(
                     "In the same file" to otherFileEpisodes.joinToString("\n") { "Episode ${it.number} - ${it.name}" },
+                    "Cast" to cast.findVoiceSource()?.credit,
                 ),
                 files = files(),
             )
@@ -386,28 +407,196 @@ private fun List<CrewCredit>.names(
     return names.joinToString(separator = if (names.size > 2) ", " else " & ", prefix = prefix)
 }
 
-/** Everybody once, the cast first. */
-private fun people(
+/**
+ * The cast first. Those whose language is known are listed by character, once for each they are the main voice of. Everybody else is
+ * listed once.
+ */
+fun people(
     cast: List<CastCredit>,
     crew: List<CrewCredit>,
 ): List<PersonModel> {
-    val credits = cast.sortedBy(CastCredit::order).map { it.person to it.character } +
-        crew.sortedBy { CREW_ORDER.indexOf(it.job) }.map { it.person to it.job.label }
-    return credits
-        .filter { (person) -> person.name.isNotBlank() }
-        .groupBy({ (person) -> person.id }) { it }
-        .values
-        .map { roles ->
-            PersonModel(
-                roles.first().first,
-                roles
-                    .map { it.second }
-                    .filter(String::isNotBlank)
-                    .distinct()
-                    .joinToString(),
-            )
-        }
+    val (voices, others) = cast
+        .filter { it.person.name.isNotBlank() }
+        .sortedBy(CastCredit::order)
+        .partition { !it.language.isNullOrBlank() }
+    // Between characters it's clear that people only lend their voice.
+    val credits = others.map { Triple(it.person, if (voices.isEmpty()) it.character else it.character.withoutVoice(), it.order) } +
+        crew
+            .filter { it.person.name.isNotBlank() }
+            .sortedBy { CREW_ORDER.indexOf(it.job) }
+            .map { Triple(it.person, it.job.label, Int.MAX_VALUE) }
+    val people = credits.groupBy { (person) -> person.id }.values.map { roles ->
+        val (person, _, order) = roles.first()
+        order to listOf(PersonModel(person, roles.map { it.second }.joinNames()))
+    }
+    val groups = (voices.toVoiceGroups() + people).sortedBy { (order) -> order }.map { it.second }
+    return groups.flatMapIndexed { index, group ->
+        val isApart = index > 0 && (group.first().language != null || groups[index - 1].last().language != null)
+        if (isApart) listOf(group.first().copy(startsGroup = true)) + group.drop(1) else group
+    }
 }
+
+/**
+ * With the order of each. First the main voices of each character, the original next to the others, then everybody else who speaks
+ * one of them. Characters with the same main voices are listed together.
+ */
+private fun List<CastCredit>.toVoiceGroups(): List<Pair<Int, List<PersonModel>>> {
+    if (isEmpty()) return emptyList()
+    val (known, others) = map(::VoiceCredit).partition { it.ids.isNotEmpty() }
+    val languages = map { it.language }.distinct()
+    val named = findCharacterNames(known).map { (id, name) ->
+        VoicedCharacter(id, name, known.filter { id in it.ids }.sortedFor(name, languages))
+    }
+    val unknown = others.map { credit -> VoicedCharacter(id = null, credit.names.joinToString(" / ") { it.text }, listOf(credit)) }
+    val characters = (named + unknown).sortedBy { it.order }
+
+    val main = characters.groupBy { character -> character.main.map { it.voice } }.values.map { same ->
+        val ids = same.mapNotNull { it.id }.joinToString(" ")
+        val role = same.map { it.name }.joinNames()
+        same.first().order to same.first().main.map { it.toPerson(role, key = "voice $ids") }
+    }
+    val further = characters
+        .flatMap { character -> character.further.map { it to character.nameIn(it) } }
+        .groupBy({ (credit) -> credit.voice }) { it }
+        .values
+        .map { roles -> listOf(roles.first().first.toPerson(roles.map { it.second }.joinNames(), key = "further voice")) }
+    val last = main.maxOf { (order) -> order }
+    return main + further.map { last to it }
+}
+
+private class VoicedCharacter(
+    /** Null when only the name is known. */
+    val id: String?,
+    val name: String,
+    /** The best of each language first. */
+    credits: List<VoiceCredit>,
+) {
+    val main = credits.distinctBy { it.language }
+    val further = main.map { it.voice }.let { voices -> credits.filter { it.voice !in voices } }
+    val order = main.first().credit.order
+
+    /** With what [credit] says about the part, like "Aki (Young)", which tells its voice from the main one. */
+    fun nameIn(credit: VoiceCredit): String = listOfNotNull(name, credit.nameOf(name)?.note).filter(String::isNotEmpty).joinToString(" ")
+}
+
+private class VoiceCredit(
+    val credit: CastCredit,
+) {
+    val ids = credit.characterIds.distinct()
+
+    /** Not always in the order of [ids], and sometimes fewer. */
+    val names = credit.character
+        .split(" / ")
+        .map(::CharacterName)
+        .filter { it.text.isNotEmpty() }
+
+    /** Whether each of [ids] has one of [names]. */
+    val isComplete = ids.size == names.size
+
+    val language = credit.language.orEmpty().trim().let { code ->
+        val label = COUNTRY_LABELS[code.lowercase()] ?: code.uppercase()
+        VoiceLanguage(label, languageTag(code)?.let(::languageName) ?: label)
+    }
+
+    /** Who speaks what. */
+    val voice = credit.person.id to language
+
+    fun nameOf(character: String): CharacterName? = names.find { it.text == character } ?: names.singleOrNull()?.takeIf { ids.size == 1 }
+
+    fun toPerson(
+        role: String,
+        key: String,
+    ) = PersonModel(credit.person, role, language, key = "$key ${credit.person.id} ${language.label}")
+}
+
+private class CharacterName(
+    name: String,
+) {
+    val text: String
+
+    /** What is said about the part, like "(Young)" or "(eps 1-52)". */
+    val note: String?
+    val hasNote: Boolean get() = note != null
+
+    init {
+        val withoutVoice = name.withoutVoice()
+        val withoutNotes = withoutVoice.replace(NOTES, "").trim()
+        text = withoutNotes.ifEmpty { withoutVoice }
+        note = withoutVoice.removePrefix(text).trim().ifEmpty { null }
+    }
+}
+
+private val NOTES = Regex("""(\s*\([^()]*\))+\s*$""")
+
+private fun String.withoutVoice(): String = trim().removeSuffix("(voice)").trim()
+
+/**
+ * The name of each character, all that are possible when it isn't sure, like "Aki / Ren". Those who only appear in credits that
+ * are about others are left out, the others have the same people.
+ */
+private fun findCharacterNames(credits: List<VoiceCredit>): Map<String, String> {
+    val creditsById = credits.flatMap { it.ids }.distinct().associateWith { id -> credits.filter { id in it.ids } }
+    val sure = mutableMapOf<String, String>()
+    creditsById.forEach { (id, own) ->
+        val names = own.filter { it.ids.size == 1 }.mapNotNull { it.names.singleOrNull() }
+        (names.find { !it.hasNote } ?: names.firstOrNull())?.let { sure[id] = it.text }
+    }
+
+    /** What the names of the other characters leave for [id]. */
+    fun VoiceCredit.namesLeft(id: String): List<String> =
+        ids.filter { it != id }.mapNotNull(sure::get).fold(names.map { it.text }) { left, name -> left - name }
+
+    // One name can tell the next.
+    do {
+        val found = creditsById.filterKeys { it !in sure }.mapNotNull { (id, own) ->
+            val complete = own.filter { it.isComplete }
+            val name = complete.firstNotNullOfOrNull { it.namesLeft(id).singleOrNull() } ?: complete.findCommonName()
+            name?.let { id to it }
+        }
+        sure += found
+    } while (found.isNotEmpty())
+
+    return creditsById
+        .mapNotNull { (id, own) ->
+            val name = sure[id]
+                ?: own.map { it.namesLeft(id) }.find { it.isNotEmpty() }?.joinToString(" / ")
+                ?: "".takeIf { own.any { it.names.isEmpty() } }
+            name?.let { id to it }
+        }.toMap()
+}
+
+/** The name in all of them when they also have only one character in common. */
+private fun List<VoiceCredit>.findCommonName(): String? {
+    if (size < 2 || map { it.ids.toSet() }.reduce(Set<String>::intersect).size != 1) return null
+    return map { credit -> credit.names.map { it.text }.toSet() }.reduce(Set<String>::intersect).singleOrNull()
+}
+
+/**
+ * The best one of each language comes first, in the order of [languages]. That's who speaks [character] most of the time, and not
+ * only when young, in some episodes or next to others.
+ */
+private fun List<VoiceCredit>.sortedFor(
+    character: String,
+    languages: List<String?>,
+): List<VoiceCredit> {
+    val sorted = sortedWith(
+        compareBy({ languages.indexOf(it.credit.language) }, { credit ->
+            val name = credit.nameOf(character)
+            when {
+                name == null -> 3
+                name.hasNote -> 2
+                credit.ids.size > 1 -> 1
+                else -> 0
+            }
+        }),
+    )
+    return (sorted.distinctBy { it.credit.language } + sorted).distinct()
+}
+
+/** These are usually named after the country. */
+private val COUNTRY_LABELS = mapOf("ja" to "JP", "ko" to "KR", "zh" to "CN")
+
+private fun List<String>.joinNames(): String = filter(String::isNotBlank).distinct().joinToString()
 
 private val CREW_ORDER = listOf(
     CreditJob.CREATOR,

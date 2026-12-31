@@ -28,6 +28,7 @@ import anystream.metadata.core.DatabaseSettingsLookup
 import anystream.metadata.core.MetadataEditor
 import anystream.metadata.core.MetadataWriter
 import anystream.metadata.core.RefreshCadence
+import anystream.metadata.core.api.ProviderCast
 import anystream.metadata.core.api.ProviderCredit
 import anystream.metadata.core.api.ProviderCreditType
 import anystream.metadata.core.api.ProviderId
@@ -218,5 +219,35 @@ class NfoMetadataTest :
             nfoMetadata.isWritten(first) to nfoMetadata.isWritten(second) shouldBe (true to false)
             nfoMetadata.setWritten(first, false)
             nfoMetadata.isWritten(first) shouldBe false
+        }
+
+        test("a file with a cast comes before the voice actors, and dubs aren't written to files") {
+            fun voice(
+                name: String,
+                language: String,
+                anilistId: Int,
+            ) = ProviderCredit(name, null, ProviderCreditType.CAST, "Aki", null, 0, null, anilistId, language, listOf(7))
+            val voices = ProviderCast(listOf(voice("Original", "ja", 1), voice("Dub", "en", 2)), isComplete = true)
+            val anime = movie.copy(originalLanguage = "ja", isAnime = true)
+            write(anime)
+            val id = find(MOVIE).id
+            val remoteId = RemoteId.parseOrThrow(MOVIE)
+
+            suspend fun findCast() = tagsDao.findCastAndCrewForMetadata(id).first.map { it.person.name to it.language }
+            writer.writeCast(remoteId, id, voices)
+            nfoMetadata
+                .describe(id)
+                .shouldNotBeNull()
+                .title.credits
+                .filter { it.type == ProviderCreditType.CAST }
+                .map { it.personName } shouldBe listOf("Original")
+            // It says nothing about the cast.
+            save(MOVIE, nfo.copy(credits = nfo.credits.filter { it.type == ProviderCreditType.CREW }))
+            findCast() shouldBe listOf("Original" to "ja", "Dub" to "en")
+            save(MOVIE, nfo)
+            findCast() shouldBe listOf("Known Actor" to null)
+            writer.writeCast(remoteId, id, voices)
+            write(anime)
+            findCast() shouldBe listOf("Known Actor" to null)
         }
     })
