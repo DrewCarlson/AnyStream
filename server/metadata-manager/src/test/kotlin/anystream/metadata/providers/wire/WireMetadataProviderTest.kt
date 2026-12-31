@@ -39,6 +39,7 @@ import anystream.models.ImageType
 import anystream.models.MediaKind
 import anystream.models.ReleaseDateType
 import anystream.models.RemoteId
+import anystream.models.TvNetwork
 import anystream.models.api.EpisodeOrderKind
 import anystream.models.api.EpisodeOrderSource
 import io.kotest.core.spec.style.FunSpec
@@ -518,7 +519,7 @@ class WireMetadataProviderTest :
                 .value
                 .shouldBeInstanceOf<ProviderRecord.TvShow>()
             show.status shouldBe "ReturningSeries"
-            show.networks shouldBe listOf("Max")
+            show.networks shouldBe listOf(TvNetwork("Max"))
             show.trailerId shouldBe "ufR_08V38sQ"
             show.recommendations.first() shouldBe RemoteId.parseOrThrow("wire:tv:4588")
         }
@@ -542,6 +543,20 @@ class WireMetadataProviderTest :
             movie.collection shouldBe
                 ProviderCollection("wire:collection:10", "Memory Collection", listOf(RemoteId.parseOrThrow("wire:movie:78")))
             movie.ratings shouldBe listOf(ProviderRating("rottentomatoes", 94.0, 180))
+        }
+
+        test("fetch show prefers the complete list of networks over the legacy name") {
+            val show = providerWithFixture("tv-pitt") { json ->
+                json + (
+                    "networks" to Json.parseToJsonElement(
+                        """[{"name":"Max","tmdbId":1,"originCountry":"US"},{"name":"Other","tmdbId":2}]""",
+                    )
+                )
+            }.fetch(RemoteId.parseOrThrow("wire:tv:250307"))
+                .shouldBeInstanceOf<WorkerOutcome.Success<ProviderRecord>>()
+                .value
+                .shouldBeInstanceOf<ProviderRecord.TvShow>()
+            show.networks shouldBe listOf(TvNetwork("Max", 1, "US"), TvNetwork("Other", 2))
         }
 
         test("fetch show contains the specials") {

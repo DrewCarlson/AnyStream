@@ -37,6 +37,7 @@ import anystream.metadata.core.readPicture
 import anystream.models.ImageType
 import anystream.models.MediaKind
 import anystream.models.RemoteId
+import anystream.models.TvNetwork
 import anystream.plugin.api.Episode
 import anystream.plugin.api.Person
 import anystream.plugin.api.PersonRole
@@ -255,7 +256,7 @@ internal class PluginMetadata(
                 certificationCountry = contentRatingCountry,
                 tmdbId = tmdbId,
                 genres = genres.toList(),
-                networks = listOfNotNull(network),
+                networks = listOfNotNull(network?.let(::TvNetwork)),
                 credits = people.map { it.toCredit() },
                 images = pictures.map { it.toSource() },
                 ratings = ratings.map { ProviderRating(it.source, it.value, it.votes) },

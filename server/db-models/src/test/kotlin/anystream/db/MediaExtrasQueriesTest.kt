@@ -23,6 +23,7 @@ import anystream.db.tables.references.DIRECTORY
 import anystream.db.tables.references.LIBRARY
 import anystream.db.tables.references.METADATA_COLLECTION
 import anystream.db.tables.references.METADATA_COLLECTION_ITEM
+import anystream.db.tables.references.METADATA_NETWORK
 import anystream.db.tables.references.METADATA_RATING
 import anystream.db.tables.references.METADATA_RECOMMENDATION
 import anystream.models.*
@@ -241,9 +242,16 @@ class MediaExtrasQueriesTest :
             }
             add("other", MediaType.TV_SHOW)
             recommend(id, "wire:tv:other")
+            db
+                .insertInto(METADATA_NETWORK)
+                .columns(METADATA_NETWORK.METADATA_ID, METADATA_NETWORK.POSITION, METADATA_NETWORK.NAME, METADATA_NETWORK.TMDB_ID)
+                .values(id, 1, "Other", 2)
+                .values(id, 0, "Max", 1)
+                .execute()
             val extras = queries.findShowById(id, ContentAccess.All).shouldNotBeNull().extras
             extras.showStatus shouldBe ShowStatus.CONTINUING
             extras.network shouldBe "Max"
+            extras.networks shouldBe listOf(TvNetwork("Max", 1), TvNetwork("Other", 2))
             extras.collection.shouldBeNull()
             extras.related.tvShows
                 .map { it.name }

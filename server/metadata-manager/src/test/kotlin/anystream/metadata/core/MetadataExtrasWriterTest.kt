@@ -28,6 +28,7 @@ import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.METADATA_COLLECTION
 import anystream.db.tables.references.METADATA_COLLECTION_ITEM
 import anystream.db.tables.references.METADATA_FIELD_SOURCE
+import anystream.db.tables.references.METADATA_NETWORK
 import anystream.db.tables.references.METADATA_RATING
 import anystream.db.tables.references.METADATA_RECOMMENDATION
 import anystream.db.tables.references.TAG
@@ -42,6 +43,7 @@ import anystream.models.RemoteId
 import anystream.models.ShowStatus
 import anystream.models.TitleReleaseDateRow
 import anystream.models.TitleSearchInfoRow
+import anystream.models.TvNetwork
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainAll
@@ -208,12 +210,16 @@ class MetadataExtrasWriterTest :
                 remoteId = RemoteId.parseOrThrow("wire:tv:1"),
                 title = "Show",
                 status = "ReturningSeries",
-                networks = listOf("Max"),
+                networks = listOf(TvNetwork("Max", 1, "US"), TvNetwork("Second", 2, "CA")),
                 genres = listOf("Drama"),
             )
             val row = row(show)
             row.showStatus shouldBe ShowStatus.CONTINUING
             row.network shouldBe "Max"
+            val networks = db.selectFrom(METADATA_NETWORK).orderBy(METADATA_NETWORK.POSITION).fetch()
+            networks.map { TvNetwork(it.name, it.tmdbId, it.originCountry) } shouldBe show.networks
+            row(show.copy(networks = emptyList())).network.shouldBeNull()
+            db.fetchCount(METADATA_NETWORK) shouldBe 0
             tags.findGenresForMetadata(row.id).map { it.name } shouldBe listOf("Drama")
             row(show.copy(status = "Canceled")).showStatus shouldBe ShowStatus.ENDED
             row(show.copy(status = "InProduction")).showStatus shouldBe ShowStatus.UPCOMING

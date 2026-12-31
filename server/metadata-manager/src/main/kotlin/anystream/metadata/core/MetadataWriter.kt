@@ -328,7 +328,7 @@ class MetadataWriter(
                 "overview" to record.overview,
                 "trailer_id" to record.validTrailerId,
                 "show_status" to parseShowStatus(record.status)?.name,
-                "network" to record.networks.firstOrNull(),
+                "network" to record.networks.firstOrNull()?.name,
                 "release_date" to record.firstAirDate?.toString(),
                 "tmdb_rating" to record.tmdbRating?.toString(),
                 "content_rating" to record.certification,

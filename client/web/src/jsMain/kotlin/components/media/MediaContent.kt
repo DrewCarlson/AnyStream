@@ -164,7 +164,7 @@ private fun findFacts(
             if (details.response is EpisodeResponse) "Air date" else "Release date",
             texts(listOf(item.releaseDate?.formatReleaseDate())),
         ),
-        MediaFact("Network", texts(listOf(details.extras.network))),
+        MediaFact(if (details.extras.networkNames.size > 1) "Networks" else "Network", texts(details.extras.networkNames)),
         MediaFact("Studio", texts(item.companies.map { it.name })),
         MediaFact("Quality", texts(labels(StreamEncodingType.VIDEO) { quality() })),
         MediaFact("Audio", texts(labels(StreamEncodingType.AUDIO) { languageName(language) })),

@@ -21,6 +21,7 @@ import anystream.models.ImageType
 import anystream.models.MediaKind
 import anystream.models.ReleaseDateType
 import anystream.models.RemoteId
+import anystream.models.TvNetwork
 import anystream.models.api.EpisodeOrderKind
 import anystream.models.api.EpisodeOrderSource
 import kotlinx.datetime.LocalDate
@@ -156,7 +157,7 @@ sealed interface ProviderRecord {
         val tmdbId: Int? = null,
         val tmdbRating: Int? = null,
         val genres: List<String> = emptyList(),
-        val networks: List<String> = emptyList(),
+        val networks: List<TvNetwork> = emptyList(),
         val credits: List<ProviderCredit> = emptyList(),
         val images: List<ProviderImageSource> = emptyList(),
         val ratings: List<ProviderRating> = emptyList(),

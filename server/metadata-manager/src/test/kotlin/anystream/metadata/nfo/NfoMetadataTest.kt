@@ -37,6 +37,7 @@ import anystream.metadata.core.api.ProviderRecord
 import anystream.models.MediaKind
 import anystream.models.Metadata
 import anystream.models.RemoteId
+import anystream.models.TvNetwork
 import anystream.models.api.MediaField
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldNotBeNull
@@ -166,7 +167,7 @@ class NfoMetadataTest :
             val show = ProviderRecord.TvShow(
                 remoteId = RemoteId.parseOrThrow(SHOW),
                 title = "Show",
-                networks = listOf("Network"),
+                networks = listOf(TvNetwork("Network")),
                 seasons = listOf(
                     ProviderRecord.TvSeason(
                         remoteId = RemoteId.parseOrThrow("$SHOW-1"),
@@ -186,10 +187,14 @@ class NfoMetadataTest :
                 ),
             )
             write(show)
-            save(SHOW, NfoTitle(title = "File show", companies = listOf("File network"))) shouldBe NfoChange.APPLIED
+            save(SHOW, NfoTitle(title = "File show", companies = listOf("File network", "Other"))) shouldBe NfoChange.APPLIED
             save("$SHOW-1", NfoTitle(title = "File season")) shouldBe NfoChange.APPLIED
             save("$SHOW-1-2", NfoTitle(title = "File episode", runtimeMinutes = 42)) shouldBe NfoChange.APPLIED
             repeat(2) {
+                nfoMetadata
+                    .describe(find(SHOW).id)
+                    .shouldNotBeNull()
+                    .title.companies shouldBe listOf("File network", "Other")
                 find(SHOW).run { title to network } shouldBe ("File show" to "File network")
                 find("$SHOW-1").title shouldBe "File season"
                 find("$SHOW-1-1").title shouldBe "Episode 1"

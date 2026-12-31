@@ -276,7 +276,7 @@ fun MediaLookupResponse.toDetails(
                         null -> null
                     },
                     "First air date" to tvShow.firstAirDate?.toDateString(),
-                    "Network" to extras.network,
+                    (if (extras.networkNames.size > 1) "Networks" else "Network") to extras.networkNames.joinToString(),
                     "Studio" to companies.joinToString { it.name },
                     "Episode order" to orderSources.joinToString("\n") { it.credit },
                     "Cast" to cast.findVoiceSource()?.credit,

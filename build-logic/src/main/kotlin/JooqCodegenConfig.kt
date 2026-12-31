@@ -289,6 +289,7 @@ fun forcedTypes(): List<ForcedType> =
                 "media_link_episode.metadata_id",
                 "metadata_company.metadata_id",
                 "metadata_genre.metadata_id",
+                "metadata_network.metadata_id",
                 "metadata_credit.metadata_id",
                 "metadata_rating.metadata_id",
                 "metadata_nfo.metadata_id",

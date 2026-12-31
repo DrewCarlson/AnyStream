@@ -24,6 +24,7 @@ import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.METADATA_COMPANY
 import anystream.db.tables.references.METADATA_CREDIT
 import anystream.db.tables.references.METADATA_GENRE
+import anystream.db.tables.references.METADATA_NETWORK
 import anystream.db.tables.references.METADATA_NFO
 import anystream.db.tables.references.METADATA_RATING
 import anystream.db.tables.references.SHOW_ORDER
@@ -164,7 +165,6 @@ class NfoMetadata(
                 nfo.tmdbPercent?.let { row.tmdbRating = it }
             }
             if (isRoot) nfo.trailerId?.let { row.trailerId = it }
-            if (title.mediaType == MediaType.TV_SHOW) nfo.companies.firstOrNull()?.let { row.network = it }
             row.updatedAt = Clock.System.now()
             row.update()
         }
@@ -224,7 +224,13 @@ class NfoMetadata(
                     trailerId = row.trailerId,
                     genres = findTags(METADATA_GENRE, METADATA_GENRE.METADATA_ID, METADATA_GENRE.GENRE_ID, id),
                     companies = if (kind == NfoKind.SHOW) {
-                        listOfNotNull(row.network)
+                        db
+                            .select(METADATA_NETWORK.NAME)
+                            .from(METADATA_NETWORK)
+                            .where(METADATA_NETWORK.METADATA_ID.eq(id))
+                            .orderBy(METADATA_NETWORK.POSITION)
+                            .fetch { it.value1()!! }
+                            .ifEmpty { listOfNotNull(row.network) }
                     } else {
                         findTags(METADATA_COMPANY, METADATA_COMPANY.METADATA_ID, METADATA_COMPANY.COMPANY_ID, id)
                     },

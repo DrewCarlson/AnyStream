@@ -21,6 +21,7 @@ import anystream.db.replaceReleaseDates
 import anystream.db.replaceTitleSearch
 import anystream.db.tables.records.MetadataCompanyRecord
 import anystream.db.tables.records.MetadataGenreRecord
+import anystream.db.tables.records.MetadataNetworkRecord
 import anystream.db.tables.records.MetadataRatingRecord
 import anystream.db.tables.records.MetadataRecommendationRecord
 import anystream.db.tables.references.METADATA
@@ -28,6 +29,7 @@ import anystream.db.tables.references.METADATA_COLLECTION
 import anystream.db.tables.references.METADATA_COLLECTION_ITEM
 import anystream.db.tables.references.METADATA_COMPANY
 import anystream.db.tables.references.METADATA_GENRE
+import anystream.db.tables.references.METADATA_NETWORK
 import anystream.db.tables.references.METADATA_RATING
 import anystream.db.tables.references.METADATA_RECOMMENDATION
 import anystream.db.tables.references.TAG
@@ -46,6 +48,7 @@ import anystream.models.TagType
 import anystream.models.TitleAliasRow
 import anystream.models.TitleReleaseDateRow
 import anystream.models.TitleSearchInfoRow
+import anystream.models.TvNetwork
 import anystream.models.api.MediaField
 import anystream.util.ObjectId
 import kotlinx.coroutines.sync.Mutex
@@ -163,7 +166,6 @@ internal class MetadataExtrasWriter(
                 .update(METADATA)
                 .set(METADATA.TRAILER_ID, record.validTrailerId)
                 .set(METADATA.SHOW_STATUS, parseShowStatus(record.status))
-                .set(METADATA.NETWORK, record.networks.firstOrNull(String::isNotBlank))
                 .set(
                     buildMap<Field<*>, Any?> {
                         if (MediaField.ORIGINAL_TITLE !in locked) this[METADATA.ORIGINAL_TITLE] = originalTitle
@@ -172,6 +174,7 @@ internal class MetadataExtrasWriter(
                 ).where(METADATA.ID.eq(metadataId))
                 .execute()
             tx.replaceGenres(metadataId, record.genres)
+            tx.replaceNetworks(metadataId, record.networks)
             tx.replaceRatings(metadataId, record.ratings)
             tx.replaceRecommendations(metadataId, record.recommendations)
             val info = TitleSearchInfoRow(
@@ -193,6 +196,7 @@ internal class MetadataExtrasWriter(
     ) = transaction { tx ->
         if (nfo.genres.isNotEmpty()) tx.replaceGenres(metadataId, nfo.genres)
         if (nfo.companies.isNotEmpty() && isMovie) tx.replaceCompanies(metadataId, nfo.companies)
+        if (nfo.companies.isNotEmpty() && !isMovie) tx.replaceNetworks(metadataId, nfo.companies.map(::TvNetwork))
         if (nfo.ratings.isNotEmpty()) tx.replaceRatings(metadataId, nfo.ratings + tx.findRatings(metadataId))
     }
 
@@ -207,6 +211,24 @@ internal class MetadataExtrasWriter(
     ) {
         deleteFrom(METADATA_GENRE).where(METADATA_GENRE.METADATA_ID.eq(metadataId)).execute()
         batchInsert(tagIds(names, TagType.GENRE).map { MetadataGenreRecord(metadataId, it) }).execute()
+    }
+
+    private fun DSLContext.replaceNetworks(
+        metadataId: MetadataId,
+        networks: List<TvNetwork>,
+    ) {
+        val rows = networks
+            .filter { it.name.isNotBlank() }
+            .distinct()
+            .mapIndexed { position, network ->
+                MetadataNetworkRecord(metadataId, position, network.name, network.tmdbId, network.originCountry)
+            }
+        deleteFrom(METADATA_NETWORK).where(METADATA_NETWORK.METADATA_ID.eq(metadataId)).execute()
+        batchInsert(rows).execute()
+        update(METADATA)
+            .set(METADATA.NETWORK, rows.firstOrNull()?.name)
+            .where(METADATA.ID.eq(metadataId))
+            .execute()
     }
 
     private fun DSLContext.replaceCompanies(

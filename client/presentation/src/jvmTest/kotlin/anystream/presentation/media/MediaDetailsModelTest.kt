@@ -37,6 +37,7 @@ import anystream.models.StreamEncoding
 import anystream.models.StreamEncodingId
 import anystream.models.StreamEncodingType
 import anystream.models.TagId
+import anystream.models.TvNetwork
 import anystream.models.TvShow
 import anystream.models.api.EpisodeOrderSource
 import anystream.models.api.EpisodeResponse
@@ -368,6 +369,15 @@ class MediaDetailsModelTest :
             ) shouldContainExactly listOf("Rumi Hiiragi (JP): Chihiro", "Yo Oizumi: Bandai Frog", "Shigeru Wakita: ")
             people(listOf(CastCredit(person("Tom"), "Woody (voice)", 0), CastCredit(person("Tim"), "Buzz", 1)), emptyList()) shouldBe
                 listOf(PersonModel(person("Tom"), "Woody (voice)"), PersonModel(person("Tim"), "Buzz"))
+        }
+
+        test("show details list every network in order") {
+            val details = TvShowResponse(
+                show("Show"),
+                listOf(season(1)),
+                extras = MediaExtras(network = "Max", networks = listOf(TvNetwork("Max"), TvNetwork("HBO"))),
+            ).toDetails()
+            details.information shouldContainExactly listOf("Networks" to "Max, HBO")
         }
 
         test("a show counts its regular seasons") {

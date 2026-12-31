@@ -33,6 +33,7 @@ import anystream.models.ImageType
 import anystream.models.MediaKind
 import anystream.models.ReleaseDateType
 import anystream.models.RemoteId
+import anystream.models.TvNetwork
 import anystream.models.api.DEFAULT_EPISODE_ORDER
 import anystream.models.api.EpisodeOrderKind
 import anystream.models.api.EpisodeOrderSource
@@ -147,7 +148,9 @@ internal object WireMappers {
             tvdbId = tvdbId,
             tmdbRating = ratings.tmdbRatingPercent(),
             genres = genres,
-            networks = listOfNotNull(network),
+            networks = networks
+                .map { TvNetwork(it.name, it.tmdbId, it.originCountry) }
+                .ifEmpty { listOfNotNull(network?.let(::TvNetwork)) },
             credits = credits.toProviderCredits(),
             images = images.toMovieOrShowImages(),
             ratings = ratings.toProviderRatings(),

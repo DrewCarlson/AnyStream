@@ -53,6 +53,13 @@ enum class ShowStatus {
     UPCOMING,
 }
 
+@Serializable
+data class TvNetwork(
+    val name: String,
+    val tmdbId: Int? = null,
+    val originCountry: String? = null,
+)
+
 /** What the details of a movie or show contain next to the title itself. */
 @Serializable
 data class MediaExtras(
@@ -70,4 +77,8 @@ data class MediaExtras(
     val backdropUrl: String? = null,
     /** Only for titles that the server doesn't have, as their genres have no ids yet. */
     val genreNames: List<String> = emptyList(),
-)
+    val networks: List<TvNetwork> = emptyList(),
+) {
+    /** Older servers only send the first network. */
+    val networkNames: List<String> get() = networks.map { it.name }.ifEmpty { listOfNotNull(network) }
+}

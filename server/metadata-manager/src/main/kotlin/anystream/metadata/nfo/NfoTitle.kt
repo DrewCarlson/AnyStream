@@ -23,6 +23,7 @@ import anystream.metadata.core.api.ProviderCredit
 import anystream.metadata.core.api.ProviderCreditType
 import anystream.metadata.core.api.ProviderRating
 import anystream.metadata.core.api.ProviderRecord
+import anystream.models.TvNetwork
 import anystream.models.api.MediaField
 import anystream.models.isSameLanguage
 import kotlinx.datetime.LocalDate
@@ -181,7 +182,7 @@ internal fun ProviderRecord.TvShow.withNfo(nfo: NfoTitle?): ProviderRecord.TvSho
         certificationCountry = if (nfo.contentRating != null) nfo.contentRatingCountry else certificationCountry,
         tmdbRating = nfo.tmdbPercent ?: tmdbRating,
         genres = nfo.genres.ifEmpty { genres },
-        networks = nfo.companies.ifEmpty { networks },
+        networks = nfo.companies.map(::TvNetwork).ifEmpty { networks },
         credits = credits.withNfo(nfo.credits),
         ratings = nfo.ratings + ratings,
         trailerId = nfo.trailerId ?: trailerId,

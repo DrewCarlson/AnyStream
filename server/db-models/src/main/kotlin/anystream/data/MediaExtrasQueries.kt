@@ -23,10 +23,12 @@ import anystream.db.tables.references.METADATA_COLLECTION
 import anystream.db.tables.references.METADATA_COLLECTION_ITEM
 import anystream.db.tables.references.METADATA_CREDIT
 import anystream.db.tables.references.METADATA_GENRE
+import anystream.db.tables.references.METADATA_NETWORK
 import anystream.db.tables.references.METADATA_RATING
 import anystream.db.tables.references.METADATA_RECOMMENDATION
 import anystream.db.util.awaitFirstOrNull
 import anystream.db.util.awaitInto
+import anystream.db.util.awaitRows
 import anystream.models.ContentAccess
 import anystream.models.CreditJob
 import anystream.models.MediaExtras
@@ -37,6 +39,7 @@ import anystream.models.MovieCollection
 import anystream.models.Rating
 import anystream.models.RelatedTitles
 import anystream.models.ShowStatus
+import anystream.models.TvNetwork
 import anystream.models.toMovieModel
 import anystream.models.toTvShowModel
 import org.jooq.Condition
@@ -70,6 +73,7 @@ internal class MediaExtrasQueries(
             related = findRelated(metadata, collection?.movies.orEmpty().map { it.id }, access),
             showStatus = metadata.currentShowStatus(),
             network = metadata.network,
+            networks = if (metadata.mediaType == MediaType.TV_SHOW) findNetworks(metadata.id) else emptyList(),
         )
     }
 
@@ -78,6 +82,14 @@ internal class MediaExtrasQueries(
         val hasStarted = firstAvailableAt.let { it != null && it <= Clock.System.now() }
         return if (showStatus == ShowStatus.UPCOMING && hasStarted) ShowStatus.CONTINUING else showStatus
     }
+
+    private suspend fun findNetworks(id: MetadataId): List<TvNetwork> =
+        db
+            .select(METADATA_NETWORK.NAME, METADATA_NETWORK.TMDB_ID, METADATA_NETWORK.ORIGIN_COUNTRY)
+            .from(METADATA_NETWORK)
+            .where(METADATA_NETWORK.METADATA_ID.eq(id))
+            .orderBy(METADATA_NETWORK.POSITION)
+            .awaitRows { rows -> rows.map { TvNetwork(it.value1()!!, it.value2(), it.value3()) } }
 
     private suspend fun findRatings(id: MetadataId): List<Rating> =
         db
