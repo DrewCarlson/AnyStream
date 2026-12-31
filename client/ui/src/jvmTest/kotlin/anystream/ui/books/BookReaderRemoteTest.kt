@@ -25,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
@@ -53,6 +54,7 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldNotContain
+import io.kotest.matchers.floats.plusOrMinus
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import java.awt.Color
@@ -318,6 +320,10 @@ class BookReaderRemoteTest :
 
         fun ScreenFixture.page() = node("The Book").config.getOrNull(SemanticsProperties.StateDescription)
 
+        /** Also of what is outside of the screen. */
+        fun ScreenFixture.shownWidth(name: String) =
+            node(name).layoutInfo.coordinates.run { localToRoot(Offset(size.width.toFloat(), 0f)).x - localToRoot(Offset.Zero).x }
+
         test("pages as wide as the screen are read from top to bottom") {
             var model by mutableStateOf(BookReaderScreenModel.Loaded(pdf((0..3).toSet()).first, ReadingPosition(0)))
             ScreenFixture(hasTabs = false) {
@@ -393,6 +399,40 @@ class BookReaderRemoteTest :
                 screen.press(Key.DirectionRight)
                 screen.page() shouldBe "Page 4 of 4"
                 positions.last() shouldBe 3
+            }
+        }
+
+        test("two fingers enlarge a page in any direction, and one moves it without turning it") {
+            val model = BookReaderScreenModel.Loaded(pdf((0..3).toSet()).first, ReadingPosition(1))
+            ScreenFixture(isTelevision = false, hasTabs = false) { BookReaderScreen(model, {}) }.use { screen ->
+                val middle = Offset(480f, 270f)
+
+                fun pinch(
+                    from: Offset,
+                    to: Offset,
+                ) = screen.pinch(middle - from to middle + from, middle - to to middle + to)
+                screen.advance(1.seconds)
+                val normal = screen.shownWidth("Page 2")
+                listOf(Offset(1f, 0f), Offset(0f, 1f), Offset(1f, 1f)).forEach { direction ->
+                    pinch(direction * 50f, direction * 100f)
+                    screen.page() shouldBe "Page 2 of 4"
+                    screen.shownWidth("Page 2") shouldBe (normal * 2 plusOrMinus normal / 5)
+                    screen.swipe(middle, middle - Offset(300f, 0f))
+                    screen.page() shouldBe "Page 2 of 4"
+                    pinch(direction * 100f, direction * 25f)
+                    screen.shownWidth("Page 2") shouldBe normal
+                }
+                // The other finger comes later, or doesn't move.
+                listOf(Offset(-40f, 0f), Offset(40f, 0f), Offset(0f, 40f)).forEach { alone ->
+                    screen.pinch(middle to middle + Offset(50f, 0f), middle to middle + Offset(100f, 0f), alone)
+                    screen.page() shouldBe "Page 2 of 4"
+                    screen.shownWidth("Page 2") shouldBe (normal * 2 plusOrMinus normal / 5)
+                    screen.pinch(middle to middle + Offset(100f, 0f), middle to middle + Offset(25f, 0f))
+                    screen.shownWidth("Page 2") shouldBe normal
+                }
+                screen.page() shouldBe "Page 2 of 4"
+                screen.swipe(middle, middle - Offset(400f, 0f), 200.milliseconds)
+                screen.page() shouldBe "Page 3 of 4"
             }
         }
 

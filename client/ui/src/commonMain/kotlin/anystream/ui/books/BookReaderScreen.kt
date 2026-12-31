@@ -21,6 +21,11 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
@@ -76,6 +81,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -474,6 +480,30 @@ private class PageZoom {
     }
 }
 
+/**
+ * Two fingers zoom, and one moves an enlarged page. This sees them before the pager, which would turn the page as soon as one of them
+ * moves to the side.
+ */
+private fun Modifier.zoomsWithFingers(zoom: PageZoom): Modifier =
+    pointerInput(zoom) {
+        awaitEachGesture {
+            var isUsed = false
+            var distance = Offset.Zero
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            do {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val pan = event.calculatePan()
+                if (event.changes.count { it.pressed } > 1) isUsed = true
+                distance += pan
+                if (zoom.isZoomed && distance.getDistance() > viewConfiguration.touchSlop) isUsed = true
+                if (isUsed) {
+                    zoom.change(event.calculateCentroid(useCurrent = false), event.calculateZoom(), pan)
+                    event.changes.forEach { it.consume() }
+                }
+            } while (event.changes.any { it.pressed })
+        }
+    }
+
 @Composable
 private fun PagePager(
     pager: PagerState,
@@ -487,7 +517,8 @@ private fun PagePager(
         modifier = Modifier
             .fillMaxSize()
             .onSizeChanged { zoom.size = it }
-            // Without zoom a finger turns the page instead.
+            .zoomsWithFingers(zoom)
+            // For touchpads, and the wheel of a mouse with Ctrl.
             .transformable(transforming, canPan = { zoom.isZoomed }),
         // The next page is there before the user turns to it.
         beyondViewportPageCount = 1,

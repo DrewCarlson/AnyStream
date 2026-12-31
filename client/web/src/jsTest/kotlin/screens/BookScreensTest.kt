@@ -51,12 +51,18 @@ import kotlinx.browser.localStorage
 import kotlinx.browser.window
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.compose.web.renderComposable
+import org.w3c.dom.HTMLElement
 import org.w3c.dom.HTMLIFrameElement
 import org.w3c.dom.events.KeyboardEvent
 import org.w3c.dom.events.KeyboardEventInit
+import org.w3c.dom.events.MouseEvent
+import org.w3c.dom.events.MouseEventInit
+import org.w3c.dom.events.WheelEvent
+import org.w3c.dom.events.WheelEventInit
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class BookScreensTest {
@@ -144,6 +150,67 @@ class BookScreensTest {
             settle()
             press("ArrowLeft")
             assertEquals("3 / 4", place())
+        }
+
+    @Test
+    fun theWheelZoomsAndAPressedMouseMovesThePage() =
+        runTest {
+            val opened = OpenBookResponse(book, file(BookFormat.COMIC), "/missing", pageUrl = "/missing/")
+            render { BookReaderScreen(BookReaderScreenModel.Loaded(opened, ReadingPosition(1), positions::add)) }
+            settle()
+            val content = root.querySelector(".as-reader-content") as HTMLElement
+            // The styles aren't part of the tests.
+            content.style.cssText = "height: 200px; width: 300px"
+
+            fun page() = root.querySelector(".as-reader-page") as HTMLElement
+
+            fun zoom() = page().style.getPropertyValue("--zoom").toDouble()
+
+            suspend fun wheel(
+                distance: Double,
+                hasCtrl: Boolean = false,
+            ): Boolean {
+                val event = WheelEvent("wheel", WheelEventInit(deltaY = distance, ctrlKey = hasCtrl, bubbles = true, cancelable = true))
+                page().dispatchEvent(event)
+                settle()
+                return event.defaultPrevented
+            }
+
+            fun mouse(
+                type: String,
+                x: Int,
+                isPressed: Boolean = true,
+            ) = MouseEvent(type, MouseEventInit(clientX = x, buttons = if (isPressed) 1 else 0, bubbles = true, cancelable = true))
+            assertTrue(wheel(-300.0))
+            assertTrue(zoom() > 1.5)
+            wheel(-5_000.0)
+            assertEquals(4.0, zoom())
+
+            page().style.cssText = "--zoom: 4; overflow: auto; width: 300px; height: 200px"
+            (page().firstElementChild as HTMLElement).style.cssText = "width: 1200px; height: 800px"
+            page().scrollLeft = 100.0
+            val next = root.querySelector("[aria-label='Next page']") as HTMLElement
+            next.dispatchEvent(mouse("mousedown", 200))
+            window.dispatchEvent(mouse("mousemove", 150))
+            window.dispatchEvent(mouse("mouseup", 150, isPressed = false))
+            next.click()
+            settle()
+            assertEquals(150.0, page().scrollLeft)
+            assertEquals("2 / 3", place())
+            // The mouse isn't pressed anymore.
+            window.dispatchEvent(mouse("mousemove", 100))
+            assertEquals(150.0, page().scrollLeft)
+
+            next.click()
+            settle()
+            assertEquals("3 / 3", place())
+            assertEquals(1.0, zoom())
+            root.all("[aria-label='Fit to width']").single().click()
+            settle()
+            assertFalse(wheel(-300.0))
+            assertEquals(1.0, zoom())
+            assertTrue(wheel(-30.0, hasCtrl = true))
+            assertTrue(zoom() > 1.0)
         }
 
     /** The server of the tests answers with a short page, which is completely visible. */

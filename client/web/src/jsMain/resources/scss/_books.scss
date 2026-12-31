@@ -135,8 +135,15 @@
   width: 100%;
   height: 100%;
   overflow: auto;
+  // The mouse moves the page instead.
+  &.is-zoomed { cursor: grab; scrollbar-width: none; &:active { cursor: grabbing; } }
+}
+
+.as-reader-sheet {
   display: flex;
-  &.fits-width { align-items: flex-start; }
+  width: calc(100% * var(--zoom));
+  height: calc(100% * var(--zoom));
+  .fits-width > & { align-items: flex-start; height: auto; min-height: 100%; }
 }
 
 .as-reader-picture {
@@ -150,8 +157,8 @@
   &.in-pair:last-child img { object-position: left; }
   [dir="rtl"] > &.in-pair:first-child img { object-position: left; }
   [dir="rtl"] > &.in-pair:last-child img { object-position: right; }
-  .fits-width > & { height: auto; min-height: 100%; }
-  .fits-width > & img { max-width: 1400px; height: auto; margin: 0 auto; }
+  .fits-width & { height: auto; min-height: 100%; }
+  .fits-width & img { max-width: calc(1400px * var(--zoom)); height: auto; margin: 0 auto; }
 }
 
 // The buttons to turn the pages don't cover the text.

@@ -53,7 +53,8 @@ Open books and comics with **Read**. They continue where you stopped, even if th
   text size. Links to websites don't work, and books can't run scripts or load anything else.
 - **Comics** show one page at a time. Turn pages with the arrow keys, `Page Up` and `Page Down`, the space bar, or by
   clicking the edges of the page or swiping. **Read right to left** changes the direction for manga and is remembered for each
-  comic. **Fit to width** makes tall pages larger.
+  comic. The mouse wheel zooms, and holding the mouse button and dragging moves the enlarged page. **Fit to width** makes tall pages
+  larger. The wheel then scrolls, and zooms together with `Ctrl`.
 - **PDF** files open in the browser's viewer, which doesn't tell AnyStream what page you're on. To continue there later, enter
   the page number at the top before you close the book.
 

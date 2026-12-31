@@ -32,6 +32,8 @@ import anystream.presentation.books.BookReaderScreenModel
 import anystream.presentation.books.PageSpreads
 import anystream.presentation.books.ReadingPosition
 import anystream.util.EpubFrame
+import anystream.util.MouseZoom
+import anystream.util.onMouseZoom
 import anystream.util.onSwipe
 import app.softwork.routingcompose.Router
 import kotlinx.browser.document
@@ -441,23 +443,28 @@ private fun PageReader(
         ) { model.onRightToLeftChange(!isRightToLeft) }
         if (pageCount > 1) TwoPagesButton(model)
     }
-    val currentTurn by rememberUpdatedState { isToTheLeft: Boolean -> show(if (isToTheLeft) spread + forward else spread - forward) }
+    val pages = spreads.pagesOf(spread)
+    val zoom = remember(pages, fitsWidth) { MouseZoom() }
+    val currentZoom by rememberUpdatedState(zoom)
+    val currentTurn by rememberUpdatedState { isToTheLeft: Boolean ->
+        // A finger moves the enlarged page.
+        if (!zoom.isZoomed) show(if (isToTheLeft) spread + forward else spread - forward)
+    }
     Div({
         classes("as-reader-content")
         ref {
             it.onSwipe { isToTheLeft -> currentTurn(isToTheLeft) }
-            onDispose { }
+            val stopZoom = it.onMouseZoom(scrolls = { fitsWidth }) { currentZoom }
+            onDispose { stopZoom() }
         }
     }) {
         // Another element for every page, so it starts at the top.
-        key(spreads.pagesOf(spread)) {
-            Div({
-                classes("as-reader-page")
-                if (fitsWidth) classes("fits-width")
-                if (hasTwoPages) attr("dir", if (isRightToLeft) "rtl" else "ltr")
-            }) {
-                val pages = spreads.pagesOf(spread)
-                pages.forEach { PagePicture(url(it), it, isInPair = pages.size > 1) }
+        key(zoom) {
+            PageSheet(zoom, fitsWidth) {
+                Div({
+                    classes("as-reader-sheet")
+                    if (hasTwoPages) attr("dir", if (isRightToLeft) "rtl" else "ltr")
+                }) { pages.forEach { PagePicture(url(it), it, isInPair = pages.size > 1) } }
             }
         }
         val left = if (isRightToLeft) spread + 1 else spread - 1
@@ -477,6 +484,26 @@ private fun PageReader(
         }
         Span({ classes("as-reader-place") }) { Text("${spreads.pagesOf(spread).joinToString("–") { "${it + 1}" }} / $pageCount") }
     }
+}
+
+@Composable
+private fun PageSheet(
+    zoom: MouseZoom,
+    fitsWidth: Boolean,
+    content: @Composable () -> Unit,
+) {
+    val scale = zoom.scale
+    Div({
+        classes("as-reader-page")
+        if (fitsWidth) classes("fits-width")
+        if (scale > 1) classes("is-zoomed")
+        style { property("--zoom", scale.toString()) }
+        ref {
+            zoom.area = it
+            onDispose { zoom.area = null }
+        }
+    }) { content() }
+    SideEffect { zoom.onResized() }
 }
 
 @Composable

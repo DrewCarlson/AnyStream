@@ -29,14 +29,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.scene.ComposeScenePointer
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -268,6 +272,51 @@ internal class ScreenFixture(
             send(PointerEventType.Move, from + (to - from) * (step / steps.toFloat()))
         }
         send(PointerEventType.Release, to)
+        advance(1.seconds)
+    }
+
+    /** Two fingers move to other places. The first one touches the screen earlier and moves there by [alone]. */
+    @OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
+    fun pinch(
+        from: Pair<Offset, Offset>,
+        to: Pair<Offset, Offset>,
+        alone: Offset = Offset.Zero,
+        time: Duration = 400.milliseconds,
+    ) {
+        val steps = (time / 20.milliseconds).toInt()
+
+        fun send(
+            type: PointerEventType,
+            step: Int,
+        ) {
+            val fingers = listOf(from.first to to.first, from.second to to.second).mapIndexed { index, (start, end) ->
+                ComposeScenePointer(
+                    // The one of a single pointer.
+                    id = PointerId(index.toLong()),
+                    position = start + (end - start) * (step / steps.toFloat()),
+                    pressed = type != PointerEventType.Release,
+                    type = PointerType.Touch,
+                )
+            }
+            scene.sendPointerEvent(type, fingers, timeMillis = scheduler.currentTime)
+            advance(20.milliseconds)
+        }
+
+        val start = from.first - alone
+        scene.sendPointerEvent(PointerEventType.Press, start, timeMillis = scheduler.currentTime, type = PointerType.Touch)
+        for (step in 1..5) {
+            advance(20.milliseconds)
+            scene.sendPointerEvent(
+                PointerEventType.Move,
+                start + alone * (step / 5f),
+                timeMillis = scheduler.currentTime,
+                type = PointerType.Touch,
+            )
+        }
+        advance(20.milliseconds)
+        send(PointerEventType.Press, step = 0)
+        for (step in 1..steps) send(PointerEventType.Move, step)
+        send(PointerEventType.Release, steps)
         advance(1.seconds)
     }
 
