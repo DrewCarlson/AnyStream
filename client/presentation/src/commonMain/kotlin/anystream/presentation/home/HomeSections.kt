@@ -88,10 +88,11 @@ internal fun HomeResponse.toSections(
             rowId = HomeRowType.WATCHLIST.id,
         ),
         HomeSection(
-            title = HomeRowType.CONTINUE_READING.title,
-            books = currentlyReading,
-            rowId = HomeRowType.CONTINUE_READING.id,
+            title = HomeRowType.CONTINUE_LISTENING.title,
+            albums = playedAlbums,
+            rowId = HomeRowType.CONTINUE_LISTENING.id,
         ),
+        toContinueReading(factory),
         // Servers can send several rows for the same kind of suggestion, one is enough.
     ) + discovery.distinctBy(DiscoveryRow::id).map { row ->
         HomeSection(
@@ -113,17 +114,13 @@ internal fun HomeResponse.toSections(
 private fun MediaCardModel.withLogo(logoIds: Set<MetadataId>): MediaCardModel = if (titleId in logoIds) copy(hasLogo = true) else this
 
 /**
- * The newest of what is continued, otherwise the last added title with a backdrop. Rows that the user has hidden have none, and
- * audiobooks only have a small cover.
+ * The newest of what is continued, otherwise the last added title with a backdrop. Rows that the user has hidden have none.
  */
 internal fun HomeResponse.toFeatured(
     sections: List<HomeSection>,
     userStates: Map<MetadataId, UserMediaState>,
 ): MediaCardModel? {
-    val continued = sections
-        .filter(HomeSection::isWatching)
-        .flatMap(HomeSection::cards)
-        .firstOrNull { !it.isAudiobook }
+    val continued = sections.filter(HomeSection::isWatching).flatMap(HomeSection::cards).firstOrNull()
     if (continued != null) return continued
     val cards = CardFactory(userStates)
     val movie = recentlyAdded.movies.entries
@@ -149,7 +146,7 @@ internal fun HomeResponse.toFeatured(
 
 private fun factsLine(vararg facts: String?): String? = facts.filterNot { it.isNullOrBlank() }.joinToString(" · ").ifEmpty { null }
 
-/** What was started, also books, and the next episodes of shows, what was watched last comes first. */
+/** The movies and episodes that were started and the next episodes of shows, what was watched last comes first. */
 internal fun HomeResponse.toContinueWatching(cards: CardFactory): List<MediaCardModel> {
     val started = currentlyWatching.run {
         playbackStates.mapNotNull { state ->
@@ -158,14 +155,26 @@ internal fun HomeResponse.toContinueWatching(cards: CardFactory): List<MediaCard
             card?.let { state.updatedAt to it }
         }
     }
-    val books = audiobooks.mapNotNull { book -> (book.nextSince ?: book.progress?.updatedAt)?.let { it to cards.audiobook(book) } }
     // Older servers don't tell the time, then these come last.
     val next = nextUp.map { (it.watchedAt ?: Instant.DISTANT_PAST) to cards.nextUp(it) }
-    return (started + books + next)
+    return (started + next)
         .sortedByDescending { (watchedAt, _) -> watchedAt }
         .map { (_, card) -> card }
         // Several files of the same title may have been started.
         .distinctBy(MediaCardModel::metadataId)
+}
+
+/** Books and audiobooks, what was used last comes first. */
+private fun HomeResponse.toContinueReading(cards: CardFactory): HomeSection {
+    val listened = audiobooks.map { it.id to (it.nextSince ?: it.progress?.updatedAt) }
+    val read = currentlyReading.map { it.id to (it.nextSince ?: it.progress?.updatedAt) }
+    return HomeSection(
+        title = HomeRowType.CONTINUE_READING.title,
+        cards = audiobooks.map(cards::audiobook),
+        books = currentlyReading,
+        rowId = HomeRowType.CONTINUE_READING.id,
+        order = (listened + read).sortedByDescending { (_, time) -> time ?: Instant.DISTANT_PAST }.map { (id) -> id },
+    )
 }
 
 /**
@@ -198,5 +207,6 @@ internal fun HomeResponse.without(
         backdropIds = backdropIds,
         recentAudiobooks = recentAudiobooks,
         logoIds = logoIds,
+        playedAlbums = playedAlbums,
     )
 }

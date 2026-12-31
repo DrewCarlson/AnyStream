@@ -26,6 +26,8 @@ import io.kotest.matchers.shouldBe
 private val usualRows = HomeRowType.entries.map { HomeRow(it.id, it.title) }
 private val pinned = HomeRow("collection:a", "Kids")
 
+private val continued = listOf("watching", "listening", "reading").map { "Continue $it" }
+
 private val recent = listOf("movies", "shows", "music", "audiobooks", "books").map { "Recently added $it" }
 
 private fun List<HomeRow>.shownTitles() = filterNot(HomeRow::isHidden).map(HomeRow::title)
@@ -34,16 +36,27 @@ class HomeRowDefaultsTest :
     FunSpec({
         test("only a few rows are shown until something is changed") {
             usualRows.withDefaults().shownTitles() shouldContainExactly
-                listOf("Continue watching", "Continue reading") + recent + listOf("Watchlist", HomeRowType.GENRE_FAVORITES.title)
+                continued + recent + listOf("Watchlist", HomeRowType.GENRE_FAVORITES.title)
             usualRows.withDefaults().map(HomeRow::id).toSet() shouldBe usualRows.map(HomeRow::id).toSet()
             emptyList<HomeRow>().withDefaults() shouldBe emptyList()
         }
 
         test("what was added comes before the suggestions, wherever the server puts it") {
-            val expected = listOf("Continue watching", "Continue reading") + recent +
-                listOf("Watchlist", "Kids", HomeRowType.GENRE_FAVORITES.title)
+            val expected = continued + recent + listOf("Watchlist", "Kids", HomeRowType.GENRE_FAVORITES.title)
             (usualRows.take(2) + pinned + usualRows.drop(2)).withDefaults().shownTitles() shouldContainExactly expected
             (usualRows + pinned).withDefaults().shownTitles() shouldContainExactly expected
+        }
+
+        test("a new row doesn't make an older order look changed") {
+            val listening = usualRows.single { it.id == HomeRowType.CONTINUE_LISTENING.id }
+            val older = usualRows - listening
+            val expected = (usualRows + pinned).withDefaults()
+            listOf(
+                older.take(2) + listening + pinned + older.drop(2),
+                older.take(2) + pinned + listening + older.drop(2),
+                older.take(2) + listening + older.drop(2) + pinned,
+                older + listening + pinned,
+            ).forEach { it.withDefaults() shouldBe expected }
         }
 
         test("rows that were changed stay as they are") {

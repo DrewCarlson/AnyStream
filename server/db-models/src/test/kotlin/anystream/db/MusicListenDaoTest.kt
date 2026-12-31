@@ -80,6 +80,7 @@ class MusicListenDaoTest :
                 topAlbums.ids() shouldBe listOf("often", "late")
                 topTracks.trackIds() shouldBe listOf("often-1", "late-1", "often-2")
             }
+            dao.findRecentAlbums(user, ContentAccess.All, limit = 2).ids() shouldBe listOf("late", "often")
         }
 
         test("users only find their own listens, in the libraries that they can see") {
@@ -91,6 +92,11 @@ class MusicListenDaoTest :
             listOf("shown-1", "adult-1", "elsewhere-1").forEach { listen(user, it, 1.hours) }
             find(other).isEmpty() shouldBe true
             find(user).recentAlbums.ids() shouldContainExactlyInAnyOrder listOf("shown", "adult")
+            dao.findRecentAlbums(user, ContentAccess.All, limit = 9).ids() shouldContainExactlyInAnyOrder
+                listOf("shown", "adult", "elsewhere")
+            dao.findRecentAlbums(user, ContentAccess(maxAge = 12), limit = 9).ids() shouldContainExactlyInAnyOrder
+                listOf("shown", "elsewhere")
+            dao.findRecentAlbums(other, ContentAccess.All, limit = 9).ids() shouldBe emptyList()
 
             val limited = find(user, ContentAccess(setOf(library.libraryId(MediaKind.MUSIC)), maxAge = 12))
             limited.recentAlbums.ids() shouldBe listOf("shown")

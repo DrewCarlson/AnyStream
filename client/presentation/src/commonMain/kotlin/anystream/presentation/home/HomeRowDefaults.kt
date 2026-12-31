@@ -23,6 +23,7 @@ import anystream.models.api.HomeRowType
 /** What is shown until the user chooses something else. */
 private val defaultIds = listOf(
     HomeRowType.CONTINUE_WATCHING,
+    HomeRowType.CONTINUE_LISTENING,
     HomeRowType.CONTINUE_READING,
     HomeRowType.RECENTLY_ADDED_MOVIES,
     HomeRowType.RECENTLY_ADDED_TV,
@@ -40,13 +41,19 @@ private val usualIds = HomeRowType.entries.map(HomeRowType::id)
  * suggestions. Rows that were changed stay as they are.
  */
 fun List<HomeRow>.withDefaults(): List<HomeRow> {
+    if (!isUntouched()) return this
     val (usual, others) = partition { it.id in usualIds }
-    val isInUsualOrder = usual.map(HomeRow::id) == usualIds.filter { id -> usual.any { it.id == id } }
-    // Servers add rows after those that belong to the user, and a reset leaves them at the end.
-    val isUntouched = isInUsualOrder && none(HomeRow::isHidden) &&
-        (this == usual + others || this == usual.take(2) + others + usual.drop(2))
-    if (!isUntouched) return this
     val (shown, hidden) = usual.partition { it.id in defaultIds }
     val places = defaultIds.withIndex().associate { (index, id) -> id to index }
     return (others + shown).sortedBy { places[it.id] ?: defaultIds.lastIndex } + hidden.map { it.copy(isHidden = true) }
+}
+
+private fun List<HomeRow>.isUntouched(): Boolean {
+    if (any(HomeRow::isHidden)) return false
+    // This row is newer than most stored orders, where servers and older apps put it at different places.
+    val rows = filterNot { it.id == HomeRowType.CONTINUE_LISTENING.id }
+    val (usual, others) = rows.partition { it.id in usualIds }
+    val isInUsualOrder = usual.map(HomeRow::id) == usualIds.filter { id -> usual.any { it.id == id } }
+    // Servers add rows after those that belong to the user, and a reset leaves them at the end.
+    return isInUsualOrder && (rows == usual + others || rows == usual.take(2) + others + usual.drop(2))
 }

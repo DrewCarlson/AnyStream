@@ -29,6 +29,7 @@ enum class HomeRowType(
 ) {
     CONTINUE_WATCHING("continue-watching", "Continue watching"),
     WATCHLIST("watchlist", "Watchlist"),
+    CONTINUE_LISTENING("continue-listening", "Continue listening"),
     RECENTLY_ADDED_MOVIES("recently-added-movies", "Recently added movies"),
     RECENTLY_ADDED_TV("recently-added-tv", "Recently added shows"),
     RECENTLY_ADDED_MUSIC("recently-added-music", "Recently added music"),

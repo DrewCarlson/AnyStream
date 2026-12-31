@@ -158,7 +158,16 @@ class HomeLayoutDao(
         return stored
             .map { row -> HomeRow(row.id, USUAL_ROWS.find { it.id == row.id }?.title.orEmpty(), row.isHidden) }
             .filter { it.title.isNotEmpty() || it.isPinned }
+            .withListening()
             .withMissing(USUAL_ROWS.map { it.copy(isHidden = hidesRecent && it.id in RECENT_ROW_IDS) })
+    }
+
+    /** Orders that were changed usually have the watchlist further below, but this row belongs next to what else is continued. */
+    private fun List<HomeRow>.withListening(): List<HomeRow> {
+        val place = indexOfFirst { it.id == HomeRowType.CONTINUE_WATCHING.id } + 1
+        val isKnown = any { it.id == HomeRowType.CONTINUE_LISTENING.id }
+        if (isKnown || place == 0 || getOrNull(place)?.id == HomeRowType.WATCHLIST.id) return this
+        return take(place) + USUAL_ROWS.single { it.id == HomeRowType.CONTINUE_LISTENING.id } + drop(place)
     }
 
     /** Those of [others] that are missing come after the one that they follow there. */

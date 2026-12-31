@@ -236,8 +236,10 @@ class BookDao(
             .fetchAsync()
             .await()
             .map { (id, time) -> id!! to time!! }
-        val ids = (begun + findNextBooks(access, userId)).sortedByDescending { (_, time) -> time }.map { (id) -> id }
-        return findBooksById(ids.take(limit), userId)
+        val next = findNextBooks(access, userId)
+        val nextSince = next.toMap()
+        val ids = (begun + next).sortedByDescending { (_, time) -> time }.map { (id) -> id }
+        return findBooksById(ids.take(limit), userId).map { it.copy(nextSince = nextSince[it.id]) }
     }
 
     private suspend fun findNextBooks(

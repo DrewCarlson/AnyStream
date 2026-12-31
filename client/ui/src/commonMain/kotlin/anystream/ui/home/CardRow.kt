@@ -70,6 +70,7 @@ import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.endsRow
 import anystream.ui.util.focusHighlight
 import anystream.ui.util.keepsFocusInside
+import anystream.ui.util.playsWithKey
 import anystream.ui.util.prefersReducedMotion
 import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin
@@ -170,6 +171,7 @@ internal fun CardRow(
                     HomeCard(
                         item = item,
                         isWatching = section.isWatching,
+                        isReading = section.rowId == HomeRowType.CONTINUE_READING.id,
                         widths = widths,
                         actions = actions,
                         isFirst = isFirst && index == 0,
@@ -191,6 +193,7 @@ internal fun CardRow(
 private fun HomeCard(
     item: HomeItem,
     isWatching: Boolean,
+    isReading: Boolean,
     widths: CardWidths,
     actions: HomeActions,
     isFirst: Boolean,
@@ -205,10 +208,26 @@ private fun HomeCard(
                     card = card,
                     onPlayClick = actions.onPlayClick,
                     onMenuClick = onMenuClick,
-                    onAudiobookClick = actions.onAudiobookClick,
                     width = widths.still,
                     isFirst = isFirst,
                     modifier = modifier,
+                )
+            } else if (isReading) {
+                val onPlay = { actions.onAudiobookClick(card.metadataId) }
+                PosterCard(
+                    title = card.title,
+                    mediaId = card.metadataId,
+                    width = widths.cover,
+                    aspectRatio = 1f,
+                    onClick = onPlay,
+                    onPlayClick = null,
+                    onClickLabel = if (card.state?.progress == null) "Play" else "Resume",
+                    isFirst = isFirst,
+                    subtitle = card.shortFacts,
+                    hasSubtitle = true,
+                    state = card.state,
+                    isPlayed = true,
+                    modifier = modifier.playsWithKey(onPlay),
                 )
             } else {
                 val onOpen = if (card.isAudiobook) actions.onAudiobookDetailsClick else actions.onMetadataClick

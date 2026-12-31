@@ -198,15 +198,24 @@ class BookDaoTest :
         test("the next book of a series follows the finished one") {
             listOf("1", "2", "3").forEach { library.addBook("book $it", author = "a", series = "Series", number = it) }
 
-            suspend fun reading() = books.findCurrentlyReading(10, ContentAccess.All, USER).ids()
+            suspend fun findReading() = books.findCurrentlyReading(10, ContentAccess.All, USER)
+
+            suspend fun reading() = findReading().ids()
 
             reading().shouldBeEmpty()
             books.setFinished(USER, MetadataId("book 1"), isFinished = true)
             reading() shouldBe listOf("book 2")
+            findReading().single().nextSince shouldBe
+                books
+                    .findBook(MetadataId("book 1"), ContentAccess.All, USER)
+                    ?.book
+                    ?.progress
+                    ?.updatedAt
             books.findBook(MetadataId("book 1"), ContentAccess.All, USER)?.nextInSeries?.id shouldBe MetadataId("book 2")
             val second = MetadataId("book 2")
             books.saveProgress(USER, second, books.findFiles(second, ContentAccess.All).first(), position = 1, part = 0f)
             reading() shouldBe listOf("book 2")
+            findReading().single().nextSince.shouldBeNull()
             books.setFinished(USER, MetadataId("book 3"), isFinished = true)
             books.setFinished(USER, second, isFinished = true)
             reading().shouldBeEmpty()

@@ -18,6 +18,7 @@
 package anystream.screens
 
 import androidx.compose.runtime.Composition
+import androidx.compose.runtime.CompositionLocalProvider
 import anystream.FakeApp
 import anystream.FakeRouter
 import anystream.FakeServer
@@ -35,14 +36,20 @@ import anystream.models.TvShow
 import anystream.models.UserId
 import anystream.models.UserMediaState
 import anystream.models.api.Audiobook
+import anystream.models.api.AudiobookProgress
+import anystream.models.api.Book
 import anystream.models.api.CurrentlyWatching
 import anystream.models.api.DiscoveryRow
 import anystream.models.api.HomeResponse
 import anystream.models.api.HomeRow
 import anystream.models.api.HomeRowType
+import anystream.models.api.MusicAlbum
 import anystream.models.api.Popular
+import anystream.models.api.ReadingProgress
 import anystream.models.api.RecentlyAdded
 import anystream.models.api.WatchlistItem
+import anystream.music.LocalMusicPlayer
+import anystream.music.MusicPlayer
 import anystream.playerMediaLinkId
 import anystream.presentation.home.HomeScreenPresenter
 import anystream.presentation.home.HomeScreenProps
@@ -72,6 +79,7 @@ private const val BECAUSE = "Because you watched something"
 class HomeScreenTest {
     private val root = document.createElement("div").also { document.body!!.appendChild(it) }
     private val server = FakeServer()
+    private val player = MusicPlayer(server.client)
     private val router = FakeRouter()
     private val epoch = Instant.fromEpochSeconds(0)
     private val usualRows = HomeRowType.entries.map { HomeRow(it.id, it.title) }
@@ -79,6 +87,7 @@ class HomeScreenTest {
 
     @AfterTest
     fun cleanUp() {
+        player.stop()
         composition?.dispose()
         root.remove()
         playerMediaLinkId.value = null
@@ -94,6 +103,9 @@ class HomeScreenTest {
         logoIds: Set<MetadataId> = emptySet(),
         userStates: Map<MetadataId, UserMediaState> = emptyMap(),
         recentAudiobooks: List<Audiobook> = emptyList(),
+        audiobooks: List<Audiobook> = emptyList(),
+        currentlyReading: List<Book> = emptyList(),
+        playedAlbums: List<MusicAlbum> = emptyList(),
     ) {
         server.bodies["/api/library"] = json.encodeToString(listOf(Library(LibraryId("tv"), MediaKind.TV, "Shows")))
         val home = HomeResponse(
@@ -108,11 +120,18 @@ class HomeScreenTest {
             logoIds = logoIds,
             userStates = userStates,
             recentAudiobooks = recentAudiobooks,
+            audiobooks = audiobooks,
+            currentlyReading = currentlyReading,
+            playedAlbums = playedAlbums,
         )
         server.bodies["/api/home"] = json.encodeToString(home)
         val presenter = HomeScreenPresenter(server.client)
         val props = HomeScreenProps(WatchedChanges(server.client, MainScope()))
-        composition = renderComposable(root) { FakeApp(server.client, router) { HomeScreen(presenter.model(props)) } }
+        composition = renderComposable(root) {
+            FakeApp(server.client, router) {
+                CompositionLocalProvider(LocalMusicPlayer provides player) { HomeScreen(presenter.model(props)) }
+            }
+        }
         waitUntil { root.querySelector(".as-home-content:not([role=status])") != null }
         settle()
     }
@@ -236,6 +255,26 @@ class HomeScreenTest {
             openHome(recentAudiobooks = listOf(Audiobook(MetadataId("book"), "Book", listOf("Author"), addedAt = epoch)))
             assertEquals(listOf<String?>(RECENT, "Recently added audiobooks"), shelves())
             assertTrue(root.all(".as-poster-square a[href='/audiobook/book']").isNotEmpty())
+        }
+
+    @Test
+    fun musicAndBooksAreContinuedInTheirOwnRows() =
+        runTest {
+            val progress = AudiobookProgress(15.minutes, epoch + 1.minutes)
+            openHome(
+                currentlyWatching = watching("Movie", "Other"),
+                audiobooks = listOf(Audiobook(MetadataId("heard"), "Heard", duration = 60.minutes, addedAt = epoch, progress = progress)),
+                currentlyReading = listOf(
+                    Book(MetadataId("read"), "Read", progress = ReadingProgress(position = 1, updatedAt = epoch + 2.minutes)),
+                ),
+                playedAlbums = listOf(MusicAlbum(MetadataId("album"), "Album", MetadataId("artist"), "Artist")),
+            )
+            assertEquals(listOf<String?>("Continue watching", "Continue listening", "Continue reading", RECENT), shelves())
+            val links = root.all(".as-shelf").take(3).map { shelf -> shelf.all(".as-poster-link").map { it.getAttribute("href") } }
+            assertEquals(listOf("/media/movie", "/media/other"), links[0])
+            assertEquals(listOf<String?>("/album/album"), links[1])
+            assertEquals(listOf<String?>("/book/read", "/audiobook/heard"), links[2])
+            assertTrue(root.all("[aria-label='Play Heard']").isNotEmpty())
         }
 
     @Test

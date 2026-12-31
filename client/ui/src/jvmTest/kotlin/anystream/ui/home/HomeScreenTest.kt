@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.dp
 import anystream.models.MetadataId
 import anystream.models.api.Book
+import anystream.models.api.HomeRowType
 import anystream.models.api.MusicAlbum
 import anystream.presentation.home.HomeSection
 import anystream.ui.ScreenFixture
@@ -98,6 +99,33 @@ class HomeScreenTest :
                     val heights = listOf("Film", "Listen", "Album, Artist", "Book, Author").map { screen.boundsOf(it).height }
                     withClue(heights) { heights.all { abs(it - heights.first()) <= 1f }.shouldBeTrue() }
                 }
+        }
+
+        test("an audiobook goes on from its card, a book opens") {
+            val section = HomeSection(
+                title = HomeRowType.CONTINUE_READING.title,
+                cards = listOf(card("Listen").copy(isAudiobook = true)),
+                books = listOf(Book(MetadataId("book"), "Book", "Author")),
+                rowId = HomeRowType.CONTINUE_READING.id,
+            )
+            val opened = mutableListOf<String>()
+            ScreenFixture(isTelevision = false) {
+                HomeScreen(
+                    model = homeModel.copy(sections = listOf(section)),
+                    onMetadataClick = {},
+                    onPlayClick = {},
+                    onViewLibraryClick = {},
+                    scrollToTopRequests = emptyFlow(),
+                    onAudiobookClick = { opened += "continue" },
+                    onAudiobookDetailsClick = { opened += "details" },
+                    onBookClick = { opened += it.value },
+                )
+            }.use { screen ->
+                (abs(screen.boundsOf("Listen").height - screen.boundsOf("Book, Author").height) <= 1f).shouldBeTrue()
+                screen.click("Listen")
+                screen.click("Book, Author")
+            }
+            opened shouldBe listOf("continue", "book")
         }
 
         test("the last card in sight is always cut off") {

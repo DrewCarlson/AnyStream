@@ -40,7 +40,7 @@ class HomeResponse(
     val layout: List<HomeRow> = emptyList(),
     /** What the user could watch, without the rows that they have hidden. */
     val discovery: List<DiscoveryRow> = emptyList(),
-    /** What the user listens to, last played first. It belongs to what they watch. */
+    /** What the user listens to, last played first. It belongs to what they read. */
     val audiobooks: List<Audiobook> = emptyList(),
     /** Last read first. */
     val currentlyReading: List<Book> = emptyList(),
@@ -52,6 +52,8 @@ class HomeResponse(
     val recentAudiobooks: List<Audiobook> = emptyList(),
     /** Which of the movies and shows in this response have a logo. Empty for older servers. */
     val logoIds: Set<MetadataId> = emptySet(),
+    /** What the user listened to, last played first. Empty for older servers. */
+    val playedAlbums: List<MusicAlbum> = emptyList(),
 )
 
 @Serializable

@@ -25,6 +25,7 @@ import anystream.db.BookDao
 import anystream.db.HomeLayoutDao
 import anystream.db.MetadataDao
 import anystream.db.MusicDao
+import anystream.db.MusicListenDao
 import anystream.db.TitleLogoDao
 import anystream.db.UserAccessDao
 import anystream.di.ServerScope
@@ -84,6 +85,7 @@ class HomeRoutes(
     private val pinnedRows: PinnedRows,
     private val imageStore: MetadataImageStore,
     private val logoDao: TitleLogoDao,
+    private val listenDao: MusicListenDao,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/home") {
@@ -115,6 +117,8 @@ class HomeRoutes(
         val recentlyAddedTvShows =
             if (HomeRowType.RECENTLY_ADDED_TV in visible) queries.findRecentlyAddedTv(20, access) else emptyList()
         val recentAlbums = if (HomeRowType.RECENTLY_ADDED_MUSIC in visible) musicDao.findRecentAlbums(20, access) else emptyList()
+        val playedAlbums =
+            if (HomeRowType.CONTINUE_LISTENING in visible) listenDao.findRecentAlbums(userId, access, 20) else emptyList()
         val recentAudiobooks =
             if (HomeRowType.RECENTLY_ADDED_AUDIOBOOKS in visible) findRecentAudiobooks(20, access, userId) else emptyList()
         val currentlyReading =
@@ -175,6 +179,7 @@ class HomeRoutes(
                 backdropIds = backdropIds,
                 recentAudiobooks = recentAudiobooks,
                 logoIds = logoDao.findWithLogo(titleIds),
+                playedAlbums = playedAlbums,
             ),
         )
     }

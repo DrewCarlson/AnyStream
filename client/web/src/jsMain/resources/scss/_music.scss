@@ -2,6 +2,11 @@
 
 .as-poster-card.as-poster-square .as-poster { aspect-ratio: 1; }
 
+// Next to posters, covers are as high as those.
+.as-shelf-items:has(.as-poster-card:not(.as-poster-square)) .as-poster-square {
+  width: calc(1.5 * var(--poster-width) + 2 * var(--as-card-inset));
+}
+
 .as-music-cover {
   flex: 0 0 auto;
   width: 48px;

@@ -37,9 +37,11 @@ import anystream.models.api.HomeRowType
 import anystream.models.api.MusicAlbum
 import anystream.models.api.NextUp
 import anystream.models.api.Popular
+import anystream.models.api.ReadingProgress
 import anystream.models.api.RecentlyAdded
 import anystream.models.api.UpNext
 import anystream.models.api.WatchlistItem
+import anystream.presentation.home.HomeItem
 import anystream.presentation.home.HomeScreenModel
 import anystream.presentation.home.HomeScreenPresenter
 import anystream.presentation.home.HomeScreenProps
@@ -91,6 +93,8 @@ private fun home(
     discovery: List<DiscoveryRow> = emptyList(),
     audiobooks: List<Audiobook> = emptyList(),
     logoIds: Set<MetadataId> = emptySet(),
+    currentlyReading: List<Book> = emptyList(),
+    playedAlbums: List<MusicAlbum> = emptyList(),
 ): HomeResponse {
     val state = watched(current, position = 10.minutes)
     return HomeResponse(
@@ -109,6 +113,8 @@ private fun home(
         discovery = discovery,
         audiobooks = audiobooks,
         logoIds = logoIds,
+        currentlyReading = currentlyReading,
+        playedAlbums = playedAlbums,
     )
 }
 
@@ -242,20 +248,35 @@ class HomeScreenPresenterTest :
             order(null) shouldContainExactly listOf(current.id, next.id)
         }
 
-        test("books are continued in the same list") {
-            val startedAt = watched(current, position = 10.minutes).updatedAt
-            val books = listOf(1, -1).map { offset ->
-                val progress = AudiobookProgress(15.minutes, startedAt + offset.minutes)
-                Audiobook(MetadataId("book$offset"), "Book", duration = 60.minutes, addedAt = startedAt, progress = progress)
+        test("music and everything to read have rows of their own") {
+            fun time(minutes: Int) = Instant.fromEpochSeconds(0) + minutes.minutes
+
+            val audiobooks = listOf(4, 2).map { minutes ->
+                val progress = AudiobookProgress(15.minutes, time(minutes))
+                Audiobook(MetadataId("listen $minutes"), "Listen", duration = 60.minutes, addedAt = time(0), progress = progress)
             }
-            val server = FakeServer().apply { answerHome(home(audiobooks = books)) }
+            val books = listOf(
+                Book(MetadataId("next 5"), "Next", nextSince = time(5)),
+                Book(MetadataId("read 3"), "Read", progress = ReadingProgress(position = 1, updatedAt = time(3))),
+                Book(MetadataId("older server"), "Older server"),
+            )
+            val album = MusicAlbum(MetadataId("album"), "Album", MetadataId("artist"), "Artist")
+            val server = FakeServer().apply {
+                answerHome(home(layout = usualRows, audiobooks = audiobooks, currentlyReading = books, playedAlbums = listOf(album)))
+            }
             val presenter = HomeScreenPresenter(server.client())
-            val props = HomeScreenProps(server.changes())
-            present({ presenter.model(props) }) { models ->
-                val cards = models.awaitModel<HomeScreenModel.Loaded>().cards("Continue watching")
-                cards.map { it.metadataId.value } shouldContainExactly listOf("book1", current.id.value, "book-1", next.id.value)
-                cards.first().isAudiobook shouldBe true
-                cards.first().state?.progress shouldBe 0.25f
+            present({ presenter.model(HomeScreenProps(server.changes())) }) { models ->
+                val loaded = models.awaitModel<HomeScreenModel.Loaded>()
+                loaded.cards("Continue watching").map { it.metadataId } shouldContainExactly listOf(current.id, next.id)
+                loaded.sections.map { it.title }.take(3) shouldContainExactly
+                    listOf("Continue watching", "Continue listening", "Continue reading")
+                loaded.sections[1].items shouldContainExactly listOf(HomeItem.Album(album))
+                loaded.sections[2].items.map { it.id.value } shouldContainExactly
+                    listOf("next 5", "listen 4", "read 3", "listen 2", "older server")
+                loaded.cards("Continue reading").first().run {
+                    isAudiobook shouldBe true
+                    state?.progress shouldBe 0.25f
+                }
             }
         }
 

@@ -81,9 +81,12 @@ data class HomeSection(
     val books: List<Book> = emptyList(),
     /** The [HomeRow.id]. */
     val rowId: String? = null,
+    /** Of a row that mixes the above. */
+    val order: List<MetadataId> = emptyList(),
 ) {
     /** All of the above in the order they are shown. */
-    val items: List<HomeItem> = cards.map(HomeItem::Title) + albums.map(HomeItem::Album) + books.map(HomeItem::Read)
+    val items: List<HomeItem> = (cards.map(HomeItem::Title) + albums.map(HomeItem::Album) + books.map(HomeItem::Read))
+        .let { items -> if (order.isEmpty()) items else items.sortedBy { order.indexOf(it.id) } }
 }
 
 @Immutable

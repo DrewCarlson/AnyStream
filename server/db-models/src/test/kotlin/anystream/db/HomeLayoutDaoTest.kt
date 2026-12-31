@@ -123,6 +123,25 @@ class HomeLayoutDaoTest :
                 recent.take(3) + "recently-added-audiobooks" + recent.last()
         }
 
+        test("the row to continue listening is next to the others that continue something") {
+            suspend fun findStored(vararg rows: String): List<String> {
+                val user = library.addUser(rows.joinToString())
+                db
+                    .insertInto(USER_HOME_LAYOUT)
+                    .set(USER_HOME_LAYOUT.USER_ID, user)
+                    .set(USER_HOME_LAYOUT.ROWS, rows.joinToString(prefix = "[", postfix = "]") { """{"id":"$it"}""" })
+                    .execute()
+                // Other rows are missing too and fill the gaps.
+                return ids(user).filter { it in rows || it == HomeRowType.CONTINUE_LISTENING.id }
+            }
+            findStored("continue-watching", "continue-reading", "watchlist") shouldContainExactly
+                listOf("continue-watching", "continue-listening", "continue-reading", "watchlist")
+            findStored("continue-watching", "watchlist", "collection:a") shouldContainExactly
+                listOf("continue-watching", "watchlist", "continue-listening", "collection:a")
+            findStored("watchlist", "continue-listening", "continue-watching") shouldContainExactly
+                listOf("watchlist", "continue-listening", "continue-watching")
+        }
+
         test("stored rows that nobody knows are left out") {
             val user = library.addUser("user")
             val stored = """[{"id":"person:a"},{"id":"playlist:"},{"id":"playlist:a","isHidden":true},{"id":"watchlist"}]"""

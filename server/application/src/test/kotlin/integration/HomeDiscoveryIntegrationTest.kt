@@ -314,6 +314,7 @@ class HomeDiscoveryIntegrationTest :
                 layout().map(HomeRow::id) shouldContainExactly listOf(
                     "continue-watching",
                     "watchlist",
+                    "continue-listening",
                     "unfinished-shows",
                     "recently-added-movies",
                     "recently-added-tv",

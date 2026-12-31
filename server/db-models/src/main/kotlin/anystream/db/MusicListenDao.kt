@@ -29,6 +29,7 @@ import anystream.models.MediaLinkId
 import anystream.models.MediaType
 import anystream.models.MetadataId
 import anystream.models.UserId
+import anystream.models.api.MusicAlbum
 import anystream.models.api.MusicListensResponse
 import anystream.models.api.MusicTrack
 import dev.zacsweers.metro.Inject
@@ -138,10 +139,21 @@ class MusicListenDao(
         )
     }
 
+    /** What the user played last, in all libraries. */
+    suspend fun findRecentAlbums(
+        userId: UserId,
+        access: ContentAccess,
+        limit: Int,
+    ): List<MusicAlbum> {
+        val isOwn = MUSIC_LISTEN.USER_ID.eq(userId).and(METADATA.PARENT_ID.`in`(playableTitleIds(access, libraryId = null)))
+        return musicDao.findAlbumsById(findIds(METADATA.PARENT_ID, isOwn, listOf(max(MUSIC_LISTEN.STARTED_AT).desc()), limit))
+    }
+
     private suspend fun findIds(
         id: Field<MetadataId?>,
         condition: Condition,
         order: List<OrderField<*>>,
+        limit: Int = SHELF_SIZE,
     ): List<MetadataId> =
         db
             .select(id)
@@ -151,7 +163,7 @@ class MusicListenDao(
             .where(condition)
             .groupBy(id)
             .orderBy(order)
-            .limit(SHELF_SIZE)
+            .limit(limit)
             .fetchAsync()
             .await()
             .map { it.value1()!! }

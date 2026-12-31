@@ -48,6 +48,8 @@ data class Book(
     val coverId: MetadataId? = null,
     /** Of the user who asked, null when nothing was read. */
     val progress: ReadingProgress? = null,
+    /** When the user finished the book before it, for what they continue with. Null for older servers. */
+    val nextSince: Instant? = null,
 ) {
     /** Commas are between several authors, but also in names like `Pratchett, Terry`. */
     val authors: List<String>

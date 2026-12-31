@@ -499,7 +499,7 @@ Only you can see what you listen to. Administrators can't see it, and music does
 [backups](7-maintenance.md#backups). To delete all of it, open your [history](6-streaming.md#history) and choose
 **Clear listening history** in its menu.
 
-Music doesn't appear in "Continue watching" and has no watched state.
+"Continue listening" on the home screen shows the albums you played last. Music has no watched state.
 
 ### Audiobooks
 
@@ -507,9 +507,10 @@ Audiobook libraries list books, authors, or series. A book's page lists its chap
 of them. Search finds books by title and author.
 
 Each user and profile has one position per book, so you can continue where you stopped on any device. Books you've
-started appear in "Continue watching" with everything else. A book is finished when less than a minute is left, or less
-than 5% of a short book. Use **Mark as finished** on the book's page or in the menu of its card to do this yourself.
-**Mark as not started** resets it to the beginning. Neither is available for the book that's in the player.
+started appear on the home screen in "Continue reading", together with [books and comics](#books-and-comics). A book is
+finished when less than a minute is left, or less than 5% of a short book. Use **Mark as finished** on the book's page or
+in the menu of its card to do this yourself. **Mark as not started** resets it to the beginning. Neither is available for
+the book that's in the player.
 
 The player can skip back or forward by 30 seconds or a chapter, and plays at 0.5 to 3 times the normal speed. It
 remembers the speed for each book. The sleep timer pauses after a set time or at the end of the chapter. Like music,
@@ -595,9 +596,9 @@ episodes, seasons, and entire shows as watched or unwatched in their menu or on 
 change its specials, and they don't count as unwatched. "Mark earlier episodes as watched" in an episode's **More** menu
 marks all earlier episodes of the show.
 
-"Continue watching" on the home screen lists titles you've started and the next episodes of your shows, with the most
-recently watched first. You can remove a title without changing what you've watched. A show returns when you watch
-another episode. "Undo" brings back the title with its position for a few seconds after you remove it. "Start over" in a
+"Continue watching" on the home screen lists movies and episodes you've started and the next episodes of your shows,
+with the most recently watched first. You can remove a title without changing what you've watched. A show returns when you
+watch another episode. "Undo" brings back the title with its position for a few seconds after you remove it. "Start over" in a
 title's menu plays it from the beginning. The player shows the same list [when the credits
 start](6-streaming.md#playback-state).
 
@@ -623,8 +624,8 @@ The home screen also helps you find something new. All suggestions come from you
 
 The first two leave out titles you've started or watched. New titles can take up to 15 minutes to appear.
 
-The home screen starts with what you watched last, books you're reading, everything added recently, your watchlist, and
-the titles you haven't seen. Recently added movies, shows, music, audiobooks, and books each have their own row. In
+The home screen starts with what you're watching, listening to, and reading, everything added recently, your watchlist,
+and the titles you haven't seen. Recently added movies, shows, music, audiobooks, and books each have their own row. In
 **Settings > Home screen**, you can show the other rows, and hide or reorder them. The server saves this for each user,
 so your home screen looks the same on all your devices.
 

@@ -72,6 +72,7 @@ internal val scrimColor = Color(0xB3000000)
  * With an unspecified [width] it is as wide as [modifier] or the parent allows.
  *
  * @param isFirst whether the focus starts here on its screen.
+ * @param isPlayed whether [onClick] plays it.
  * @param hasSubtitle whether its line is kept free without a [subtitle], so that all cards of a row are equally high.
  */
 @Composable
@@ -90,6 +91,7 @@ internal fun PosterCard(
     isFirst: Boolean = false,
     stateDescription: String? = state?.description,
     hasSubtitle: Boolean = subtitle != null,
+    isPlayed: Boolean = false,
 ) {
     val interactions = remember { MutableInteractionSource() }
     Column(
@@ -113,6 +115,7 @@ internal fun PosterCard(
                 modifier = Modifier.fillMaxSize(),
             )
             if (onPlayClick != null) HoverPlayButton(title.orEmpty(), interactions, onPlayClick)
+            if (isPlayed) PlayMark(Modifier.align(Alignment.BottomStart))
             WatchedOverlay(state)
         }
 
@@ -152,13 +155,8 @@ internal fun WatchingCard(
     width: Dp,
     modifier: Modifier = Modifier,
     isFirst: Boolean = false,
-    onAudiobookClick: (bookId: MetadataId) -> Unit = {},
 ) {
-    val onPlay = if (card.isAudiobook) {
-        { onAudiobookClick(card.metadataId) }
-    } else {
-        card.mediaLinkId?.let { { onPlayClick(it) } }
-    }
+    val onPlay = card.mediaLinkId?.let { { onPlayClick(it) } }
     val interactions = remember { MutableInteractionSource() }
     Column(
         modifier = modifier.width(width),
@@ -200,21 +198,26 @@ internal fun WatchingCard(
                 title = "",
                 modifier = Modifier.fillMaxSize(),
             )
-            Icon(
-                imageVector = Icons.Rounded.PlayArrow,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = Space.xs, bottom = Space.s)
-                    .background(scrimColor, CircleShape)
-                    .padding(6.dp)
-                    .size(20.dp),
-            )
+            PlayMark(Modifier.align(Alignment.BottomStart))
             WatchedOverlay(card.state)
         }
         CardCaption(card.title, card.shortFacts, hasDetail = true)
     }
+}
+
+/** Tells that a click plays the card. */
+@Composable
+private fun PlayMark(modifier: Modifier = Modifier) {
+    Icon(
+        imageVector = Icons.Rounded.PlayArrow,
+        contentDescription = null,
+        tint = Color.White,
+        modifier = modifier
+            .padding(start = Space.xs, bottom = Space.s)
+            .background(scrimColor, CircleShape)
+            .padding(6.dp)
+            .size(20.dp),
+    )
 }
 
 internal fun Modifier.cardClickable(

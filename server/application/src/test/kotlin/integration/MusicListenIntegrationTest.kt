@@ -27,6 +27,7 @@ import anystream.models.ContentAccess
 import anystream.models.MediaKind
 import anystream.models.MetadataId
 import anystream.models.UserId
+import anystream.models.api.HomeResponse
 import anystream.models.api.MusicListensResponse
 import anystream.models.api.MusicMixResponse
 import io.kotest.core.spec.style.FunSpec
@@ -60,6 +61,15 @@ class MusicListenIntegrationTest :
                 listOf("album-1", "adult-1").forEach { listen(currentUserId(viewer), it) }
 
                 suspend fun read(session: String): MusicListensResponse = client.get(path) { withSession(session) }.body()
+
+                suspend fun continued(session: String) =
+                    client
+                        .get("/api/home") { withSession(session) }
+                        .body<HomeResponse>()
+                        .playedAlbums
+                        .map { it.id.value }
+                continued(admin) shouldBe emptyList()
+                continued(viewer) shouldBe listOf("album")
                 client.get(path).status shouldBe HttpStatusCode.Unauthorized
                 read(admin).isEmpty() shouldBe true
                 read(viewer).recentAlbums.map { it.id.value } shouldBe listOf("album")

@@ -21,7 +21,6 @@ import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
 import anystream.components.*
 import anystream.models.*
-import anystream.models.api.Book
 import anystream.models.api.HomeRow
 import anystream.models.api.HomeRowType
 import anystream.models.api.PinnedRowId
@@ -106,7 +105,7 @@ private fun HomeContent(model: HomeScreenModel.Loaded) {
         // Any change of the show or episode forgets the position.
         val watching = continued.filter { card -> listOfNotNull(card.metadataId, card.showId).none(states::isChanged) }
         val isContinued = continued.any { it.metadataId == model.featured?.metadataId }
-        val featured = if (isContinued) watching.firstOrNull { !it.isAudiobook } else model.featured
+        val featured = if (isContinued) watching.firstOrNull() else model.featured
         if (featured != null) {
             val items = if (isContinued) states.watchingMenu(featured, router) else states.cardMenu(featured.metadataId, featured.title)
             HomeHero(featured, isContinued, menu, items)
@@ -186,8 +185,14 @@ private fun HomeRowShelves(
             }
         }
 
+        HomeRowType.CONTINUE_LISTENING.id -> {
+            val section = model.sections.firstOrNull { it.rowId == id } ?: return
+            MediaShelf(section.title, section.albums, key = { it.id.value }) { AlbumCard(it, menu) }
+        }
+
         HomeRowType.CONTINUE_READING.id -> {
-            MediaShelf("Continue reading", model.booksOf(id), key = { it.id.value }) { BookCard(it, menu, states) }
+            val section = model.sections.firstOrNull { it.rowId == id } ?: return
+            ContinueReading(section, states, menu)
         }
 
         else -> {
@@ -209,8 +214,6 @@ private val PinnedRowId.url: String
         PinnedRowType.LIBRARY -> "/library/$targetId${LibraryQuery(LibrarySort.ADDED).toAddressQuery()}"
     }
 
-private fun HomeScreenModel.Loaded.booksOf(rowId: String): List<Book> = sections.filter { it.rowId == rowId }.flatMap(HomeSection::books)
-
 /** What was watched last comes first, with the next episodes of shows. */
 @Composable
 private fun ContinueWatching(
@@ -220,21 +223,6 @@ private fun ContinueWatching(
 ) {
     val router = Router.current
     MediaShelf("Continue watching", cards, key = { it.metadataId.value }) { card ->
-        if (card.isAudiobook) {
-            val player = LocalMusicPlayer.current
-            PosterCard(
-                title = card.title,
-                url = "/audiobook/${card.metadataId}",
-                images = listOf(CardImage(card.metadataId)),
-                menu = menu,
-                subtitle = card.progressLine,
-                progress = card.state?.progress,
-                isWide = true,
-                onPlay = { player.continueBook(card.metadataId, onFailure = { router.navigate("/audiobook/${card.metadataId}") }) },
-                menuItems = states.audiobookMenu(card.metadataId, card.title),
-            )
-            return@MediaShelf
-        }
         val showId = card.showId
         PosterCard(
             title = card.title,
@@ -248,6 +236,46 @@ private fun ContinueWatching(
             onPlay = card.mediaLinkId?.let { { playerMediaLinkId.value = it } },
             menuItems = states.watchingMenu(card, router),
         )
+    }
+}
+
+/** Books and audiobooks, what was used last comes first. */
+@Composable
+private fun ContinueReading(
+    section: HomeSection,
+    states: WatchStates,
+    menu: ContextMenuState,
+) {
+    val router = Router.current
+    val player = LocalMusicPlayer.current
+    // Any change of an audiobook forgets the position.
+    val items = section.items.filterNot { it is HomeItem.Title && states.isChanged(it.id) }
+    MediaShelf(section.title, items, key = { it.id.value }) { item ->
+        when (item) {
+            is HomeItem.Title -> {
+                val card = item.card
+                val url = "/audiobook/${card.metadataId}"
+                PosterCard(
+                    title = card.title,
+                    url = url,
+                    images = listOf(CardImage(card.metadataId)),
+                    menu = menu,
+                    subtitle = card.progressLine,
+                    progress = card.state?.progress,
+                    isSquare = true,
+                    onPlay = { player.continueBook(card.metadataId, onFailure = { router.navigate(url) }) },
+                    menuItems = states.audiobookMenu(card.metadataId, card.title),
+                )
+            }
+
+            is HomeItem.Read -> {
+                BookCard(item.book, menu, states)
+            }
+
+            is HomeItem.Album -> {
+                AlbumCard(item.album, menu)
+            }
+        }
     }
 }
 
