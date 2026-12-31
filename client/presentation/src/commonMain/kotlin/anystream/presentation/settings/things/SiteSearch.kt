@@ -63,6 +63,8 @@ private class IndexedRoute(
     val route: SiteRoute,
 ) {
     val isUsable = route.obstacle == null
+
+    /** Empty when nobody knows, then it can have any. */
     val languages = route.languages.map { it.substringBefore('-').lowercase() }.toSet()
     private val categories = SearchCategory.entries.filter { it.name in route.categories }.toSet()
 
@@ -89,7 +91,7 @@ private class IndexedRoute(
         (isUnknown || filter.content in contents) &&
             (filter.protocol == null || route.protocol == filter.protocol) &&
             (!filter.isWithoutAccount || !route.needsAccount) &&
-            (filter.language == null || filter.language in languages)
+            (filter.language == null || languages.isEmpty() || filter.language in languages)
 }
 
 private class IndexedSite(
@@ -129,6 +131,8 @@ internal class SitesFound(
 /** Everything that can be added. Prepared once, so that each letter of a search is quick with many hundred sites. */
 internal class SiteIndex(
     sites: List<CatalogSite>,
+    /** Of the server, as an ISO 639-1 code. */
+    language: String? = null,
 ) {
     private val sites = sites.filter { it.routes.isNotEmpty() }.map(::IndexedSite)
     private val routes = this.sites.flatMap { it.routes }
@@ -144,6 +148,9 @@ internal class SiteIndex(
         val present = routes.flatMap { it.languages }.toSet()
         LANGUAGES_WITH_SHORT_CODE.filterKeys { it in present }.map { (code, name) -> SettingOption(code, name) }
     }
+
+    /** What the search starts with. Null when no site has it, or when it isn't known. */
+    val serverLanguage: String? = language?.takeIf { code -> languages.any { it.value == code } }
 
     /** @param filter null for all, also those that are only for adults. */
     fun find(

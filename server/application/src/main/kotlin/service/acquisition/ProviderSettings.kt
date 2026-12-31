@@ -74,13 +74,23 @@ class ProviderSettings(
     private val factory: ReleaseProviderFactory,
     private val providers: StoredReleaseProviders,
 ) {
-    private val catalog by lazy { SiteCatalog(factory.findCatalog()) }
+    private val sites by lazy { factory.findCatalog() }
 
     /** By their ids, with the names that they have next to each other. */
-    private val routes by lazy { catalog.sites.flatMap { it.routes }.associateBy { it.id } }
+    private val routes by lazy { sites.flatMap { it.routes }.associateBy { it.id } }
 
-    /** A [SiteCatalog] with everything that can be added. It's the same until the server is updated. */
-    val catalogJson: String by lazy { smallJson.encodeToString(catalog) }
+    @Volatile
+    private var lastCatalog: Pair<String, String>? = null
+
+    /**
+     * A [SiteCatalog] with everything that can be added. It's the same until the server is updated or gets another language.
+     *
+     * @param language of the server.
+     */
+    fun findCatalogJson(language: String): String {
+        lastCatalog?.let { (known, json) -> if (known == language) return json }
+        return smallJson.encodeToString(SiteCatalog(sites, language)).also { lastCatalog = language to it }
+    }
 
     /** Two new accounts of a site must not get the same id. */
     private val adding = Mutex()

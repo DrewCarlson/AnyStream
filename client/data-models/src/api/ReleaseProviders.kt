@@ -126,6 +126,8 @@ class CatalogSite(
 class SiteCatalog(
     /** By name. */
     val sites: List<CatalogSite> = emptyList(),
+    /** The one that is set for the server, as an ISO 639-1 code. Null for older servers. */
+    val language: String? = null,
 )
 
 @Poko

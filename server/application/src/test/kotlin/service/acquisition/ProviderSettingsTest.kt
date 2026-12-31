@@ -424,7 +424,7 @@ class ProviderSettingsTest :
                 route?.needsThanks shouldBe true
                 this.settings.allowsThanks shouldBe true
             }
-            val catalog = Json.decodeFromString<SiteCatalog>(settings.catalogJson)
+            val catalog = Json.decodeFromString<SiteCatalog>(settings.findCatalogJson("en"))
             val withComment = catalog.sites.flatMap { it.routes }.first { it.needsThanksComment }
             settings.findProblem(new(withComment.id)).shouldNotBeNull()
             settings.findProblem(new(withComment.id, "Thank you")).shouldBeNull()
@@ -447,14 +447,15 @@ class ProviderSettingsTest :
 
         test("the catalog has everything that can be added and is small") {
             val settings = settings()
-            val catalog = Json.decodeFromString<SiteCatalog>(settings.catalogJson)
+            val catalog = Json.decodeFromString<SiteCatalog>(settings.findCatalogJson("en"))
             catalog.sites.flatMap { it.routes }.size shouldBeGreaterThan 600
             catalog.sites.none { site -> site.routes.any { it.addresses.isEmpty() } } shouldBe true
             val compressed = ByteArrayOutputStream().also { out ->
-                GZIPOutputStream(out).use { it.write(settings.catalogJson.encodeToByteArray()) }
+                GZIPOutputStream(out).use { it.write(settings.findCatalogJson("en").encodeToByteArray()) }
             }
             compressed.size() shouldBeLessThan 64 * 1024
-            settings.catalogJson shouldBeSameInstanceAs settings.catalogJson
+            settings.findCatalogJson("en") shouldBeSameInstanceAs settings.findCatalogJson("en")
+            Json.decodeFromString<SiteCatalog>(settings.findCatalogJson("sv")).language shouldBe "sv"
             urls.shouldBeEmpty()
         }
     })

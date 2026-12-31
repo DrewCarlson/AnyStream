@@ -345,6 +345,59 @@ class AddSitePresenterTest :
             }
         }
 
+        test("the search starts with the language of the server, which can be changed") {
+            val catalog = SiteCatalog(FakeSites.catalog.sites, language = "fr")
+            showThings(server(catalog = catalog).sitesPresenter(), openId = NEW_THING) {
+                fun AddSiteModel.language() = search.filters.single { it.id == "language" }
+
+                fun AddSiteModel.names() = search.sites?.map { it.name }
+
+                val start = awaitAdding { it.search.sites != null }
+                start.names() shouldBe listOf("Twin Harbor")
+                start.language().selected shouldBe "fr"
+                start.language().isChanged shouldBe false
+                // Other filters don't bring it back or remove it.
+                start.search.withoutAccount.onChange(true)
+                val empty = awaitAdding { it.search.empty != null }
+                empty.language().selected shouldBe "fr"
+                empty.search.withoutAccount.onChange(false)
+                awaitAdding { it.names() == listOf("Twin Harbor") }.language().onSelect("")
+                val any = awaitAdding { it.search.sites?.size == 6 }
+                any.language().selected shouldBe ""
+                any.language().isChanged shouldBe true
+                any.search.filters
+                    .first { it.id == "content" }
+                    .onSelect("ALL")
+                awaitAdding { model -> model.search.filters.any { it.selected == "ALL" } }.language().selected shouldBe ""
+            }
+        }
+
+        test("a site with unknown languages is found in every language") {
+            val unknown = CatalogSite("unknown", "Unknown Cove", listOf(FakeSites.route("unknown", languages = emptyList())))
+            val catalog = SiteCatalog(listOf(FakeSites.twin, unknown), language = "fr")
+            showThings(server(catalog = catalog).sitesPresenter(), openId = NEW_THING) {
+                val names = awaitAdding { it.search.sites != null }.search.sites?.map { it.name }
+                names shouldBe listOf("Twin Harbor", "Unknown Cove")
+            }
+        }
+
+        test("the only language of the sites can be removed as well") {
+            val catalog = SiteCatalog(listOf(FakeSites.bay), language = "en")
+            showThings(server(catalog = catalog).sitesPresenter(), openId = NEW_THING) {
+                val filter = awaitAdding { it.search.sites != null }.search.filters.single { it.id == "language" }
+                filter.selected shouldBe "en"
+            }
+        }
+
+        test("a language that no site has isn't chosen") {
+            val catalog = SiteCatalog(FakeSites.catalog.sites, language = "is")
+            showThings(server(catalog = catalog).sitesPresenter(), openId = NEW_THING) {
+                val search = awaitAdding { it.search.sites != null }.search
+                search.sites?.size shouldBe 6
+                search.filters.single { it.id == "language" }.selected shouldBe ""
+            }
+        }
+
         test("a catalog that couldn't be loaded can be tried again") {
             val server = server()
             server.statuses[CATALOG] = HttpStatusCode.InternalServerError

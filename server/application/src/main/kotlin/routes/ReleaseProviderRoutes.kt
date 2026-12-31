@@ -17,6 +17,7 @@
  */
 package anystream.routes
 
+import anystream.db.SettingsDao
 import anystream.di.ServerScope
 import anystream.json
 import anystream.models.Permission
@@ -25,6 +26,7 @@ import anystream.models.api.NewReleaseProviderBody
 import anystream.models.api.ReleaseProviderBody
 import anystream.models.api.ReleaseProvidersResponse
 import anystream.service.acquisition.ProviderSettings
+import anystream.settings.ServerSettings
 import anystream.util.DEVICE_ONLY
 import anystream.util.respondTaggedJson
 import dev.zacsweers.metro.ContributesIntoSet
@@ -61,13 +63,14 @@ import org.drewcarlson.ktor.permissions.withPermission
 @Inject
 class ReleaseProviderRoutes(
     private val settings: ProviderSettings,
+    private val settingsDao: SettingsDao,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.authenticate(DEVICE_ONLY) {
             withPermission(Permission.ConfigureSystem) {
                 route("/release-providers") {
                     get { call.respond(ReleaseProvidersResponse(settings.findAll())) }
-                    get("/catalog") { respondTaggedJson(settings.catalogJson) }
+                    get("/catalog") { respondTaggedJson(settings.findCatalogJson(settingsDao.get(ServerSettings.Language))) }
                     post {
                         val body = receiveNew() ?: return@post
                         call.respond(Created, settings.add(body) ?: return@post call.respond(NotFound))

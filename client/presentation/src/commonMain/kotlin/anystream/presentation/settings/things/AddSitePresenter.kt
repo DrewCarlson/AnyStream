@@ -52,6 +52,7 @@ import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
 
 private const val ROUTE = "connection"
+private const val LANGUAGE_FILTER = "language"
 private const val ADD_ANYWAY = "Add anyway"
 private const val OLDER_SERVER = "Update your server to add sites."
 private const val LOADING_FAILED = "The sites couldn't be loaded. Try again."
@@ -193,7 +194,7 @@ class AddSitePresenter(
             try {
                 val loaded = client.releaseProviders.getCatalog()
                 catalog.isOlderServer = loaded == null
-                catalog.index = loaded?.let { SiteIndex(it.sites) }
+                catalog.index = loaded?.let { SiteIndex(it.sites, it.language) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -221,7 +222,15 @@ class AddSitePresenter(
         onChoose: (ChosenSite) -> Unit,
     ): SiteSearchModel {
         var text by remember { mutableStateOf("") }
-        var filter by remember { mutableStateOf(SiteFilter()) }
+        var chosen by remember { mutableStateOf(SiteFilter()) }
+        // It isn't known before the sites are there.
+        var hasChosenLanguage by remember { mutableStateOf(false) }
+        val filter = if (hasChosenLanguage) chosen else chosen.copy(language = index?.serverLanguage)
+
+        fun choose(new: SiteFilter) {
+            if (new.language != filter.language) hasChosenLanguage = true
+            chosen = new
+        }
         val found = remember(index, text, filter) { index?.find(text, filter) }
         val accounts = remember(props.added) { props.added.groupingBy { it.siteId }.eachCount() }
         val sites = remember(found, accounts) {
@@ -236,8 +245,8 @@ class AddSitePresenter(
             text = text,
             hint = "Search sites",
             onTextChange = { text = it },
-            filters = remember(index, filter) { index?.filters(filter) { filter = it }.orEmpty() },
-            withoutAccount = SiteSwitchModel("No account needed", filter.isWithoutAccount) { filter = filter.copy(isWithoutAccount = it) },
+            filters = remember(index, filter) { index?.filters(filter, ::choose).orEmpty() },
+            withoutAccount = SiteSwitchModel("No account needed", filter.isWithoutAccount) { choose(filter.copy(isWithoutAccount = it)) },
             sites = sites,
             moreText = found?.takeIf { it.count > it.sites.size }?.let {
                 "${it.sites.size} of ${it.count} sites. Search to find more."
@@ -256,7 +265,7 @@ class AddSitePresenter(
                     title = "No sites found",
                     text = if (otherCount > 0) "No site matches the filters." else "Try another name.",
                     showAll = if (otherCount > 0) "Show ${count(otherCount.toLong(), "other site")}" else null,
-                    onShowAll = if (otherCount > 0) ({ filter = all }) else null,
+                    onShowAll = if (otherCount > 0) ({ choose(all) }) else null,
                 )
             },
             failure = failure,
@@ -343,14 +352,14 @@ private fun SiteIndex.filters(
             onSelect = { value -> onChange(filter.copy(content = SiteContent.entries.find { it.name == value } ?: SiteContent.ALL)) },
         ),
         SiteFilterModel(
-            id = "language",
+            id = LANGUAGE_FILTER,
             title = "Language",
             options = listOf(SettingOption("", "Any language")) + languages,
             selected = filter.language.orEmpty(),
-            isChanged = filter.language != null,
+            isChanged = filter.language != serverLanguage,
             onSelect = { value -> onChange(filter.copy(language = value.ifEmpty { null })) },
         ),
-    ).filter { it.options.size > 2 || it.isChanged }
+    ).filter { it.options.size > 2 || it.isChanged || (it.id == LANGUAGE_FILTER && filter.language != null) }
 
 /** Everything that is asked for a new site. What was entered is only here, and in the requests. */
 private class NewSiteForm(

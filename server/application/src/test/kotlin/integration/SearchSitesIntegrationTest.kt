@@ -17,6 +17,7 @@
  */
 package anystream.integration
 
+import anystream.db.SettingsDao
 import anystream.json
 import anystream.models.DownloadClientType
 import anystream.models.ProviderProblem
@@ -39,6 +40,7 @@ import anystream.models.api.SearchReleasesBody
 import anystream.models.api.SearchableProvidersResponse
 import anystream.models.api.SiteCatalog
 import anystream.service.acquisition.FakeDownloadClients
+import anystream.settings.ServerSettings
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeFalse
@@ -158,6 +160,9 @@ class SearchSitesIntegrationTest :
                     val catalog = call(admin, HttpMethod.Get, "$SITES/catalog")
                     val tag = catalog.etag().shouldNotBeNull()
                     call(admin, HttpMethod.Get, "$SITES/catalog", tag = tag).status shouldBe HttpStatusCode.NotModified
+                    catalog.body<SiteCatalog>().language shouldBe "en"
+                    SettingsDao(db).save(mapOf(ServerSettings.Language.key to "\"sv\""))
+                    call(admin, HttpMethod.Get, "$SITES/catalog", tag = tag).body<SiteCatalog>().language shouldBe "sv"
                     val site = catalog.body<SiteCatalog>().sites.single { site -> site.routes.any { it.id == "anidub" } }
                     site.routes
                         .single { it.id == "anidub" }
