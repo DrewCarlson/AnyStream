@@ -19,14 +19,18 @@ package anystream.ui.books
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
@@ -346,6 +350,49 @@ class BookReaderRemoteTest :
                 screen.page() shouldBe "Page 1 of 4"
                 screen.press(Key.DirectionRight)
                 screen.page() shouldBe "Page 2 of 4"
+            }
+        }
+
+        test("two pages are next to each other after the cover, and the place stays without them") {
+            val positions = mutableListOf<Int>()
+            var model by mutableStateOf(
+                BookReaderScreenModel.Loaded(
+                    pdf((0..3).toSet()).first,
+                    ReadingPosition(0),
+                    onPositionChange = { positions += it.position },
+                ),
+            )
+            val window = object : WindowInfo {
+                override val isWindowFocused = true
+                override val containerSize = IntSize(960, 540)
+            }
+            ScreenFixture(hasTabs = false) {
+                CompositionLocalProvider(LocalWindowInfo provides window) {
+                    BookReaderScreen(model.copy(onStyleChange = { model = model.copy(style = it) }), {}, contentPadding = padding)
+                }
+            }.use { screen ->
+                // Turning a page hides the controls.
+                screen.press(Key.DirectionRight)
+                screen.press(Key.DirectionLeft)
+                screen.press(Key.DirectionCenter)
+                screen.press(Key.DirectionUp)
+                screen.moveTo("Read from right to left", Key.DirectionRight)
+                screen.moveTo("Two pages", Key.DirectionLeft)
+                screen.press(Key.DirectionCenter)
+                model.style.hasTwoPages shouldBe true
+                screen.goBack()
+                screen.page() shouldBe "Page 1 of 4"
+                screen.press(Key.DirectionRight)
+                screen.page() shouldBe "Pages 2–3 of 4"
+                listOf("Page 2", "Page 3").forEach { screen.names shouldContain it }
+                model = model.copy(style = ReaderStyle())
+                screen.advance(1.seconds)
+                screen.page() shouldBe "Page 2 of 4"
+                model = model.copy(style = ReaderStyle(hasTwoPages = true))
+                screen.advance(1.seconds)
+                screen.press(Key.DirectionRight)
+                screen.page() shouldBe "Page 4 of 4"
+                positions.last() shouldBe 3
             }
         }
 

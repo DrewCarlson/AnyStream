@@ -168,6 +168,7 @@ internal fun EpubReader(
             modifier = if (opened.contents.isEmpty()) modifier else Modifier,
             isFilled = false,
         )
+        if (isLandscape) TwoPagesButton(model)
         if (openOutside != null) OverflowMenu(listOf(MenuGroup(openOutside)), isFilled = false)
     }
     if (LocalKeyFocus.current.isTelevision) {
@@ -296,7 +297,7 @@ private fun RemoteLayout(
         ) {
             ChapterContent(model, pages, content, Modifier.fillMaxSize())
             val part = pages.position?.part
-            if (pages.isShown && part != null) {
+            if (pages.isShown && part != null && !pages.isSideways) {
                 // Lines aren't cut off in the middle, they are complete on the next page.
                 if (part > 0f) Fade(background, isAtTop = true, Modifier.align(Alignment.TopCenter))
                 if (part < 1f) Fade(background, isAtTop = false, Modifier.align(Alignment.BottomCenter))

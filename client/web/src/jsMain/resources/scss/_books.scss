@@ -135,8 +135,29 @@
   width: 100%;
   height: 100%;
   overflow: auto;
+  display: flex;
+  &.fits-width { align-items: flex-start; }
+}
+
+.as-reader-picture {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
   img { display: block; width: 100%; height: 100%; object-fit: contain; }
-  &.fits-width img { max-width: 1400px; height: auto; margin: 0 auto; }
+  // Both touch in the middle.
+  &.in-pair:first-child img { object-position: right; }
+  &.in-pair:last-child img { object-position: left; }
+  [dir="rtl"] > &.in-pair:first-child img { object-position: left; }
+  [dir="rtl"] > &.in-pair:last-child img { object-position: right; }
+  .fits-width > & { height: auto; min-height: 100%; }
+  .fits-width > & img { max-width: 1400px; height: auto; margin: 0 auto; }
+}
+
+// The buttons to turn the pages don't cover the text.
+.as-reader-content.has-sides {
+  padding: 0 48px;
+  .as-reader-turn { width: 48px; color: inherit; }
 }
 
 .as-reader-turn {

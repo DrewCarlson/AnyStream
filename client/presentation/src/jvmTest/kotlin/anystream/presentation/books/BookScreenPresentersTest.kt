@@ -201,15 +201,15 @@ class BookScreenPresentersTest :
             val presenter = BookReaderScreenPresenter(client)
             present({ presenter.model(BookReaderScreenProps(MetadataId("a"))) }) { models ->
                 val reader = models.awaitModel<BookReaderScreenModel.Loaded>()
-                reader.onStyleChange(reader.style.copy(theme = ReaderTheme.LIGHT).resized(2))
-                models.awaitModel<BookReaderScreenModel.Loaded> { it.style == ReaderStyle(ReaderTheme.LIGHT, 120) }
+                reader.onStyleChange(reader.style.copy(theme = ReaderTheme.LIGHT, hasTwoPages = true).resized(2))
+                models.awaitModel<BookReaderScreenModel.Loaded> { it.style.textSize == 120 }
                 val progress = ReadingProgress(4, mediaLinkId = file.mediaLinkId)
                 server.bodies["/api/books/a/open"] = { json.encodeToString(opened(progress)) }
                 reader.onReopen()
                 val reopened = models.awaitModel<BookReaderScreenModel.Loaded> { it.start == ReadingPosition(4) }
-                reopened.style shouldBe ReaderStyle(ReaderTheme.LIGHT, 120)
+                reopened.style shouldBe ReaderStyle(ReaderTheme.LIGHT, 120, hasTwoPages = true)
             }
-            client.books.readerStyle() shouldBe ReaderStyle(ReaderTheme.LIGHT, 120)
+            client.books.readerStyle() shouldBe ReaderStyle(ReaderTheme.LIGHT, 120, hasTwoPages = true)
         }
 
         test("a TV starts with larger text and remembers what was chosen there") {

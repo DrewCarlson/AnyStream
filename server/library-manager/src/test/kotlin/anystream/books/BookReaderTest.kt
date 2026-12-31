@@ -175,6 +175,11 @@ class BookReaderTest :
             val html = """<head><meta name="viewport" content="width=900"></head><a href="x" target="_blank" id="y">Bücher</a>"""
             BookResource(html.encodeToByteArray(), "text/html").withStyle(style).bytes.decodeToString() shouldBe
                 html.replace("</head>", "<style>${style.css}</style></head>").replace(" target=\"_blank\"", "")
+
+            // Two pages are never made smaller to show the others as well, also when the book wants another size.
+            val inColumns = style.copy(hasTwoPages = true)
+            BookResource(html.encodeToByteArray(), "text/html").withStyle(inColumns).bytes.decodeToString() shouldContain
+                "content=\"width=device-width, initial-scale=1, minimum-scale=1\"/><style>${inColumns.css}</style></head>"
         }
 
         test("files can't refer to something outside of the book") {

@@ -231,7 +231,7 @@ class BookRoutes(
             ?: return call.respond(NotFound)
         call.response.header("Content-Security-Policy", EPUB_POLICY)
         // The web client changes the style itself.
-        val style = ReaderStyle.parse(call.parameters["theme"], call.parameters["size"])
+        val style = ReaderStyle.parse(call.parameters["theme"], call.parameters["size"], call.parameters["columns"])
         respondResource {
             reader.readResource(
                 path,

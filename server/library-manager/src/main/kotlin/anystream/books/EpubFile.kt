@@ -299,8 +299,15 @@ internal fun BookResource.withStyle(style: ReaderStyle): BookResource {
     // Keeps all bytes. What is looked for and added is the same in every common encoding.
     val text = String(bytes, Charsets.ISO_8859_1)
     val end = HEAD_END.find(text)?.range?.first ?: return this
-    // Phones show a page without it as small as on a desktop.
-    val viewport = if (VIEWPORT.containsMatchIn(text)) "" else "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"/>"
+    val viewport = when {
+        // The view would become so small that all pages next to each other fit. It uses the last one.
+        style.hasTwoPages -> "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1, minimum-scale=1\"/>"
+
+        VIEWPORT.containsMatchIn(text) -> ""
+
+        // Phones show a page without it as small as on a desktop.
+        else -> "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"/>"
+    }
     // The policy of the chapters doesn't let a link open a new window.
     val styled = text.take(end) + "$viewport<style>${style.css}</style>" + text.drop(end).replace(LINK_TARGET, "$1")
     return BookResource(styled.toByteArray(Charsets.ISO_8859_1), contentType)

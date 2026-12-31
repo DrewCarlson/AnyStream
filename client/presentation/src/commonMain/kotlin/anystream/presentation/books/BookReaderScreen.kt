@@ -73,7 +73,7 @@ sealed interface BookReaderScreenModel : ScreenModel {
         val onPositionChange: (ReadingPosition) -> Unit = {},
         val isRightToLeft: Boolean = false,
         val onRightToLeftChange: (Boolean) -> Unit = {},
-        /** Of the text of an EPUB. */
+        /** Of the text of an EPUB, and whether two pages are next to each other. */
         val style: ReaderStyle = ReaderStyle(),
         val onStyleChange: (ReaderStyle) -> Unit = {},
         /** Whether pages are as wide as the screen of a TV, which then moves over them. */

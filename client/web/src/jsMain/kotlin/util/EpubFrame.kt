@@ -21,7 +21,9 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import anystream.models.api.ReaderStyle
 import anystream.presentation.books.ReadingPosition
+import anystream.presentation.books.SidePages
 import io.ktor.http.decodeURLPart
 import kotlinx.browser.window
 import org.w3c.dom.Document
@@ -30,8 +32,10 @@ import org.w3c.dom.HTMLIFrameElement
 import org.w3c.dom.asList
 import org.w3c.dom.events.Event
 import org.w3c.dom.events.KeyboardEvent
+import org.w3c.dom.events.WheelEvent
 import org.w3c.dom.url.URL
 import kotlin.js.json
+import kotlin.math.abs
 
 private const val XHTML = "http://www.w3.org/1999/xhtml"
 private const val XLINK = "http://www.w3.org/1999/xlink"
@@ -40,6 +44,8 @@ private const val CHECK_EVENT = "anystream-check"
 /** The last lines are still there on the next page. */
 private const val PAGE_SHARE = 0.9
 private const val STYLE_ID = "anystream-reader"
+private const val TWO_PAGES_CSS = "\nhtml:not([dir=\"rtl\"]):not(:has(> body[dir=\"rtl\"])) { overflow: hidden !important; }"
+private const val WHEEL_PAUSE_MS = 150
 
 /** Shows the chapters at the addresses [urls] in a frame, which has the same origin but can't run scripts. */
 @Stable
@@ -66,7 +72,19 @@ internal class EpubFrame(
     private val root = urls.firstOrNull()?.let { URL(it).href.substringBefore("/epub/") + "/epub/" }
     private var frame: HTMLIFrameElement? = null
     private var target: Target? = Target(start.part, null)
-    private var css = ""
+    private var style = ReaderStyle()
+
+    /** Whether two pages are next to each other. */
+    var isSideways = false
+        private set
+
+    /** What the last position belongs to. */
+    private var sideWidth = 0
+    private var part = 0f
+
+    /** Where the text was moved to for [part], which can begin a bit before it. Null once it was read further. */
+    private var restoredOffset: Double? = null
+    private var lastWheel = 0.0
 
     // From others the browser would go on to the page that was asked for last.
     private var requested: String? = null
@@ -124,8 +142,12 @@ internal class EpubFrame(
     ) {
         val document = document()?.takeIf { isLoaded } ?: return
         val element = document.scrollingElement ?: return
+        if (isSideways) {
+            val next = element.sidePages.next(element.scrollLeft, isForward)
+            if (next != null) return element.moveTo(next)
+        }
         val hidden = element.scrollHeight - element.clientHeight
-        val isAtEdge = if (isForward) element.scrollTop >= hidden - 2 else element.scrollTop <= 2
+        val isAtEdge = isSideways || if (isForward) element.scrollTop >= hidden - 2 else element.scrollTop <= 2
         when {
             !isAtEdge -> scrollBy(element.clientHeight * if (isForward) PAGE_SHARE else -PAGE_SHARE)
             staysInChapter -> Unit
@@ -140,20 +162,48 @@ internal class EpubFrame(
         document()?.scrollingElement?.asDynamic()?.scrollBy(json("top" to distance, "behavior" to behavior))
     }
 
-    fun setStyle(css: String) {
-        this.css = css
+    fun setStyle(style: ReaderStyle) {
+        if (style == this.style) return
+        this.style = style
         val document = document()?.takeIf { isLoaded } ?: return
-        val part = document.scrolledPart
+        // The window can have another size since then.
+        updatePart(document)
         applyStyle(document)
-        document.scrolledPart = part
+        restorePart(document)
     }
 
     /** Null while there is none, also in parts of the book that aren't chapters. */
     fun findPosition(): ReadingPosition? {
         val document = document()?.takeIf { isLoaded && it.asDynamic().readyState == "complete" } ?: return null
         if (document.URL != requested) hasFollowedLinks = true
-        return chapterOf(document)?.let { ReadingPosition(it, document.scrolledPart) }
+        updatePart(document)
+        return chapterOf(document)?.let { ReadingPosition(it, part) }
     }
+
+    private fun updatePart(document: Document) {
+        val wasSideways = isSideways
+        val previousWidth = sideWidth
+        updateLayout(document)
+        // The window has another size, and the text is somewhere else.
+        if (isSideways != wasSideways || (isSideways && sideWidth != previousWidth)) return restorePart(document)
+        align(document)
+        if (offset(document) == restoredOffset) return
+        restoredOffset = null
+        part = scrolledPart(document)
+    }
+
+    private fun restorePart(document: Document) {
+        scrollTo(document, part)
+        restoredOffset = offset(document)
+    }
+
+    /** After the browser has followed a link. */
+    private fun align(document: Document) {
+        val element = document.scrollingElement?.takeIf { isSideways && it.clientWidth == sideWidth } ?: return
+        element.sidePages.aligned(element.scrollLeft)?.let(element::moveTo)
+    }
+
+    private fun offset(document: Document): Double? = document.scrollingElement?.run { if (isSideways) scrollLeft else scrollTop }
 
     private fun onLoad() {
         // Also after the address has expired, or when something else is shown.
@@ -177,6 +227,16 @@ internal class EpubFrame(
         // Events of the frame have other classes than those of this page.
         document.addEventListener("keydown", { onKey(it.unsafeCast<KeyboardEvent>()) })
         document.onSwipe { onSwipe(it) }
+        document.addEventListener("scroll", { align(document) })
+        document.addEventListener("wheel", { event ->
+            val wheel = event.unsafeCast<WheelEvent>()
+            val distance = if (abs(wheel.deltaX) > abs(wheel.deltaY)) wheel.deltaX else wheel.deltaY
+            // One movement on a touchpad consists of many.
+            if (isSideways && distance != 0.0) {
+                if (window.performance.now() - lastWheel > WHEEL_PAUSE_MS) turn(isForward = distance > 0)
+                lastWheel = window.performance.now()
+            }
+        })
     }
 
     /** Of another site it isn't available. */
@@ -190,17 +250,54 @@ internal class EpubFrame(
         val anchor = if (target == null) URL(document.URL).hash.removePrefix("#").decoded() else target.anchor
         val element = anchor?.takeIf(String::isNotEmpty)?.let { document.getElementById(it) }
         when {
-            element != null -> element.scrollIntoView()
-            target != null -> document.scrolledPart = target.part
+            element != null -> if (isSideways) {
+                val root = document.scrollingElement ?: return
+                root.moveTo(root.sidePages.containing(root.scrollLeft + element.getBoundingClientRect().left))
+            } else {
+                element.scrollIntoView()
+            }
+
+            target != null -> scrollTo(document, target.part)
         }
+        restoredOffset = null
+        part = scrolledPart(document)
     }
 
     private fun applyStyle(document: Document) {
-        val style = document.getElementById(STYLE_ID) ?: document.createElementNS(XHTML, "style").also {
+        val element = document.getElementById(STYLE_ID) ?: document.createElementNS(XHTML, "style").also {
             it.id = STYLE_ID
             (document.head ?: document.documentElement)?.appendChild(it)
         }
-        style.textContent = css
+        // Only the reader moves whole pages.
+        element.textContent = style.css + if (style.hasTwoPages) TWO_PAGES_CSS else ""
+        updateLayout(document)
+    }
+
+    private fun updateLayout(document: Document) {
+        // Books can keep the text from being shown in columns.
+        isSideways = style.hasTwoPages &&
+            document.body?.let { window.getComputedStyle(it).getPropertyValue("column-count") } == "2"
+        sideWidth = document.scrollingElement?.clientWidth ?: 0
+    }
+
+    /** From 0 to 1. A chapter that is completely visible is read. */
+    private fun scrolledPart(document: Document): Float {
+        val element = document.scrollingElement ?: return 1f
+        val hidden = if (isSideways) element.scrollWidth - element.clientWidth else element.scrollHeight - element.clientHeight
+        val offset = if (isSideways) element.scrollLeft else element.scrollTop
+        return if (hidden <= 0) 1f else (offset / hidden).toFloat().coerceIn(0f, 1f)
+    }
+
+    private fun scrollTo(
+        document: Document,
+        part: Float,
+    ) {
+        val element = document.scrollingElement ?: return
+        if (isSideways) {
+            element.moveTo(element.sidePages.at(part))
+        } else {
+            element.scrollTop = part.toDouble() * (element.scrollHeight - element.clientHeight)
+        }
     }
 
     private fun removeOtherLinks(document: Document) {
@@ -221,17 +318,12 @@ internal class EpubFrame(
 private val Document.isEmpty: Boolean
     get() = body?.run { childElementCount == 0 && textContent.isNullOrBlank() } ?: true
 
-/** From 0 to 1. A chapter that is completely visible is read. */
-private var Document.scrolledPart: Float
-    get() {
-        val element = scrollingElement ?: return 1f
-        val hidden = element.scrollHeight - element.clientHeight
-        return if (hidden <= 0) 1f else (element.scrollTop / hidden).toFloat().coerceIn(0f, 1f)
-    }
-    set(value) {
-        val element = scrollingElement ?: return
-        element.scrollTop = value.toDouble() * (element.scrollHeight - element.clientHeight)
-    }
+private val Element.sidePages: SidePages get() = SidePages(scrollWidth.toDouble(), clientWidth.toDouble())
+
+/** Without an animation, also when the book asks for one. */
+private fun Element.moveTo(left: Double) {
+    asDynamic().scrollTo(json("left" to left, "top" to 0, "behavior" to "instant"))
+}
 
 /** Without the different ways to write the same address. */
 private fun path(url: String): String = URL(url).pathname.decoded()

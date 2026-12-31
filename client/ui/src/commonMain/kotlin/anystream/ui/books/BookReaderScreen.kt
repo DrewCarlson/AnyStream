@@ -27,6 +27,7 @@ import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -80,6 +81,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -90,6 +92,7 @@ import androidx.compose.ui.unit.toOffset
 import anystream.models.api.BookFormat
 import anystream.models.api.OpenBookResponse
 import anystream.presentation.books.BookReaderScreenModel
+import anystream.presentation.books.PageSpreads
 import anystream.presentation.books.ReadingPosition
 import anystream.ui.components.EmptyState
 import anystream.ui.components.ErrorState
@@ -185,9 +188,12 @@ private fun PageReader(
     val pageCount = model.opened.file.length
     val isRightToLeft = model.isRightToLeft
     val keyFocus = LocalKeyFocus.current
+    val canShowTwoPages = isLandscape && pageCount > 1
+    val spreads = PageSpreads(pageCount, hasTwoPages = canShowTwoPages && model.style.hasTwoPages)
     // A finger can enlarge the pages instead.
-    val fitsWidth = model.fitsWidth && keyFocus.isTelevision
-    val pager = rememberPagerState(initialPage = model.start.position.coerceIn(0, pageCount - 1)) { pageCount }
+    val fitsWidth = model.fitsWidth && keyFocus.isTelevision && !spreads.hasTwoPages
+    var currentPage by rememberSaveable { mutableIntStateOf(model.start.position.coerceIn(0, pageCount - 1)) }
+    val pager = key(spreads) { rememberPagerState(initialPage = spreads.spreadOf(currentPage)) { spreads.count } }
     val scope = rememberCoroutineScope()
     val zoom = remember { PageZoom() }
     val pages = remember { ShownPages() }
@@ -197,10 +203,13 @@ private fun PageReader(
     val showsBars = areBarsVisible || isScreenReaderOn
     val onPositionChange by rememberUpdatedState(model.onPositionChange)
     LaunchedEffect(pager) {
-        snapshotFlow { pager.settledPage }.collect { page ->
+        snapshotFlow { pager.settledPage }.collect { spread ->
             zoom.reset()
-            pages.keepNear(page)
-            onPositionChange(ReadingPosition(page))
+            val shown = spreads.pagesOf(spread)
+            pages.keepNear(shown)
+            // It stays the same when only the other page next to it is shown as well.
+            if (currentPage !in shown || shown.last() == pageCount - 1) currentPage = spreads.positionOf(spread)
+            onPositionChange(ReadingPosition(currentPage))
         }
     }
 
@@ -218,10 +227,10 @@ private fun PageReader(
             return
         }
         val target = pager.targetPage + step
-        if (target !in 0 until pageCount) return setBars(true)
+        if (target !in 0 until spreads.count) return setBars(true)
         setBars(false)
         scope.launch {
-            pages[target].place.snapTo(if (fitsWidth && step < 0) 1f else 0f)
+            if (fitsWidth) pages[target].place.snapTo(if (step < 0) 1f else 0f)
             pager.animateScrollToPage(target)
         }
     }
@@ -231,7 +240,7 @@ private fun PageReader(
     val errorFocus = remember { FocusRequester() }
     var isPageFocused by remember { mutableStateOf(false) }
     var keyCount by remember { mutableIntStateOf(0) }
-    val hasFailed = pages[pager.settledPage].hasFailed
+    val hasFailed = spreads.pagesOf(pager.settledPage).any { pages[it].hasFailed }
     LaunchedEffect(showsBars, pager.settledPage, hasFailed) {
         if (hasFailed && keyFocus.isShown) errorFocus.requestFocus(FocusDirection.Down) else pageFocus.requestFocus()
     }
@@ -241,6 +250,9 @@ private fun PageReader(
     }
 
     fun onKey(event: KeyEvent): Boolean {
+        // In the bars they lead to the next button.
+        val isSideKey = event.key == Key.DirectionRight || event.key == Key.DirectionLeft
+        if (isSideKey && !isPageFocused) return false
         val step = when (event.key) {
             Key.DirectionRight -> if (isRightToLeft) -1 else 1
             Key.DirectionLeft -> if (isRightToLeft) 1 else -1
@@ -290,7 +302,7 @@ private fun PageReader(
                 .focusable()
                 .semantics {
                     contentDescription = model.opened.book.title
-                    stateDescription = pageLabel(pager.currentPage, pageCount)
+                    stateDescription = spreads.label(pager.currentPage)
                 }.pointerInput(isRightToLeft) {
                     detectTapGestures(
                         onDoubleTap = { zoom.toggle(it - Offset(size.width / 2f, size.height / 2f)) },
@@ -301,16 +313,24 @@ private fun PageReader(
                     )
                 }.padding(contentPadding),
         ) {
-            PagePager(pager, isRightToLeft, zoom) { page, pageModifier ->
-                BookPage(
-                    address = { size -> model.opened.pageAddress(page, size, fitsWidth) },
-                    page = page,
-                    shown = pages[page],
-                    fitsWidth = fitsWidth,
-                    openOutside = openOutside,
-                    modifier = pageModifier,
-                    errorModifier = if (page == pager.settledPage) Modifier.focusRequester(errorFocus).focusGroup() else Modifier,
-                )
+            PagePager(pager, isRightToLeft, zoom) { spread, pageModifier ->
+                val shown = spreads.pagesOf(spread)
+                val failed = shown.firstOrNull { pages[it].hasFailed }.takeIf { spread == pager.settledPage }
+                Row(pageModifier.fillMaxSize()) {
+                    (if (isRightToLeft) shown.asReversed() else shown).forEachIndexed { index, page ->
+                        BookPage(
+                            address = { size -> model.opened.pageAddress(page, size, fitsWidth) },
+                            page = page,
+                            shown = pages[page],
+                            fitsWidth = fitsWidth,
+                            // Both touch in the middle.
+                            side = if (shown.size == 1) 0f else 1f - index * 2,
+                            openOutside = openOutside,
+                            modifier = Modifier.weight(1f),
+                            errorModifier = if (page == failed) Modifier.focusRequester(errorFocus).focusGroup() else Modifier,
+                        )
+                    }
+                }
             }
         }
         ReaderBar(showsBars, Modifier.align(Alignment.TopCenter)) {
@@ -319,12 +339,16 @@ private fun PageReader(
                     RoundIconButton(
                         icon = Icons.Rounded.FitScreen,
                         label = "Fit to width",
-                        onClick = { model.onFitsWidthChange(!fitsWidth) },
+                        onClick = {
+                            model.onFitsWidthChange(!fitsWidth)
+                            if (!fitsWidth && spreads.hasTwoPages) model.onStyleChange(model.style.copy(hasTwoPages = false))
+                        },
                         modifier = Modifier.focusRequester(headerFocus).padding(end = Space.xs),
                         isFilled = fitsWidth,
                         state = if (fitsWidth) "On" else "Off",
                     )
                 }
+                if (canShowTwoPages) TwoPagesButton(model, Modifier.padding(end = Space.xs))
                 RoundIconButton(
                     icon = Icons.Rounded.SwapHoriz,
                     label = "Read from right to left",
@@ -338,7 +362,7 @@ private fun PageReader(
             }
         }
         ReaderBar(showsBars, Modifier.align(Alignment.BottomCenter)) {
-            ReaderFooter(contentPadding) { PageBar(pager, pageCount, isRightToLeft, sliderFocus) }
+            ReaderFooter(contentPadding) { PageBar(pager, spreads, isRightToLeft, sliderFocus) }
         }
     }
 }
@@ -360,8 +384,8 @@ private class ShownPages {
 
     operator fun get(page: Int): ShownPage = pages.getOrPut(page) { ShownPage() }
 
-    fun keepNear(page: Int) {
-        pages.keys.removeAll { it !in page - 2..page + 2 }
+    fun keepNear(shown: List<Int>) {
+        pages.keys.removeAll { it !in shown.first() - 2..shown.last() + 2 }
     }
 }
 
@@ -386,10 +410,25 @@ private class ShownPage {
     }
 }
 
-private fun pageLabel(
-    page: Int,
-    pageCount: Int,
-) = "Page ${page + 1} of $pageCount"
+/** Two pages next to each other are only of use there. */
+internal val isLandscape: Boolean
+    @Composable get() = LocalWindowInfo.current.containerSize.run { width > height }
+
+@Composable
+internal fun TwoPagesButton(
+    model: BookReaderScreenModel.Loaded,
+    modifier: Modifier = Modifier,
+) {
+    val isOn = model.style.hasTwoPages
+    RoundIconButton(
+        icon = Icons.AutoMirrored.Rounded.MenuBook,
+        label = "Two pages",
+        onClick = { model.onStyleChange(model.style.copy(hasTwoPages = !isOn)) },
+        modifier = modifier,
+        isFilled = isOn,
+        state = if (isOn) "On" else "Off",
+    )
+}
 
 /** How the page that is shown is enlarged. */
 private class PageZoom {
@@ -469,12 +508,14 @@ private fun PagePager(
     }
 }
 
+/** @param side from -1 for the left edge to 1 for the right one. */
 @Composable
 private fun BookPage(
     address: (IntSize) -> String,
     page: Int,
     shown: ShownPage,
     fitsWidth: Boolean,
+    side: Float,
     openOutside: MenuAction?,
     modifier: Modifier = Modifier,
     errorModifier: Modifier = Modifier,
@@ -513,7 +554,7 @@ private fun BookPage(
                     },
                     contentDescription = "Page ${page + 1}",
                     contentScale = if (fitsWidth) ContentScale.FillWidth else ContentScale.Fit,
-                    alignment = if (isFullHeight) Alignment.Center else BiasAlignment(0f, shown.place.value * 2 - 1),
+                    alignment = if (isFullHeight) BiasAlignment(side, 0f) else BiasAlignment(0f, shown.place.value * 2 - 1),
                     onSuccess = {
                         val picture = it.painter.intrinsicSize
                         shown.visibleHeight = size.height
@@ -534,7 +575,7 @@ private fun BookPage(
 @Composable
 private fun PageBar(
     pager: PagerState,
-    pageCount: Int,
+    spreads: PageSpreads,
     isRightToLeft: Boolean,
     sliderFocus: FocusRequester,
     modifier: Modifier = Modifier,
@@ -545,7 +586,7 @@ private fun PageBar(
     val shown = chosen?.roundToInt() ?: pager.currentPage
     Box(modifier.fillMaxWidth()) {
         Column(Modifier.listWidth().padding(horizontal = Space.m), horizontalAlignment = Alignment.CenterHorizontally) {
-            if (pageCount > 1) {
+            if (spreads.count > 1) {
                 CompositionLocalProvider(LocalLayoutDirection provides if (isRightToLeft) LayoutDirection.Rtl else LayoutDirection.Ltr) {
                     ThinSlider(
                         value = chosen ?: pager.currentPage.toFloat(),
@@ -555,16 +596,16 @@ private fun PageBar(
                             chosen = null
                             if (page != null) scope.launch { pager.scrollToPage(page) }
                         },
-                        valueRange = 0f..(pageCount - 1).toFloat(),
+                        valueRange = 0f..(spreads.count - 1).toFloat(),
                         modifier = Modifier.focusRequester(sliderFocus).semantics {
                             contentDescription = "Page"
-                            stateDescription = pageLabel(shown, pageCount)
+                            stateDescription = spreads.label(shown)
                         },
                     )
                 }
             }
             Text(
-                text = pageLabel(shown, pageCount),
+                text = spreads.label(shown),
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(bottom = Space.xs),
             )

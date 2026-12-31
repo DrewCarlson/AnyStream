@@ -55,11 +55,13 @@ import platform.WebKit.WKNavigationDelegateProtocol
 import platform.WebKit.WKNavigationResponse
 import platform.WebKit.WKNavigationResponsePolicy
 import platform.WebKit.WKNavigationTypeLinkActivated
+import platform.WebKit.WKSnapshotConfiguration
 import platform.WebKit.WKWebView
 import platform.WebKit.WKWebViewConfiguration
 import platform.WebKit.WKWebpagePreferences
 import platform.WebKit.WKWebsiteDataStore
 import platform.darwin.NSObject
+import kotlin.math.roundToInt
 
 @Composable
 internal actual fun epubContent(): EpubContent? = { pages, modifier -> ChapterView(pages, modifier) }
@@ -111,6 +113,8 @@ private class ChapterWebView(
     ).apply {
         navigationDelegate = delegate
         allowsLinkPreview = false
+        // Taps on the header above would count too, and lose the place.
+        scrollView.scrollsToTop = false
         swipes.addTo(this)
     }
 
@@ -119,6 +123,25 @@ private class ChapterWebView(
     override var scrollOffset: Int
         get() = webView.scrollView.contentOffset.useContents { y.toInt() }
         set(value) = webView.scrollView.setContentOffset(CGPointMake(0.0, value.toDouble()), animated = false)
+
+    /** Of whole pages, because the view leaves out the margin after the last one. */
+    override val fullWidth: Int
+        get() {
+            val width = webView.scrollView.contentSize.useContents { width }
+            val page = webView.bounds.useContents { size.width } / 2
+            return if (page > 0) ((width / page).roundToInt() * page).roundToInt() else width.toInt()
+        }
+    override val visibleWidth: Int get() = webView.bounds.useContents { size.width.toInt() }
+    override var sideOffset: Int
+        get() = webView.scrollView.contentOffset.useContents { x.toInt() }
+        set(value) = webView.scrollView.setContentOffset(CGPointMake(value.toDouble(), 0.0), animated = false)
+
+    /** Then only whole pages are turned. */
+    override var isSideways: Boolean
+        get() = !webView.scrollView.scrollEnabled
+        set(value) {
+            webView.scrollView.scrollEnabled = !value
+        }
 
     override fun slideTo(offset: Int) =
         webView.scrollView.setContentOffset(CGPointMake(0.0, offset.toDouble()), animated = !UIAccessibilityIsReduceMotionEnabled())
@@ -204,7 +227,12 @@ private class ChapterDelegate(
         webView: WKWebView,
         didFinishNavigation: WKNavigation?,
     ) {
-        if (didFinishNavigation == requested) pages.onLoaded()
+        if (didFinishNavigation != requested) return
+        // Until the text is drawn, the view has the size of the previous one, and then it goes back to the beginning.
+        val pixel = WKSnapshotConfiguration().apply { rect = CGRectMake(0.0, 0.0, 1.0, 1.0) }
+        webView.takeSnapshotWithConfiguration(pixel) { _, _ ->
+            if (didFinishNavigation == requested) pages.onLoaded()
+        }
     }
 
     @ObjCSignatureOverride

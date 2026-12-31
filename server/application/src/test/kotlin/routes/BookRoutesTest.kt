@@ -170,6 +170,8 @@ class BookRoutesTest :
                 val styled = client.content("${open.chapters.first().url}?${ReaderStyle(ReaderTheme.LIGHT, 150).query}")
                 styled.headers["Content-Security-Policy"] shouldBe chapter.headers["Content-Security-Policy"]
                 styled.bodyAsText() shouldContain "font-size: 150%"
+                val inColumns = client.content("${open.chapters.first().url}?${ReaderStyle(hasTwoPages = true).query}")
+                inColumns.bodyAsText() shouldContain "columns: auto 2"
                 client.content("${open.chapters.first().url}?theme=BLUE&size=1").bodyAsText() shouldBe chapter.bodyAsText()
                 val folderUrl = open.chapters
                     .first()

@@ -54,6 +54,10 @@ private class FakeView : EpubView {
     override val visibleHeight = 100
     override var scrollOffset = 0
     override var lineHeight = 0
+    override var fullWidth = 100
+    override var visibleWidth = 100
+    override var sideOffset = 0
+    override var isSideways = false
 
     override fun slideTo(offset: Int) {
         scrollOffset = offset
@@ -117,6 +121,51 @@ class EpubPagesTest :
                 pages.turn(isForward = true)
                 pages.chapter shouldBe 2
                 pages.isShown shouldBe true
+            }
+        }
+
+        test("two pages next to each other are turned together, and the place stays when the device is turned") {
+            runTest {
+                val view = FakeView()
+                val pages = EpubPages(opened, ReadingPosition(0), ReaderStyle(hasTwoPages = true))
+                view.fullWidth = 250
+                backgroundScope.launch { pages.showIn(view) }
+                finishLoading(pages, view, height = 100)
+                view.loaded.single() shouldBe "$ROOT/text/1%20a.xhtml$STYLE&columns=2"
+                listOf(pages.isSideways, view.isSideways, pages.isShown) shouldBe listOf(true, true, true)
+                pages.turn(isForward = true)
+                view.sideOffset shouldBe 100
+                passTime()
+                pages.position shouldBe ReadingPosition(0, 100 / 150f)
+
+                view.fullWidth = 100
+                view.fullHeight = 700
+                view.sideOffset = 0
+                passTime()
+                pages.isSideways shouldBe false
+                view.scrollOffset shouldBe 400
+
+                view.fullWidth = 250
+                view.fullHeight = 100
+                passTime()
+                view.sideOffset shouldBe 100
+                pages.scroll(isForward = true)
+                view.sideOffset shouldBe 150
+                pages.scroll(isForward = true, isRepeated = true)
+                pages.chapter shouldBe 0
+                pages.turn(isForward = true)
+                pages.chapter shouldBe 1
+            }
+        }
+
+        test("a server that doesn't know two pages doesn't let any text be skipped") {
+            runTest {
+                val view = FakeView().apply { fullWidth = 300 }
+                val pages = EpubPages(opened, ReadingPosition(0), ReaderStyle(hasTwoPages = true))
+                show(pages, view)
+                passTime()
+                pages.turn(isForward = true)
+                listOf(view.sideOffset, view.scrollOffset) shouldBe listOf(0, 90)
             }
         }
 

@@ -25,9 +25,11 @@ import anystream.components.media.MediaPageError
 import anystream.components.media.MediaPageLoading
 import anystream.models.api.BookContentsEntry
 import anystream.models.api.BookFormat
+import anystream.models.api.OpenBookResponse
 import anystream.models.api.ReaderStyle
 import anystream.models.api.ReaderTheme
 import anystream.presentation.books.BookReaderScreenModel
+import anystream.presentation.books.PageSpreads
 import anystream.presentation.books.ReadingPosition
 import anystream.util.EpubFrame
 import anystream.util.onSwipe
@@ -46,6 +48,7 @@ import org.w3c.dom.HTMLElement
 import org.w3c.dom.Image
 import org.w3c.dom.events.Event
 import org.w3c.dom.events.KeyboardEvent
+import kotlin.math.ceil
 
 private const val POSITION_INTERVAL_MS = 500L
 
@@ -53,6 +56,7 @@ private const val POSITION_INTERVAL_MS = 500L
 private const val LINE_DISTANCE = 80.0
 
 /** Pages that are loaded before they are needed. */
+private const val PDF_WIDTH_STEP = 200
 private const val PRELOADED_PAGES = 3
 
 @Composable
@@ -78,12 +82,53 @@ private fun BookReader(model: BookReaderScreenModel.Loaded) {
             onDispose { }
         }
     }) {
+        // The one of a PDF stays when it is shown in another way.
+        var position by remember { mutableStateOf(model.start) }
+        val reader = model.copy(
+            start = position,
+            onPositionChange = {
+                position = it
+                model.onPositionChange(it)
+            },
+        )
+        val hasTwoPages = model.style.hasTwoPages && canShowTwoPages()
         when (model.opened.file.format) {
-            BookFormat.EPUB -> EpubReader(model)
-            BookFormat.COMIC -> ComicReader(model)
-            BookFormat.PDF -> PdfReader(model)
+            BookFormat.EPUB -> EpubReader(reader, hasTwoPages)
+
+            BookFormat.COMIC -> PageReader(reader, hasTwoPages)
+
+            // The viewer of the browser can't be told to do it.
+            BookFormat.PDF -> if (hasTwoPages && model.opened.hasPages) PageReader(reader, hasTwoPages) else PdfReader(reader)
         }
     }
+}
+
+private val OpenBookResponse.hasPages: Boolean get() = pageUrl != null && file.length > 1
+
+/** Only where they aren't too small. */
+@Composable
+private fun canShowTwoPages(): Boolean {
+    val query = remember { window.matchMedia("(min-width: 860px) and (orientation: landscape)") }
+    var matches by remember { mutableStateOf(query.matches) }
+    DisposableEffect(query) {
+        val listener: (Event) -> Unit = { matches = query.matches }
+        query.asDynamic().addEventListener("change", listener)
+        onDispose { query.asDynamic().removeEventListener("change", listener) }
+    }
+    return matches
+}
+
+@Composable
+private fun TwoPagesButton(model: BookReaderScreenModel.Loaded) {
+    if (!canShowTwoPages()) return
+    val style = model.style
+    IconButton(
+        icon = "bi-layout-split",
+        label = "Two pages",
+        isActive = style.hasTwoPages,
+        tooltipPlacement = "bottom",
+        attrs = { attr("aria-pressed", style.hasTwoPages.toString()) },
+    ) { model.onStyleChange(style.copy(hasTwoPages = !style.hasTwoPages)) }
 }
 
 /** @param isInHistory whether one step back in the history leaves the book. */
@@ -116,7 +161,10 @@ private fun ReaderBar(
 }
 
 @Composable
-private fun EpubReader(model: BookReaderScreenModel.Loaded) {
+private fun EpubReader(
+    model: BookReaderScreenModel.Loaded,
+    hasTwoPages: Boolean,
+) {
     val opened = model.opened
     val frame = remember { EpubFrame(opened.chapters.map { it.url }, model.start) }
     val look = model.style
@@ -129,28 +177,53 @@ private fun EpubReader(model: BookReaderScreenModel.Loaded) {
             frame.findPosition()?.let { currentModel.onPositionChange(it) }
         }
     }
-    LaunchedEffect(look) { frame.setStyle(look.css) }
+    LaunchedEffect(look, hasTwoPages) { frame.setStyle(look.copy(hasTwoPages = hasTwoPages)) }
     val close = closeBookAction(model, isInHistory = { !frame.hasFollowedLinks })
     ReaderBar(model, close) {
         if (opened.contents.isNotEmpty()) PanelButton(EpubPanel.CONTENTS, panel) { panel = it }
         PanelButton(EpubPanel.TEXT, panel) { panel = it }
+        TwoPagesButton(model)
     }
     val onKey = readerKeys { event ->
         // The browser scrolls the text itself while it has the focus.
         val isInText = event.view != window
         when (event.key) {
             "Escape" -> if (panel == null) close() else panel = null
+
             "ArrowRight" -> frame.turn(isForward = true, staysInChapter = event.repeat)
+
             "ArrowLeft" -> frame.turn(isForward = false, staysInChapter = event.repeat)
+
             "PageDown" -> frame.turn(isForward = true, staysInChapter = event.repeat)
+
             "PageUp" -> frame.turn(isForward = false, staysInChapter = event.repeat)
+
             " " -> frame.turn(isForward = !event.shiftKey, staysInChapter = event.repeat)
-            "ArrowDown" -> if (isInText) return@readerKeys false else frame.scrollBy(LINE_DISTANCE)
-            "ArrowUp" -> if (isInText) return@readerKeys false else frame.scrollBy(-LINE_DISTANCE)
+
+            "ArrowDown" -> if (frame.isSideways) {
+                frame.turn(true, event.repeat)
+            } else if (isInText) {
+                return@readerKeys false
+            } else {
+                frame.scrollBy(LINE_DISTANCE)
+            }
+
+            "ArrowUp" -> if (frame.isSideways) {
+                frame.turn(false, event.repeat)
+            } else if (isInText) {
+                return@readerKeys false
+            } else {
+                frame.scrollBy(-LINE_DISTANCE)
+            }
+
             "Home" -> frame.open(frame.chapter)
+
             "End" -> frame.open(frame.chapter, part = 1f)
+
             "+", "=" -> if (look.canGrow) model.onStyleChange(look.resized(1))
+
             "-" -> if (look.canShrink) model.onStyleChange(look.resized(-1))
+
             else -> return@readerKeys false
         }
         true
@@ -170,7 +243,16 @@ private fun EpubReader(model: BookReaderScreenModel.Loaded) {
         window.addEventListener("blur", listener)
         onDispose { window.removeEventListener("blur", listener) }
     }
-    Div({ classes("as-reader-content") }) {
+    Div({
+        classes("as-reader-content")
+        if (hasTwoPages) {
+            classes("has-sides")
+            style {
+                property("background-color", look.theme.background)
+                property("color", look.theme.text)
+            }
+        }
+    }) {
         when (panel) {
             EpubPanel.CONTENTS -> Contents(opened.contents, frame.chapter) { entry ->
                 frame.open(entry.chapter, anchor = entry.anchor)
@@ -197,6 +279,10 @@ private fun EpubReader(model: BookReaderScreenModel.Loaded) {
                 scopeElement.title = title
                 onDispose { }
             }
+        }
+        if (hasTwoPages) {
+            PageButton("left", "Previous page", isEnabled = true) { frame.turn(isForward = false) }
+            PageButton("right", "Next page", isEnabled = true) { frame.turn(isForward = true) }
         }
         if (frame.hasFailed) ReaderError("Couldn't load this chapter") { window.location.reload() }
     }
@@ -293,39 +379,52 @@ private fun TextOptions(
 }
 
 @Composable
-private fun ComicReader(model: BookReaderScreenModel.Loaded) {
+private fun PageReader(
+    model: BookReaderScreenModel.Loaded,
+    hasTwoPages: Boolean,
+) {
     val pageCount = model.opened.file.length
         .coerceAtLeast(1)
-    var page by remember { mutableStateOf(model.start.position.coerceIn(0, pageCount - 1)) }
+    val spreads = PageSpreads(pageCount, hasTwoPages)
+    var position by remember { mutableStateOf(model.start.position.coerceIn(0, pageCount - 1)) }
+    val spread = spreads.spreadOf(position)
+    val isPdf = model.opened.file.format == BookFormat.PDF
+    // The server draws them in this size.
+    val pdfWidth = remember { (ceil(window.innerWidth / 2 * window.devicePixelRatio / PDF_WIDTH_STEP) * PDF_WIDTH_STEP).toInt() }
     var fitsWidth by remember { mutableStateOf(false) }
     val isRightToLeft = model.isRightToLeft
 
-    fun show(newPage: Int) {
-        if (newPage == page || newPage !in 0 until pageCount) return
-        page = newPage
-        model.onPositionChange(ReadingPosition(newPage))
+    fun show(newSpread: Int) {
+        if (newSpread == spread || newSpread !in 0 until spreads.count) return
+        position = spreads.positionOf(newSpread)
+        model.onPositionChange(ReadingPosition(position))
+    }
+    LaunchedEffect(spreads) {
+        // The last page can be next to the one where the user was.
+        if (hasTwoPages && spread == spreads.count - 1) model.onPositionChange(ReadingPosition(pageCount - 1))
     }
 
-    fun url(number: Int) = "${model.opened.pageUrl}$number"
+    fun url(number: Int) = "${model.opened.pageUrl}$number" + if (isPdf) "?width=$pdfWidth" else ""
     val forward = if (isRightToLeft) -1 else 1
     val close = closeBookAction(model)
     readerKeys { event ->
         when (event.key) {
             "Escape" -> close()
-            "ArrowRight" -> show(page + forward)
-            "ArrowLeft" -> show(page - forward)
-            "PageDown" -> show(page + 1)
-            " " -> show(if (event.shiftKey) page - 1 else page + 1)
-            "PageUp" -> show(page - 1)
+            "ArrowRight" -> show(spread + forward)
+            "ArrowLeft" -> show(spread - forward)
+            "PageDown" -> show(spread + 1)
+            " " -> show(if (event.shiftKey) spread - 1 else spread + 1)
+            "PageUp" -> show(spread - 1)
             "Home" -> show(0)
-            "End" -> show(pageCount - 1)
+            "End" -> show(spreads.count - 1)
             else -> return@readerKeys false
         }
         true
     }
     val preloaded = remember { mutableMapOf<Int, Image>() }
-    LaunchedEffect(page) {
-        val pages = (page - 1..page + PRELOADED_PAGES).filter { it in 0 until pageCount }
+    LaunchedEffect(spread, spreads) {
+        val shown = spreads.pagesOf(spread)
+        val pages = (shown.first() - shown.size..shown.last() + PRELOADED_PAGES).filter { it in 0 until pageCount }
         preloaded.keys.retainAll(pages.toSet())
         (pages - preloaded.keys).forEach { number -> preloaded[number] = Image().apply { src = url(number) } }
     }
@@ -340,8 +439,9 @@ private fun ComicReader(model: BookReaderScreenModel.Loaded) {
             label = if (isRightToLeft) "Read left to right" else "Read right to left",
             tooltipPlacement = "bottom",
         ) { model.onRightToLeftChange(!isRightToLeft) }
+        if (pageCount > 1) TwoPagesButton(model)
     }
-    val currentTurn by rememberUpdatedState { isToTheLeft: Boolean -> show(if (isToTheLeft) page + forward else page - forward) }
+    val currentTurn by rememberUpdatedState { isToTheLeft: Boolean -> show(if (isToTheLeft) spread + forward else spread - forward) }
     Div({
         classes("as-reader-content")
         ref {
@@ -350,37 +450,46 @@ private fun ComicReader(model: BookReaderScreenModel.Loaded) {
         }
     }) {
         // Another element for every page, so it starts at the top.
-        key(page) { ComicPage(url(page), page, fitsWidth) }
-        val left = if (isRightToLeft) page + 1 else page - 1
-        PageButton("left", if (isRightToLeft) "Next page" else "Previous page", left in 0 until pageCount) { show(left) }
-        val right = if (isRightToLeft) page - 1 else page + 1
-        PageButton("right", if (isRightToLeft) "Previous page" else "Next page", right in 0 until pageCount) { show(right) }
+        key(spreads.pagesOf(spread)) {
+            Div({
+                classes("as-reader-page")
+                if (fitsWidth) classes("fits-width")
+                if (hasTwoPages) attr("dir", if (isRightToLeft) "rtl" else "ltr")
+            }) {
+                val pages = spreads.pagesOf(spread)
+                pages.forEach { PagePicture(url(it), it, isInPair = pages.size > 1) }
+            }
+        }
+        val left = if (isRightToLeft) spread + 1 else spread - 1
+        PageButton("left", if (isRightToLeft) "Next page" else "Previous page", left in 0 until spreads.count) { show(left) }
+        val right = if (isRightToLeft) spread - 1 else spread + 1
+        PageButton("right", if (isRightToLeft) "Previous page" else "Next page", right in 0 until spreads.count) { show(right) }
     }
     Footer({ classes("as-reader-bar") }) {
-        RangeInput(valueText = "Page ${page + 1} of $pageCount") {
+        RangeInput(valueText = spreads.label(spread)) {
             classes("as-reader-slider")
             attr("aria-label", "Page")
             attr("dir", if (isRightToLeft) "rtl" else "ltr")
             attr("min", "1")
-            attr("max", pageCount.toString())
-            value(page + 1)
+            attr("max", spreads.count.toString())
+            value(spread + 1)
             onInput { event -> event.value?.toInt()?.let { show(it - 1) } }
         }
-        Span({ classes("as-reader-place") }) { Text("${page + 1} / $pageCount") }
+        Span({ classes("as-reader-place") }) { Text("${spreads.pagesOf(spread).joinToString("–") { "${it + 1}" }} / $pageCount") }
     }
 }
 
 @Composable
-private fun ComicPage(
+private fun PagePicture(
     url: String,
     page: Int,
-    fitsWidth: Boolean,
+    isInPair: Boolean,
 ) {
     var attempt by remember { mutableStateOf(0) }
     var hasFailed by remember { mutableStateOf(false) }
     Div({
-        classes("as-reader-page")
-        if (fitsWidth) classes("fits-width")
+        classes("as-reader-picture")
+        if (isInPair) classes("in-pair")
     }) {
         if (hasFailed) {
             ReaderError("Couldn't load this page") {
@@ -388,7 +497,7 @@ private fun ComicPage(
                 hasFailed = false
             }
         } else {
-            Img(if (attempt == 0) url else "$url?attempt=$attempt", "Page ${page + 1}") {
+            Img(if (attempt == 0) url else "$url${if ('?' in url) "&" else "?"}attempt=$attempt", "Page ${page + 1}") {
                 ref { element ->
                     element.onerror = { _, _, _, _, _ ->
                         hasFailed = true
@@ -426,6 +535,7 @@ private fun PdfReader(model: BookReaderScreenModel.Loaded) {
     val close = closeBookAction(model)
     readerKeys { event -> (event.key == "Escape").also { if (it) close() } }
     ReaderBar(model, close) {
+        if (model.opened.hasPages) TwoPagesButton(model)
         Label(attrs = { classes("as-reader-place") }) {
             Text("I'm on page ")
             Input(InputType.Number) {

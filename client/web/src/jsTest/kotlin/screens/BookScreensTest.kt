@@ -116,6 +116,36 @@ class BookScreensTest {
             assertEquals(listOf(2, 1), positions.map(ReadingPosition::position))
         }
 
+    @Test
+    fun twoPagesOfAComicAreTurnedTogether() =
+        runTest {
+            // The browser of the tests can have any size.
+            val query = window.matchMedia("(min-width: 860px) and (orientation: landscape)")
+            if (!query.matches) return@runTest
+            val opened =
+                OpenBookResponse(book, BookFile(MediaLinkId("file"), BookFormat.COMIC, "a", length = 4), "/missing", pageUrl = "/missing/")
+            var style by mutableStateOf(ReaderStyle())
+            render {
+                BookReaderScreen(
+                    BookReaderScreenModel.Loaded(opened, ReadingPosition(0), positions::add, style = style, onStyleChange = { style = it }),
+                )
+            }
+            settle()
+            root.all("[aria-label='Two pages']").single().click()
+            settle()
+            assertEquals("1 / 4", place())
+            press("ArrowRight")
+            assertEquals("2–3 / 4", place())
+            assertEquals(2, root.all(".as-reader-picture").size)
+            press("ArrowRight")
+            assertEquals("4 / 4", place())
+            assertEquals(listOf(1, 3), positions.map(ReadingPosition::position))
+            root.all("[aria-label='Two pages']").single().click()
+            settle()
+            press("ArrowLeft")
+            assertEquals("3 / 4", place())
+        }
+
     /** The server of the tests answers with a short page, which is completely visible. */
     private fun renderEpub() {
         val chapters = List(3) { BookChapter("${window.location.origin}/content/token/epub/chapter $it.xhtml") }

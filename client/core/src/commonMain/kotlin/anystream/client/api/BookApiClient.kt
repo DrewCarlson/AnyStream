@@ -72,6 +72,7 @@ private data class UnsavedPosition(
 
 private const val THEME_KEY = "reader-theme"
 private const val TEXT_SIZE_KEY = "reader-text-size"
+private const val COLUMNS_KEY = "reader-columns"
 private const val FIT_WIDTH_KEY = "reader-fit-width"
 private const val KEYS_SEEN_KEY = "reader-keys-seen"
 
@@ -249,7 +250,7 @@ class BookApiClient(
 
     /** What the user chose on this device for all books, or else the [default]. */
     fun readerStyle(default: ReaderStyle = ReaderStyle()): ReaderStyle =
-        ReaderStyle.parse(dataStore.read(THEME_KEY), dataStore.read(TEXT_SIZE_KEY)) ?: default
+        ReaderStyle.parse(dataStore.read(THEME_KEY), dataStore.read(TEXT_SIZE_KEY), dataStore.read(COLUMNS_KEY)) ?: default
 
     /** Whether pages are as wide as the screen instead of being seen as a whole. */
     var fitsWidth: Boolean
@@ -264,5 +265,6 @@ class BookApiClient(
     fun saveReaderStyle(style: ReaderStyle) {
         dataStore.write(THEME_KEY, style.theme.name)
         dataStore.write(TEXT_SIZE_KEY, style.textSize.toString())
+        dataStore.write(COLUMNS_KEY, if (style.hasTwoPages) "2" else "1")
     }
 }

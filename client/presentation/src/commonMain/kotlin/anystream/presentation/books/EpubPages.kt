@@ -58,6 +58,18 @@ interface EpubView {
     val visibleHeight: Int
     var scrollOffset: Int
 
+    /** They only matter while two pages are next to each other. */
+    val fullWidth: Int get() = 0
+    val visibleWidth: Int get() = 0
+    var sideOffset: Int
+        get() = 0
+        set(_) = Unit
+
+    /** Whether the text goes on to the right. Then only [EpubPages] moves it. */
+    var isSideways: Boolean
+        get() = false
+        set(_) = Unit
+
     /** How high a line of the text is. */
     val lineHeight: Int get() = 0
 
@@ -111,6 +123,11 @@ class EpubPages(
         private set
     var isShown by mutableStateOf(false)
         private set
+
+    /** Whether two pages are next to each other now, which also depends on the size of the view. */
+    var isSideways by mutableStateOf(false)
+        private set
+    private var sideWidth = 0
     var hasFailed by mutableStateOf(false)
         private set
 
@@ -137,6 +154,11 @@ class EpubPages(
     /** Moves by what is visible, and on to the next or previous chapter at the end of one. */
     fun turn(isForward: Boolean) {
         val view = view?.takeIf { isShown && it.fullHeight > 0 && it.visibleHeight > 0 } ?: return
+        if (isSideways) {
+            val next = view.sidePages().next(view.sideOffset.toDouble(), isForward) ?: return turnChapter(isForward)
+            view.sideOffset = next.roundToInt()
+            return
+        }
         val end = (view.fullHeight - view.visibleHeight).coerceAtLeast(0)
         val edge = (view.visibleHeight * EDGE_SHARE).roundToInt()
         val isAtEdge = if (isForward) view.scrollOffset >= end - edge else view.scrollOffset <= edge
@@ -158,6 +180,7 @@ class EpubPages(
         isRepeated: Boolean = false,
     ) {
         val view = view?.takeIf { isShown && it.fullHeight > 0 && it.visibleHeight > 0 } ?: return
+        if (isSideways) return if (isRepeated) Unit else turn(isForward)
         val end = (view.fullHeight - view.visibleHeight).coerceAtLeast(0)
         val isAtEdge = if (isForward) view.scrollOffset >= end - 1 else view.scrollOffset <= 0
         if (!isAtEdge) {
@@ -241,13 +264,50 @@ class EpubPages(
             val anchor = request.place.anchor
             if (!request.isSamePage || anchor != null) view.load(request.url)
             request.loaded.await()
-            if (anchor == null) view.scrollTo(request.place.part)
+            if (style.hasTwoPages) view.awaitLayout()
+            updateLayout(view)
+            if (anchor == null) scrollTo(view, request.place.part) else align(view)
             isShown = true
             while (true) {
                 delay(POSITION_INTERVAL)
-                if (isShown) view.scrolledPart?.let(::onScrolled)
+                if (!isShown) continue
+                if (style.hasTwoPages) {
+                    // Like after the device was turned.
+                    if (updateLayout(view)) {
+                        view.awaitLayout()
+                        updateLayout(view)
+                        scrollTo(view, place.part)
+                    }
+                    align(view)
+                }
+                view.scrolledPart(isSideways)?.let(::onScrolled)
             }
         }
+    }
+
+    /** @return whether the text is somewhere else now. */
+    private fun updateLayout(view: EpubView): Boolean {
+        val wasSideways = isSideways
+        val previousWidth = sideWidth
+        // Older servers don't know this style, and wide tables also need more room.
+        isSideways = style.hasTwoPages &&
+            view.fullWidth > view.visibleWidth * (1 + EDGE_SHARE) &&
+            view.fullHeight <= view.visibleHeight * (1 + EDGE_SHARE)
+        sideWidth = view.visibleWidth
+        view.isSideways = isSideways
+        return isSideways != wasSideways || (isSideways && sideWidth != previousWidth)
+    }
+
+    private fun align(view: EpubView) {
+        if (!isSideways) return
+        view.sidePages().aligned(view.sideOffset.toDouble())?.let { view.sideOffset = it.roundToInt() }
+    }
+
+    private suspend fun scrollTo(
+        view: EpubView,
+        part: Float,
+    ) {
+        if (isSideways) view.sideOffset = view.sidePages().at(part).roundToInt() else view.scrollTo(part)
     }
 
     private fun onScrolled(part: Float) {
@@ -287,24 +347,28 @@ class EpubPages(
 }
 
 /** From 0 to 1, null while it isn't known. A chapter that is completely visible is read. */
-private val EpubView.scrolledPart: Float?
-    get() {
-        if (fullHeight <= 0 || visibleHeight <= 0) return null
-        val hidden = fullHeight - visibleHeight
-        return if (hidden <= 0) 1f else (scrollOffset.toFloat() / hidden).coerceIn(0f, 1f)
-    }
+private fun EpubView.scrolledPart(isSideways: Boolean): Float? {
+    if (fullHeight <= 0 || visibleHeight <= 0) return null
+    val hidden = if (isSideways) fullWidth - visibleWidth else fullHeight - visibleHeight
+    val offset = if (isSideways) sideOffset else scrollOffset
+    return if (hidden <= 0) 1f else (offset.toFloat() / hidden).coerceIn(0f, 1f)
+}
+
+private fun EpubView.sidePages() = SidePages(fullWidth.toDouble(), visibleWidth.toDouble())
 
 private suspend fun EpubView.scrollTo(part: Float) {
     if (part > 0f) awaitLayout()
     scrollOffset = (part * (fullHeight - visibleHeight)).roundToInt().coerceAtLeast(0)
 }
 
-/** The text gets its height some time after it was loaded. */
+/** The text gets its size some time after it was loaded. */
 private suspend fun EpubView.awaitLayout() {
     withTimeoutOrNull(LAYOUT_TIMEOUT) {
         var height = 0
-        while (height == 0 || visibleHeight == 0 || height != fullHeight) {
+        var width = 0
+        while (height == 0 || visibleHeight == 0 || height != fullHeight || width != fullWidth) {
             height = fullHeight
+            width = fullWidth
             delay(LAYOUT_INTERVAL)
         }
     }

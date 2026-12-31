@@ -174,9 +174,9 @@ class BookApiClientTest :
             val (core, _) = fakeCore { respondJson("") }
             val store = InMemoryDataStore()
             BookApiClient(core, store).readerStyle() shouldBe ReaderStyle()
-            BookApiClient(core, store).saveReaderStyle(ReaderStyle(ReaderTheme.SEPIA, 130))
-            BookApiClient(core, store).readerStyle() shouldBe ReaderStyle(ReaderTheme.SEPIA, 130)
-            BookApiClient(core, store).readerStyle(ReaderStyle.Television) shouldBe ReaderStyle(ReaderTheme.SEPIA, 130)
+            BookApiClient(core, store).saveReaderStyle(ReaderStyle(ReaderTheme.SEPIA, 130, hasTwoPages = true))
+            BookApiClient(core, store).readerStyle() shouldBe ReaderStyle(ReaderTheme.SEPIA, 130, hasTwoPages = true)
+            BookApiClient(core, store).readerStyle(ReaderStyle.Television) shouldBe ReaderStyle(ReaderTheme.SEPIA, 130, hasTwoPages = true)
             BookApiClient(core, InMemoryDataStore()).readerStyle(ReaderStyle.Television).textSize shouldBe 150
         }
 

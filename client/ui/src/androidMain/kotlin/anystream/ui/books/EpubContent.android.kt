@@ -23,9 +23,12 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.PointF
 import android.os.Build
 import android.view.GestureDetector
 import android.view.MotionEvent
+import android.view.ViewConfiguration
+import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -49,6 +52,7 @@ import anystream.presentation.books.EpubPages
 import anystream.presentation.books.EpubView
 import anystream.ui.util.isTelevision
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 @Composable
@@ -127,8 +131,21 @@ private class ChapterWebView(
             slide?.cancel()
             scrollTo(0, value)
         }
+    override val fullWidth: Int get() = computeHorizontalScrollRange()
+    override val visibleWidth: Int get() = width
+    override var sideOffset: Int
+        get() = scrollX
+        set(value) {
+            slide?.cancel()
+            scrollTo(value, 0)
+        }
+    override var isSideways = false
     override val lineHeight: Int get() = (pages.style.lineHeight * resources.displayMetrics.density).roundToInt()
     private var slide: Animator? = null
+
+    /** Where a finger that hasn't moved yet is. */
+    private var touch: PointF? = null
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private val minSwipe = 48 * resources.displayMetrics.density
     private val swipes = GestureDetector(
         context,
@@ -142,7 +159,8 @@ private class ChapterWebView(
                 val distance = end.x - (start ?: return false).x
                 val isSwipe = abs(distance) > minSwipe && abs(distance) > 2 * abs(end.y - start.y) && distance * velocityX > 0
                 // Wide pictures and tables are moved instead.
-                if (!isSwipe || end.pointerCount > 1 || canScrollHorizontally(if (distance < 0) 1 else -1)) return false
+                val canMove = !isSideways && canScrollHorizontally(if (distance < 0) 1 else -1)
+                if (!isSwipe || end.pointerCount > 1 || canMove) return false
                 pages.turn(isForward = distance < 0)
                 return true
             }
@@ -154,6 +172,8 @@ private class ChapterWebView(
         settings.allowFileAccess = false
         settings.allowContentAccess = false
         settings.setGeolocationEnabled(false)
+        // Otherwise the height of the window is 0 for the styles of the page.
+        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         webViewClient = ChapterClient(pages, onProcessGone)
         if (context.packageManager.isTelevision) {
             // The keys of the remote control turn the pages, the view would go from link to link instead.
@@ -172,10 +192,21 @@ private class ChapterWebView(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) slide?.cancel()
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            slide?.cancel()
+            touch = PointF(event.x, event.y)
+        }
         // The view would go on scrolling a little.
         val isUsed = swipes.onTouchEvent(event)
         if (isUsed && event.actionMasked == MotionEvent.ACTION_UP) event.action = MotionEvent.ACTION_CANCEL
+        if (isSideways && !isUsed) {
+            // Only whole pages are turned, but links can be pressed and text can be selected.
+            val start = touch ?: return true
+            if (event.actionMasked == MotionEvent.ACTION_MOVE && hypot(event.x - start.x, event.y - start.y) > touchSlop) {
+                touch = null
+                event.action = MotionEvent.ACTION_CANCEL
+            }
+        }
         return super.onTouchEvent(event)
     }
 }
