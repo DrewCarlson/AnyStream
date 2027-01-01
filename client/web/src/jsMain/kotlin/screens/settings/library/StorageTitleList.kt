@@ -62,6 +62,7 @@ import anystream.state.SelectionOf
 import anystream.util.relativeTimeAgo
 import kotlinx.browser.document
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.web.attributes.ButtonType
 import org.jetbrains.compose.web.attributes.disabled
@@ -99,6 +100,13 @@ private class StoragePage(
     val total: Int,
 )
 
+/** What a person is asked about. It has its own titles, as the selection can change while the files are loaded. */
+private class AskedRemoval(
+    val files: List<StorageFile>,
+    /** Titles that have no file left. */
+    val emptied: List<MetadataId>,
+)
+
 /** The movies and shows that take the most space, with what can be done about it. */
 @Composable
 internal fun StorageTitleList(onRemoved: () -> Unit) {
@@ -110,7 +118,8 @@ internal fun StorageTitleList(onRemoved: () -> Unit) {
     var libraryId by remember { mutableStateOf<LibraryId?>(null) }
     var unwatchedDays by remember { mutableIntStateOf(365) }
     var page by remember { mutableIntStateOf(1) }
-    var asked by remember { mutableStateOf<List<StorageFile>?>(null) }
+    var asked by remember { mutableStateOf<AskedRemoval?>(null) }
+    var asking by remember { mutableStateOf<Job?>(null) }
     var isRemoving by remember { mutableStateOf(false) }
     var list by remember { mutableStateOf<HTMLElement?>(null) }
     var removals by remember { mutableIntStateOf(0) }
@@ -143,40 +152,33 @@ internal fun StorageTitleList(onRemoved: () -> Unit) {
         }
     }
 
-    /** Asks about exact files, a title can have others than when the page was loaded. */
+    /** Asks about exact files, a title can have others than when the page was loaded. Only the last question is asked. */
     fun ask() {
         if (isRemoving) return
-        val versions = loaded.value
-            ?.versions
-            .orEmpty()
-            .flatMap { it.files }
-            .filter { it.mediaLink.id in files.ids }
-            .map { StorageFile(it.mediaLink) }
+        asking?.cancel()
+        val shown = loaded.value?.versions.orEmpty()
+        val versions = shown.flatMap { it.files }.filter { it.mediaLink.id in files.ids }.map { StorageFile(it.mediaLink) }
         if (versions.isNotEmpty()) {
-            asked = versions
+            val removed = versions.map { it.id }.toSet()
+            asked = AskedRemoval(versions, shown.filter { title -> title.files.all { it.mediaLink.id in removed } }.map { it.id })
             return
         }
-        scope.launch {
+        val chosen = titles.ids.toList()
+        val library = libraryId
+        asking = scope.launch {
             try {
-                asked = client.storage.files(titles.ids.toList(), libraryId).ifEmpty { null }
-                if (asked == null) loaded.load()
+                val found = client.storage.files(chosen, library)
+                if (found.isEmpty()) {
+                    loaded.load()
+                } else {
+                    asked = AskedRemoval(found, chosen)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
                 toaster.show("Couldn't load the files.", ToastLevel.Error)
             }
         }
-    }
-
-    /** Those that have no file left. */
-    fun emptied(files: List<StorageFile>): List<MetadataId> {
-        if (view != StorageView.VERSIONS) return titles.ids.toList()
-        val removed = files.map { it.id }.toSet()
-        return loaded.value
-            ?.versions
-            .orEmpty()
-            .filter { title -> title.files.all { it.mediaLink.id in removed } }
-            .map { it.id }
     }
 
     fun remove(
@@ -221,11 +223,11 @@ internal fun StorageTitleList(onRemoved: () -> Unit) {
         }
     }
 
-    asked?.let { files ->
+    asked?.let { question ->
         RemovalDialog(
-            files = files,
-            emptied = remember(files) { emptied(files) },
-            onRemove = { deleteFiles, unmonitored -> remove(files, deleteFiles, unmonitored) },
+            files = question.files,
+            emptied = question.emptied,
+            onRemove = { deleteFiles, unmonitored -> remove(question.files, deleteFiles, unmonitored) },
             onClose = { asked = null },
         )
     }

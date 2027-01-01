@@ -48,10 +48,12 @@ import anystream.models.api.StorageTitles
 import anystream.models.api.StorageVersion
 import anystream.models.api.StorageVersions
 import anystream.models.api.StorageVersionsResponse
+import anystream.models.api.UpdateMonitoringBody
 import anystream.models.api.WantedStatus
 import anystream.models.api.WantedTitleInfo
 import anystream.models.api.WantedVersion
 import anystream.screens.settings.library.StorageScreen
+import anystream.settle
 import anystream.waitUntil
 import kotlinx.browser.document
 import kotlinx.coroutines.CompletableDeferred
@@ -144,6 +146,18 @@ class StorageScreenTest {
 
     private fun text() = root.textContent.orEmpty()
 
+    private fun answerMonitored(vararg ids: String) {
+        val version = WantedVersion(
+            id = WantedVersionId("v"),
+            libraryId = LibraryId("movies"),
+            isMonitored = true,
+            status = WantedStatus(WantedState.COMPLETE),
+        )
+        ids.forEach { id ->
+            server.bodies["/api/wanted/$id"] = json.encodeToString(WantedTitleInfo(MetadataId(id), versions = listOf(version)))
+        }
+    }
+
     private fun click(label: String) =
         root.all("button, input[type=checkbox]").first { it.getAttribute("aria-label") == label || it.textContent == label }.click()
 
@@ -203,13 +217,7 @@ class StorageScreenTest {
         check {
             server.session.writePermissions(setOf(Permission.ConfigureSystem, Permission.ManageTorrents))
             server.results["$PATH/remove"] = json.encodeToString(StorageRemovalResponse(1))
-            val version = WantedVersion(
-                id = WantedVersionId("v"),
-                libraryId = LibraryId("movies"),
-                isMonitored = true,
-                status = WantedStatus(WantedState.COMPLETE),
-            )
-            server.bodies["/api/wanted/movie"] = json.encodeToString(WantedTitleInfo(MetadataId("movie"), versions = listOf(version)))
+            answerMonitored("movie")
             click("Select Small movie")
             waitUntil { "1 selected" in text() }
             click("Remove from library")
@@ -222,6 +230,55 @@ class StorageScreenTest {
             val order = server.requests.filter { "/monitoring" in it || it == "POST $PATH/remove" }
             assertEquals(2, order.size, order.toString())
             assertContains(order.first(), "/api/wanted/monitoring")
+        }
+
+    @Test
+    fun onlyTheTitlesOfTheQuestionAreNoLongerMonitored() =
+        check {
+            server.session.writePermissions(setOf(Permission.ConfigureSystem, Permission.ManageTorrents))
+            server.results["$PATH/remove"] = json.encodeToString(StorageRemovalResponse(2))
+            answerMonitored("show", "movie")
+            val answer = CompletableDeferred<Unit>()
+            server.beforeChange = { answer.await() }
+            click("Select Big show")
+            waitUntil { "1 selected" in text() }
+            click("Remove from library")
+            waitUntil { "POST $PATH/files" in server.requests }
+            click("Select Small movie")
+            waitUntil { "2 selected" in text() }
+            click("Select Big show")
+            waitUntil { "1 selected" in text() }
+            answer.complete(Unit)
+            waitUntil { root.all("dialog input").isNotEmpty() }
+            root.all("dialog input").first().click()
+            waitUntil { "Stop monitoring" in text() }
+            click("Delete files")
+            waitUntil { "POST $PATH/remove" in server.requests }
+            val body = json.decodeFromString<UpdateMonitoringBody>(server.changes.single { "metadataIds" in it && "isMonitored" in it })
+            assertEquals(listOf(MetadataId("show")), body.metadataIds)
+        }
+
+    @Test
+    fun onlyTheLastQuestionIsAsked() =
+        check {
+            server.session.writePermissions(setOf(Permission.ManageTorrents))
+            val answer = CompletableDeferred<Unit>()
+            server.beforeChange = { answer.await() }
+            click("Select Big show")
+            waitUntil { "1 selected" in text() }
+            click("Remove from library")
+            waitUntil { "POST $PATH/files" in server.requests }
+            click("Select Small movie")
+            waitUntil { "2 selected" in text() }
+            click("Select Big show")
+            waitUntil { "1 selected" in text() }
+            click("Remove from library")
+            waitUntil { server.requests.count { it == "POST $PATH/files" } == 2 }
+            answer.complete(Unit)
+            waitUntil { "GET /api/wanted/movie" in server.requests }
+            settle()
+            assertEquals(1, root.all("dialog").size)
+            assertFalse("GET /api/wanted/show" in server.requests)
         }
 
     @Test

@@ -81,7 +81,7 @@ private const val MAX_RESULTS = 12
  *
  * @param isFixed whether the title can't be changed, on its own page.
  * @param releaseTitle the name of what is downloaded, which can say that it only has some episodes.
- * @param onChange when another title was chosen.
+ * @param onChange when something else was chosen, so that an answer for the former choice no longer counts.
  */
 @Composable
 internal fun DownloadTargetFields(
@@ -136,7 +136,7 @@ internal fun DownloadTargetFields(
     if (state.isMissingLibraries) ErrorBar("Couldn't load your libraries.") { scope.launch { state.loadLibraries(client) } }
     val showId = title.metadataId
     if (title.kind == MediaKind.TV && showId != null && !title.isPart) {
-        EpisodeFields(showId, state, "All episodes in the download", "All episodes in the download", isEnabled)
+        EpisodeFields(showId, state, "All episodes in the download", "All episodes in the download", isEnabled, onChange)
     }
     if (state.choosesLibrary) {
         DialogSelect(
@@ -144,7 +144,10 @@ internal fun DownloadTargetFields(
             options = state.choices.map { it.id to it.name },
             selected = state.library?.id,
             isEnabled = isEnabled,
-        ) { state.libraryId = it }
+        ) {
+            state.libraryId = it
+            onChange()
+        }
     }
     if (state.choosesVersion) {
         DialogSelect(
@@ -152,7 +155,10 @@ internal fun DownloadTargetFields(
             options = state.versionOptions,
             selected = state.versionId ?: state.versions.first().id,
             isEnabled = isEnabled,
-        ) { state.versionId = it }
+        ) {
+            state.versionId = it
+            onChange()
+        }
     }
     LaunchedEffect(state, title, state.seasonId, state.episodeId, state.library?.id, state.versionId, releaseTitle) {
         state.loadFiles(client, releaseTitle)
@@ -189,6 +195,7 @@ internal fun EpisodeFields(
     allSeasons: String,
     allEpisodes: String,
     isEnabled: Boolean = true,
+    onChange: () -> Unit = {},
 ) {
     val client = LocalAnyStreamClient.current
     val seasonId = state.seasonId
@@ -204,6 +211,7 @@ internal fun EpisodeFields(
     ) {
         state.seasonId = it
         state.episodeId = null
+        onChange()
     }
     if (seasonId != null && episodes.isNotEmpty()) {
         DialogSelect(
@@ -212,7 +220,10 @@ internal fun EpisodeFields(
                 episodes.map { it.id to "${it.number}. ${it.name}" },
             selected = state.episodeId,
             isEnabled = isEnabled,
-        ) { state.episodeId = it }
+        ) {
+            state.episodeId = it
+            onChange()
+        }
     }
 }
 

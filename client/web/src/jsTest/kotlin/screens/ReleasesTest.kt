@@ -69,8 +69,10 @@ import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MonitoringPreview
 import anystream.models.api.MovieResponse
 import anystream.models.api.PresentFileInfo
+import anystream.models.api.PresentFilesResponse
 import anystream.models.api.QualityProfileInfo
 import anystream.models.api.QualityProfilesResponse
+import anystream.models.api.RefusedRelease
 import anystream.models.api.ReleaseLocation
 import anystream.models.api.ReleaseScore
 import anystream.models.api.ReleaseScorePart
@@ -476,6 +478,59 @@ class ReleasesTest {
             waitUntil { added != null && root.all("dialog").isEmpty() }
             assertEquals("a", json.decodeFromString<DownloadReleaseBody>(server.changes.last { "releaseId" in it }).fileId)
             assertEquals(0, root.all("dialog").size)
+        }
+
+    @Test
+    fun aRefusalOnlyCountsForTheSeasonThatWasChosen() =
+        runTest {
+            answer()
+            val library = DownloadLibrary(LibraryId("shows"), "Shows", MediaKind.TV, isSetUp = true)
+            server.bodies["$QUEUE/libraries"] = json.encodeToString(DownloadLibrariesResponse(listOf(library)))
+            server.results["$QUEUE/present-files"] = json.encodeToString(PresentFilesResponse())
+            val harbor = TvShow(MetadataId("show"), "Harbor", 1, "", firstAirDate = null, createdAt = epoch)
+            val seasons = listOf(1, 2).map { TvSeason(MetadataId("s$it"), "Season $it", "", it, airDate = null, tmdbId = null) }
+            server.bodies["/api/media/show"] = json.encodeToString<MediaLookupResponse>(TvShowResponse(harbor, seasons))
+            val found = WantedLookupResult("tmdb:tv:1", MediaKind.TV, "Harbor", metadataId = harbor.id, hasFiles = true)
+            server.bodies[LOOKUP] = json.encodeToString(WantedLookupResponse(listOf(found)))
+            server.results[SEARCHES] = search(release("a"))
+            val refused = RefusedRelease(release("a", RefusalReason.OTHER_EPISODE))
+            server.failures["POST $SEARCHES/s/download"] =
+                json.encodeToString(AcquisitionError(AcquisitionProblem.RELEASE_REFUSED, refused = refused))
+            val session = ManualSearchSession()
+            show { ManualSearch(session, canConfigure = true, onAdded = {}) }
+            waitUntil { root.all("[aria-label='Search for']").isNotEmpty() }
+            enter(root.all("[aria-label='Search for']").single(), "harbor")
+            button("Search").click()
+            waitUntil { root.all(".as-release").isNotEmpty() }
+            root.all(".as-release > button").last().click()
+            waitUntil { root.all("dialog input[placeholder=Search]").isNotEmpty() }
+            enter(root.all("dialog input[placeholder=Search]").single(), "Harbor")
+            waitUntil { root.all(".as-title-result").isNotEmpty() }
+            root.all(".as-title-result").first().click()
+            waitUntil { root.all("dialog select").isNotEmpty() }
+
+            fun submit() = root.all("dialog [type=submit]").single()
+
+            suspend fun chooseSeason(index: Int) {
+                val select = root.all("dialog select").first()
+                select.asDynamic().selectedIndex = index
+                select.dispatchEvent(Event("change", EventInit(bubbles = true)))
+                settle(50)
+                waitUntil { !submit().hasAttribute("disabled") }
+            }
+            chooseSeason(1)
+            submit().click()
+            waitUntil { submit().textContent == "Download anyway" }
+            assertEquals<String?>("Download anyway", submit().textContent)
+
+            chooseSeason(2)
+            assertEquals<String?>("Download", submit().textContent)
+            assertTrue(root.all("dialog .as-release-reasons").isEmpty())
+            submit().click()
+            waitUntil { server.changes.count { "releaseId" in it } == 2 }
+            val body = json.decodeFromString<DownloadReleaseBody>(server.changes.last { "releaseId" in it })
+            assertEquals(MetadataId("s2"), body.target?.metadataId)
+            assertFalse(body.ignoresRefusals)
         }
 
     @Test
