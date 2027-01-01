@@ -70,7 +70,7 @@ fun AutomationInfo.notices(
     return listOfNotNull(
         when {
             stoppedAt != null || obstacle == StartObstacle.STOPPED -> {
-                AutomationNotice("Stopped after several failures", "Continue")
+                AutomationNotice("Stopped because several downloads failed or need attention", "Continue")
             }
 
             pausedAt != null || obstacle == StartObstacle.PAUSED -> {

@@ -38,6 +38,17 @@ class AutomationStateTest :
     FunSpec({
         val db by bindTestDatabase()
 
+        /** Each of five movies has a download that the client refuses. */
+        suspend fun AutomationFixture.failDownloads() {
+            val site = addSite()
+            repeat(5) { number ->
+                site.publish("New.Movie.$number.2026.1080p.WEB-DL.x264-GROUP", number + 1)
+                addMovie("new$number", "New Movie $number")
+            }
+            onDownload = { fail(it, AcquisitionReason.CLIENT_ERROR) }
+            work()
+        }
+
         test("what stops everything goes before what is set for a movie") {
             AutomationFixture(db).setUp().run {
                 val version = addMovie()
@@ -80,18 +91,24 @@ class AutomationStateTest :
 
         test("after a stop, the same failures don't stop it again") {
             AutomationFixture(db).setUp().run {
-                val site = addSite()
-                repeat(5) { number ->
-                    site.publish("New.Movie.$number.2026.1080p.WEB-DL.x264-GROUP", number + 1)
-                    addMovie("new$number", "New Movie $number")
-                }
-                onDownload = { fail(it, AcquisitionReason.CLIENT_ERROR) }
-                work()
+                failDownloads()
                 automation.findGeneralObstacle() shouldBe StartObstacle.STOPPED
                 clock.advance(1.minutes)
                 automation.resume()
                 automation.checkFailures()
                 automation.findGeneralObstacle().shouldBeNull()
+
+                restart()
+                automation.checkFailures()
+                automation.findGeneralObstacle().shouldBeNull()
+            }
+        }
+
+        test("failures still stop it when somebody continued while the clock was ahead") {
+            AutomationFixture(db).setUp().run {
+                stateDao.resume(continuedAt = now + 365.days)
+                failDownloads()
+                automation.findGeneralObstacle() shouldBe StartObstacle.STOPPED
             }
         }
 

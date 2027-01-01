@@ -81,6 +81,7 @@ import kotlin.io.path.deleteExisting
 import kotlin.io.path.exists
 import kotlin.io.path.moveTo
 import kotlin.io.path.notExists
+import kotlin.io.path.readText
 import kotlin.io.path.writeBytes
 import kotlin.io.path.writeText
 import kotlin.time.Duration.Companion.hours
@@ -860,6 +861,50 @@ class DownloadImportTest :
             }
         }
 
+        context("subtitles that the library has already") {
+            val name = "Quiet.River.2024.1080p.WEB-DL.x264-GROUP"
+            val stem = MOVIE_PATH.removeSuffix(".mkv")
+
+            suspend fun ImportFixture.addWithSubtitles(vararg subtitles: Pair<String, String>): AcquisitionId {
+                contents.isRemoved = true
+                val texts = subtitles.associate { (path, text) -> path to text.encodeToByteArray() }
+                return addDownload(name, "movie", ids("movie"), mapOf("$name/$name.mkv" to createVideo()) + texts) { it.fromUsenet() }
+            }
+
+            test("others with the same name stay, and the new ones get a number") {
+                with(create()) {
+                    fs.getPath("$stem.en.srt").createParentDirectories().writeText("mine")
+                    val id = addWithSubtitles("$name/$name.en.srt" to "first", "$name/Subs/3_English.srt" to "second")
+                    run(id) shouldBe ImportProgress.FINISHED
+                    filesIn("/movies").filter { it.endsWith(".srt") }.associateWith { fs.getPath(it).readText() } shouldBe
+                        mapOf("$stem.en.srt" to "mine", "$stem.en-2.srt" to "first", "$stem.en-3.srt" to "second")
+                    row(id).clientRemoval shouldBe AcquisitionRemoval.WITH_FILES
+                }
+            }
+
+            test("the same ones aren't added twice") {
+                with(create()) {
+                    fs.getPath("$stem.en.srt").createParentDirectories().writeText("first")
+                    val id = addWithSubtitles("$name/$name.en.srt" to "first")
+                    run(id) shouldBe ImportProgress.FINISHED
+                    filesIn("/movies") shouldContainExactlyInAnyOrder listOf(MOVIE_PATH, "$stem.en.srt")
+                    file(id, 1).run { step to problem } shouldBe (ImportStep.SKIPPED to AcquisitionReason.FILE_EXISTS)
+                    removals.isCompletelyImported(id) shouldBe true
+                }
+            }
+
+            test("others that appear at the last moment stay as well") {
+                with(create()) {
+                    operations.beforeRename = { target -> if (target.toString() == "$stem.en.srt") target.writeText("mine") }
+                    val id = addWithSubtitles("$name/$name.en.srt" to "first")
+                    run(id) shouldBe ImportProgress.FINISHED
+                    filesIn("/movies") shouldContainExactlyInAnyOrder listOf(MOVIE_PATH, "$stem.en.srt", "$stem.en-2.srt")
+                    fs.getPath("$stem.en.srt").readText() shouldBe "mine"
+                    fs.getPath("$stem.en-2.srt").readText() shouldBe "first"
+                }
+            }
+        }
+
         context("what is in the file counts") {
             test("a broken video fails and is blocked") {
                 with(create()) {
@@ -980,6 +1025,98 @@ class DownloadImportTest :
                     shouldAsk(id, AcquisitionReason.SAMPLE)
                     retry(id) shouldBe ImportProgress.FINISHED
                     row(id).state shouldBe AcquisitionState.SEEDING
+                }
+            }
+
+            test("every problem of a video is asked about") {
+                with(create()) {
+                    val version = addVersion("movie")
+                    val id = addMovieDownload(createVideo(height = 480, minutes = 0)) { it.copy(versionId = version.id) }
+                    shouldAsk(id, AcquisitionReason.SAMPLE)
+                    retry(id) shouldBe ImportProgress.FINISHED
+                    shouldNeedAttention(id, AcquisitionReason.WRONG_QUALITY)
+                    filesIn("/movies").shouldBeEmpty()
+                    retry(id) shouldBe ImportProgress.FINISHED
+                    row(id).state shouldBe AcquisitionState.SEEDING
+                }
+            }
+
+            test("accepting one episode doesn't accept another problem") {
+                with(create()) {
+                    val files = mapOf(
+                        "Dark.Harbor.S01E01.mkv" to createVideo(minutes = 0),
+                        "Dark.Harbor.S01E02.mkv" to createVideo(language = SILENT),
+                    )
+                    val id = addDownload("Dark.Harbor.S01.1080p.WEB-DL.x264-GROUP", "show", ids("e1", "e2"), files)
+                    shouldAsk(id, AcquisitionReason.SAMPLE)
+                    row(id).reasonDetail shouldBe "Dark.Harbor.S01E01.mkv"
+                    file(id, 1).problem.shouldBeNull()
+                    retry(id) shouldBe ImportProgress.FINISHED
+                    shouldNeedAttention(id, AcquisitionReason.NO_SOUND)
+                    row(id).reasonDetail shouldBe "Dark.Harbor.S01E02.mkv"
+                    filesIn("/tv").shouldBeEmpty()
+                    retry(id) shouldBe ImportProgress.FINISHED
+                    row(id).state shouldBe AcquisitionState.SEEDING
+                    filesIn("/tv") shouldHaveSize 2
+                }
+            }
+
+            test("episodes with the same problem are named and accepted together") {
+                with(create()) {
+                    val files = listOf("Dark.Harbor.S01E01.mkv", "Dark.Harbor.S01E02.mkv").associateWith { createVideo(minutes = 0) }
+                    val id = addDownload("Dark.Harbor.S01.1080p.WEB-DL.x264-GROUP", "show", ids("e1", "e2"), files)
+                    shouldAsk(id, AcquisitionReason.SAMPLE)
+                    row(id).reasonDetail shouldBe "Dark.Harbor.S01E01.mkv, Dark.Harbor.S01E02.mkv"
+                    retry(id) shouldBe ImportProgress.FINISHED
+                    row(id).state shouldBe AcquisitionState.SEEDING
+                    filesIn("/tv") shouldHaveSize 2
+                }
+            }
+
+            test("a silent movie that somebody has accepted doesn't fail for something else") {
+                with(create()) {
+                    val version = addVersion("movie")
+                    val id = addMovieDownload(createVideo(height = 480, language = SILENT)) {
+                        it.copy(versionId = version.id, startedBy = AcquisitionStart.NEXT_RELEASE)
+                    }
+                    shouldAsk(id, AcquisitionReason.NO_SOUND)
+                    retry(id) shouldBe ImportProgress.FINISHED
+                    shouldNeedAttention(id, AcquisitionReason.WRONG_QUALITY)
+                    retry(id) shouldBe ImportProgress.FINISHED
+                    row(id).state shouldBe AcquisitionState.SEEDING
+                }
+            }
+
+            test("an accepted video isn't asked about again when it replaces a file") {
+                with(create()) {
+                    addPresent(MOVIE_PATH, ids("movie"))
+                    val id = addMovieDownload(createVideo(minutes = 0, mark = "new"))
+                    shouldAsk(id, AcquisitionReason.SAMPLE)
+                    retry(id) shouldBe ImportProgress.FINISHED
+                    shouldNeedAttention(id, AcquisitionReason.FILE_EXISTS)
+                    markOf(MOVIE_PATH) shouldBe "old"
+                    retry(id, replacesFile = true) shouldBe ImportProgress.FINISHED
+                    row(id).state shouldBe AcquisitionState.SEEDING
+                    markOf(MOVIE_PATH) shouldBe "new"
+                }
+            }
+
+            test("replacing a file doesn't accept an episode that was left out") {
+                with(create()) {
+                    addPresent(EPISODE_PATH, ids("e1"))
+                    val files = mapOf(
+                        "Dark.Harbor.S01E01.mkv" to createVideo(mark = "new"),
+                        "Dark.Harbor.S01E02.mkv" to createVideo(language = SILENT),
+                    )
+                    val id = addDownload("Dark.Harbor.S01.1080p.WEB-DL.x264-GROUP", "show", ids("e1", "e2"), files) {
+                        it.copy(startedBy = AcquisitionStart.NEXT_RELEASE)
+                    }
+                    shouldAsk(id, AcquisitionReason.FILE_EXISTS)
+                    retry(id, replacesFile = true) shouldBe ImportProgress.FINISHED
+                    row(id).state shouldBe AcquisitionState.SEEDING
+                    filesIn("/tv") shouldContainExactly listOf(EPISODE_PATH)
+                    markOf(EPISODE_PATH) shouldBe "new"
+                    file(id, 1).run { step to problem } shouldBe (ImportStep.SKIPPED to AcquisitionReason.NO_SOUND)
                 }
             }
 

@@ -346,8 +346,10 @@ class ImportPlanner(
     private val CheckedFile.isVideo: Boolean
         get() = kind == FileKind.VIDEO || kind == FileKind.SAMPLE || kind == FileKind.EXTRA
 
+    /** Nobody was asked about files that were left out. */
     private fun AcquisitionFileRow.keepAccepted(known: List<AcquisitionFileRow>): AcquisitionFileRow {
-        val accepted = known.find { it.fileIndex == fileIndex && it.sizeBytes == sizeBytes }?.problem?.takeIf { it in ACCEPTABLE_REASONS }
+        val asked = known.find { it.fileIndex == fileIndex && it.sizeBytes == sizeBytes && it.step == ImportStep.PLANNED }
+        val accepted = asked?.problem?.takeIf { it in ACCEPTABLE_REASONS }
         return if (accepted != null && step == ImportStep.PLANNED) copy(problem = accepted) else this
     }
 }

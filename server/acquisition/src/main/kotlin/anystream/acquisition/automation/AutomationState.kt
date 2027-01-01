@@ -77,10 +77,6 @@ class AutomationState(
     /** Not when a pause ends by itself. */
     val changes: SharedFlow<Unit> = changeFlow.asSharedFlow()
 
-    /** The same failures must not stop it again. */
-    @Volatile
-    private var continuedAt: Instant? = null
-
     /** Stops after too many failures from then on. */
     fun start(scope: CoroutineScope) {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -99,10 +95,13 @@ class AutomationState(
     }
 
     suspend fun checkFailures() {
-        val hasTooMany = dao.haveAllFailed(FAILURES_UNTIL_STOP, continuedAt) ||
-            dao.countNeedingAttention(continuedAt) >= PROBLEMS_UNTIL_STOP
-        if (!hasTooMany || dao.find().stoppedAt != null) return
-        logger.warn("Automatic downloads stop after several failures, until somebody continues them")
+        val state = dao.find()
+        if (state.stoppedAt != null) return
+        // The same failures must not stop it again. A time from a wrong clock would keep all later ones from stopping it.
+        val since = state.continuedAt?.takeIf { it <= clock.now() }
+        val hasTooMany = dao.haveAllFailed(FAILURES_UNTIL_STOP, since) || dao.countNeedingAttention(since) >= PROBLEMS_UNTIL_STOP
+        if (!hasTooMany) return
+        logger.warn("Automatic downloads stop because several failed or need attention, until somebody continues them")
         dao.stop(clock.now())
         changeFlow.tryEmit(Unit)
     }
@@ -206,8 +205,7 @@ class AutomationState(
 
     /** Also goes on after too many failures. */
     suspend fun resume() {
-        continuedAt = clock.now()
-        dao.resume(isStopEnded = true)
+        dao.resume(continuedAt = clock.now())
         changeFlow.tryEmit(Unit)
     }
 }

@@ -328,6 +328,25 @@ class RemovalCheckTest :
             }
         }
 
+        test("a Usenet download stays when it has a smaller video that could be another movie") {
+            setUp().run {
+                contents.isRemoved = true
+                val name = "Quiet.River.2024.1080p.WEB-DL.x264-GROUP"
+                val other = "$name/Harbor.Lights.2019.1080p.mkv"
+                val files = mapOf("$name/$name.mkv" to createVideo(megabytes = 4.0, mark = "new"), other to createVideo(megabytes = 1.5))
+                val id = addDownload(name, "movie", ids("movie"), files) { it.fromUsenet() }
+                run(id)
+                filesIn("/movies") shouldBe listOf(MOVIE_PATH)
+                file(id, 1).problem shouldBe AcquisitionReason.FILES_UNCLEAR
+                row(id).run {
+                    state shouldBe AcquisitionState.FINISHED
+                    clientRemoval.shouldBeNull()
+                    keptReason shouldBe AcquisitionKeptReason.PARTLY_IMPORTED
+                }
+                downloaded(id) shouldBe listOf("/downloads/$id/$other")
+            }
+        }
+
         for (reason in listOf(null, AcquisitionKeptReason.PRIVATE_TRACKER)) {
             test("a refused release that ${if (reason == null) "can be removed" else "has to stay"}") {
                 setUp().run {

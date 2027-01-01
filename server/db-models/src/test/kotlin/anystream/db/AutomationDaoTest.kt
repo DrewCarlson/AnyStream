@@ -49,10 +49,10 @@ class AutomationDaoTest :
             dao.stop(now)
             val stopped = AutomationStateRow(id = 1, mode = AutomationMode.ON, stoppedAt = now)
             dao.find() shouldBe stopped.copy(pausedAt = now, resumeAt = now + 1.hours, pausedBy = UserId("user"))
-            dao.resume(isStopEnded = false)
+            dao.resume(continuedAt = null)
             dao.find() shouldBe stopped
-            dao.resume(isStopEnded = true)
-            dao.find() shouldBe stopped.copy(stoppedAt = null)
+            dao.resume(continuedAt = now + 2.hours)
+            dao.find() shouldBe stopped.copy(stoppedAt = null, continuedAt = now + 2.hours)
         }
 
         test("only the newest ids of a site are kept, for each category") {

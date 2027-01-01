@@ -51,8 +51,8 @@ the queue lists what didn't work, with the reason and what comes next.
 | The download was removed in the client, or the client in the settings | **Remove** takes it off the list.                                                                       |
 | The disk of the client is full, or it can't write to its folder | Solve that where the client runs, then click **Try again**.                                                   |
 | The client saved the file directly in the library        | Move it to another folder in the client, then click **Try again**.                                                   |
-| The video has another quality or language                | **Import anyway** adds it as it is. **Remove** takes the download off the list.                                      |
-| The video has no sound, or is much shorter than the title | **Import anyway** adds it as it is, for example a silent movie. **Remove** takes the download off the list.        |
+| The video has another quality or language                | **Import anyway** adds it as it is. If something else is wrong too, AnyStream asks again. **Remove** takes the download off the list. |
+| The video has no sound, or is much shorter than the title | **Import anyway** adds it as it is, for example a silent movie. If something else is wrong too, AnyStream asks again. **Remove** takes the download off the list. |
 | The file in your library was deleted during the download | **Import anyway** gets the movie back. **Remove** ends the download.                                                 |
 | A backup was restored before the download started        | **Try again** starts it. **Remove** takes it off the list.                                                           |
 | The copy isn't the same as the downloaded file           | Nothing was replaced or removed. Check the disks and the memory of the server, then click **Try again**.             |
@@ -146,11 +146,13 @@ SSD, so seeding doesn't read from the disks of your library. If you don't want t
 To find out whether files have to be copied, open the client in **Settings > Downloads** and choose **Test connection**.
 
 Subtitles in the download are added next to the video if AnyStream can tell which video they belong to. Their name has the language
-if AnyStream recognizes it. If there are several in the same language, the others get a number, such as `.en-2`.
+if AnyStream recognizes it. If there are several in the same language, the others get a number, such as `.en-2`. So do new ones if your
+library already has different subtitles with that name.
 
 Samples, extras, pictures, and text files are left out. So are files that AnyStream can't add, such as `.rmvb` videos, subtitles in
 `.idx` and `.sub` files, and subtitles that don't belong to any video. A download with such files counts as
-[partly added](#after-the-import).
+[partly added](#after-the-import). If a movie comes with a second, smaller video that is large enough to be another movie, that one is
+left out too, and the download also counts as partly added.
 
 ## Replaced Files
 

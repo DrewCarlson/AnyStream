@@ -150,7 +150,7 @@ internal fun checkAutomation(
     if (state.mode == AutomationMode.OFF) return emptyList()
     val isOn = state.mode == AutomationMode.ON
     val problems = listOfNotNull(
-        "Automatic downloads stopped after several failures. Look at the failed downloads, then continue."
+        "Automatic downloads stopped because several downloads failed or need attention. Look at them in the queue, then continue."
             .takeIf { state.stoppedAt != null },
         // Whoever pauses them has a name.
         "Automatic downloads are paused because a backup was restored. Scan your libraries, then resume them."

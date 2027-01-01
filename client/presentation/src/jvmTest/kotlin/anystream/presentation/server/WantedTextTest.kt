@@ -241,7 +241,7 @@ class WantedTextTest :
             AutomationInfo(AutomationMode.ON, pausedAt = now, resumeAt = now + 18.hours, pausedBy = "Mia").shown() shouldBe
                 listOf(AutomationNotice("Automatic downloads are paused until tomorrow at 6:00 · by Mia", "Resume"))
             AutomationInfo(AutomationMode.ON, stoppedAt = now).shown() shouldBe
-                listOf(AutomationNotice("Stopped after several failures", "Continue"))
+                listOf(AutomationNotice("Stopped because several downloads failed or need attention", "Continue"))
             AutomationInfo(AutomationMode.SUGGEST, hasClients = false, fullFolders = listOf("/media")).shown() shouldBe
                 listOf(AutomationNotice("No download client is on"), AutomationNotice("Not enough space on /media"))
             AutomationInfo(AutomationMode.OFF, hasClients = false).shown() shouldBe listOf(AutomationNotice("Automatic downloads are off"))

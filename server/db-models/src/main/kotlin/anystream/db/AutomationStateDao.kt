@@ -209,14 +209,19 @@ class AutomationStateDao(
         db.update(AUTOMATION_STATE).set(AUTOMATION_STATE.STOPPED_AT, at).awaitFirstOrNull()
     }
 
-    /** @param isStopEnded whether it also goes on after too many failures, which only a person decides. */
-    suspend fun resume(isStopEnded: Boolean) {
+    /** @param continuedAt when a person also goes on after too many failures, null when only the pause ends. */
+    suspend fun resume(continuedAt: Instant?) {
         val update = db
             .update(AUTOMATION_STATE)
             .setNull(AUTOMATION_STATE.PAUSED_AT)
             .setNull(AUTOMATION_STATE.RESUME_AT)
             .setNull(AUTOMATION_STATE.PAUSED_BY)
-        (if (isStopEnded) update.setNull(AUTOMATION_STATE.STOPPED_AT) else update).awaitFirstOrNull()
+        val all = if (continuedAt == null) {
+            update
+        } else {
+            update.setNull(AUTOMATION_STATE.STOPPED_AT).set(AUTOMATION_STATE.CONTINUED_AT, continuedAt)
+        }
+        all.awaitFirstOrNull()
     }
 
     /** The versions of which a request lets the server download something at the moment. */

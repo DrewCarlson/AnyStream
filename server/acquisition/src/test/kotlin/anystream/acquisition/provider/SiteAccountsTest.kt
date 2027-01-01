@@ -165,7 +165,8 @@ class SiteAccountsTest :
         context("two accounts of one site") {
             test("have their own keys, limits, problems and results") {
                 val server = SiteServer(db) { request ->
-                    if (findKey(request) == SECOND_KEY) respond("", HttpStatusCode.Unauthorized) else respond(nzbs(FIRST_KEY))
+                    val key = findKey(request)
+                    if (key == SECOND_KEY) respond("", HttpStatusCode.Unauthorized) else respond(nzbs(key))
                 }
                 val first = server.addKey(FIRST_KEY)
                 val second = server.addKey(SECOND_KEY)
@@ -187,11 +188,12 @@ class SiteAccountsTest :
                     // It was found with the other account, but its own key is used.
                     server.addKey("third-hidden-key", second)
                     server.open(second).open(match)
+                    server.requests.map(::findKey).last() shouldBe "third-hidden-key"
                     Url(
                         server.web.files
                             .single()
                             .address,
-                    ).parameters["apikey"] shouldBe FIRST_KEY
+                    ).parameters["apikey"] shouldBe "third-hidden-key"
                 }
             }
 

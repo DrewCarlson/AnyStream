@@ -251,7 +251,7 @@ private fun RecycleBinDialog(
                             val details = listOfNotNull(
                                 file.quality,
                                 formatBytes(file.sizeBytes),
-                                "Will be deleted on ${file.deleteAt.formatReleaseDate()}",
+                                "Will be deleted by ${file.deleteAt.formatReleaseDate()}",
                             )
                             Div({ classes("as-setting-hint") }) { Text(details.joinToString(" · ")) }
                         }

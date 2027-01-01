@@ -65,6 +65,7 @@ import kotlinx.coroutines.runInterruptible
 import org.slf4j.LoggerFactory
 import java.io.IOException
 import java.nio.file.FileSystem
+import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 import kotlin.io.path.exists
@@ -357,17 +358,25 @@ class DownloadImport(
                     findSource(file)
                     attention(AcquisitionReason.NOT_CHECKED, file.sourcePath.shownName)
                 }
-                inspectVideo(file, title, release, values, profile, language)?.let { problems[file] = it }
+                // It has passed this before a person was asked about the file in its way.
+                val isConfirmed = replacedFiles.any { it.fileIndex == file.fileIndex }
+                inspectVideo(file, title, release, values, profile, language)
+                    ?.takeUnless { isConfirmed && it in ACCEPTABLE_REASONS }
+                    ?.let { problems[file] = it }
             }
             val isAnyUsable = planned.any { it !in problems } || videos.any { it.step in PRESENT_STEPS }
-            val question = problems.entries.firstOrNull { (_, reason) ->
-                // Without a fault of the release, nobody would try another one either.
-                reason in ACCEPTABLE_REASONS && (acquisition.isJudgedByPerson || (!isAnyUsable && !reason.isFaultOfRelease))
-            }
+            val question = problems.entries
+                .firstOrNull { (file, reason) ->
+                    // Whoever has accepted one problem of a file decides about the next one as well.
+                    val isJudged = acquisition.isJudgedByPerson || file.problem in ACCEPTABLE_REASONS
+                    // Without a fault of the release, nobody would try another one either.
+                    reason in ACCEPTABLE_REASONS && (isJudged || (!isAnyUsable && !reason.isFaultOfRelease))
+                }?.value
             if (question != null) {
-                moveToAttention(question.value, question.key.sourcePath.shownName)
-                // From now on, trying again means that the person takes it as it is.
-                problems.filterValues { it in ACCEPTABLE_REASONS }.forEach { (file, reason) -> saveProblem(file, reason, detail = null) }
+                val files = problems.filterValues { it == question }.keys
+                moveToAttention(question, files.map { it.sourcePath.shownName }.describe())
+                // From now on, trying again means that the person takes these as they are. Other problems are asked about afterwards.
+                files.forEach { saveProblem(it, question, detail = null) }
                 throw Ended(ImportProgress.FINISHED)
             }
             if (!isAnyUsable) problems.entries.first().let { (file, reason) -> stop(reason, file.sourcePath.shownName) }
@@ -559,20 +568,26 @@ class DownloadImport(
                 if (waitsForFiles) throw Ended(ImportProgress.FILES_MISSING)
                 return skip(file, AcquisitionReason.FOLDER_NOT_FOUND)
             }
-            val target = findSubtitlePath(file, video)
+            val target = findSubtitlePath(file, video, source)
+            // Only the same subtitles can be there.
             if (target.isPresent()) return skip(file, AcquisitionReason.FILE_EXISTS)
             // A copy can be changed without changing what is seeded.
             val prepared = prepare(file.copy(metadataIds = video.metadataIds), target, FileTransfer.COPY)
             when (val result = files.import(createJob(prepared, source))) {
+                // Somebody has just put others there, so these need the next number.
+                is FileResult.Failed if (result.reason == AcquisitionReason.FILE_EXISTS) -> throw Ended(ImportProgress.REPEAT)
+
                 is FileResult.Failed if (!waitsForFiles || !result.isSourceMissing) -> skip(prepared, result.reason)
+
                 else -> handle(result, prepared)
             }
         }
 
-        /** Several in the same language get numbers. */
+        /** Several in the same language get numbers, also next to those that are there. Only the same ones keep their path. */
         private suspend fun findSubtitlePath(
             file: AcquisitionFileRow,
             video: AcquisitionFileRow,
+            source: Path,
         ): Path {
             val videoPath = fs.getPath(requireNotNull(video.targetPath))
             val suffix = findSubtitleSuffix(file.sourcePath, video.sourcePath)
@@ -584,7 +599,7 @@ class DownloadImport(
             return generateSequence(1) { it + 1 }
                 .map { number -> if (number == 1) suffix else numberSubtitleSuffix(suffix, number) }
                 .map { videoPath.resolveSibling("${videoPath.fileName.toString().fileStem}$it.${file.sourcePath.fileExtension}") }
-                .first { it.toString() !in taken }
+                .first { it.toString() !in taken && (!it.isPresent() || it.hasContentOf(source)) }
         }
 
         /** Returns false when only this file has a problem. */
@@ -788,6 +803,16 @@ internal suspend fun Path.sizeOrNull(): Long? =
             fileSize()
         } catch (_: IOException) {
             null
+        }
+    }
+
+/** What can't be read counts as another file. */
+private suspend fun Path.hasContentOf(other: Path): Boolean =
+    runInterruptible(Dispatchers.IO) {
+        try {
+            Files.mismatch(this, other) == -1L
+        } catch (_: IOException) {
+            false
         }
     }
 

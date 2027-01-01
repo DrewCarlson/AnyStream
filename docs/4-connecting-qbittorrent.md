@@ -68,6 +68,11 @@ whose files other torrents use, [keep their files](4-importing-downloads.md#afte
 If both are set to **No limit**, the goal is a ratio of 1 or 7 days. This only applies to public trackers. Torrents of private
 trackers stay until you remove them, because removing them too early could cost you your account there.
 
+If a site states how long its torrents have to be seeded, they always stay at least that long. Torrents of private trackers are
+removed after that, unless you set a [seeding goal](4-searching-for-releases.md#settings-of-a-site) for the site that takes longer. A
+minimum ratio only counts if the site states no time. If your site asks for both, set a seeding goal for it with both of them, and
+choose **Both are reached** under **Stop seeding when**.
+
 qBittorrent may update the seeding time of a torrent that nobody loads only now and then, so it can stay a little longer than the days
 that you set.
 
@@ -93,7 +98,7 @@ that these files are there with the right size. Otherwise, it stays in qBittorre
 If another torrent in qBittorrent uses the same files, or if AnyStream can't tell, the torrent is removed and the files stay.
 
 **Also for private trackers** is off. Most of them require seeding, so this can cost you your account there. While it's off, torrents
-of private trackers seed as usual and stay until you remove them. The same goes for torrents as long as qBittorrent doesn't tell whether
+of private trackers [seed as usual](#seeding). The same goes for torrents as long as qBittorrent doesn't tell whether
 they are private.
 
 A change of these settings also applies to torrents that are loading or seeding. AnyStream stops or starts each torrent only once, so you

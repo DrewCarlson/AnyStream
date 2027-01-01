@@ -175,6 +175,19 @@ class FileListCheckTest :
             result.problem?.reason shouldBe AcquisitionReason.FILES_UNCLEAR
         }
 
+        test("a smaller video that could be another movie isn't bonus material") {
+            val result = checkMovie(
+                "Quiet.River.2020.mkv" to 10_000,
+                "Harbor.Lights.2019.mkv" to 3_900,
+                "site.mp4" to 20,
+                "Dune.2021.Making.Of.1080p.mkv" to 900,
+            )
+            result.problem.shouldBeNull()
+            result.usable() shouldContainExactly listOf("Quiet.River.2020.mkv")
+            result.kinds() shouldContainExactly listOf(FileKind.VIDEO, FileKind.VIDEO, FileKind.EXTRA, FileKind.EXTRA)
+            result.files.map { it.problem } shouldContainExactly listOf(null, FileProblem.SEVERAL_MOVIES, null, null)
+        }
+
         test("refuses videos that are too small, and samples without a movie") {
             checkMovie("quiet.river.2020.1080p.mkv" to 40).problem shouldBe FileProblem.TOO_SMALL
             checkMovie("quiet.river.2020.sample.mkv" to 40).problem shouldBe FileProblem.SAMPLE

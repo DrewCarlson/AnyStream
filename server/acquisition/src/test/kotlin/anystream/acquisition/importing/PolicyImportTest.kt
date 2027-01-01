@@ -108,6 +108,21 @@ class PolicyImportTest :
             }
         }
 
+        test("a person who accepts a short file is still asked about its language") {
+            val (fixture, version) = create(picture, item(PolicyType.LANGUAGE, "original"))
+            with(fixture) {
+                val id = addMovieDownload(createVideo(minutes = 0, language = "ger")) { it.copy(versionId = version.id) }
+                for (reason in listOf(AcquisitionReason.SAMPLE, AcquisitionReason.WRONG_LANGUAGE)) {
+                    run(id) shouldBe ImportProgress.FINISHED
+                    row(id).run { state to this.reason } shouldBe (AcquisitionState.NEEDS_ATTENTION to reason)
+                    filesIn("/movies").shouldBeEmpty()
+                    states.move(id, AcquisitionState.NEEDS_ATTENTION, AcquisitionState.IMPORTING).shouldNotBeNull()
+                }
+                run(id) shouldBe ImportProgress.FINISHED
+                row(id).state shouldBe AcquisitionState.SEEDING
+            }
+        }
+
         test("a file is imported when nobody knows its language, or when it's only the second choice") {
             val (fixture, version) = create(picture, item(PolicyType.LANGUAGE, "original", "deu"))
             with(fixture) {

@@ -154,7 +154,7 @@ private const val SAMPLE_SHARE = 0.4
 /** Archives that are a smaller share of a download with a video only have subtitles or pictures. */
 private const val ARCHIVE_SHARE = 0.1
 
-/** Videos that are smaller, compared with the largest one, are something else than a second movie. */
+/** Videos that are smaller, compared with the largest one, aren't the movie that was expected. */
 private const val MAIN_VIDEO_SHARE = 0.4
 
 /** More are in a season and not in one file. */
@@ -482,12 +482,22 @@ class FileListCheck(
         }
         val checked = files.map { file ->
             when {
-                file.kind != FileKind.VIDEO -> file
+                file.kind != FileKind.VIDEO -> {
+                    file
+                }
 
-                file in main -> CheckedFile(file.file, file.kind, problem)
+                file in main -> {
+                    CheckedFile(file.file, file.kind, problem)
+                }
 
-                // Much smaller than the movie, so it's something else.
-                else -> CheckedFile(file.file, FileKind.EXTRA)
+                file.file.isNamedSample || isBonusMaterial(file.file) || expected.isTooSmall(file.file) -> {
+                    CheckedFile(file.file, FileKind.EXTRA)
+                }
+
+                // It can be another movie, which nobody should delete.
+                else -> {
+                    CheckedFile(file.file, file.kind, FileProblem.SEVERAL_MOVIES)
+                }
             }
         }
         return FileListResult(checked, problem)

@@ -163,8 +163,9 @@ has changed since the backup. Scan your libraries first, so that AnyStream knows
 - **Not enough space**: Free some space on this disk. AnyStream keeps some of it free.
 - **Downloads at once** in **Settings > Downloads** limits how many run at the same time. Those of **Search now** count as well.
 - **The clock of the server is wrong**: Correct the date of the server. Without it, AnyStream doesn't know what is released.
-- **Stopped after several failures**: Several downloads in a row failed, for example because the download client refuses them. Look at
-  **Failed** in the queue, then choose **Continue**.
+- **Stopped because several downloads failed or need attention**: The last five automatic downloads failed through no fault of the
+  release, for example because the download client refuses them, or ten of them need your attention. Look at **Failed** and **Needs
+  attention** in the queue, then choose **Continue**. Only downloads that start after that count again.
 
 If a movie shows **Its folder has a video that isn't in your library yet**, nothing is downloaded for it, as it may be this movie. The
 same can happen for a show. Scan the library.

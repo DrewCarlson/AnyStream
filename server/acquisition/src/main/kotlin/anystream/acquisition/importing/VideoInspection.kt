@@ -41,7 +41,7 @@ private val UNKNOWN_LANGUAGES = setOf("und", "mis", "mul", "zxx")
  *
  * @param profile of the wanted version, null when it's gone.
  * @param originalLanguage an ISO 639-2/T code, null when nobody knows it.
- * @return why it can't be imported, null when it's fine.
+ * @return why it can't be imported, null when it's fine. What a person has accepted isn't a reason anymore.
  */
 internal fun inspectVideo(
     file: AcquisitionFileRow,
@@ -50,40 +50,48 @@ internal fun inspectVideo(
     measured: MeasuredFile,
     profile: QualityProfile?,
     originalLanguage: String?,
-): AcquisitionReason? =
-    when {
-        measured.mainVideo == null -> AcquisitionReason.BROKEN_FILE
-
-        // A person takes it as it is.
-        file.problem in ACCEPTABLE_REASONS -> null
-
-        measured.sounds.isEmpty() -> AcquisitionReason.NO_SOUND
-
+): AcquisitionReason? {
+    if (measured.mainVideo == null) return AcquisitionReason.BROKEN_FILE
+    val problems = listOfNotNull(
+        AcquisitionReason.NO_SOUND.takeIf { measured.sounds.isEmpty() },
         // A person has seen how long it is.
-        !file.isAssigned && isTooShort(file, title, measured) -> AcquisitionReason.SAMPLE
+        AcquisitionReason.SAMPLE.takeIf { !file.isAssigned && isTooShort(file, title, measured) },
+    ) + profile?.let { findUnwanted(title, release, measured, it, originalLanguage) }.orEmpty()
+    // People are asked about one after the other in this order, so they have accepted those before it as well.
+    return problems.drop(problems.indexOf(file.problem) + 1).firstOrNull()
+}
 
-        profile == null -> null
-
-        profile.policy != null -> findBrokenPromise(title, release, measured, profile, originalLanguage)
-
-        isWorseThanStated(release, measured, profile) -> AcquisitionReason.WRONG_QUALITY
-
-        isInOtherLanguage(measured, profile.audioLanguage) -> AcquisitionReason.WRONG_LANGUAGE
-
-        else -> null
-    }
-
-/**
- * What a policy refuses in the measured file, although the name said something else. One that was chosen as it is stays that way, and
- * what is only preferred doesn't matter here.
- */
-private fun findBrokenPromise(
+/** What the profile doesn't want, always in the same order. */
+private fun findUnwanted(
     title: ImportTitle,
     release: ReleaseName,
     measured: MeasuredFile,
     profile: QualityProfile,
     originalLanguage: String?,
-): AcquisitionReason? {
+): List<AcquisitionReason> {
+    val found = if (profile.policy != null) {
+        findBrokenPromises(title, release, measured, profile, originalLanguage)
+    } else {
+        listOfNotNull(
+            AcquisitionReason.WRONG_QUALITY.takeIf { isWorseThanStated(release, measured, profile) },
+            AcquisitionReason.WRONG_LANGUAGE.takeIf { isInOtherLanguage(measured, profile.audioLanguage) },
+        )
+    }
+    // Without sound, there is no language that could be wrong.
+    return if (measured.sounds.isEmpty()) found - AcquisitionReason.WRONG_LANGUAGE else found
+}
+
+/**
+ * What a policy refuses in the measured file, although the name said something else. One that was chosen as it is stays that way, and
+ * what is only preferred doesn't matter here.
+ */
+private fun findBrokenPromises(
+    title: ImportTitle,
+    release: ReleaseName,
+    measured: MeasuredFile,
+    profile: QualityProfile,
+    originalLanguage: String?,
+): List<AcquisitionReason> {
     val stated = PreferenceSubject(release, originalLanguage = originalLanguage, isShow = title.kind != MediaKind.MOVIE)
     val actual = stated.copy(release = release.measuredBy(measured), streams = measured.streams)
     val promised = profile.grading
@@ -97,11 +105,10 @@ private fun findBrokenPromise(
         ?.parts
         .orEmpty()
         .filter { part -> part.isRefused && promised.none { it.item == part.item && it.isRefused } }
-    return when {
-        refused.any { it.item.type == PolicyType.LANGUAGE } -> AcquisitionReason.WRONG_LANGUAGE
-        refused.isNotEmpty() -> AcquisitionReason.WRONG_QUALITY
-        else -> null
-    }
+    return listOfNotNull(
+        AcquisitionReason.WRONG_LANGUAGE.takeIf { refused.any { it.item.type == PolicyType.LANGUAGE } },
+        AcquisitionReason.WRONG_QUALITY.takeIf { refused.any { it.item.type != PolicyType.LANGUAGE } },
+    )
 }
 
 private fun isTooShort(

@@ -226,6 +226,24 @@ class AutomationStateDaoTest :
             }
         }
 
+        test("those that need attention count since a person has continued") {
+            Fixture().run {
+                suspend fun addDownload(
+                    name: String,
+                    state: AcquisitionState = AcquisitionState.NEEDS_ATTENTION,
+                    change: (AcquisitionRow) -> AcquisitionRow = { it },
+                ) = download(name, add(name), state, change)
+
+                addDownload("before") { it.copy(createdAt = now - 1.hours) }
+                addDownload("at once") { it.copy(createdAt = now) }
+                addDownload("after") { it.copy(createdAt = now + 1.hours) }
+                addDownload("finished", AcquisitionState.FINISHED) { it.copy(createdAt = now + 1.hours) }
+                addDownload("person") { it.copy(createdAt = now + 1.hours, chosenBy = ChosenBy.PERSON) }
+                dao.countNeedingAttention(since = null) shouldBe 3
+                dao.countNeedingAttention(since = now) shouldBe 1
+            }
+        }
+
         test("bad releases and those that weren't better are attempts") {
             Fixture().run {
                 val item = add("movie")
