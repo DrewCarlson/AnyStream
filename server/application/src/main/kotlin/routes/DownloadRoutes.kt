@@ -81,7 +81,8 @@ import kotlinx.coroutines.withContext
 import org.drewcarlson.ktor.permissions.withAnyPermission
 import kotlin.time.Duration.Companion.seconds
 
-private val ACCESS_CHECK_INTERVAL = 10.seconds
+/** How often a download that is running checks whether its session still exists. */
+internal val ACCESS_CHECK_INTERVAL = 10.seconds
 
 private const val CONVERTED_VERSION = "converted-"
 private const val MAX_ORDER_ID_LENGTH = 100

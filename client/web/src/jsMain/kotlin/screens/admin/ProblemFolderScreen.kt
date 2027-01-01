@@ -41,7 +41,9 @@ import anystream.components.activity.Disclosure
 import anystream.components.activity.PageControls
 import anystream.components.activity.rememberActivityPager
 import anystream.components.activity.skippedLabel
+import anystream.components.media.DOWNLOAD_FILE
 import anystream.components.media.count
+import anystream.components.media.rememberFileDownload
 import anystream.models.DirectoryId
 import anystream.models.MediaKind
 import anystream.models.ProblemCode
@@ -358,6 +360,7 @@ private fun FileEntry(
     file: ProblemFileView,
     onChooseEpisode: (() -> Unit)?,
 ) {
+    val onDownload = rememberFileDownload().takeUnless { file.isDisc }
     Li {
         LinkedText(fileAddress(file.mediaLinkId, from = "problems/${directoryId.value}")) { Text(file.fileName) }
         Div({ classes("as-item-hint") }) {
@@ -370,6 +373,14 @@ private fun FileEntry(
                 attr("aria-label", "Choose episode: ${file.fileName}")
                 onClick { onChooseEpisode() }
             }) { Text("Choose episode") }
+        }
+        onDownload?.let { download ->
+            Button({
+                classes("as-problem-file-action")
+                type(ButtonType.Button)
+                attr("aria-label", "Download ${file.fileName}")
+                onClick { download(file.mediaLinkId) }
+            }) { Text(DOWNLOAD_FILE) }
         }
     }
 }

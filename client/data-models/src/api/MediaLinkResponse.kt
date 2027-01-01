@@ -33,6 +33,13 @@ class MediaLinkResponse(
     val bonusFile: BonusFile? = null,
 )
 
+/** Where a browser can download a file with a plain link, for a day. */
+@Poko
+@Serializable
+class FileDownloadResponse(
+    val path: String,
+)
+
 /** What a player calls the file, null when it isn't known. */
 fun MediaLinkResponse.toPlayedItem(): MediaItem? {
     val item = when (metadata) {

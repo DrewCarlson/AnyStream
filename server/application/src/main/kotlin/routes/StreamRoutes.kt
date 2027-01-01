@@ -76,6 +76,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.drewcarlson.ktor.permissions.withPermission
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.nio.file.Path
 import kotlin.io.path.fileSize
 import kotlin.time.Clock
 import kotlin.time.Duration
@@ -109,18 +110,23 @@ private const val FILE_BUFFER_SIZE = 64 * 1024
 /** What the control frame of a socket has room for. */
 private const val MAX_CLOSE_REASON_BYTES = 123
 
-/** Reading [original] fails once [job] ends, also in the middle of a response. */
+/** Reading the file fails once [job] ends, also in the middle of a response. */
 internal class OriginalFileContent(
-    private val original: OriginalFile,
+    path: Path,
+    /** See [OriginalFile.version]. */
+    version: String,
     override val contentType: ContentType,
     job: Job,
     private val onSent: (bytes: Long) -> Unit = {},
 ) : OutgoingContent.ReadChannelContent() {
-    private val file = original.path.toFile()
+    constructor(original: OriginalFile, contentType: ContentType, job: Job, onSent: (bytes: Long) -> Unit = {}) :
+        this(original.path, original.version, contentType, job, onSent)
+
+    private val file = path.toFile()
     private val context = Dispatchers.IO + job
 
     init {
-        versions += EntityTagVersion(original.version)
+        versions += EntityTagVersion(version)
     }
 
     override val contentLength = file.length()
@@ -162,11 +168,14 @@ internal suspend fun RoutingContext.respondOriginal(
         if (job.isActive) throw e
         e
     }
-    if (job.isActive) return
-    // Ktor leaves the connection open, on which the player would wait for the rest. It doesn't always fail either.
+    if (!job.isActive) endConnection(failure)
+}
+
+/** Ends a response that isn't complete. Ktor leaves the connection open, on which the client would wait for the rest. */
+internal fun RoutingContext.endConnection(cause: Exception?): Nothing {
     (call.pipelineCall.engineCall as? NettyApplicationCall)?.context?.close()
     // Ends the call without an error in the log.
-    throw IOException("The session ended", failure)
+    throw IOException("The session ended", cause)
 }
 
 internal fun PlayerSession.withUrl(track: SubtitleTrack): SubtitleTrack =

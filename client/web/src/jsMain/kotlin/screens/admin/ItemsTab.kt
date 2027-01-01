@@ -31,6 +31,7 @@ import anystream.client.util.ProblemFix
 import anystream.client.util.describe
 import anystream.client.util.matches
 import anystream.client.util.text
+import anystream.components.IconButton
 import anystream.components.LocalToaster
 import anystream.components.ToastAction
 import anystream.components.ToastLevel
@@ -39,7 +40,9 @@ import anystream.components.activity.PageControls
 import anystream.components.activity.ProblemCard
 import anystream.components.activity.ProblemGroups
 import anystream.components.activity.rememberActivityPager
+import anystream.components.media.DOWNLOAD_FILE
 import anystream.components.media.count
+import anystream.components.media.rememberFileDownload
 import anystream.components.submit
 import anystream.models.DirectoryId
 import anystream.models.LibraryId
@@ -50,6 +53,7 @@ import anystream.models.api.ItemDetailView
 import anystream.models.api.ItemSummaryView
 import anystream.models.api.ItemVerbState
 import anystream.models.api.fileName
+import anystream.models.api.isDisc
 import anystream.routing.OverviewPage
 import anystream.screens.settings.fileAddress
 import anystream.screens.settings.filesAddress
@@ -223,6 +227,7 @@ private fun ItemTable(
     isAttention: Boolean,
     onOpen: (MediaLinkId) -> Unit,
 ) {
+    val onDownload = rememberFileDownload()
     Div({ classes("as-item-table") }) {
         if (items.isEmpty()) {
             Div({ classes("as-attention-empty") }) {
@@ -239,7 +244,8 @@ private fun ItemTable(
                 attr("role", "link")
                 attr("tabindex", "0")
                 onKeyDown {
-                    if (it.key == "Enter") onOpen(item.mediaLinkId)
+                    // Not for the button in the row.
+                    if (it.key == "Enter" && it.target == it.currentTarget) onOpen(item.mediaLinkId)
                 }
                 classes("clickable")
                 onClick { onOpen(item.mediaLinkId) }
@@ -290,6 +296,12 @@ private fun ItemTable(
                 Div({ classes("as-item-library") }) { Text(item.libraryName.orEmpty()) }
                 Div({ classes("as-item-trailing") }) {
                     Text(relativeTimeAgo(item.lifecycleUpdatedAt))
+                    onDownload?.takeUnless { item.isDisc }?.let { download ->
+                        IconButton("bi-download", "Download ${item.fileName}", tooltip = DOWNLOAD_FILE) {
+                            it.stopPropagation()
+                            download(item.mediaLinkId)
+                        }
+                    }
                 }
             }
         }

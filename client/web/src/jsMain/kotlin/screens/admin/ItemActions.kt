@@ -25,12 +25,15 @@ import anystream.client.util.text
 import anystream.components.LocalToaster
 import anystream.components.ToastAction
 import anystream.components.activity.BiIcon
+import anystream.components.media.DOWNLOAD_FILE
+import anystream.components.media.rememberFileDownload
 import anystream.components.submit
 import anystream.models.MediaKind
 import anystream.models.api.ItemMatchCandidate
 import anystream.models.api.ItemSummaryView
 import anystream.models.api.ItemVerbState
 import anystream.models.api.fileName
+import anystream.models.api.isDisc
 import anystream.screens.settings.fileAddress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -72,6 +75,7 @@ fun ItemActions(
         }
     }
 
+    val onDownload = rememberFileDownload().takeUnless { item.isDisc }
     val processing = item.verbState == ItemVerbState.IN_FLIGHT
     val fixes = item.problems.map { it.code.text().fix }
     if (item.problems.isEmpty()) {
@@ -122,6 +126,12 @@ fun ItemActions(
             }) {
                 BiIcon("bi-arrow-clockwise")
                 Text("Retry processing")
+            }
+        }
+        onDownload?.let { download ->
+            Button({ onClick { download(item.mediaLinkId) } }) {
+                BiIcon("bi-download")
+                Text(DOWNLOAD_FILE)
             }
         }
     }

@@ -793,6 +793,14 @@
         "body": "ItemMatchRequest",
         "response": "CommandAcceptance"
       },
+      "POST /api/medialink/{mediaLinkId}/download": {
+        "summary": "Create a link to download a file, which works for a day and as long as the session exists",
+        "response": "FileDownloadResponse"
+      },
+      "GET /api/medialink/downloads/{token}": {
+        "summary": "The file of a download link",
+        "response": "application/octet-stream"
+      },
       "POST /api/medialink/{mediaLinkId}/generate-preview": {
         "summary": "Create preview thumbnails"
       },

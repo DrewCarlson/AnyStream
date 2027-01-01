@@ -43,6 +43,7 @@ import anystream.models.api.EpisodeOrderKind
 import anystream.models.api.EpisodeOrderOption
 import anystream.models.api.EpisodeOrderSource
 import anystream.models.api.EpisodeOrdersResponse
+import anystream.models.api.FileDownloadResponse
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MonitoringPreview
 import anystream.models.api.SeasonGroup
@@ -247,6 +248,32 @@ class TitleEpisodesTest {
             root.all("dialog button").single { it.textContent == "Search and download" }.click()
             waitUntil { server.changes.isNotEmpty() }
             assertContains(server.changes.single(), "\"downloadsAgain\":true")
+        }
+
+    @Test
+    fun onlyAdministratorsDownloadAFile() =
+        runTest {
+            server.session.writePermissions(setOf(Permission.ManageCollection))
+            open()
+            assertTrue(root.all("[aria-label^='More for episode']").isEmpty())
+            composition?.dispose()
+            server.session.writePermissions(setOf(Permission.Global))
+            server.results["/api/medialink/file-s1/download"] = json.encodeToString(FileDownloadResponse("/api/medialink/downloads/abc"))
+            val opened = mutableListOf<String>()
+            val links = js("HTMLAnchorElement.prototype")
+            val click = links.click
+            links.click = js("(function(open) { return function() { open(this.href) } })")({ url: String -> opened.add(url) })
+            try {
+                open()
+                // The others have no file.
+                root.all("[aria-label='More for episode 1']").single().click()
+                waitUntil { root.all("[role=menuitem]").isNotEmpty() }
+                root.all("[role=menuitem]").single { it.textContent == "Download file" }.click()
+                waitUntil { opened.isNotEmpty() }
+            } finally {
+                links.click = click
+            }
+            assertEquals(listOf("https://test.invalid/api/medialink/downloads/abc"), opened)
         }
 
     private suspend fun openWithGroup(labels: List<String?> = listOf(null)) {

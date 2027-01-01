@@ -115,10 +115,15 @@ data class ItemSummaryView(
 val ItemSummaryView.fileName: String
     get() = fileNameOf(filePath)
 
+/** Like [anystream.models.isDisc]. */
+val ItemSummaryView.isDisc: Boolean get() = isDiscPath(filePath)
+
+fun isDiscPath(filePath: String): Boolean = filePath.lastSegment().uppercase() in DISC_FOLDERS
+
 /** See [ItemSummaryView.fileName]. */
 fun fileNameOf(filePath: String): String {
     val name = filePath.lastSegment()
-    return if (name.uppercase() in DISC_FOLDERS) filePath.dropLast(name.length + 1).lastSegment().ifEmpty { name } else name
+    return if (isDiscPath(filePath)) filePath.dropLast(name.length + 1).lastSegment().ifEmpty { name } else name
 }
 
 @Serializable
@@ -248,6 +253,7 @@ data class ProblemFileView(
     val message: String? = null,
     val isProcessing: Boolean = false,
     val episode: ProblemFileEpisode? = null,
+    val isDisc: Boolean = false,
 )
 
 @Serializable

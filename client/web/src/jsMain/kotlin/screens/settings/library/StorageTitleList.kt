@@ -37,9 +37,11 @@ import anystream.components.LocalToaster
 import anystream.components.ToastLevel
 import anystream.components.activity.Pagination
 import anystream.components.focusPage
+import anystream.components.media.DOWNLOAD_FILE
 import anystream.components.media.count
 import anystream.components.media.describeVersion
 import anystream.components.media.fileSize
+import anystream.components.media.rememberFileDownload
 import anystream.components.settings.focusInPlace
 import anystream.components.settings.hasLostFocus
 import anystream.models.LibraryId
@@ -52,6 +54,8 @@ import anystream.models.api.StorageRemovalBody
 import anystream.models.api.StorageTitle
 import anystream.models.api.StorageVersion
 import anystream.models.api.StorageVersions
+import anystream.models.filename
+import anystream.models.isDisc
 import anystream.screens.CancelButton
 import anystream.screens.settings.overview.PageGroup
 import anystream.screens.settings.sections.LoadingState
@@ -330,6 +334,7 @@ private fun VersionRow(
     selection: SelectionOf<MediaLinkId>,
 ) {
     val path = file.mediaLink.filePath.orEmpty()
+    val onDownload = rememberFileDownload().takeUnless { file.mediaLink.isDisc }
     Li({ classes("as-setting-row", "as-storage-row") }) {
         RowCheckbox(path, file.mediaLink.id, selection)
         Div({ classes("as-setting-text") }) {
@@ -337,6 +342,9 @@ private fun VersionRow(
             Div({ classes("as-setting-hint") }) { Text(path) }
         }
         if (isDuplicate) Span({ classes("as-list-tag") }) { Text("Duplicate") }
+        onDownload?.let { download ->
+            IconButton("bi-download", "Download ${file.mediaLink.filename}", tooltip = DOWNLOAD_FILE) { download(file.mediaLink.id) }
+        }
     }
 }
 

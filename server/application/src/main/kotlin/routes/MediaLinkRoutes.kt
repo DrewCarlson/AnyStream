@@ -31,14 +31,22 @@ import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.Permission
 import anystream.models.RemoteId
+import anystream.models.SessionId
 import anystream.models.api.*
 import anystream.models.filename
+import anystream.service.acquisition.SentFiles
+import anystream.service.files.FileDownloadLinks
+import anystream.service.stream.fileVersion
+import anystream.util.DEVICE_ONLY
 import anystream.util.authenticateChange
 import anystream.util.contentAccess
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.ktor.http.ContentDisposition
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode.Companion.NotFound
 import io.ktor.http.HttpStatusCode.Companion.OK
 import io.ktor.http.HttpStatusCode.Companion.UnprocessableEntity
@@ -47,10 +55,25 @@ import io.ktor.server.auth.principal
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
+import io.ktor.server.sessions.sessionId
+import io.ktor.server.util.getOrFail
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import org.drewcarlson.ktor.permissions.withAnyPermission
+import org.drewcarlson.ktor.permissions.withPermission
+import java.io.IOException
+import java.nio.file.FileSystem
+import java.nio.file.Path
+import kotlin.io.path.isRegularFile
+import kotlin.io.path.name
 
 @SingleIn(ServerScope::class)
 @ContributesIntoSet(
@@ -66,9 +89,19 @@ class MediaLinkRoutes(
     private val queries: MetadataDbQueries,
     private val previewScheduler: PreviewScheduler,
     private val userAccessDao: UserAccessDao,
+    private val downloadLinks: FileDownloadLinks,
+    private val sentFiles: SentFiles,
+    private val fs: FileSystem,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/medialink") {
+            // The token replaces the login.
+            get("/downloads/{token}") { getFile() }
+            authenticate(DEVICE_ONLY) {
+                withPermission(Permission.Global) {
+                    post("/{mediaLinkId}/download") { createDownload() }
+                }
+            }
             authenticate {
                 withAnyPermission(Permission.ViewCollection) {
                     route("/{mediaLinkId}") {
@@ -100,6 +133,57 @@ class MediaLinkRoutes(
                         delete { deleteMediaLink() }
                     }
                 }
+            }
+        }
+    }
+
+    suspend fun RoutingContext.createDownload() {
+        val mediaLink = mediaLink() ?: return call.respond(NotFound)
+        mediaLink.findFileVersion() ?: return call.respond(NotFound)
+        val sessionId = SessionId(checkNotNull(call.sessionId<UserSession>()))
+        call.respond(FileDownloadResponse("/api/medialink/downloads/${downloadLinks.create(mediaLink.id, sessionId)}"))
+    }
+
+    /** Exactly as it is on the disk, also in parts. */
+    suspend fun RoutingContext.getFile() {
+        call.response.header(HttpHeaders.CacheControl, "private, no-store")
+        call.response.header("X-Content-Type-Options", "nosniff")
+        val download = downloadLinks.find(call.parameters.getOrFail("token")) ?: return call.respond(NotFound)
+        val (path, version) = download.mediaLink.findFileVersion() ?: return call.respond(NotFound)
+        // A header can't contain every letter of a name, this one is encoded.
+        val name = ContentDisposition.Attachment.withParameter(ContentDisposition.Parameters.FileNameAsterisk, path.name)
+        call.response.header(HttpHeaders.ContentDisposition, name.toString())
+        var hasEnded = false
+        val failure = try {
+            sentFiles.during(download.mediaLink.id) {
+                coroutineScope {
+                    val watch = launch {
+                        do {
+                            delay(ACCESS_CHECK_INTERVAL)
+                        } while (downloadLinks.isAllowed(download))
+                        hasEnded = true
+                        this@coroutineScope.coroutineContext.job.cancel()
+                    }
+                    call.respond(OriginalFileContent(path, version, ContentType.Application.OctetStream, coroutineContext.job))
+                    watch.cancelAndJoin()
+                }
+            }
+            null
+        } catch (e: Exception) {
+            if (!hasEnded) throw e
+            e
+        }
+        if (hasEnded) endConnection(failure)
+    }
+
+    /** Null when it's missing, and for the folder of a disc. */
+    private suspend fun MediaLink.findFileVersion(): Pair<Path, String>? {
+        val path = filePath?.let(fs::getPath) ?: return null
+        return withContext(Dispatchers.IO) {
+            try {
+                if (path.isRegularFile()) path to path.fileVersion() else null
+            } catch (_: IOException) {
+                null
             }
         }
     }

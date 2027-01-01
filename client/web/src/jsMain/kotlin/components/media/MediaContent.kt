@@ -25,6 +25,7 @@ import anystream.components.LinkedText
 import anystream.components.SectionHeader
 import anystream.models.*
 import anystream.models.api.*
+import anystream.models.isDisc
 import anystream.playerMediaLinkId
 import anystream.presentation.media.TrackModel
 import anystream.presentation.media.findVoiceSource
@@ -222,6 +223,7 @@ private fun MediaFiles(
     canManage: Boolean,
 ) {
     val client = LocalAnyStreamClient.current
+    val onDownload = rememberFileDownload()
     var isExpanded by remember { mutableStateOf(false) }
     val links = if (isExpanded) allLinks else allLinks.take(MAX_FILES)
     val problems by produceState(emptyMap<MediaLinkId, List<ItemProblemView>>(), canManage, links.map { it.id }) {
@@ -271,6 +273,7 @@ private fun MediaFiles(
                             Text("Play this file")
                         }
                     }
+                    if (onDownload != null && !link.isDisc) DownloadFileButton(link.id, onDownload)
                     if (canManage) {
                         LinkedText(fileAddress(link.id.value), attrs = { classes("as-btn-secondary") }) {
                             Text("Manage file")

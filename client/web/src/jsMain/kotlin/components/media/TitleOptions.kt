@@ -151,15 +151,17 @@ private fun TitleFile(
     isOnly: Boolean,
     canManage: Boolean,
 ) {
+    val onDownload = rememberFileDownload()
     MediaFile(file.name, isOpen = isOnly, summary = { if (file.summary.isNotEmpty()) Span { Text(file.summary) } }) {
         P({ classes("as-media-file-path") }) { Text(file.path ?: file.name) }
         if (!file.isAnalyzed) P { Text("File details aren't available yet.") }
         MediaTracks("Video", file.video)
         MediaTracks("Audio", file.audio)
         MediaTracks("Subtitles", file.subtitles)
-        if (canManage) {
+        if (canManage || onDownload != null) {
             Div({ classes("as-media-file-actions") }) {
-                LinkedText(fileAddress(file.id.value), attrs = { classes("as-btn-secondary") }) { Text("Manage file") }
+                onDownload?.let { DownloadFileButton(file.id, it) }
+                if (canManage) LinkedText(fileAddress(file.id.value), attrs = { classes("as-btn-secondary") }) { Text("Manage file") }
             }
         }
     }

@@ -35,6 +35,7 @@ import anystream.models.TagId
 import anystream.models.api.AddLibraryFolderRequest
 import anystream.models.api.ChooseShowMatchBody
 import anystream.models.api.CurrentlyWatching
+import anystream.models.api.FileDownloadResponse
 import anystream.models.api.HomeLayout
 import anystream.models.api.HomeResponse
 import anystream.models.api.HomeRow
@@ -462,6 +463,12 @@ class LibraryApiClient(
             parameter("includeMetadata", includeMetadata)
         }
         return response.bodyOrThrow()
+    }
+
+    /** The address of a file, for a browser to download it by itself. Only for administrators. */
+    suspend fun createDownloadUrl(mediaLinkId: MediaLinkId): String {
+        val response = core.http.post("/api/medialink/${mediaLinkId.value}/download").bodyOrThrow<FileDownloadResponse>()
+        return core.serverUrl.orEmpty() + response.path
     }
 
     suspend fun generatePreview(mediaLinkId: MediaLinkId): Boolean {

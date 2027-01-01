@@ -46,6 +46,7 @@ import anystream.models.api.ProblemGroupTitle
 import anystream.models.api.ProblemGroupView
 import anystream.models.api.ProblemSectionView
 import anystream.models.api.fileNameOf
+import anystream.models.api.isDiscPath
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
@@ -260,6 +261,7 @@ class ProblemGroupQueries(
                 message = file.problems.firstNotNullOfOrNull { it.message },
                 isProcessing = file.isProcessing,
                 episode = episodes[file.id],
+                isDisc = isDiscPath(file.path),
             )
         }
     }

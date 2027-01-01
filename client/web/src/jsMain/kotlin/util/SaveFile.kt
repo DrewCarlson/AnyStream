@@ -23,6 +23,14 @@ import org.w3c.dom.HTMLAnchorElement
 import org.w3c.dom.url.URL
 import org.w3c.files.Blob
 
+/** Lets the browser download the address by itself. The page stays open, as the server answers with an attachment. */
+internal fun openDownload(url: String) {
+    val link = document.createElement("a") as HTMLAnchorElement
+    link.href = url
+    link.download = ""
+    link.click()
+}
+
 /** Lets the browser store it like any other download. */
 internal fun saveFile(
     content: Blob,

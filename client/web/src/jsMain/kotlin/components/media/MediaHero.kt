@@ -34,6 +34,7 @@ import anystream.models.*
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.MovieResponse
 import anystream.models.api.SeasonResponse
+import anystream.models.isDisc
 import anystream.playerMediaLinkId
 import anystream.presentation.manage.ManagedTitle
 import anystream.presentation.media.KnownTitle
@@ -311,6 +312,7 @@ private fun MoreMenu(
 ) {
     val router = Router.current
     val toaster = LocalToaster.current
+    val onDownload = rememberFileDownload()
     val onPlayTogether = play?.let { togetherAction(PlayOffer(it.mediaLinkId)) }
     val playing = listOfNotNull(
         play?.takeIf { hasOtherPlay }?.let {
@@ -350,6 +352,7 @@ private fun MoreMenu(
         val title = ManagedTitle(details.item.mediaId, details.item.mediaType, details.title)
         model.management.menuItems(title) + listOfNotNull(
             file?.let { ContextMenuItem.action("Fix match", icon = "bi-search") { router.navigate(fileAddress(it.toString())) } },
+            file?.takeUnless { id -> details.response.mediaLinks.any { it.id == id && it.isDisc } }?.let { onDownload?.menuItem(it) },
         ) + model.menuOptions.map { ContextMenuItem.action(it.label, icon = it.icon?.bootstrapIcon, onClick = it.onClick) }
     }
     OverflowMenu(listOf(playing, lists, sharing, downloads, managing))

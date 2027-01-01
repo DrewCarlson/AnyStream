@@ -31,6 +31,7 @@ import anystream.models.LifecycleState
 import anystream.models.MediaKind
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.Permission
 import anystream.models.ProblemCode
 import anystream.models.api.ItemListView
 import anystream.models.api.ItemMatchCandidate
@@ -313,6 +314,23 @@ class ProblemFoldersTest {
             assertEquals(ProblemGroupMatchBody("wire:tv:2-1", "Season 3/"), match)
             waitUntil { root.all("dialog").isEmpty() }
         }
+
+    @Test
+    fun administratorsDownloadFilesButNoDiscs() {
+        server.session.writePermissions(setOf(Permission.Global))
+        check({ ProblemFolderScreen(DirectoryId("league")) }) {
+            val files = listOf("S03E01.mkv" to false, "Extras" to true).map { (name, isDisc) ->
+                ProblemFileView(MediaLinkId(name), name, listOf(ProblemCode.NEEDS_EPISODE), isDisc = isDisc)
+            }
+            server.bodies["$PATH/league/files"] = json.encodeToString(files)
+            root.all("button").first { "Season 3 · 40 of 40 files" in it.textContent.orEmpty() }.click()
+            waitUntil { "Extras" in text() }
+            assertEquals(
+                listOf<String?>("Download S03E01.mkv"),
+                root.all("button[aria-label^=Download]").map { it.getAttribute("aria-label") },
+            )
+        }
+    }
 
     @Test
     fun uncertainMatchesAreKeptAfterAQuestion() =

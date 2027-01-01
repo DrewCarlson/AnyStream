@@ -421,6 +421,13 @@ once more, choose the current match again.
 
 For movies and single episodes, open **Settings > Overview > Files** in the web client and choose **All files**.
 
+### Downloading Files
+
+In the web client, administrators can download the original files. Select **Download file** in the menu of a movie or episode, next to
+its versions, or in the file details of music and books. The lists of files in the settings have it, too. A link works for a day and
+only while you're signed in, so a download that stopped can be continued until then. Discs that are stored as folders can't be
+downloaded.
+
 ### Episode Order
 
 Many shows are available in several orders: by air date, as on the DVDs, by story arc, or with one absolute number per episode.

@@ -39,6 +39,7 @@ import anystream.models.UserMediaState
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.SeasonResponse
 import anystream.models.asFriendlyString
+import anystream.models.isDisc
 import anystream.models.label
 import anystream.playerMediaLinkId
 import anystream.presentation.media.timeLabel
@@ -131,6 +132,7 @@ private fun EpisodeList(
     groups: SeasonGroupsModel?,
     onWatchedChange: (Episode, Boolean) -> Unit,
 ) {
+    val onDownload = rememberFileDownload()
     val episodes = season.episodes.sortedBy { it.number }
     var isExpanded by remember(season.season.id) { mutableStateOf(false) }
     val shownCount = shownEpisodes(episodes.size, episodes.indexOfFirst { it.id == season.upNext?.episode?.id })
@@ -146,6 +148,7 @@ private fun EpisodeList(
                     season,
                     states[episode.id],
                     downloads.episodeMenu(episode.id),
+                    season.mediaLinkMap[episode.id]?.takeUnless { it.isDisc }?.let { onDownload?.menuItem(it.id) },
                     versions,
                 ) { onWatchedChange(episode, it) }
             }
@@ -192,6 +195,8 @@ private fun MediaEpisode(
     state: UserMediaState?,
     /** Empty for users who can't change what is downloaded. */
     menu: List<List<ContextMenuItem>>,
+    /** Null without a file and for users who can't download it. */
+    download: ContextMenuItem?,
     /** Of each version that has something to tell, with its label when there are several. */
     groups: List<Pair<String?, EpisodeGroupModel>>,
     onWatchedChange: (Boolean) -> Unit,
@@ -263,7 +268,7 @@ private fun MediaEpisode(
                 }) { Text(group) }
             }
             WatchedButton(state, "episode ${episode.number}", onWatchedChange)
-            OverflowMenu(menu, label = "More for episode ${episode.number}", tooltip = "More")
+            OverflowMenu(menu + listOf(listOfNotNull(download)), label = "More for episode ${episode.number}", tooltip = "More")
         }
     }
 }
