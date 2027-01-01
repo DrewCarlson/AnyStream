@@ -76,6 +76,7 @@ import anystream.ui.components.SkeletonRow
 import anystream.ui.components.SkeletonText
 import anystream.ui.components.TitleLogo
 import anystream.ui.components.TitlePicture
+import anystream.ui.components.belowLogo
 import anystream.ui.components.logoRoom
 import anystream.ui.generated.resources.Res
 import anystream.ui.generated.resources.tmdb_small
@@ -266,13 +267,9 @@ private fun MediaMetadata(
             if (hasLogo) TitleLogo(details.mediaId)
             Text(
                 text = details.name,
-                style = MaterialTheme.typography.run {
-                    when {
-                        hasLogo -> headlineSmall
-                        isWide -> headlineLarge
-                        else -> headlineMedium
-                    }
-                },
+                style = MaterialTheme.typography
+                    .run { if (isWide) headlineLarge else headlineMedium }
+                    .run { if (hasLogo) belowLogo() else this },
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.semantics { heading() },

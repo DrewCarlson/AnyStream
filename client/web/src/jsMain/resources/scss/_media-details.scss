@@ -54,7 +54,8 @@
   @media (max-width: 767px) { width: 70%; height: 80px; }
   @media (prefers-reduced-motion: reduce) { img { transition: none; } }
 }
-.as-media-heading .as-title-logo + h1 { font-size: clamp(24px, 2.2vw, 32px); }
+// The logo says the same, so it's 40 % smaller than without one.
+.as-media-heading .as-title-logo + h1 { font-size: calc(.6 * clamp(28px, 3vw, 44px)); }
 .as-media-parent { display: inline-block; margin-bottom: var(--as-space-4); color: var(--as-color-text-secondary) !important; font-size: 16px; font-weight: 600; &:hover { text-decoration: underline; } }
 .as-media-subtitle { color: var(--as-color-text-secondary); font-size: 16px; margin: 0 0 var(--as-space-8); a:hover { text-decoration: underline; } }
 .as-media-tagline { color: var(--as-color-text-secondary); font-style: italic; margin: 0 0 var(--as-space-8); }

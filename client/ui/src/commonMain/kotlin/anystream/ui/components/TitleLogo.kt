@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -69,6 +70,12 @@ private val logoSize: DpSize
 /** How much a [TitleLogo] takes above the written title, with the distance between them. */
 internal val logoRoom: Dp
     @Composable get() = logoSize.height + Space.xs
+
+/** How large a title is below its logo, which says the same. */
+private const val TITLE_SCALE = 0.6f
+
+/** For the title below a [TitleLogo], of the style that it has without one. */
+internal fun TextStyle.belowLogo(): TextStyle = copy(fontSize = fontSize * TITLE_SCALE, lineHeight = lineHeight * TITLE_SCALE)
 
 /** Above the written title. Its room stays empty until it's loaded, and when that fails. */
 @Composable
