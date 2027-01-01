@@ -401,7 +401,7 @@ fun ItemDrillIn(
                     },
                 )
             }
-            ItemActions(item, isEpisode, matching, onMatchingChange = {
+            ItemActions(item, isEpisode, view.mediaKind == MediaKind.MOVIE || isEpisode, matching, onMatchingChange = {
                 matching = it
             }) { client.activityStore.invalidate(item.libraryId) }
         }

@@ -98,7 +98,7 @@ class LibrariesPresenterTest :
                 page.text shouldBe "2,304 files"
                 page.rows.filterIsInstance<ThingRow.Entry>().map { it.title } shouldContainExactly listOf("/mnt/disk1", "/mnt/disk2")
                 page.switch("nfo").isOn shouldBe false
-                page.actions.map { it.id } shouldContainExactly listOf("scan")
+                page.actions.map { it.id } shouldContainExactly listOf("rename", "scan")
             }
         }
 

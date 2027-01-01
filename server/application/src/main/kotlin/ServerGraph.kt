@@ -71,6 +71,9 @@ import anystream.service.dlna.SsdpServer
 import anystream.service.logs.LogRedactor
 import anystream.service.logs.ServerLogs
 import anystream.service.plugins.Plugins
+import anystream.service.rename.ExclusiveMove
+import anystream.service.rename.RenameDisk
+import anystream.service.rename.RenameExecutor
 import anystream.service.requests.RequestFollower
 import anystream.service.scrobble.CredentialsVault
 import anystream.service.scrobble.Scrobbling
@@ -139,6 +142,7 @@ interface ServerGraph {
     val libraryCoordinator: LibraryCoordinator
     val workerSupervisor: WorkerSupervisor
     val fileSystemWatcher: FileSystemWatcher
+    val renameExecutor: RenameExecutor
     val databaseBackups: DatabaseBackups
     val serverTasks: ServerTasks
     val serverLogs: ServerLogs
@@ -193,6 +197,9 @@ interface ServerGraph {
 
     @Provides
     fun provideClock(): Clock = Clock.System
+
+    @Provides
+    fun provideExclusiveMove(): ExclusiveMove = RenameDisk
 
     @Provides
     fun provideFileSystem(): FileSystem {

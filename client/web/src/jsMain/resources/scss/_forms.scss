@@ -339,3 +339,16 @@ button.as-setting-row, a.as-setting-row, label.as-setting-row { flex-wrap: nowra
 .as-form code { color: inherit; }
 // The text of the group tells it.
 .is-for-restart .as-restart-hint { display: none; }
+
+.as-form-dialog.as-renames {
+  width: min(840px, 100%);
+  .as-setting-row, .as-form-footer, .as-rename-actions {
+    display: flex;
+    gap: var(--as-space-8);
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .as-setting-text { flex: 1 1 230px; min-width: 0; overflow-wrap: anywhere; }
+  .as-rename-target { color: var(--as-color-text); font-weight: 600; }
+  .as-rename-actions { margin-inline-start: auto; }
+}

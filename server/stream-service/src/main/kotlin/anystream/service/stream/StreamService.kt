@@ -42,6 +42,7 @@ import anystream.service.stream.subtitle.SubtitleExtractor
 import anystream.service.stream.subtitle.belongsTo
 import anystream.service.stream.subtitle.describeSubtitleFile
 import anystream.service.stream.subtitle.writeWebVtt
+import anystream.util.FileUse
 import anystream.util.ObjectId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.Named
@@ -112,6 +113,7 @@ class StreamService(
     private val sessions = ConcurrentHashMap<String, PlayerSession>()
 
     /** Guards the position of a user and file, which several sessions can share. */
+    val fileUse = FileUse()
     private val stateLock = Mutex()
 
     private val bookRecorder = AudiobookListenRecorder(queries)
@@ -235,7 +237,10 @@ class StreamService(
         request: PlaybackRequest,
         isAtHome: Boolean,
         startAt: Duration? = null,
-    ): PlayerSession = startPlayback(mediaLinkId, userId, permissions, request, isAtHome, startAt, failed = null)
+    ): PlayerSession =
+        fileUse.usingFiles {
+            startPlayback(mediaLinkId, userId, permissions, request, isAtHome, startAt, failed = null)
+        }
 
     /** @param failed the session that couldn't start, which [request] replaces. */
     private suspend fun startPlayback(

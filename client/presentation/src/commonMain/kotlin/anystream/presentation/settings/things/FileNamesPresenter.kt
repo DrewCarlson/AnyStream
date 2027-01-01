@@ -166,7 +166,7 @@ class FileNamesPresenter(
                 null
             } else {
                 val form = produceForm(props, state, loaded, info) { saves += 1 }
-                state.page(props, loaded, info, form)
+                state.page(props, loaded, info, form).withRenameAction(client, info.libraryId, info.mediaKind, "Preview existing files")
             },
         )
     }

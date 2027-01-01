@@ -115,6 +115,7 @@ internal fun ThingScreen(
     }
     page?.form?.let { FormSheet(it) }
     page?.question?.let { QuestionDialog(it) }
+    page?.rename?.let { RenameSheet(it) }
     model.steps?.let { StepsScreen(it) }
     model.addSite?.let { AddSiteScreen(it) }
 }

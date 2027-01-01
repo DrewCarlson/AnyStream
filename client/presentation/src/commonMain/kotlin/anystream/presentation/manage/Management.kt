@@ -28,10 +28,13 @@ import anystream.client.AnyStreamClient
 import anystream.client.util.CommandAction
 import anystream.client.util.CommandFeedback
 import anystream.client.util.commandFeedback
+import anystream.models.MediaKind
 import anystream.models.MediaType
 import anystream.models.MetadataId
 import anystream.models.RefreshDepth
 import anystream.presentation.collection.canEditCollections
+import anystream.presentation.rename.RenameBrowser
+import anystream.presentation.rename.rememberRenameBrowser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -58,6 +61,7 @@ data class ManagementModel(
     val artwork: ArtworkModel? = null,
     val feedback: CommandFeedback? = null,
     val onFeedbackShown: () -> Unit = {},
+    val rename: RenameBrowser? = null,
 ) {
     fun actionsFor(type: MediaType): List<ManagementAction> = actions.filter { it.fits(type) }
 }
@@ -69,11 +73,14 @@ enum class ManagementAction(
     ARTWORK("Change artwork"),
     MATCH("Fix match"),
     REFRESH("Refresh metadata"),
+    RENAME("Rename files"),
     ;
 
     internal fun fits(type: MediaType): Boolean =
         when (this) {
             EDIT -> true
+
+            RENAME -> type in setOf(MediaType.MOVIE, MediaType.TV_SHOW, MediaType.TV_SEASON, MediaType.TV_EPISODE)
 
             // They are shown with the cover of their album.
             ARTWORK -> type != MediaType.MUSIC_TRACK
@@ -175,5 +182,11 @@ internal fun produceManagement(
         },
         feedback = feedback,
         onFeedbackShown = { feedback = null },
+        rename = if (title != null && action == ManagementAction.RENAME) {
+            val media = if (title.type == MediaType.MOVIE) MediaKind.MOVIE else MediaKind.TV
+            rememberRenameBrowser(client, title = title.id, kind = media, onDismiss = dismiss)
+        } else {
+            null
+        },
     )
 }

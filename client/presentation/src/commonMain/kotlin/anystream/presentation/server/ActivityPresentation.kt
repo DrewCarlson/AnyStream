@@ -34,6 +34,7 @@ import anystream.client.AnyStreamClientException
 import anystream.client.util.CursorPage
 import anystream.client.util.CursorPager
 import anystream.client.util.withFailedFiles
+import anystream.models.MediaKind
 import anystream.models.Permission
 import anystream.models.ProblemCode
 import anystream.models.api.ActivityHistoryEntry
@@ -41,8 +42,10 @@ import anystream.models.api.ActivityPauseRequest
 import anystream.models.api.ActivitySnapshot
 import anystream.models.api.ProblemGroupListView
 import anystream.models.api.ProblemGroupView
+import anystream.models.api.RenameScope
 import anystream.presentation.account.count
 import anystream.presentation.core.LastLoaded
+import anystream.presentation.rename.rememberRenameBrowser
 import io.ktor.client.call.NoTransformationFoundException
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.coroutineScope
@@ -159,6 +162,7 @@ internal fun activity(
         hasFailed = content.snapshot.hasFailed,
         isForbidden = content.snapshot.isForbidden,
         attention = files.attention,
+        rename = files.rename,
         hasMoreAttention = files.hasMore,
         // Without the permission they are only left out.
         hasAttentionFailed = files.hasFailed && !files.isForbidden,
@@ -248,6 +252,7 @@ private fun attentionFiles(
             content.groups.load()
         }
     }
+    var improve by remember { mutableStateOf<ProblemGroupView?>(null) }
     var matched by remember { mutableStateOf<ProblemGroupView?>(null) }
     var opened by remember { mutableStateOf<ProblemGroupView?>(null) }
 
@@ -271,10 +276,25 @@ private fun attentionFiles(
     }
 
     return FilesModel(
+        rename = improve?.let { group ->
+            val request = RenameScope(
+                group.libraryId,
+                group.directoryId,
+                fileId = group.mediaLinkId.takeIf { group.directoryId == null },
+            )
+            rememberRenameBrowser(client, request, unmatched = true) {
+                improve = null
+                scope.launch { content.groups.load() }
+            }
+        },
         attention = groups?.groups?.mapNotNull { group ->
             val id = group.id ?: return@mapNotNull null
             group.toAttentionGroup(id).copy(
                 onChooseTitle = { matched = group },
+                onImprove = when (group.mediaKind) {
+                    MediaKind.MOVIE, MediaKind.TV -> ({ improve = group })
+                    else -> null
+                },
                 onChooseEpisodes = { opened = group },
                 onKeepMatch = {
                     change("Couldn't keep the match. Try again.") {

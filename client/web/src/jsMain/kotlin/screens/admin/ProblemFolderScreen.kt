@@ -44,6 +44,8 @@ import anystream.components.activity.skippedLabel
 import anystream.components.media.DOWNLOAD_FILE
 import anystream.components.media.count
 import anystream.components.media.rememberFileDownload
+import anystream.components.settings.FooterButton
+import anystream.components.settings.RenameDialog
 import anystream.models.DirectoryId
 import anystream.models.MediaKind
 import anystream.models.ProblemCode
@@ -54,6 +56,8 @@ import anystream.models.api.ProblemGroupMatchBody
 import anystream.models.api.ProblemGroupResult
 import anystream.models.api.ProblemGroupView
 import anystream.models.api.ProblemSectionView
+import anystream.models.api.RenameScope
+import anystream.presentation.rename.rememberRenameBrowser
 import anystream.presentation.server.details
 import anystream.routing.OverviewPage
 import anystream.screens.CancelButton
@@ -150,6 +154,15 @@ fun ProblemFolderScreen(directoryId: DirectoryId) {
         return
     }
     val group = detail.group
+    var rename by remember(directoryId) { mutableStateOf(false) }
+    if (rename) {
+        val browser = rememberRenameBrowser(
+            client,
+            RenameScope(group.libraryId, directoryId),
+            unmatched = true,
+        ) { rename = false }
+        RenameDialog(browser)
+    }
 
     fun ask(
         action: FolderAction,
@@ -181,6 +194,9 @@ fun ProblemFolderScreen(directoryId: DirectoryId) {
             H1({ classes("as-screen-title") }) { Text(group.name) }
             Div({ classes("as-item-hint") }) { Text("${group.title.describe()} · ${group.libraryName}") }
             Div({ classes("as-item-hint") }) { Text(detail.path) }
+            if (group.mediaKind == MediaKind.MOVIE || group.mediaKind == MediaKind.TV) {
+                FooterButton("Improve match") { rename = true }
+            }
         }
     }
     if (group.files == 0) {

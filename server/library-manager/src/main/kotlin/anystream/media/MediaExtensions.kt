@@ -17,7 +17,7 @@
  */
 package anystream.media
 
-internal val VIDEO_EXTENSIONS = listOf(
+val VIDEO_EXTENSIONS = listOf(
     "webm",
     "mpg",
     "mp2",
@@ -56,7 +56,7 @@ internal val AUDIO_EXTENSIONS = listOf(
     "wv",
 )
 
-internal val SUBTITLE_EXTENSIONS = listOf(
+val SUBTITLE_EXTENSIONS = listOf(
     "sub",
     "srt",
     "vtt",

@@ -49,6 +49,7 @@ import anystream.client.api.PreparedVersionsApiClient
 import anystream.client.api.ProblemsApiClient
 import anystream.client.api.ProgramImportsApiClient
 import anystream.client.api.ReleaseProvidersApiClient
+import anystream.client.api.RenameApiClient
 import anystream.client.api.RequestsApiClient
 import anystream.client.api.SceneApiClient
 import anystream.client.api.ScrobblingApiClient
@@ -131,6 +132,7 @@ class AnyStreamClient(
     val collections = CollectionsApiClient(core = core)
     val bulk = BulkApiClient(core = core)
     val preparedVersions = PreparedVersionsApiClient(core = core)
+    val renames = RenameApiClient(core)
     val storage = StorageApiClient(core = core)
     val newEpisodes = NewEpisodesApiClient(core = core, notifications = notifications)
     val household = HouseholdApiClient(core = core, notifications = notifications.notifications)

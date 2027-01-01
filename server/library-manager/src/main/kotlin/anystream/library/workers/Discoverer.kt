@@ -90,7 +90,9 @@ class Discoverer(
     override val stage: Stage = Stage.DISCOVER
     override val workerId: String = "discoverer-1"
 
-    override suspend fun run(job: ClaimedJob): WorkerOutcome<JobResult> {
+    override suspend fun run(job: ClaimedJob): WorkerOutcome<JobResult> = scanner.fileUse.usingFiles { discover(job) }
+
+    private suspend fun discover(job: ClaimedJob): WorkerOutcome<JobResult> {
         if (queue.shouldCancel(job.row.id)) {
             return WorkerOutcome.Failure.Cancelled(byJobId = job.row.id)
         }

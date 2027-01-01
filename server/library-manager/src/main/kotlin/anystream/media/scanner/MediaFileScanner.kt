@@ -65,6 +65,7 @@ import anystream.models.backend.MediaScannerMessage
 import anystream.models.backend.MediaScannerState
 import anystream.models.filename
 import anystream.models.isDisc
+import anystream.util.FileUse
 import anystream.util.ObjectId
 import anystream.util.isHiddenFromLibrary
 import dev.zacsweers.metro.Inject
@@ -95,6 +96,16 @@ class MediaFileScanner(
     private val fs: FileSystem,
     private val mediaChangeNotifier: MediaChangeNotifier,
 ) {
+    val fileUse = FileUse()
+    private val protectedRoots = ConcurrentHashMap.newKeySet<Path>()
+
+    /** A pending rename with ambiguous disk state must not look like a removal to a later scan. */
+    fun protectRename(root: Path) {
+        protectedRoots.add(root)
+    }
+
+    fun renameProtected(path: Path): Boolean = protectedRoots.any { path.startsWith(it) }
+
     companion object {
         private val MOVIE_TV_DESCRIPTOR_EXTENSION_MAP = mapOf(
             VIDEO_EXTENSIONS to Descriptor.VIDEO,
@@ -198,6 +209,7 @@ class MediaFileScanner(
 
     /** Whether [path] is in a recycle bin or belongs to an unfinished file. */
     private suspend fun isHiddenBelowRoot(path: Path): Boolean {
+        if (renameProtected(path)) return true
         val root = findRoot(path) ?: return false
         return root.relativize(path).any { isHiddenFromLibrary(it.name) }
     }
@@ -419,7 +431,14 @@ class MediaFileScanner(
      * @return false when the file is still there or its disk is disconnected, its record is kept then. Files that were
      * changed since the last scan or that another record leads to as well aren't deleted, and neither are changed subtitles.
      */
-    suspend fun delete(video: MediaLink): Boolean {
+    suspend fun delete(video: MediaLink): Boolean =
+        fileUse.usingFiles {
+            if (mediaLinkDao.findById(video.id)?.filePath != video.filePath) return@usingFiles false
+            deleteCurrent(video)
+        }
+
+    private suspend fun deleteCurrent(video: MediaLink): Boolean {
+        if (video.filePath?.let { renameProtected(fs.getPath(it)) } == true) return false
         val path = fs.getPath(video.filePath ?: return false)
         val root = findRoot(path) ?: return false
         if (video.type != MediaLinkType.LOCAL || path == root || path != path.normalize()) return false
@@ -648,6 +667,7 @@ class MediaFileScanner(
     private suspend fun isDeleted(link: MediaLink): Boolean = link.isDeleted(findDisconnected(includeMounts = true))
 
     private fun MediaLink.isDeleted(disconnected: List<Path>): Boolean {
+        if (filePath?.let { renameProtected(fs.getPath(it)) } == true) return false
         val path = fs.getPath(filePath ?: return false)
         return path.notExists() && disconnected.none(path::startsWith)
     }

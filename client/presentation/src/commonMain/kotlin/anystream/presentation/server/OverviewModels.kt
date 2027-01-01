@@ -24,6 +24,7 @@ import anystream.models.api.ActivityFailure
 import anystream.models.api.ActivitySnapshot
 import anystream.models.api.ActivityTask
 import anystream.models.api.ProblemReport
+import anystream.presentation.rename.RenameBrowser
 import kotlin.time.Duration
 import kotlin.time.Instant
 
@@ -35,6 +36,7 @@ data class ActivityModel(
     val hasFailed: Boolean = false,
     /** The shows and folders with files that need a decision. */
     val attention: List<AttentionGroup>? = null,
+    val rename: RenameBrowser? = null,
     val hasMoreAttention: Boolean = false,
     val hasAttentionFailed: Boolean = false,
     /** Finished work, the newest is first. */
@@ -95,6 +97,7 @@ data class ProblemsModel(
 data class FilesModel(
     /** Null until they are loaded. */
     val attention: List<AttentionGroup>? = null,
+    val rename: RenameBrowser? = null,
     val hasMore: Boolean = false,
     val hasFailed: Boolean = false,
     /** Whether the server can't tell it yet. */
@@ -129,6 +132,7 @@ data class AttentionGroup(
     val chooseEpisodesLabel: String? = null,
     /** Whether any of the files has a match to keep. */
     val canKeepMatch: Boolean = true,
+    val onImprove: (() -> Unit)? = null,
     val onChooseTitle: () -> Unit = {},
     val onChooseEpisodes: () -> Unit = {},
     val onKeepMatch: () -> Unit = {},

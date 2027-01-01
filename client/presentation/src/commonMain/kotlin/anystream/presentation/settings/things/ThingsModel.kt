@@ -23,6 +23,7 @@ import anystream.models.api.NumberStyle
 import anystream.models.api.SettingActionResult
 import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.ScreenModel
+import anystream.presentation.rename.RenameBrowser
 import anystream.presentation.settings.pages.SettingFeedback
 import anystream.presentation.settings.pages.SettingFormModel
 
@@ -143,6 +144,7 @@ data class ThingPage(
     val question: ThingQuestion? = null,
     /** Test, Scan now, Delete ... for the web dialog and its menu. */
     val actions: List<ThingAction> = emptyList(),
+    val rename: RenameBrowser? = null,
 )
 
 data class ThingGroup(

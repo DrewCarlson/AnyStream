@@ -354,6 +354,7 @@ fun forcedTypes(): List<ForcedType> =
             includeExpression = listOf(
                 "media_link.id",
                 "media_link_episode.media_link_id",
+                "original_file_name.media_link_id",
                 "kept_watched.media_link_id",
                 "playback_state.media_link_id",
                 "playback_history.media_link_id",

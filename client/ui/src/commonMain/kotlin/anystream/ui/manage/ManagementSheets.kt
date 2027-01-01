@@ -100,6 +100,7 @@ import anystream.ui.components.MenuAction
 import anystream.ui.components.MenuGroup
 import anystream.ui.components.MenuRow
 import anystream.ui.components.TextFieldKeys
+import anystream.ui.forms.RenameSheet
 import anystream.ui.media.SecondaryTextColor
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
@@ -117,7 +118,7 @@ internal fun ManagementModel.menuGroup(title: ManagedTitle) = MenuGroup(menuActi
 
 private val ManagementAction.icon: ImageVector
     get() = when (this) {
-        ManagementAction.EDIT -> Icons.Rounded.Edit
+        ManagementAction.EDIT, ManagementAction.RENAME -> Icons.Rounded.Edit
         ManagementAction.ARTWORK -> Icons.Rounded.Image
         ManagementAction.MATCH -> Icons.Rounded.Search
         ManagementAction.REFRESH -> Icons.Rounded.Refresh
@@ -127,6 +128,7 @@ private val ManagementAction.icon: ImageVector
 @Composable
 internal fun ManagementSheets(model: ManagementModel) {
     model.editing?.let { EditDetailsSheet(it) }
+    model.rename?.let { RenameSheet(it) }
     model.matching?.let { MatchSheet(it) }
     model.artwork?.let { ArtworkSheet(it) }
 }

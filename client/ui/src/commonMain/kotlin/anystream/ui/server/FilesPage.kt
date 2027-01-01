@@ -33,7 +33,9 @@ import anystream.presentation.server.FilesModel
 import anystream.routing.OverviewPage
 import anystream.ui.components.EmptyState
 import anystream.ui.components.ScreenHeader
+import anystream.ui.forms.RenameSheet
 import anystream.ui.manage.TitleFinderSheet
+import anystream.ui.settings.ActionRow
 import anystream.ui.settings.InfoRow
 import anystream.ui.settings.SettingsGroup
 import anystream.ui.settings.SettingsMessage
@@ -48,6 +50,7 @@ internal fun FilesPage(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    model.rename?.let { RenameSheet(it) }
     var reviewedGroup by rememberSaveable { mutableStateOf<String?>(null) }
     val groups = model.attention
     if (groups?.isEmpty() == true && !model.hasMore && !model.isServerOutdated) {
@@ -70,7 +73,10 @@ internal fun FilesPage(
             else -> {
                 SettingsGroup("Needs attention") {
                     if (LocalKeyFocus.current.isTelevision && groups != null) {
-                        groups.forEachIndexed { index, group -> InfoRow(group.name, group.details, isFirst = index == 0) }
+                        groups.forEachIndexed { index, group ->
+                            InfoRow(group.name, group.details, isFirst = index == 0)
+                            group.onImprove?.let { ActionRow("Improve match", it) }
+                        }
                         SettingsMessage(FIX_ELSEWHERE, Modifier.padding(vertical = Space.xs))
                     } else {
                         AttentionRows(

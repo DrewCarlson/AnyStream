@@ -27,13 +27,16 @@ import anystream.components.ToastAction
 import anystream.components.activity.BiIcon
 import anystream.components.media.DOWNLOAD_FILE
 import anystream.components.media.rememberFileDownload
+import anystream.components.settings.RenameDialog
 import anystream.components.submit
 import anystream.models.MediaKind
 import anystream.models.api.ItemMatchCandidate
 import anystream.models.api.ItemSummaryView
 import anystream.models.api.ItemVerbState
+import anystream.models.api.RenameScope
 import anystream.models.api.fileName
 import anystream.models.api.isDisc
+import anystream.presentation.rename.rememberRenameBrowser
 import anystream.screens.settings.fileAddress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -45,6 +48,7 @@ fun ItemActions(
     item: ItemSummaryView,
     /** Files of shows get episodes and all others a title. */
     isEpisode: Boolean,
+    canRename: Boolean,
     matching: Boolean,
     onMatchingChange: (Boolean) -> Unit,
     onChanged: suspend () -> Unit,
@@ -90,7 +94,26 @@ fun ItemActions(
             )
         }
     }
+    var renaming by remember(item.mediaLinkId) { mutableStateOf(false) }
+    val library = item.libraryId
+    if (renaming && library != null) {
+        val browser = rememberRenameBrowser(
+            client,
+            RenameScope(library, fileId = item.mediaLinkId),
+            unmatched = item.metadataId == null,
+        ) {
+            renaming = false
+            run { onChanged() }
+        }
+        RenameDialog(browser)
+    }
     Div({ classes("as-item-actions") }) {
+        if (canRename && library != null && !item.isDisc) {
+            Button({
+                if (busy || processing) disabled()
+                onClick { renaming = true }
+            }) { Text(if (item.metadataId == null) "Improve match" else "Rename file") }
+        }
         if (ProblemFix.Match !in fixes || (matching && !isEpisode)) {
             Button({
                 classes("as-item-primary-action")

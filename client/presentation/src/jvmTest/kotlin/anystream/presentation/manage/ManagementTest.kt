@@ -83,12 +83,14 @@ class ManagementTest :
             manage(FakeServer(), Permission.ViewCollection) { it.awaitModel<ManagementModel>().actions shouldBe emptyList() }
             manage(FakeServer()) { models ->
                 val model = models.awaitModel<ManagementModel> { it.actions.isNotEmpty() }
-                model.actionsFor(MediaType.MUSIC_ALBUM) shouldBe ManagementAction.entries
+                model.actionsFor(MediaType.MUSIC_ALBUM) shouldBe
+                    listOf(ManagementAction.EDIT, ManagementAction.ARTWORK, ManagementAction.MATCH, ManagementAction.REFRESH)
                 model.actionsFor(MediaType.MUSIC_TRACK) shouldBe listOf(ManagementAction.EDIT)
                 model.actionsFor(MediaType.TV_SHOW) shouldBe
-                    listOf(ManagementAction.EDIT, ManagementAction.ARTWORK, ManagementAction.MATCH)
-                model.actionsFor(MediaType.TV_SEASON) shouldBe listOf(ManagementAction.EDIT, ManagementAction.ARTWORK)
-                model.actionsFor(MediaType.MOVIE) shouldBe listOf(ManagementAction.EDIT, ManagementAction.ARTWORK)
+                    listOf(ManagementAction.EDIT, ManagementAction.ARTWORK, ManagementAction.MATCH, ManagementAction.RENAME)
+                model.actionsFor(MediaType.TV_SEASON) shouldBe
+                    listOf(ManagementAction.EDIT, ManagementAction.ARTWORK, ManagementAction.RENAME)
+                model.actionsFor(MediaType.MOVIE) shouldBe listOf(ManagementAction.EDIT, ManagementAction.ARTWORK, ManagementAction.RENAME)
             }
         }
 

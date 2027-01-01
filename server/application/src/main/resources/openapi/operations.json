@@ -124,6 +124,52 @@
         "body": "LibraryNfoOptions"
       }
     },
+    "Renames": {
+      "POST /api/library/renames/plans": {
+        "summary": "Preview existing file and folder names",
+        "body": "RenameScope",
+        "response": "RenameResponse"
+      },
+      "POST /api/library/renames/page": {
+        "summary": "Browse or edit a rename preview at its current revision",
+        "body": "RenameRequest",
+        "response": "RenameResponse"
+      },
+      "POST /api/library/renames/review": {
+        "summary": "Review all paths affected by selected names",
+        "body": "RenameRequest",
+        "response": "RenameResponse"
+      },
+      "POST /api/library/renames/changes": {
+        "summary": "Read a page of reviewed paths",
+        "body": "RenameToken",
+        "response": "RenameResponse"
+      },
+      "POST /api/library/renames/apply": {
+        "summary": "Apply a confirmed rename or undo review",
+        "body": "RenameToken",
+        "response": "RenameResponse"
+      },
+      "POST /api/library/renames/status": {
+        "summary": "Check rename progress",
+        "body": "RenameToken",
+        "response": "RenameResponse"
+      },
+      "POST /api/library/renames/stop": {
+        "summary": "Stop after the current title",
+        "body": "RenameToken",
+        "response": "RenameResponse"
+      },
+      "POST /api/library/renames/undo": {
+        "summary": "Preview the inverse of a completed rename",
+        "body": "RenameToken",
+        "response": "RenameResponse"
+      },
+      "GET /api/library/renames/history": {
+        "summary": "List your recent renames",
+        "response": "RenameResponse"
+      }
+    },
     "Titles": {
       "GET /api/search": {
         "summary": "Search titles, people and music",

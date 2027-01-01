@@ -124,6 +124,8 @@ class DiskLibraryFiles(
     /** Only one file is moved at a time, renaming is quick. */
     private val lock = Mutex()
 
+    private suspend fun <T> withLibraryFiles(action: suspend () -> T): T = scanner.fileUse.usingFiles { lock.withLock { action() } }
+
     override suspend fun isConnected(path: Path): Boolean =
         withContext(Dispatchers.IO) {
             val file = path.toAbsolutePath().normalize()
@@ -153,7 +155,7 @@ class DiskLibraryFiles(
 
     override suspend fun measure(path: Path): MeasuredFile? = analyzer.measure(path)
 
-    override suspend fun register(file: KnownFile): MediaLink = register(file, recordId = null)
+    override suspend fun register(file: KnownFile): MediaLink = scanner.fileUse.usingFiles { register(file, recordId = null) }
 
     /** @param recordId used when there is no record of the path and it's free. */
     private suspend fun register(
@@ -269,7 +271,7 @@ class DiskLibraryFiles(
     }
 
     override suspend fun recycle(request: RecycleRequest): RecycleResult =
-        lock.withLock {
+        withLibraryFiles {
             withContext(Dispatchers.IO) {
                 try {
                     recycleFile(request)
@@ -464,7 +466,7 @@ class DiskLibraryFiles(
     }
 
     override suspend fun restore(id: RecycledFileId): RestoreResult =
-        lock.withLock {
+        withLibraryFiles {
             withContext(Dispatchers.IO) {
                 val row = recycledFileDao.find(id)?.takeIf { it.parentId == null } ?: return@withContext RestoreResult.NotFound
                 val result = try {
@@ -589,7 +591,7 @@ class DiskLibraryFiles(
     }
 
     override suspend fun deleteRecycled(id: RecycledFileId) {
-        lock.withLock {
+        withLibraryFiles {
             withContext(NonCancellable + Dispatchers.IO) {
                 val row = recycledFileDao.find(id) ?: return@withContext
                 recycledFileDao.findSubtitles(id).forEach { deleteFromBin(it) }
@@ -628,7 +630,7 @@ class DiskLibraryFiles(
     }
 
     override suspend fun finishInterrupted() {
-        lock.withLock {
+        withLibraryFiles {
             withContext(Dispatchers.IO) {
                 recycledFileDao.findUnfinished().forEach { row ->
                     continueWithOthers(row) { finishMove(row) }

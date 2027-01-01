@@ -148,10 +148,11 @@ class LibrariesPresenter(
                 }
                 val folders = loaded.folders?.get(it.id).orEmpty()
                 val status = findStatus(it, folders, snapshot, props.numbers)
-                state.page(it, folders, status, writesNfo, form) { id ->
-                    removed += id
-                    changes += 1
-                }
+                state
+                    .page(it, folders, status, writesNfo, form) { id ->
+                        removed += id
+                        changes += 1
+                    }.withRenameAction(client, it.id, it.mediaKind)
             },
         )
     }

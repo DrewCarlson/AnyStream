@@ -26,6 +26,7 @@ import anystream.components.ContextMenuItem
 import anystream.components.Dialog
 import anystream.components.DialogError
 import anystream.components.DialogFrame
+import anystream.components.settings.RenameDialog
 import anystream.models.api.MediaField
 import anystream.presentation.manage.ArtworkModel
 import anystream.presentation.manage.ArtworkSection
@@ -70,6 +71,7 @@ import kotlin.js.Promise
 @Composable
 internal fun ManagementDialogs(model: ManagementModel) {
     model.editing?.let { EditDetailsDialog(it) }
+    model.rename?.let { RenameDialog(it) }
     model.matching?.let { MatchDialog(it) }
     model.artwork?.let { ArtworkDialog(it) }
 }
@@ -81,6 +83,7 @@ internal fun ManagementModel.menuItems(title: ManagedTitle): List<ContextMenuIte
 private val ManagementAction.icon: String
     get() = when (this) {
         ManagementAction.EDIT -> "bi-pencil"
+        ManagementAction.RENAME -> "bi-folder"
         ManagementAction.ARTWORK -> "bi-image"
         ManagementAction.MATCH -> "bi-search"
         ManagementAction.REFRESH -> "bi-arrow-repeat"

@@ -76,6 +76,7 @@ import anystream.routing.OverviewPage
 import anystream.ui.components.MenuAction
 import anystream.ui.components.MenuGroup
 import anystream.ui.components.OverflowMenu
+import anystream.ui.forms.RenameSheet
 import anystream.ui.forms.RowButton
 import anystream.ui.manage.TitleFinderSheet
 import anystream.ui.settings.ActionRow
@@ -111,6 +112,7 @@ internal fun ActivityPage(
 ) {
     var openedTask by rememberSaveable { mutableStateOf(model.firstTaskId) }
     LaunchedEffect(openedTask) { model.onTaskShown(openedTask) }
+    model.rename?.let { RenameSheet(it) }
     var reviewedGroup by rememberSaveable { mutableStateOf<String?>(null) }
     var isPausing by rememberSaveable { mutableStateOf(false) }
     val snapshot = model.snapshot
@@ -394,6 +396,7 @@ private fun AttentionRow(
             label = "${group.actionLabel}: ${group.name}",
         )
     }
+    group.onImprove?.let { ActionRow("Improve match", it) }
 }
 
 @Composable

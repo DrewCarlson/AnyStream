@@ -312,6 +312,64 @@ library.
 Users with the permission to manage libraries can add folders, scan, and fix files that need attention. Only administrators
 of the server can open the details of a scan or cancel the scan of a single folder.
 
+## Renaming existing movies and TV shows
+
+With permission to manage the collection, open a movie or TV library in **Libraries** and choose **Rename files**.
+You can also start from a title, season or episode, or choose **Preview existing files** in **File names**.
+Opening a preview, changing a format or scanning a library never schedules a rename.
+
+### Compare names
+
+* **Download format** uses the library's saved import rules, linked titles, episode order and available release and
+  stream details. Save changes to the rules first. For **Original Filename**, AnyStream uses a recorded download
+  source for this file when available. Otherwise the first successful rename records the previous filename without
+  its extension. Later previews reuse that name for the same file, even after undo.
+* **Correct titles** is the starting choice without saved download rules. It preserves the layout. It recognizes
+  plain titles and names with a year or episode marker. For example, `Alen.1979.1080p-GRP.mkv` becomes
+  `Alien.1979.1080p-GRP.mkv`. It can also correct a single episode title delimited by ` - `.
+  Check the suggested changes, especially release details, before selecting them.
+* **Needs review** explains conflicts and names that couldn't be determined safely. **Edit** changes one name.
+  Keep the extension and enter the name only, without a path. An edit selects the change. **Reset** removes the
+  edit and deselects it. A manual edit can affect how other software or a future fresh library recognizes the file.
+* **Unmatched** offers **Improve match**. Try a suggested search such as `Arrival (2016)` for
+  `[fox] Arrival Arrival (2016).mkv`, or enter another title. Only **Search** sends the query.
+  Review the result and, for TV, choose the episodes. **Save match** submits the match and leaves the name alone.
+  Refresh the preview when matching finishes. **Rename only** lets you edit the name without changing the match.
+
+### Choose and review
+
+Nothing starts selected. Search by title or path, narrow the list to a folder, or use **Select page**.
+**Select all matching files** includes ready file names across pages of the current results. Filters keep your
+selection. Check **Selected** for changes outside the current filter. Refreshing or changing rules starts a new
+preview and clears edits and selections. Previews are private to you and expire after a day, a server restart,
+a replacement preview for the same scope, or opening more than eight previews.
+
+Choose folder changes separately. Renaming a folder moves **everything inside**, including files whose names
+you left unchecked. A file moves with its uniquely named companions, keeping suffixes such as `.en.forced.srt`,
+`.idx`, `.sub`, `.nfo` and `-poster.jpg`. Folder artwork keeps its name. Choose **Create folder** explicitly
+for each file to place in a new folder. Select those files together. AnyStream won't merge into an existing
+folder, move between disks or rename a library root. Rename an existing parent before creating folders inside it.
+
+**Review changes** lists the exact paths, including companions. Only **Rename** starts moving files.
+AnyStream keeps the same library records, matches and watch history. External playlists, links and references
+inside files may still use old paths. Check backups before making large changes.
+
+### Progress and undo
+
+The server works through one title per library root at a time. You can close the window, check **History** or
+stop after the current group. A scan, playback, download, changed file, occupied destination, shared companion
+or unknown folder content can prevent a group from moving. Check the reason, then refresh and select again.
+The server uses exclusive moves on supported Linux and macOS filesystems. Systems without the required move
+operation can preview only. AnyStream won't replace another file or fall back to copying and deleting.
+
+**Preview undo** reviews the reverse moves for successful groups from the last 30 days. Confirm **Undo changes**
+after checking the paths. Files must still be in place and the old names available. Empty folders created by
+a rename are left in place. Undo doesn't change metadata or reverse a manual match.
+
+After an interruption, the server tries to return an unfinished group to its original paths before scanning.
+If a file has changed or recovery is ambiguous, check the server log and both paths before restarting to retry
+recovery. AnyStream protects that root from normal discovery and missing-file cleanup in the meantime.
+
 ## Deleted, Moved, and Replaced Files
 
 AnyStream watches your library folders. It also scans them once a day to find changes it couldn't detect, for example on network

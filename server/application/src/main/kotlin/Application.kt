@@ -202,6 +202,7 @@ fun Application.module(serverGraph: ServerGraph) {
     // What a crash left behind.
     ignoreFailure { config.paths.streams.deleteRecursively() }
     runBlocking {
+        serverGraph.renameExecutor.recover()
         try {
             serverGraph.downloadSettings.start()
         } catch (e: Exception) {

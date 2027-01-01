@@ -24,6 +24,7 @@ import anystream.library.files.DiskLibraryFiles
 import anystream.library.files.LibraryFiles
 import anystream.library.files.MeasuredFile
 import anystream.metadata.testing.WireFixtures
+import anystream.service.rename.ExclusiveMove
 import anystream.util.PublicHttp
 import dev.zacsweers.metro.BindingContainer
 import dev.zacsweers.metro.Provides
@@ -66,6 +67,14 @@ class TestIOBindings(
     @SingleIn(ServerScope::class)
     @Provides
     fun provideFileSystem(): FileSystem = fileSystem
+
+    @Provides
+    fun provideExclusiveMove(): ExclusiveMove =
+        ExclusiveMove { _, from, to, _ ->
+            check(from.fileSystem === fileSystem && to.fileSystem === fileSystem)
+            java.nio.file.Files
+                .move(from, to)
+        }
 
     @SingleIn(ServerScope::class)
     @Provides

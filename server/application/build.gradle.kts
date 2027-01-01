@@ -75,6 +75,7 @@ dependencies {
     implementation(projects.server.streamService)
 
     implementation(libsCommon.datetime)
+    implementation(libsClient.jna)
     implementation(libsCommon.serialization.json)
     implementation(libsCommon.coroutines.core)
     implementation(libsCommon.coroutines.jdk8)

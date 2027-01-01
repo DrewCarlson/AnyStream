@@ -97,6 +97,7 @@ private fun PageDialog(
         }
     }
     if (question != null) QuestionDialog(question)
+    page.rename?.let { RenameDialog(it) }
 }
 
 /** For what has no form, or saves each of its rows at once. */
