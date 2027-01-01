@@ -20,7 +20,7 @@ When you select **On** and monitored movies or episodes are missing already, Any
 space they need, and how much is free:
 
 - **Only from now on**: Those that are missing only get suggestions. What you add later is downloaded.
-- **Also the missing ones**: They are downloaded one after the other, at most two movies, and eight single episodes or two
+- **Also the missing ones**: They are downloaded one after the other, at most two movies, eight single episodes, or two
   seasons an hour.
 
 AnyStream also tells you how many movies and episodes in your library could get a better file. When one is found, it replaces the
@@ -134,7 +134,8 @@ in the queue with **Needs attention**. **Import anyway** adds it to your library
 ### When Something Is Searched
 
 A movie counts as released when it's available digitally or on disc. If only the cinema date is known, AnyStream estimates the date and
-shows a month, like **Expected around June**. An episode counts from the day on which it airs. Without an air date, it's only suggested.
+shows a month, like **Expected around June**. An episode counts from the day on which it airs. Without an air date, it's only suggested,
+unless it comes in a release with its whole season and a later episode aired more than 30 days ago.
 
 AnyStream regularly compares the newest releases of your sites with what you monitor. In addition, it searches for each missing movie and
 episode, often in the first weeks after the release and rarely after that, so that the sites aren't asked too much. A season that is over

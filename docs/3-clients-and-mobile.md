@@ -199,9 +199,9 @@ page, you see what needs your attention, such as failed checks or new problem re
   graphs of the last 10 minutes. You can pause and continue it, show a message on the device, or stop it, but the user
   can start it again. Pausing and messages only work in apps that are connected to the server. If users are watching
   together, everybody is paused.
-- **Activity** shows what the server is working on, what's waiting and why, and what it finished in the last 30 days.
-  Choose a task to see its current files, cancel it, or try it again right away. You can pause background work from the
-  menu for an hour, until tomorrow, or until you resume it. Scans continue while it's paused. Files that need attention
+- **Activity** shows what the server is working on, what's waiting and why, and the last 200 tasks it finished in the
+  last 30 days. Choose a task to see its current files, cancel it, or try it again right away. You can pause background work
+  from the menu for an hour, until tomorrow, or until you resume it. Scans continue while it's paused. Files that need attention
   are listed by show or folder: choose or keep a match, or try them again. While the server is working, the menu shows it too.
   Users who only manage libraries see scans, metadata, and these files, but not finished work, and can't pause anything.
   **Scheduled tasks** on the same page run automatically. Choose **Run now** to start one yourself.
@@ -419,9 +419,9 @@ play and remove what you saved. If the server can't be reached, **Open Saved** o
   first](6-streaming.md#transcoding-for-saved-titles), as it does for files your device can't play. This can take as long as the
   video itself. The transfer starts when the file is ready, or the next time you open the app.
 - **Keep episodes on this device** in a show's **More** menu always keeps the next 1, 3, 5, or 10 episodes on the device.
-  Episodes you've watched are removed and replaced by the next ones. Episodes you save yourself are kept. Android
-  checks for new episodes about every 6 hours. On iPhones and iPads, this happens when you open the app. You can change
-  this in **Settings > Saved on this device**.
+  Episodes you've watched are removed and replaced by the next ones. Episodes you save yourself are kept. Episodes you
+  remove aren't saved again, unless you turn this off and on. Android checks for new episodes about every 6 hours. On iPhones
+  and iPads, this happens when you open the app. You can change this in **Settings > Saved on this device**.
 - Save albums, music playlists, and audiobooks as a whole on their page. A file that's part of several of them is only stored
   once. If you change a playlist, the device updates it the next time you open the app. Files your device can't play aren't
   saved, because audio isn't transcoded for this.
@@ -608,4 +608,12 @@ Within a few seconds, the server appears as **AnyStream** in the TV's list of so
 
 ## Chromecast
 
-**Coming soon**
+You can play videos on TVs with Google Cast or a Chromecast from Chrome, and from the Android app on phones and tablets.
+Choose **Play on a TV** in the player. The button appears as soon as a TV is found.
+
+- In Chrome, turn on **Google Cast** in **Settings > Playback** first. It's off by default because it loads a script from
+  Google when you play something.
+- The TV has to reach the server at the address that you use, so it doesn't work with `localhost`.
+- From the Android app, Chromecast Ultra and Google TV Streamer can get HEVC video unchanged, up to 4K and with HDR. All others,
+  and everything from Chrome, get H.264 up to 1080p.
+- Audio is always stereo.

@@ -96,7 +96,8 @@ Until another release is downloaded, the page of the title and **Failed** in the
 
 - **Looking for another release**: AnyStream waits for a suitable release, for example because a site doesn't answer. You don't have to do
   anything. To choose one yourself, open the menu of the download and select **Show releases**.
-- **No other release found**: Five releases failed, or none is left. Choose one with **Show releases**.
+- **No other release found**: Five releases failed, two failed ones still take up space in the client, no suitable release could be
+  loaded for a day, or none is left. Choose one with **Show releases**.
 
 Files of a failed torrent stay in the client if it's from a private tracker, or could be. The queue shows how much space they take up.
 **Remove** deletes them if **Also delete the downloaded files** is selected.

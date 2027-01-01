@@ -112,6 +112,7 @@ The server reads the properties of `AnyStreamPlugin` once after `start`.
 - **`SubtitleProvider`** finds subtitles in the SubRip format. Its results are next to those of OpenSubtitles.com, which
   isn't needed then. The [automatic downloads](../6-streaming.md#find-subtitles-online) use it as well.
 - **`Notifier`** gets the events of [webhooks](../8-api-and-webhooks.md#webhooks), one after the other.
+  Up to 100 events wait for a slow plugin. After that, the oldest ones are left out, and the log says how many.
 - **`ScheduledTask`** is regular work. It is listed in **Settings > Overview > Activity**, where it can also be started.
 
 ## Rules

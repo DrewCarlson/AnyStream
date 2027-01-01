@@ -31,7 +31,8 @@ Only administrators with all permissions can import, and only in the web client:
 
 1. Open **Settings > Backups and import**. Under **Import**, choose the type of server, and enter its address and token.
    Redirects aren't followed, so enter the final address.
-2. Match the users of the other server to AnyStream users. Users with the same name are already matched.
+2. Match the users of the other server to AnyStream users. Users with the same name are already matched. If several have it,
+   choose the right one yourself.
 3. Choose **Preview** to see what will be imported and which titles are missing from AnyStream. This doesn't change anything.
 4. Choose **Import**. The import continues if you close the page. If you cancel it, everything imported so far stays.
 

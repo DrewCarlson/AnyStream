@@ -119,7 +119,7 @@ You can also set library folders in the config file, which is useful for Docker 
 advance. See the `libraries` section in the example above.
 
 These folders are added when the server starts if their library doesn't contain them yet. If you remove one in the settings,
-it's added again the next time the server starts, unless you also remove it from the file.
+it stays removed, even if it's still in the file. To use it again, add it in **Settings > Libraries**.
 
 ## Inviting Users
 

@@ -163,7 +163,8 @@ watch the file. You can remove them from the title's menu.
 
 To find subtitles for new files automatically, choose the languages in **Download subtitles automatically** on the same
 page. Every hour, the server looks for subtitles for videos added in the last 7 days that don't have any in these
-languages. Without a language, this is off. If you reach the daily limit, the server continues the next day.
+languages. Without a language, this is off. If you reach the daily limit, the server continues the next day. Episodes
+without a known season and episode number only get subtitles that were made for exactly their file.
 
 OpenSubtitles.com receives the title or its IDs, the season and episode, the language, and a checksum of the file. Nothing is sent
 without a key. [Plugins](9-plugins.md) can also find subtitles and receive the same data. Downloaded subtitles are stored in the
@@ -196,7 +197,8 @@ Audio that your device can't play, such as DTS or TrueHD on most devices, is tra
   browsers with surround speakers, and headphones with spatial audio in the Android and iOS apps.
 - **To stereo** everywhere else. Dialogue is louder than in regular stereo mixes, compared to music and effects.
 
-With a [quality](#quality) below 3 Mbps, audio is always transcoded to stereo. TVs that pass audio to a receiver over
+With a [quality](#quality) below 3 Mbps, audio is always transcoded to stereo. [Automatic quality](#automatic-quality)
+keeps the same audio while the picture changes, so only its highest quality counts. TVs that pass audio to a receiver over
 ARC usually only accept stereo from apps, unless they support the original audio. The same applies to TVs that only
 accept surround sound as Dolby Digital. The app checks connected devices when playback starts, so restart playback after
 you connect something else.
@@ -206,8 +208,8 @@ you connect something else.
 Turn on **Night mode** in the player options to watch at a low volume. Quiet dialogue gets louder, and loud effects get
 quieter. The device remembers it until you turn it off.
 
-Night mode always transcodes the audio but keeps the video if possible. Formats that can't be repackaged, such as VP9 and AV1, are
-transcoded too.
+Night mode always transcodes the audio but keeps the video if possible. VP9 and AV1 video is only kept with
+[DASH](#hls-and-dash), otherwise it's transcoded too.
 
 ## Supported Codecs
 
@@ -215,9 +217,9 @@ Whether something plays without transcoding depends on your device:
 
 | | Direct play | Direct stream |
 |---|---|---|
-| **Containers** | MP4, MOV, MKV, WebM, and AVI, if the player supports them | MP4, MOV, and MKV |
-| **Video** | Whatever the player supports, such as H.264, HEVC, VP9, and AV1 | H.264 and HEVC |
-| **Audio** | Whatever the player supports, such as AAC, MP3, Opus, FLAC, AC-3, and E-AC-3 | AAC, AC-3, and E-AC-3 |
+| **Containers** | MP4, MOV, MKV, WebM, and AVI, if the player supports them | MP4, MOV, and MKV, with DASH also WebM |
+| **Video** | Whatever the player supports, such as H.264, HEVC, VP9, and AV1 | H.264 and HEVC, with DASH also VP9 and AV1 |
+| **Audio** | Whatever the player supports, such as AAC, MP3, Opus, FLAC, AC-3, and E-AC-3 | AAC, AC-3, and E-AC-3, with DASH also Opus |
 
 The desktop app plays almost any file directly. Phones and browsers support fewer formats, and MKV files are always repackaged
 for iOS and Safari. Video that doesn't fit either column is transcoded. So is video with very few keyframes that can't be played

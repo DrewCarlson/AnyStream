@@ -10,7 +10,8 @@ library submits one directory scan per configured root, using the same scope as
 a folder rescan. Library readiness is derived from current file counts across
 those roots; there is no separately stored library scan summary. Runs targeting
 a nested folder belong to its root folder. The target path identifies the
-requested location.
+requested location. Only a scan of the whole root folder sets its `last_scanned_at`,
+which tells when the next scheduled scan is due after a restart.
 
 File outcomes are tracked once per run and media link in `library_run_item`.
 Discovery registers existing and removed files, and processing registers new and
@@ -26,7 +27,8 @@ file are hidden.
 
 Needs attention groups files by the folder directly below their root folder, which is
 the show in a TV library (`ProblemGroupQueries`). Files next to these folders are on
-their own. The query starts from `media_link_problem` and walks up the directories by
+their own. A root folder inside of such a folder isn't part of the group.
+The query starts from `media_link_problem` and walks up the directories by
 primary key, so its cost depends on the number of files with a problem and not on the size
 of the library. The sections of a group are its subfolders, or the seasons in the names of
 files without one. Actions for a group or section (`ProblemGroupActions`) are a single

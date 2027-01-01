@@ -31,7 +31,7 @@ quality.
 `PlaybackAttempts` asks for `HLS` once a DASH stream failed, before it gives up the method. This is remembered for other audio
 tracks and qualities of the same file.
 
-A Chromecast receiver would send its own capabilities, it plays DASH like Android. There is no sender in the apps yet.
+A Chromecast plays DASH, too. The app that sends the video to it states what the receiver supports (`castCapabilities`).
 
 ## Addresses
 
