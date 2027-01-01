@@ -32,6 +32,7 @@ import anystream.models.api.ItemSummaryView
 import anystream.models.api.Notification
 import anystream.models.api.OperationKindView
 import anystream.models.api.OperationSummaryView
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
@@ -44,6 +45,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.time.TimeMark
@@ -53,6 +55,8 @@ class ActivityStore(
     private val core: AnyStreamApiCore,
     notifications: Flow<Notification>,
     private val activity: StateFlow<ActivitySnapshot?> = MutableStateFlow(null),
+    /** How often the overview of the folders is loaded during a scan. */
+    private val overviewInterval: Duration = 30.seconds,
 ) {
     private class Entry(
         val pager: CursorPager<*, *>,
@@ -73,6 +77,7 @@ class ActivityStore(
     // The overview of all folders is expensive, and the activity shows the progress of a scan.
     private val staleOverviews = mutableSetOf<LibraryId?>()
     private var overviewLoadedAt: TimeMark? = null
+    private var overviewTimer: Job? = null
     private val wakeup = Channel<Unit>(Channel.CONFLATED)
 
     /** Of the user whose lists are shown. */
@@ -109,6 +114,7 @@ class ActivityStore(
                 delay(STALE_REFRESH_MS)
                 val pagers = mutex.withLock {
                     val overviews = takeStaleOverviews()
+                    wakeUpForOverviews()
 
                     fun Set<LibraryId?>.covers(entry: Entry) =
                         isNotEmpty() && (entry.libraryId == null || null in this || entry.libraryId in this)
@@ -177,12 +183,26 @@ class ActivityStore(
 
     /** Leaves out libraries that are being scanned, except from time to time. Requires [mutex]. */
     private fun takeStaleOverviews(): Set<LibraryId?> {
-        val isDue = overviewLoadedAt?.let { it.elapsedNow() >= OVERVIEW_REFRESH } ?: true
+        val isDue = overviewLoadedAt?.let { it.elapsedNow() >= overviewInterval } ?: true
         val scanning = if (isDue) emptySet() else activity.value?.scannedLibraries().orEmpty()
         val due = staleOverviews.filterTo(mutableSetOf<LibraryId?>()) { if (it == null) scanning.isEmpty() else it !in scanning }
         staleOverviews.removeAll(due)
         if (due.isNotEmpty()) overviewLoadedAt = TimeSource.Monotonic.markNow()
         return due
+    }
+
+    /** The rest of [staleOverviews] is loaded once it is due, even when nothing else changes. Requires [mutex]. */
+    private fun wakeUpForOverviews() {
+        if (staleOverviews.isEmpty()) {
+            overviewTimer?.cancel()
+            overviewTimer = null
+        } else if (overviewTimer?.isActive != true) {
+            val age = overviewLoadedAt?.elapsedNow() ?: overviewInterval
+            overviewTimer = core.scope.launch {
+                delay(overviewInterval - age)
+                wakeup.trySend(Unit)
+            }
+        }
     }
 
     private suspend fun itemChanged(file: ItemSummaryView) {
@@ -257,7 +277,6 @@ class ActivityStore(
 
     private companion object {
         const val STALE_REFRESH_MS = 2_000L
-        val OVERVIEW_REFRESH = 30.seconds
     }
 }
 

@@ -172,4 +172,20 @@ class SettingFormPresenterTest :
             saves.size shouldBe 1
             closed shouldBe 0
         }
+
+        test("what was entered before can be brought back") {
+            present({ SettingFormPresenter().model(props()) }) { models ->
+                fun SettingFormModel.name() = (rows[0].control as SettingControl.Text).text
+                val first = models.await().rows[0]
+                val toNothing = first.onRemember()
+                first.onEdit(SettingInput.Values("one"))
+                val toOne = models.await { it.name() == "one" }.rows[0].onRemember()
+                first.onEdit(SettingInput.Values("two"))
+                models.await { it.name() == "two" }
+                toOne()
+                models.await { it.name() == "one" }.hasChanges shouldBe true
+                toNothing()
+                models.await { it.name().isEmpty() }.hasChanges shouldBe false
+            }
+        }
     })

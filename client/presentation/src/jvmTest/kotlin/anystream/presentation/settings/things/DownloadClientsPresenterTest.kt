@@ -17,6 +17,7 @@
  */
 package anystream.presentation.settings.things
 
+import anystream.client.json
 import anystream.models.DownloadClientId
 import anystream.models.DownloadClientType
 import anystream.models.api.ClientDownloadsProblem
@@ -46,6 +47,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.ktor.http.HttpMethod
+import io.ktor.http.content.TextContent
 import kotlinx.coroutines.CompletableDeferred
 
 private const val CLIENTS = "/api/download-clients"
@@ -186,6 +188,41 @@ class DownloadClientsPresenterTest :
                 .single()
                 .settings.pathMappings shouldBe
                 listOf(PathMapping("/b", "/mnt/b"), PathMapping("/c", "/mnt/c"))
+        }
+
+        test("the result of a test goes when what it was about is changed") {
+            val server = server(info())
+            server.bodies[QB] = {
+                val body = server.requests.last { it.method == HttpMethod.Put }.body as TextContent
+                val settings = json.decodeFromString<DownloadClientBody>(body.text).settings
+                json.encodeToString(DownloadClientInfo(DownloadClientId("qb"), settings, hasSecret = true))
+            }
+
+            fun ThingPage.result() = rows.filterIsInstance<ThingRow.Run>().first { it.action.id == "test" }.result
+
+            suspend fun ShownThings.change(
+                topic: String,
+                vararg values: Pair<String, String>,
+            ): ThingPage {
+                awaitPage { it.form == null }.topic(topic).onOpen()
+                values.forEach { (id, value) -> enter(id, value) }
+                awaitForm().onSave()
+                return awaitPage { it.form == null }
+            }
+            showThings(server.presenter(), openId = "qb") {
+                awaitPage().actions.run("test")
+                awaitPage { it.result() != null }
+                change("name", "name" to "Torrents").result().shouldNotBeNull()
+                change("mappings", "mapping-0.client" to "/downloads", "mapping-0.server" to "/mnt/downloads").result().shouldBeNull()
+
+                awaitPage().actions.run("test")
+                awaitPage { it.result() != null }.topic("connection").onOpen()
+                server.answer(CHECK, DownloadClientCheck(isWorking = false, problem = ClientDownloadsProblem.UNREACHABLE))
+                enter("username", "root")
+                awaitForm().onSave()
+                awaitForm { it.onSaveAnyway != null && !it.isBusy }.onSaveAnyway.shouldNotBeNull().invoke()
+                awaitPage { it.form == null }.result().shouldBeNull()
+            }
         }
 
         test("turning one on asks when it turns off another one") {

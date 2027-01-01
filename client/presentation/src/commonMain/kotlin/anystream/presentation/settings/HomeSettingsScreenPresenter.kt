@@ -102,7 +102,11 @@ class HomeSettingsScreenPresenter(
                     // Leaving the screen must not lose it.
                     withContext(NonCancellable) {
                         saving.withLock {
-                            removedIds.forEach { client.library.setPinned(it, false) }
+                            removedIds.forEach { id ->
+                                client.library.setPinned(id, false)
+                                // It is gone, even when the rest can't be saved.
+                                saved = saved?.filterNot { it.id == id.toString() }
+                            }
                             if (changed !== rows) return@withLock
                             client.library.saveHomeLayout(rows)
                             saved = rows

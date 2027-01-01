@@ -590,6 +590,19 @@ class PlayerScreenTest :
             }
         }
 
+        test("subtitles are also found for a video without any tracks") {
+            listOf(true, false).forEach { canFind ->
+                PlayerScreenFixture(isTelevision = true, height = 540).use { screen ->
+                    screen.player.tracksFlow.value = PlayerTracks.State(canFindSubtitles = canFind)
+                    screen.focusOptions()
+                    screen.press(Key.DirectionCenter)
+                    screen.advance(1.seconds)
+                    ("Find subtitles…" in screen.names) shouldBe canFind
+                    (screen.focused != null) shouldBe true
+                }
+            }
+        }
+
         test("night mode is a choice of its own") {
             PlayerScreenFixture().use { screen ->
                 screen.player.nightModeFlow.value = false

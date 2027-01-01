@@ -105,7 +105,7 @@ private const val CONNECTION_LOST = "Lost connection to the server"
 private const val ABNORMAL_CLOSE_CODE: Short = 1006
 
 /** While the server behind it restarts. */
-private val PROXY_ERRORS = setOf(HttpStatusCode.BadGateway, HttpStatusCode.ServiceUnavailable, HttpStatusCode.GatewayTimeout)
+internal val PROXY_ERRORS = setOf(HttpStatusCode.BadGateway, HttpStatusCode.ServiceUnavailable, HttpStatusCode.GatewayTimeout)
 
 /** Another file would end the same way. */
 private val REFUSED_CODES = setOf(

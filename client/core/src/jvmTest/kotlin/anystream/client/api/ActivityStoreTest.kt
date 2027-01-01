@@ -49,6 +49,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 class ActivityStoreTest :
@@ -233,6 +234,57 @@ class ActivityStoreTest :
 
                 activity.value = idle.copy(revision = 4, tasks = listOf(scan.copy(state = ActivityState.DONE)))
                 withTimeout(5_000) { requests.first { it == 3 } }
+            } finally {
+                observers.cancel()
+                core.http.close()
+                core.scope.cancel()
+            }
+        }
+
+        test("a single change during a long scan is loaded after a while, without another one") {
+            val (core, _) = fakeCore { respondJson("{}") }
+            val notifications = MutableSharedFlow<Notification>()
+            val library = LibraryId("lib")
+            val scan = ActivityTask(
+                id = "scan:lib",
+                kind = ActivityKind.SCAN,
+                state = ActivityState.RUNNING,
+                libraryId = library,
+                startedAt = Instant.fromEpochMilliseconds(0),
+            )
+            val activity = MutableStateFlow<ActivitySnapshot?>(ActivitySnapshot(revision = 1))
+            val store = ActivityStore(core, notifications, activity, overviewInterval = 4.seconds)
+            val requests = MutableStateFlow(0)
+            val observers = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            try {
+                observers.launch {
+                    store.observe<FolderListView, Unit>(
+                        listOf("folders"),
+                        null,
+                        {
+                            requests.value++
+                            CursorPage(listOf(FolderListView(emptyList())), null)
+                        },
+                    ) {}
+                }
+                withTimeout(5_000) { requests.first { it == 1 } }
+                withTimeout(5_000) { notifications.subscriptionCount.first { it > 0 } }
+                activity.value = ActivitySnapshot(revision = 2, tasks = listOf(scan))
+                withTimeout(5_000) { requests.first { it == 2 } }
+
+                val file = ItemSummaryView(
+                    MediaLinkId("a"),
+                    library,
+                    "Movies",
+                    "/movies/a.mkv",
+                    LifecycleState.READY,
+                    0,
+                    null,
+                    null,
+                    ItemVerbState.HEALTHY,
+                )
+                notifications.emit(Notification.ItemStatusChanged(file))
+                withTimeout(15_000) { requests.first { it == 3 } }
             } finally {
                 observers.cancel()
                 core.http.close()

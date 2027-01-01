@@ -143,6 +143,15 @@ class PlaybackTextTest :
             limited.reason.shouldNotBeNull() shouldEndWith "The original needs 24 Mbps, up to 8.5 Mbps is sent."
         }
 
+        test("upright videos are named like the same ones on their side") {
+            listOf(3840 to 2160, 1920 to 1080, 1920 to 800, 1280 to 720, 640 to 480).forEach { (width, height) ->
+                resolutionLabel(height, width) shouldBe resolutionLabel(width, height)
+            }
+            resolutionLabel(1080, 1920) shouldBe "1080p"
+            // The width isn't always known.
+            resolutionLabel(0, 1080) shouldBe "1080p"
+        }
+
         test("numbers are always in the same unit") {
             mbpsLabel(0) shouldBe "0 Mbps"
             mbpsLabel(12_000) shouldBe "Less than 0.1 Mbps"
@@ -180,7 +189,7 @@ class PlaybackTextTest :
                     .shouldNotBeNull()
             }
             reasonLabel(setOf(PlaybackReason.AUDIO_CODEC, PlaybackReason.QUALITY)) shouldBe
-                "The player doesn't support this audio codec. The user chose a lower quality."
+                "The player doesn't support this audio codec. The quality isn't set to Original."
             hardwareStepsLabel(emptySet()).shouldBeNull()
         }
     })

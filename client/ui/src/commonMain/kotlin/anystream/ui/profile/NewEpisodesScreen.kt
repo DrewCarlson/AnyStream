@@ -47,7 +47,8 @@ import anystream.ui.util.listWidth
 import anystream.ui.util.navigationBarHeight
 import anystream.ui.util.scrollsToEnds
 import kotlinx.datetime.LocalDate
-import kotlin.time.Clock
+import kotlinx.datetime.TimeZoneContext
+import kotlinx.datetime.atStartOfDayIn
 
 private const val FOLLOW_LABEL = "Follow shows you watch"
 
@@ -114,7 +115,10 @@ private fun EpisodeList(
     today: LocalDate,
     onMediaClick: (metadataId: MetadataId) -> Unit,
 ) {
-    val days = remember(episodes) { episodes.groupByDay(Clock.System.now()) }
+    val days = remember(episodes, today) {
+        val zone = TimeZoneContext.System.currentTimeZone()
+        episodes.groupByDay(today.atStartOfDayIn(zone), zone)
+    }
     val upcomingDays = remember(model.upcoming, today) { model.upcoming.toCalendarDays(today) }
     val state = rememberLazyListState()
     LazyColumn(

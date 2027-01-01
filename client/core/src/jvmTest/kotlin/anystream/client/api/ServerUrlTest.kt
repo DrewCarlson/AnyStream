@@ -80,6 +80,37 @@ class ServerUrlTest :
             request.headers[AnyStreamApiCore.SESSION_KEY] shouldBe "secret"
         }
 
+        test("the protocol and host can be written in capitals") {
+            val fixture = Fixture(null)
+
+            fixture.verify("Http://New.Example:8888") shouldBe ServerValidation.VALID
+
+            fixture.core.serverUrl shouldBe "http://new.example:8888"
+            fixture.sessionManager.fetchServerUrl() shouldBe "http://new.example:8888"
+            cleanServerUrl(" HTTPS://User:Pass@Host.Example/Media/ ") shouldBe "https://User:Pass@host.example/Media"
+        }
+
+        test("the same server in capitals receives the session token") {
+            val fixture = Fixture("https://old.example/media")
+
+            fixture.verify("HTTPS://OLD.example/media") shouldBe ServerValidation.VALID
+
+            val request = fixture.engine.requestHistory.single()
+            request.headers[AnyStreamApiCore.SESSION_KEY] shouldBe "secret"
+            fixture.core.serverUrl shouldBe "https://old.example/media"
+        }
+
+        test("a path in capitals is another address") {
+            val fixture = Fixture("https://old.example/media")
+
+            fixture.verify("https://old.example/Media") shouldBe ServerValidation.VALID
+
+            val request = fixture.engine.requestHistory.single()
+            request.headers[AnyStreamApiCore.SESSION_KEY] shouldBe null
+            fixture.core.serverUrl shouldBe "https://old.example/Media"
+            fixture.sessionManager.fetchServerUrl() shouldBe "https://old.example/Media"
+        }
+
         test("a server that does not respond correctly is not saved") {
             val fixture = Fixture("https://old.example", HttpStatusCode.NotFound)
 

@@ -129,10 +129,15 @@ private fun producePeople(
     val requests = remember { Mutex() }
     var loads by remember { mutableIntStateOf(0) }
     var response by remember { mutableStateOf<PlaylistPeople?>(null) }
+
+    // Without what was changed here and the server hasn't accepted yet.
+    var confirmed by remember { mutableStateOf<PlaylistPeople?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(loads) {
         try {
-            response = requests.withLock { client.playlistPeople.get(id) }
+            val loaded = requests.withLock { client.playlistPeople.get(id) }
+            confirmed = loaded
+            response = loaded
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
@@ -142,6 +147,7 @@ private fun producePeople(
 
     fun submit(
         failureMessage: (Throwable) -> String,
+        onFailed: () -> Unit = {},
         request: suspend () -> Unit,
     ) {
         message = null
@@ -151,6 +157,7 @@ private fun producePeople(
                 try {
                     requests.withLock { request() }
                 } catch (e: Throwable) {
+                    onFailed()
                     message = failureMessage(e)
                 }
                 loads += 1
@@ -162,8 +169,19 @@ private fun producePeople(
         canInvite = response?.canInvite == true,
         message = message,
         onSetRight = { userId, right ->
-            response = response?.run { copy(people = people.map { if (it.id == userId) it.copy(right = right) else it }) }
-            submit({ "Couldn't change who can see this playlist." }) { client.playlistPeople.setRight(id, userId, right) }
+            response = response?.with(userId, right)
+            submit(
+                failureMessage = { "Couldn't change who can see this playlist." },
+                onFailed = {
+                    val former = confirmed?.people?.find { it.id == userId }
+                    val shown = response?.people?.find { it.id == userId }
+                    // Another change can be waiting already.
+                    if (former != null && shown?.right == right) response = response?.with(userId, former.right)
+                },
+            ) {
+                client.playlistPeople.setRight(id, userId, right)
+                confirmed = confirmed?.with(userId, right)
+            }
         },
         onInvite = { username ->
             submit({ if (it.isNotFound) "There's no user named $username." else "Couldn't share the playlist." }) {
@@ -173,6 +191,11 @@ private fun producePeople(
         onDismiss = onDismiss,
     )
 }
+
+private fun PlaylistPeople.with(
+    userId: UserId,
+    right: PlaylistRight?,
+) = copy(people = people.map { if (it.id == userId) it.copy(right = right) else it })
 
 /** Calls [onChange] when somebody has changed the playlist with [playlistId] or, without it, any that the user sees. */
 @Composable

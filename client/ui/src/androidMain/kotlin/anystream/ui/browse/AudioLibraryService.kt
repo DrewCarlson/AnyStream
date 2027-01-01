@@ -255,7 +255,7 @@ class AudioLibraryService : MediaLibraryService() {
                     mediaSession.sendError(it)
                     throw IllegalStateException(it.message)
                 }
-                val item = mediaItems.first()
+                val item = mediaItems.startItem(startIndex)
                 try {
                     open(item)
                 } catch (e: CancellationException) {
@@ -374,6 +374,9 @@ internal fun <T> List<T>.page(
     val start = page.toLong() * pageSize
     return if (start >= size) emptyList() else drop(start.toInt()).take(pageSize)
 }
+
+/** The one that an app wants to start with, the first one when it doesn't say. */
+internal fun <T> List<T>.startItem(startIndex: Int): T = getOrNull(startIndex) ?: first()
 
 /** What the system shows to continue. */
 @OptIn(UnstableApi::class)

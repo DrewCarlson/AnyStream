@@ -39,12 +39,14 @@ private val RETRY_REASONS = setOf(Reason.WRONG_PASSWORD, Reason.WRONG_CODE, Reas
 internal fun twoStepModel(client: TwoStepApiClient): TwoStepModel {
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf<TwoStepState?>(null) }
+    var hasPassword by remember { mutableStateOf<Boolean?>(null) }
     var isBusy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
     suspend fun load() {
         state = try {
             val status = client.getStatus()
+            hasPassword = status?.isAvailable
             when {
                 status == null || !status.isAvailable -> null
                 status.isEnabled -> TwoStepState.On(status.recoveryCodesLeft)
@@ -96,6 +98,7 @@ internal fun twoStepModel(client: TwoStepApiClient): TwoStepModel {
 
     return TwoStepModel(
         state = state,
+        hasPassword = hasPassword,
         isBusy = isBusy,
         error = error,
         onRetry = { launchOnce { load() } },

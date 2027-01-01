@@ -184,7 +184,7 @@ private fun VideoPlayerContent(
                     ?.items
                     ?.value
                     .orEmpty()
-                    .any { it.mediaLinkId == id }
+                    .canPlay(id)
                 if (isDownloaded || client.together.group.value != null) emptyList() else client.cinema.findVideos(id)
             },
         )

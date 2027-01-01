@@ -69,6 +69,7 @@ import anystream.ui.music.LoadingCovers
 import anystream.ui.music.cardMotion
 import anystream.ui.theme.Space
 import anystream.ui.util.arrowKeys
+import anystream.ui.util.fittingInto
 import anystream.ui.util.navigationBarHeight
 import anystream.ui.util.takesFocus
 
@@ -221,6 +222,8 @@ internal fun PlaylistNameDialog(
     onDismiss: () -> Unit,
     name: String = "",
     label: String = "Name",
+    maxLength: Int = PlaylistBody.MAX_NAME_LENGTH,
+    keyboardOptions: KeyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
 ) {
     var value by remember { mutableStateOf(TextFieldValue(name, TextRange(name.length))) }
     val canConfirm = value.text.isNotBlank()
@@ -237,12 +240,12 @@ internal fun PlaylistNameDialog(
         text = {
             OutlineTextField(
                 textFieldValue = value,
-                onValueChange = { if (it.text.length <= PlaylistBody.MAX_NAME_LENGTH) value = it },
+                onValueChange = { value = it.fittingInto(maxLength) },
                 leadingIcon = null,
                 label = label,
                 isError = false,
                 readOnly = false,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                keyboardOptions = keyboardOptions,
                 keyboardActions = KeyboardActions(onDone = { confirm() }),
                 modifier = Modifier.takesFocus(),
             )

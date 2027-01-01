@@ -495,6 +495,29 @@ class PolicyEditorPresenterTest :
             }
         }
 
+        test("a new policy is still there when the one it was started with has changed or is gone") {
+            val shows = FakePolicies.shows.run {
+                PolicyInfo(id, name, ReleasePolicy(policy.items.drop(1)), titleCount = titleCount, uses = uses)
+            }
+            listOf(listOf(FakePolicies.movies, shows), listOf(FakePolicies.movies)).forEach { policies ->
+                val drafts = PolicyDrafts()
+                val server = server()
+                server.edit(NEW_THING, drafts) {
+                    await().starts[1].onSelect()
+                    await { it.items.size == 4 }.onName("Kids")
+                    await { it.name == "Kids" }
+                }
+                server.answer(POLICIES, FakePolicies.response.run { PoliciesResponse(policies, assignments, items) })
+                server.edit(NEW_THING, drafts) {
+                    val kept = await()
+                    kept.name shouldBe "Kids"
+                    kept.items.size shouldBe 4
+                    kept.hasChanges shouldBe true
+                    kept.notice shouldBe "Your changes from before aren't saved yet."
+                }
+            }
+        }
+
         test("changes of somebody else are only replaced after a question") {
             val server = server()
             server.statuses["$POLICIES/shows"] = HttpStatusCode.Conflict

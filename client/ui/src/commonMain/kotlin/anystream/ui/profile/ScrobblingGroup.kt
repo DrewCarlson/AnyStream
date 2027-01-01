@@ -63,7 +63,6 @@ import anystream.ui.settings.pages.smallForm
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.util.LocalKeyFocus
-import anystream.util.ignoreFailure
 
 /** The services in the settings. A connection is made in a sheet. */
 @Composable
@@ -152,15 +151,25 @@ private fun ConnectingSheet(
     val uriHandler = LocalUriHandler.current
     val isTelevision = LocalKeyFocus.current.isTelevision
     val login = model.login
+    var hasFailedToOpen by remember(login) { mutableStateOf(false) }
     FormFrame(
         title = title,
         mainText = if (isTelevision || login == null) null else "Open ${service.label}",
-        onMain = { login?.let { ignoreFailure { uriHandler.openUri(it.url) } } },
+        onMain = {
+            if (login != null) {
+                hasFailedToOpen = try {
+                    uriHandler.openUri(login.url)
+                    false
+                } catch (_: Throwable) {
+                    true
+                }
+            }
+        },
         onClose = model.onCancel,
         hasChanges = false,
         isBusy = false,
     ) {
-        if (login == null) LoadingRows(count = 1) else LoginPage(service, login, isTelevision)
+        if (login == null) LoadingRows(count = 1) else LoginPage(service, login, isTelevision, hasFailedToOpen)
         model.error?.let { FormProblem(it, Modifier.padding(top = Space.m)) }
     }
 }
@@ -171,10 +180,12 @@ private fun LoginPage(
     service: ScrobbleService,
     login: ScrobbleLogin,
     isTelevision: Boolean,
+    hasFailedToOpen: Boolean,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Space.m)) {
-        Text(loginText(service, login, isTelevision), style = MaterialTheme.typography.bodyLarge)
-        if (isTelevision) LoginCode(service, login)
+        Text(loginText(service, login, isTelevision, hasFailedToOpen), style = MaterialTheme.typography.bodyLarge)
+        if (isTelevision || hasFailedToOpen) LoginCode(service, login)
+        if (hasFailedToOpen) CopyableText(login.url)
         login.code?.let { CopyableText(it) }
     }
 }
@@ -183,12 +194,29 @@ private fun loginText(
     service: ScrobbleService,
     login: ScrobbleLogin,
     isTelevision: Boolean,
+    hasFailedToOpen: Boolean,
 ): String =
     when {
-        isTelevision && login.code != null -> "Scan this with your phone, enter the code and approve the connection."
-        isTelevision -> "Scan this with your phone and approve the connection."
-        login.code != null -> "Open ${service.label}, enter this code and approve the connection."
-        else -> "Open ${service.label} and approve the connection."
+        hasFailedToOpen -> {
+            val steps = if (login.code == null) "and approve" else "enter the code and approve"
+            "Couldn't open a browser. Scan this with another device or open the address yourself, $steps the connection."
+        }
+
+        isTelevision && login.code != null -> {
+            "Scan this with your phone, enter the code and approve the connection."
+        }
+
+        isTelevision -> {
+            "Scan this with your phone and approve the connection."
+        }
+
+        login.code != null -> {
+            "Open ${service.label}, enter this code and approve the connection."
+        }
+
+        else -> {
+            "Open ${service.label} and approve the connection."
+        }
     }
 
 @Composable

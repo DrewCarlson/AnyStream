@@ -184,7 +184,9 @@ internal fun <T : Any> loadDetails(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                if (e.isNotFound) MusicState.NotFound else MusicState.LoadingFailed(onRetry = { retryTick += 1 })
+                // Only older servers don't know the address, and they wouldn't have sent what is shown.
+                val isUnexpected = e is NoTransformationFoundException && state is MusicState.Loaded
+                if (e.isNotFound && !isUnexpected) MusicState.NotFound else MusicState.LoadingFailed(onRetry = { retryTick += 1 })
             }
             // What was shown before is better than an error.
             if (loaded is MusicState.LoadingFailed && state is MusicState.Loaded) return@LaunchedEffect

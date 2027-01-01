@@ -130,6 +130,20 @@ class EpisodePickerTest :
             server.sentMatch() shouldBe ItemMatchRequest("wire:tv:1", listOf("wire:tv:1-11-17"))
         }
 
+        test("a match with an episode that the show doesn't have anymore isn't kept as it is") {
+            val server = FakeServer()
+            server.offers(options.copy(currentIds = listOf("wire:tv:1-11-18", "wire:tv:1-11-19")))
+            server.answersWith(CommandAcceptance.Accepted(JobId(1)))
+            open(server) { models ->
+                val model = models.await { it.hasEpisodes && it.chosenLabel != null }
+                model.chosenLabel shouldBe "S11 E18 · Key 5"
+                model.saveLabel shouldBe "Choose episode"
+                model.onSave()
+                awaitDone()
+            }
+            server.sentMatch().episodeIds shouldBe listOf("wire:tv:1-11-18")
+        }
+
         test("episodes are found in all seasons by title or number") {
             val server = FakeServer()
             server.offers(options)

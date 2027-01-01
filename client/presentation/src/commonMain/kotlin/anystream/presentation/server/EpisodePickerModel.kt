@@ -259,6 +259,8 @@ fun produceEpisodePicker(
         if (filter.isBlank()) all.filter { it.seasonNumber == season } else all.filter { it.matches(filter) }
     }
     val chosenEpisodes = chosen.mapNotNull(byId::get).sortedWith(compareBy({ it.seasonNumber }, { it.number }))
+    // Without those that the show doesn't have anymore.
+    val chosenIds = chosenEpisodes.map { it.remoteId }
     val chosenLabel = when (chosenEpisodes.size) {
         0 -> null
         1 -> chosenEpisodes.single().run { "$label · $title" }
@@ -334,8 +336,8 @@ fun produceEpisodePicker(
         isMultiple = isMultiple,
         chosenLabel = chosenLabel,
         saveLabel = when {
-            chosen.isNotEmpty() && chosen.toSet() == loaded?.currentIds.orEmpty().toSet() -> "Keep this match"
-            chosen.size > 1 -> "Choose ${count(chosen.size.toLong(), "episode")}"
+            chosenIds.isNotEmpty() && chosenIds.toSet() == loaded?.currentIds.orEmpty().toSet() -> "Keep this match"
+            chosenIds.size > 1 -> "Choose ${count(chosenIds.size.toLong(), "episode")}"
             else -> "Choose episode"
         },
         extraLabel = show?.takeIf { loaded.isExtra }?.let { "Use as an extra of ${it.title}" },
@@ -365,7 +367,7 @@ fun produceEpisodePicker(
             hasLoadingFailed = false
             isSearchShown = true
         },
-        onSave = { if (show != null && chosenLabel != null) save(show.remoteId, chosenEpisodes.map { it.remoteId }, chosenLabel) },
+        onSave = { if (show != null && chosenLabel != null) save(show.remoteId, chosenIds, chosenLabel) },
         onSaveAsExtra = { if (show != null) save(show.remoteId, emptyList(), show.title) },
         onDismiss = onDismiss,
     )

@@ -168,6 +168,18 @@ class OfflineProgressTest :
             }
         }
 
+        test("what was started again after it was finished keeps its position") {
+            val finished = PlaybackProgress(file, start, start + 5.minutes, 95.minutes, 100.minutes, 5.minutes)
+            val again = PlaybackProgress(file, start + 10.minutes, start + 20.minutes, 10.minutes, 100.minutes, 10.minutes)
+            val finishedAgain = again.copy(position = 96.minutes)
+            listOf(again to 10.minutes, finishedAgain to null).forEach { (last, position) ->
+                val progress = OfflineProgress().with(finished).with(last)
+                listOf(listOf(finished, last), listOf(last, finished)).forEach { sent ->
+                    progress.markSent(sent, start + 20.minutes).positionOf(file) shouldBe position
+                }
+            }
+        }
+
         test("what grows while it is sent has to be sent again") {
             val entry = PlaybackProgress(file, start, start + 5.minutes, 5.minutes, 100.minutes, 5.minutes)
             val grown = entry.copy(updatedAt = start + 6.minutes, position = 6.minutes)

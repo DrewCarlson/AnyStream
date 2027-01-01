@@ -51,6 +51,7 @@ import anystream.models.languageTag
 import anystream.models.seasonLabel
 import anystream.presentation.newepisodes.toNextEpisodeLabel
 import anystream.presentation.newepisodes.toUpcomingDay
+import anystream.presentation.server.resolutionLabel
 import anystream.util.formatted
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
@@ -706,12 +707,7 @@ private fun List<StreamEncoding>.soundBadge(): String? {
 private fun StreamEncoding.resolutionLabel(): String? {
     val width = width ?: return null
     val height = height ?: return null
-    val size = when {
-        width >= 3200 || height >= 1800 -> "4K"
-        width >= 1600 || height >= 900 -> "1080p"
-        width >= 1100 || height >= 650 -> "720p"
-        else -> "${height}p"
-    }
+    val size = resolutionLabel(width, height)
     return if (colorTransfer in HDR_TRANSFERS) "$size HDR" else size
 }
 

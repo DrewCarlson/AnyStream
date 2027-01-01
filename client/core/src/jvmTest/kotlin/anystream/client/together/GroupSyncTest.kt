@@ -179,6 +179,20 @@ class GroupSyncTest :
             distance(group, player, now) shouldBeLessThan 100.0
         }
 
+        test("a correction that was ended by a lost connection starts again") {
+            val player = SimulatedPlayer(position = 100_000.0)
+            val sync = GroupSync()
+            val group = group(position = 100_000)
+            var now = sync.run(player, group, from = 0, seconds = 5)
+            player.position -= 1_500
+            now = sync.run(player, group, now, seconds = 3)
+            player.speed shouldBeGreaterThan 1.0
+            sync.onDisconnected()
+            player.speed = 1.0
+            sync.run(player, group, now, seconds = 3)
+            player.speed shouldBeGreaterThan 1.0
+        }
+
         test("a clock that is too slow and positions that jump around don't make it restless") {
             val player = SimulatedPlayer(rate = 0.9995, noise = 100)
             val group = group()

@@ -232,6 +232,8 @@ internal fun FilterButton(
 
 /** A kind, or a library of the server. Null is everything. */
 private class MediaChoice(
+    /** A library can have the name of a kind or of another library. */
+    val key: Any?,
     val label: String,
     val choose: (StatsFilter) -> StatsFilter,
     val isSelected: (StatsFilter) -> Boolean,
@@ -241,7 +243,7 @@ private fun StatsPageModel.kindChoices(): List<MediaChoice> {
     // A title only has one kind.
     if (place.titleId != null) return emptyList()
     val kinds = options?.kinds.orEmpty().map { kind ->
-        MediaChoice(kind.label, { it.copy(kind = kind, libraryId = null) }, { it.kind == kind && it.libraryId == null })
+        MediaChoice(kind, kind.label, { it.copy(kind = kind, libraryId = null) }, { it.kind == kind && it.libraryId == null })
     }
     return if (kinds.size < 2) emptyList() else kinds
 }
@@ -250,11 +252,12 @@ private fun StatsPageModel.libraryChoices(): List<MediaChoice> {
     val libraries = options?.libraries.orEmpty().filter { it.mediaKind == MediaKind.MOVIE || it.mediaKind == MediaKind.TV }
     if (!isServer || place.titleId != null || libraries.size < 2) return emptyList()
     return libraries.map { library ->
-        MediaChoice(library.name, { it.copy(kind = null, libraryId = library.id) }, { it.libraryId == library.id })
+        MediaChoice(library.id, library.name, { it.copy(kind = null, libraryId = library.id) }, { it.libraryId == library.id })
     }
 }
 
 private val allMedia = MediaChoice(
+    key = null,
     label = StatsText.ALL_MEDIA,
     choose = { it.copy(kind = null, libraryId = null) },
     isSelected = { it.kind == null && it.libraryId == null },
@@ -375,11 +378,11 @@ private fun ColumnScope.FilterRows(
         ChoiceRow(
             label = "Media",
             description = null,
-            options = media.map { it.label to it.label },
-            selected = media.firstOrNull { it.isSelected(filter) }?.label ?: StatsText.ALL_MEDIA,
+            options = media.map { it.key to it.label },
+            selected = media.firstOrNull { it.isSelected(filter) }?.key,
             isEnabled = true,
-            onSelect = { label ->
-                media.firstOrNull { it.label == label }?.let { model.onAction(StatsAction.SetFilter(it.choose(filter))) }
+            onSelect = { key ->
+                media.firstOrNull { it.key == key }?.let { model.onAction(StatsAction.SetFilter(it.choose(filter))) }
             },
         )
     }

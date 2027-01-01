@@ -136,4 +136,23 @@ class HomeSettingsScreenPresenterTest :
                 reset.rows shouldBe usualRows + unknown
             }
         }
+
+        test("a row that the server has removed doesn't come back when the rest can't be saved") {
+            val pin = HomeRow("collection:a", "Kids")
+            val server = FakeServer().apply { answerLayout(usualRows + pin) }
+            val presenter = HomeSettingsScreenPresenter(server.client())
+            present({ presenter.model(HomeSettingsScreenProps) }) { models ->
+                val loaded = models.awaitModel<HomeSettingsScreenModel.Loaded>()
+                server.bodies[PATH] = { error("offline") }
+                loaded.onRowsChange(usualRows.move(0, 1))
+                val kept = models.awaitModel<HomeSettingsScreenModel.Loaded> { it.message != null }
+                kept.rows shouldBe usualRows + pin
+                kept.onMessageShown()
+                models.awaitModel<HomeSettingsScreenModel.Loaded> { it.message == null }
+
+                server.bodies["/api/home/rows/collection:a"] = { "" }
+                loaded.onRowsChange(usualRows.move(0, 1))
+                models.awaitModel<HomeSettingsScreenModel.Loaded> { it.message != null }.rows shouldBe usualRows
+            }
+        }
     })

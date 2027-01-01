@@ -18,6 +18,7 @@
 package anystream.ui.playlist
 
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material3.CircularProgressIndicator
@@ -35,6 +36,9 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import anystream.models.USERNAME_LENGTH_MAX
 import anystream.presentation.playlist.PlaylistPeopleModel
 import anystream.presentation.playlist.playlistRightOptions
 import anystream.ui.components.BottomSheet
@@ -104,6 +108,12 @@ internal fun PlaylistPeople(model: PlaylistPeopleModel) {
             onConfirm = model.onInvite,
             onDismiss = { isInviting = false },
             label = "Username",
+            maxLength = USERNAME_LENGTH_MAX,
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.None,
+                autoCorrectEnabled = false,
+                imeAction = ImeAction.Done,
+            ),
         )
     }
 }

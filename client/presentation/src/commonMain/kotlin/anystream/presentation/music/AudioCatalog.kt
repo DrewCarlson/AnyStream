@@ -259,11 +259,12 @@ class AudioCatalog(
             .get()
             .firstOrNull { it.size > 0 }
             ?.let { return select("playlist/${it.id}/$SHUFFLE") }
-        val library = findLibraries(MediaKind.MUSIC).firstOrNull() ?: return null
-        val album = client.music
-            .getAlbums(library.id, offset = 0, limit = PAGE_SIZE)
-            .albums
-            .randomOrNull() ?: return null
+        val album = findLibraries(MediaKind.MUSIC).firstNotNullOfOrNull { library ->
+            client.music
+                .getAlbums(library.id, offset = 0, limit = PAGE_SIZE)
+                .albums
+                .randomOrNull()
+        } ?: return null
         return select("album/${album.id}")
     }
 

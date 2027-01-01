@@ -124,6 +124,27 @@ class MusicQueueStoreTest :
             }
         }
 
+        test("a queue that can't be stored doesn't leave the one before at its position") {
+            var isFull = false
+            val stored = InMemoryDataStore()
+            val data = object : SessionDataStore by stored {
+                override fun write(
+                    key: String,
+                    value: String,
+                ) {
+                    if (isFull && key == "MUSIC_QUEUE") throw IllegalStateException("QuotaExceededError")
+                    stored.write(key, value)
+                }
+            }
+            val session = SessionManager(data).apply { writeUser(user("a")) }
+            val store = MusicQueueStore(data, session)
+            store.write(queue, 10.seconds)
+            isFull = true
+            store.write(queue.copy(position = 0), 50.seconds)
+            store.read() shouldBe null
+            data.read("MUSIC_POSITION") shouldBe null
+        }
+
         test("a full storage doesn't matter") {
             val full = object : SessionDataStore by InMemoryDataStore() {
                 override fun write(

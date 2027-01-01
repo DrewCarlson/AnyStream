@@ -215,7 +215,9 @@ class BookApiClient(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
-            book.progress
+            // It is still newer, and what the server has is needed to send it later.
+            val known = book.progress?.takeUnless { it.isFinished } ?: ReadingProgress(updatedAt = book.progress?.updatedAt)
+            unsaved.progress.run { known.copy(position = position, part = part, mediaLinkId = mediaLinkId) }
         }
     }
 

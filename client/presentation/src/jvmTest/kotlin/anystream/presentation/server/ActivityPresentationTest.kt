@@ -20,6 +20,7 @@ package anystream.presentation.server
 import anystream.client.json
 import anystream.commands.CommandAcceptance
 import anystream.commands.JobId
+import anystream.commands.RejectionReason
 import anystream.models.DirectoryId
 import anystream.models.LibraryId
 import anystream.models.MediaKind
@@ -239,6 +240,55 @@ class ActivityPresentationTest :
             server.sent("$GROUPS/t/keep").size shouldBe 1
             // The server would refuse it.
             server.requests.filter { it.url.encodedPath == HISTORY }.shouldBeEmpty()
+        }
+
+        test("a title isn't told as chosen while the server refuses it") {
+            val server = FakeServer()
+            server.sendsNow(ActivitySnapshot(1, attentionCount = 1))
+            val file = ProblemGroupView(
+                name = "Dune",
+                libraryId = LibraryId("movies"),
+                libraryName = "Movies",
+                mediaKind = MediaKind.MOVIE,
+                files = 1,
+                problems = mapOf(ProblemCode.NO_MATCH to 1),
+                mediaLinkId = MediaLinkId("dune"),
+            )
+            server.bodies[GROUPS] = { json.encodeToString(ProblemGroupListView(listOf(file), total = 1, files = 1)) }
+            server.bodies["/api/activity/items/dune/matches"] = {
+                json.encodeToString(listOf(ItemMatchCandidate("wire:movie:1", "Dune", 2021, "Sand.", mediaKind = MediaKind.MOVIE)))
+            }
+
+            fun answer(acceptance: CommandAcceptance) {
+                server.bodies["/api/activity/items/dune/match"] = { json.encodeToString<CommandAcceptance>(acceptance) }
+            }
+            answer(CommandAcceptance.Rejected(RejectionReason.ConflictsWithRunningJob(JobId(1))))
+            open(server, Permission.ManageCollection) { models ->
+                models
+                    .awaitActivity { it.attention?.size == 1 }
+                    .attention
+                    .shouldNotBeNull()
+                    .single()
+                    .onChooseTitle()
+
+                suspend fun choose() =
+                    models
+                        .awaitActivity { it.titleFinder?.run { options != null && !isChoosing } == true }
+                        .titleFinder
+                        ?.options
+                        .shouldNotBeNull()
+                        .single()
+                        .onChoose()
+                choose()
+                val refused = models.awaitActivity { it.titleFinder?.message != null }
+                refused.titleFinder?.message shouldBe "The file is being processed. Try again in a moment."
+                refused.feedback.message.shouldBeNull()
+
+                answer(CommandAcceptance.Accepted(JobId(2)))
+                choose()
+                models.awaitActivity { it.titleFinder == null && it.feedback.message != null }.feedback.message shouldBe
+                    "Matching 1 file with Dune"
+            }
         }
 
         test("the episodes of each file in a folder are chosen, a single one at once") {

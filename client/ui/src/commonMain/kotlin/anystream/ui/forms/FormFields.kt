@@ -349,6 +349,7 @@ private fun OpenField(
         LaunchedEffect(hours == null) { if (hours == null) frame.close() }
         return
     }
+    val undo = remember(open) { row.onRemember() }
     val isPressed = control is SettingControl.Choice || (control is SettingControl.Number && control.amount == null)
     FormPartEffect(
         part = FormPart(
@@ -363,6 +364,10 @@ private fun OpenField(
             frame.close()
         },
         onDone = frame::close,
+        onCancel = {
+            undo()
+            frame.close()
+        },
     )
     Column(modifier.fillMaxWidth()) {
         Field(row, FieldEnd(hasNext = false, onDone = frame::close), onChoose = frame::close)

@@ -63,6 +63,7 @@ import anystream.presentation.history.details
 import anystream.presentation.history.groupByDay
 import anystream.presentation.history.heading
 import anystream.presentation.history.label
+import anystream.presentation.server.rememberNow
 import anystream.ui.components.EmptyState
 import anystream.ui.components.ErrorState
 import anystream.ui.components.MediaImage
@@ -89,6 +90,8 @@ import anystream.ui.util.navigationBarHeight
 import anystream.ui.util.scrollsToEnds
 import anystream.ui.util.scrollsWithKeys
 import anystream.ui.util.takesFocus
+import kotlinx.datetime.TimeZoneContext
+import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Clock
 
 @Composable
@@ -173,7 +176,8 @@ private fun EntryList(
     entries: List<HistoryEntry>,
     onMediaClick: (metadataId: MetadataId) -> Unit,
 ) {
-    val days = remember(entries) { entries.groupByDay(Clock.System.now()) }
+    val today = rememberNow().toLocalDateTime(TimeZoneContext.System.currentTimeZone()).date
+    val days = remember(entries, today) { entries.groupByDay(Clock.System.now()) }
     val state = rememberLazyListState()
     LazyColumn(
         state = state,

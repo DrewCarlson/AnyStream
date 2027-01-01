@@ -67,6 +67,8 @@ import io.kotest.matchers.collections.shouldContainInOrder
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
@@ -338,6 +340,21 @@ class RequestScreensTest :
             }
         }
 
+        test("the best match is named at once, also while the order stays for somebody who touches the list") {
+            val (fox, lynx) = scoredReleases.suitable
+            var list by mutableStateOf(releaseList(best = fox, others = listOf(lynx)))
+            phone { ReleaseListScreen(releases.copy(releases = list)) }.use { screen ->
+                screen.names shouldContain "FOX"
+                screen.textsOf("FOX") shouldContain "93% · Best match"
+                screen.drag(screen.boundsOf("3 of 4 sites finished").center, 0f, holdFor = Duration.ZERO)
+                list = releaseList(best = lynx, others = listOf(fox))
+                screen.advance(60.milliseconds)
+                screen.textsOf("LYNX") shouldContain "61% · Best match"
+                screen.textsOf("FOX") shouldContain "93%"
+                (screen.boundsOf("FOX").top < screen.boundsOf("LYNX").top).shouldBeTrue()
+            }
+        }
+
         test("when the file is as good, it is said first and nothing is called the best match") {
             val asGood = release("a", refusals = listOf(Refusal(RefusalReason.FILE_AS_GOOD)))
             val list = releaseList(asGood, noneBetterText = "No release is better than your file (1080p WEB-DL).")
@@ -532,6 +549,18 @@ class RequestScreensTest :
                 title = title.copy(status = downloading.copy(onWithdraw = null))
                 screen.advance(1.seconds)
                 title = title.copy(status = downloading)
+                screen.advance(1.seconds)
+                screen.names shouldNotContain "Withdraw your request for \"Dune\"?"
+            }
+            var own by mutableStateOf(ownRequests)
+            phone { RequestsScreen(own, {}, {}, {}) }.use { screen ->
+                screen.click("More options for Dune")
+                screen.click("Withdraw request")
+                screen.names shouldContain "Withdraw your request for \"Dune\"?"
+                own = ownRequests.copy(requests = ownRequests.requests?.map { it.copy(onWithdraw = null) })
+                screen.advance(1.seconds)
+                screen.names shouldNotContain "Withdraw your request for \"Dune\"?"
+                own = ownRequests
                 screen.advance(1.seconds)
                 screen.names shouldNotContain "Withdraw your request for \"Dune\"?"
             }

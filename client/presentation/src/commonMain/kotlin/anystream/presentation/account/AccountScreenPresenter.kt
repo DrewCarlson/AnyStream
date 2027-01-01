@@ -47,15 +47,16 @@ class AccountScreenPresenter(
     @Composable
     override fun model(props: AccountScreenProps): AccountScreenModel {
         val scope = rememberCoroutineScope()
-        val hasPassword = remember { client.user.authedUser()?.isManaged != true }
+        val isManaged = remember { client.user.authedUser()?.isManaged == true }
+        val twoStep = twoStepModel(client.twoStep)
         var isChangingPassword by remember { mutableStateOf(false) }
         var passwordResult by remember { mutableStateOf<PasswordResult?>(null) }
 
         return AccountScreenModel(
-            hasPassword = hasPassword,
+            hasPassword = !isManaged && twoStep.hasPassword != false,
             isChangingPassword = isChangingPassword,
             passwordResult = passwordResult,
-            twoStep = twoStepModel(client.twoStep),
+            twoStep = twoStep,
             scrobbling = scrobblingModel(client.scrobbling),
             onChangePassword = { currentPassword, newPassword ->
                 if (!isChangingPassword) {

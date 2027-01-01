@@ -360,8 +360,8 @@ class TogetherClient internal constructor(
 
     fun joinGroup(id: WatchGroupId) {
         leftGroup = null
-        _invitation.value = null
-        send(DeviceRequest.JoinGroup(id))
+        // Without a connection the user can still accept it later.
+        if (send(DeviceRequest.JoinGroup(id))) _invitation.value = null
     }
 
     /** For links, which anybody can write. The user decides about it once there is a connection. */

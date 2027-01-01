@@ -793,8 +793,9 @@ class UsersPresenter(
             .thingForm(props, state, topic, title, fields, values, permissionsHelp.takeIf { topic == PERMISSIONS }) { changes ->
                 state.save(user.user.id, FormValues(fields, values, changes))
             }.copy(sections = if (topic == "all") sections(user) else emptyList())
-        val permissions = form.presentPermissions()
-        return if (permissions?.canSeeEverything == true) form.without(ACCESS_FIELDS) else form.withoutUnrated()
+        // The form doesn't have them when the identity provider decides.
+        val permissions = form.presentPermissions() ?: user.permissions
+        return if (permissions.canSeeEverything) form.without(ACCESS_FIELDS) else form.withoutUnrated()
     }
 
     private fun sections(user: ManagedUser) =

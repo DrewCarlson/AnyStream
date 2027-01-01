@@ -229,8 +229,15 @@ private class PlayerConnection(
         }
         // It is the same for all.
         if (player.speed != 1f) player.setSpeed(1f)
-        // Without a connection it goes on by itself.
-        val serverTime = client.serverTime()?.takeIf { client.isConnected.value } ?: return
+        val serverTime = client.serverTime()?.takeIf { client.isConnected.value }
+        if (serverTime == null) {
+            // Without a connection it goes on by itself.
+            if (isSpeedAdjusted) {
+                sync.onDisconnected()
+                adjustSpeed(1f)
+            }
+            return
+        }
         sync.update(client.now(), serverTime, group, player.read()).forEach { action ->
             when (action) {
                 SyncAction.Play -> player.play()

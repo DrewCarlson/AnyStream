@@ -30,6 +30,7 @@ import anystream.models.api.SettingUpdateRequest
 import anystream.models.api.SettingValue
 import anystream.models.api.SettingValues
 import anystream.models.api.SettingView
+import io.ktor.client.call.NoTransformationFoundException
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -46,9 +47,11 @@ import io.ktor.http.HttpStatusCode.Companion.Forbidden
 import io.ktor.http.HttpStatusCode.Companion.NotFound
 import io.ktor.http.HttpStatusCode.Companion.UnprocessableEntity
 import io.ktor.http.contentType
+import io.ktor.serialization.ContentConvertException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.serialization.SerializationException
 
 enum class SettingsConnection {
     LOADING,
@@ -178,7 +181,7 @@ private fun findConnection(
         // An older server takes the path for the name of a setting, which not everybody may see.
         pages.error.status == NotFound || pages.error.status == Forbidden -> SettingsConnection.UNSUPPORTED
 
-        error != null && error.status == null -> SettingsConnection.OFFLINE
+        error != null && error.status == null && !error.isUnreadable -> SettingsConnection.OFFLINE
 
         error != null -> SettingsConnection.FAILED
 
@@ -189,3 +192,7 @@ private fun findConnection(
 }
 
 private val Throwable?.status get() = (this as? AnyStreamClientException)?.response?.status
+
+/** Whether there was an answer, but not the expected one. */
+private val Throwable.isUnreadable
+    get() = this is SerializationException || this is ContentConvertException || this is NoTransformationFoundException

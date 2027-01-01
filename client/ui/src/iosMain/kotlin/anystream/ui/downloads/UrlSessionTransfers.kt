@@ -29,7 +29,13 @@ import anystream.models.ClientCapabilities
 import anystream.models.UserId
 import anystream.ui.util.MobileData
 import anystream.ui.video.findAvPlayerCapabilities
+import kotlinx.cinterop.BetaInteropApi
+import kotlinx.cinterop.ObjCObjectVar
+import kotlinx.cinterop.alloc
+import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.ptr
 import kotlinx.cinterop.readBytes
+import kotlinx.cinterop.value
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -270,6 +276,7 @@ class UrlSessionTransfers(
         task: NSURLSessionTask,
     ): Boolean = tasks[key]?.let { it == task } ?: (key !in stopped)
 
+    @OptIn(BetaInteropApi::class)
     private fun finish(
         key: DownloadKey,
         task: NSURLSessionDownloadTask,
@@ -280,8 +287,14 @@ class UrlSessionTransfers(
                 val target = pathOf(key, findFileExtension(readStart(location)))
                 createDirectory(target.substringBeforeLast('/'))
                 deleteFile(target)
-                val isMoved = NSFileManager.defaultManager.moveItemAtURL(location, toURL = NSURL.fileURLWithPath(target), error = null)
-                if (!isMoved) return fail(key, Failed.Reason.SPACE)
+                memScoped {
+                    val error = alloc<ObjCObjectVar<NSError?>>()
+                    val url = NSURL.fileURLWithPath(target)
+                    if (!NSFileManager.defaultManager.moveItemAtURL(location, toURL = url, error = error.ptr)) {
+                        println("[downloads] couldn't keep the file: ${error.value?.localizedDescription}")
+                        return fail(key, if (error.value?.isNoSpace() == true) Failed.Reason.SPACE else Failed.Reason.OTHER)
+                    }
+                }
                 val state = TransferState(DownloadStatus.Complete, progress = 1f, receivedBytes = sizeOf(target))
                 // Before the states are known, the file is found with all others.
                 _states.update { it?.plus(key to state) }
@@ -350,12 +363,6 @@ class UrlSessionTransfers(
         )
     }
 
-    private fun NSError.isNoSpace(): Boolean {
-        val underlying = userInfo[NSUnderlyingErrorKey] as? NSError
-        return code == NSURLErrorCannotWriteToFile ||
-            listOfNotNull(this, underlying).any { it.domain == NSPOSIXErrorDomain && it.code == NO_SPACE_ERROR }
-    }
-
     private fun readStart(file: NSURL): ByteArray {
         val data = file.path?.let { NSFileHandle.fileHandleForReadingAtPath(it) }?.readDataOfLength(FILE_TYPE_BYTES.toULong())
         return data?.bytes?.readBytes(data.length.toInt()) ?: ByteArray(0)
@@ -401,6 +408,16 @@ internal fun findFileExtension(start: ByteArray): String {
 
 /** It starts with 11 bits that are set, the version and the third layer. */
 private fun ByteArray.isMp3Frame() = size > 1 && this[0].toInt() and 0xFF == 0xFF && this[1].toInt() and 0xE6 == 0xE2
+
+/** Of a request or of moving a file. */
+internal fun NSError.isNoSpace(): Boolean {
+    val underlying = userInfo[NSUnderlyingErrorKey] as? NSError
+    return code == NSURLErrorCannotWriteToFile ||
+        listOfNotNull(this, underlying).any {
+            (it.domain == NSPOSIXErrorDomain && it.code == NO_SPACE_ERROR) ||
+                (it.domain == NSCocoaErrorDomain && it.code == NSFileWriteOutOfSpaceError)
+        }
+}
 
 /** @param status of the response, null without one. */
 internal fun findFailure(status: Long?): Failed.Reason =

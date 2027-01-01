@@ -609,12 +609,13 @@ class DownloadClientsPresenter(
                     is Entered.Wrong -> return@saveForm result.rejection
                     is Entered.Body -> result.body
                 }
-                if (isTested && entered.isAnyChanged(*CONNECTION_IDS)) {
-                    val check = check(body)
-                    if (!check.isWorking) return@saveForm check.toRejection(body.settings)
-                    checks[info.id] = check
-                }
+                val check = if (isTested && entered.isAnyChanged(*CONNECTION_IDS)) check(body) else null
+                if (check?.isWorking == false) return@saveForm check.toRejection(body.settings)
                 state.update(info, body.settings, body.secret)
+                when {
+                    check != null -> checks[info.id] = check
+                    body.secret != null || !body.settings.isCheckedLike(settings) -> checks.remove(info.id)
+                }
                 null
             }
         }
@@ -1008,6 +1009,11 @@ private fun DownloadClientCheck.toRejection(settings: DownloadClientSettings): S
     }
     return refused(field, failureText(settings))
 }
+
+/** Whether a check of the [other] ones says the same about these. */
+private fun DownloadClientSettings.isCheckedLike(other: DownloadClientSettings): Boolean =
+    url == other.url && username == other.username && category == other.category && folder == other.folder &&
+        pathMappings == other.pathMappings
 
 private class DownloadClientChecks {
     private val checks = mutableStateMapOf<DownloadClientId, DownloadClientCheck>()

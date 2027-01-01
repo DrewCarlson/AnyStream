@@ -95,11 +95,19 @@ class HouseholdMessagesTest :
                 title shouldBe "Drew asks you to join their household"
                 opens shouldBe Routes.SettingsThing("profiles", ThingKind.PROFILE, "request-1")
                 until shouldBe START + 2.minutes
+                text.shouldBeNull()
+            }
+            first.toNotice(START).shouldNotBeNull().run {
+                title shouldBe "Drew asks you to join their household"
+                text shouldBe "Kim joined your household"
             }
             val many = response(listOf(request(3), request(4, "Kim"))).toNotice(START)
             many?.title shouldBe "2 requests to join a household"
             many?.opens shouldBe profiles
-            response(joined = listOf(joined(1, "Kim"))).toNotice(START)?.title shouldBe "Kim joined your household"
+            response(joined = listOf(joined(1, "Kim"))).toNotice(START).shouldNotBeNull().run {
+                title shouldBe "Kim joined your household"
+                text.shouldBeNull()
+            }
             response(joined = listOf(joined(1, "Kim"), joined(2, "Ben"))).toNotice(START)?.title shouldBe "2 people joined your household"
             // What happened before isn't new for a new device, and nothing is told twice.
             response(joined = listOf(joined(1, "Kim"))).toNotice(since = null).shouldBeNull()

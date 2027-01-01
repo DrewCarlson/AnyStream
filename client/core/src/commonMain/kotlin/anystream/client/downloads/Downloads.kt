@@ -21,6 +21,7 @@ import anystream.client.AnyStreamClient
 import anystream.client.AnyStreamClientException
 import anystream.client.PlaybackOrigin
 import anystream.client.SeekPreviews
+import anystream.client.api.PROXY_ERRORS
 import anystream.client.api.PlaybackSessionException
 import anystream.client.api.PlaybackSessionHandle
 import anystream.client.json
@@ -307,7 +308,14 @@ class Downloads(
         count: Int,
     ) = runTask {
         val userId = awaitContent()?.userId ?: throw DownloadException("Sign in to save titles to this device.")
-        val show = KeptShow(showId, name, count).takeIf { count > 0 }
+        // What the user has removed doesn't return with another number.
+        val removed = contentOf(userId)
+            ?.settings
+            ?.shows
+            ?.find { it.id == showId }
+            ?.removed
+            .orEmpty()
+        val show = KeptShow(showId, name, count, removed).takeIf { count > 0 }
         change(userId) { content ->
             val freed = if (show == null) content.records.values.filter { it.keptFor == showId } else emptyList()
             val records = freed.map { it.copy(keptFor = null) }
@@ -378,7 +386,7 @@ class Downloads(
     /**
      * Send what was played, and learn what changed on the server.
      *
-     * @return false when something couldn't be sent because there is no connection.
+     * @return false when something couldn't be sent because there is no connection, or the server isn't available for the moment.
      */
     suspend fun sync(): Boolean {
         val userId = awaitContent()?.userId ?: return true
@@ -431,7 +439,7 @@ class Downloads(
         return contentOf(userId)?.run { findAudio(key)?.withProgress(progress.books[bookId])?.book }
     }
 
-    /** @return false when there is no connection and something to send. */
+    /** @return false when there is something to send, but no connection or a server that isn't available for the moment. */
     private suspend fun trySending(
         userId: UserId,
         send: suspend () -> Unit,
@@ -443,7 +451,8 @@ class Downloads(
             throw e
         } catch (e: Throwable) {
             println("[downloads] failed to sync: $e")
-            (e as? AnyStreamClientException)?.response != null || contentOf(userId)?.hasUnsent != true
+            val status = (e as? AnyStreamClientException)?.response?.status
+            (status != null && status !in PROXY_ERRORS) || contentOf(userId)?.hasUnsent != true
         }
 
     /** When the app is opened. */

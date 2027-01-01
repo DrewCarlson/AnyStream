@@ -17,6 +17,7 @@
  */
 package anystream.ui.browse
 
+import androidx.media3.common.C
 import androidx.media3.common.Player
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
@@ -52,6 +53,14 @@ class AudioLibraryTest {
         assertEquals(listOf(5), list.page(2, 2))
         assertEquals(emptyList(), list.page(3, 2))
         assertEquals(emptyList(), list.page(Int.MAX_VALUE, Int.MAX_VALUE))
+    }
+
+    @Test
+    fun `the item that an app has chosen is opened, or else the first one`() {
+        val items = listOf("a", "b")
+        assertEquals("b", items.startItem(1))
+        assertEquals("a", items.startItem(C.INDEX_UNSET))
+        assertEquals("a", items.startItem(2))
     }
 
     @Test

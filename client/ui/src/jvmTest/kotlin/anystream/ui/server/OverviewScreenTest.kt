@@ -18,9 +18,11 @@
 package anystream.ui.server
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import anystream.models.MetadataId
 import anystream.models.PlaybackSessionId
 import anystream.models.PreparedVersionState
 import anystream.models.UserId
@@ -31,6 +33,7 @@ import anystream.models.api.ActivityState
 import anystream.models.api.ActivityTask
 import anystream.models.api.HealthCheck
 import anystream.models.api.HealthStatus
+import anystream.models.api.ProblemReport
 import anystream.presentation.prepared.PreparedVersionModel
 import anystream.presentation.server.ActivityCardModel
 import anystream.presentation.server.ActivityModel
@@ -46,6 +49,7 @@ import anystream.presentation.server.OverviewPageModel
 import anystream.presentation.server.OverviewRow
 import anystream.presentation.server.PlayingModel
 import anystream.presentation.server.PlayingSession
+import anystream.presentation.server.ProblemsModel
 import anystream.presentation.server.ScheduleRow
 import anystream.presentation.server.SchedulesModel
 import anystream.presentation.server.SettingLink
@@ -193,6 +197,24 @@ class OverviewScreenTest :
             page(FilesModel(emptyList())).use { it.names shouldContain "No files need attention" }
         }
 
+        test("a TV loads the next files that need attention, and tells when it couldn't") {
+            val calls = mutableListOf<String>()
+            val model = FilesModel(
+                attention = listOf("Dune", "Alien").map { AttentionGroup(it, it, listOf("2 files")) },
+                hasMore = true,
+                onShowMore = { calls += "more" },
+                onRetry = { calls += "retry" },
+            )
+            ScreenFixture { OverviewPageScreen(model, {}, {}) }.use { it.click("Show more") }
+            ScreenFixture { OverviewPageScreen(model.copy(hasFailed = true), {}, {}) }.use { screen ->
+                screen.names shouldContain "Dune"
+                screen.names shouldContain "Couldn't load these files."
+                screen.names shouldNotContain "Show more"
+                screen.click("Try again")
+            }
+            calls shouldBe listOf("more", "retry")
+        }
+
         test("scheduled tasks are closed on phones and can be started") {
             val calls = mutableListOf<Any>()
             val link = SettingLink("Change schedule", "libraries", "libraries.scan_interval")
@@ -271,6 +293,37 @@ class OverviewScreenTest :
             ScreenFixture { OverviewPageScreen(model, {}, {}) }.use { screen ->
                 screen.names shouldNotContain "Opens in the browser"
                 screen.names shouldContain "Log"
+            }
+        }
+
+        test("an answer to a report is still there after a look at the title") {
+            val report = ProblemReport(id = 1, title = "Movie", metadataId = MetadataId("a"), createdAt = Instant.fromEpochSeconds(0))
+            val drafts = mutableStateMapOf<Int, String>()
+            val opened = mutableListOf<MetadataId>()
+            screen(390) {
+                val model = ProblemsModel(
+                    reports = listOf(report),
+                    drafts = drafts.toMap(),
+                    onDraftChanged = { of, text -> if (text == null) drafts.remove(of.id) else drafts[of.id] = text },
+                )
+                OverviewPageScreen(model, { opened += it }, {})
+            }.use { screen ->
+                fun text() =
+                    screen.fields
+                        .single()
+                        .config[SemanticsProperties.EditableText]
+                        .text
+                screen.click("Movie")
+                screen.enterText("It sounds fine here")
+                screen.click("Open details")
+                opened shouldBe listOf(MetadataId("a"))
+                screen.click("Movie")
+                text() shouldBe "It sounds fine here"
+                screen.enterText("")
+                screen.click("Cancel")
+                drafts.toMap() shouldBe emptyMap<Int, String>()
+                screen.click("Movie")
+                text() shouldBe ""
             }
         }
     })

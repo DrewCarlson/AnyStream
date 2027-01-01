@@ -24,7 +24,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.unit.Density
 import anystream.models.LibraryId
 import anystream.models.MediaKind
 import anystream.models.MetadataId
@@ -358,6 +361,60 @@ class StatisticsScreenTest :
             parts.nextUsed(0, FocusDirection.Right) shouldBe 2
             parts.nextUsed(2, FocusDirection.Left) shouldBe 0
             parts.nextUsed(2, FocusDirection.Right).shouldBeNull()
+        }
+
+        test("the part that is drawn above others is the one that is touched") {
+            val parts = ChartParts(
+                count = 2,
+                initial = 0,
+                tipOf = { error("Not shown") },
+                boundsOf = { index, _ -> Rect(40f * index, 0f, 40f * index + 60f, 10f) },
+                next = { _, _ -> null },
+                onOpen = null,
+            )
+
+            fun find(x: Float) = with(parts) { Density(1f).find(Offset(x, 5f), Size(200f, 10f)) }
+            find(50f) shouldBe 1
+            find(20f) shouldBe 0
+            find(110f) shouldBe 1
+            find(150f).shouldBeNull()
+        }
+
+        test("a month of the whole history ends before the next one") {
+            val first = LocalDate(2023, 1, 1)
+            monthDays(first, 2023, 1) shouldBe 0..30
+            monthDays(first, 2023, 2) shouldBe 31..58
+            // What starts with March isn't in February.
+            monthDays(first, 2023, 3).first shouldBe 59
+            monthDays(first, 2023, 4).count() shouldBe 30
+            monthDays(first, 2024, 2).count() shouldBe 29
+            monthDays(LocalDate(2023, 1, 20), 2023, 1) shouldBe 0..11
+        }
+
+        test("only what belongs to other filters is shown as former") {
+            val current = page(overviewAt(StatsRange.AllTime))
+            val other = current.copy(place = StatsPlace(filter = StatsFilter(StatsRange.Year(2024))))
+            current.copy(isLoading = true).showsFormerContent shouldBe false
+            current.copy(hasFailed = true).showsFormerContent shouldBe false
+            other.copy(isLoading = true).showsFormerContent shouldBe true
+            other.copy(hasFailed = true).showsFormerContent shouldBe true
+        }
+
+        test("a library with the name of a kind can be chosen on phones") {
+            val actions = mutableListOf<StatsAction>()
+            val libraries = listOf("films", "more").zip(listOf("Films", "Movies")) { id, name ->
+                StatsLibraryName(LibraryId(id), name, MediaKind.MOVIE)
+            }
+            val model = page(overviewAt(StatsRange.AllTime), isServer = true, onAction = { actions += it })
+                .copy(options = options.copy(libraries = libraries))
+            phone { StatsScreen(model, onBackClick = {}) }.use { screen ->
+                screen.click("Filters")
+                screen.click("Media")
+                val choices = screen.run { nodes.filter { it.name == "Movies" && SemanticsActions.OnClick in it.config } }
+                checkNotNull(choices.last().config[SemanticsActions.OnClick].action)()
+                screen.advance(500.milliseconds)
+            }
+            actions.last() shouldBe StatsAction.SetFilter(StatsFilter(StatsRange.AllTime, libraryId = LibraryId("more")))
         }
 
         test("a time that is opened further down is shown from the top, and back leads to where it was") {

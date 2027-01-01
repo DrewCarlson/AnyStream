@@ -37,6 +37,7 @@ import anystream.models.api.ServerStats
 import anystream.models.api.ServerTask
 import anystream.presentation.FakeServer
 import anystream.presentation.awaitModel
+import anystream.presentation.core.LastLoaded
 import anystream.presentation.present
 import anystream.presentation.show
 import anystream.routing.OverviewPage
@@ -241,5 +242,30 @@ class OverviewPagePresenterTest :
             server.requests
                 .last { it.url.encodedPath == REPORTS }
                 .url.parameters["closed"] shouldBe "true"
+        }
+
+        test("an answer that wasn't saved is kept, also while another page is open") {
+            val report = ProblemReport(1, ProblemType.SOUND, title = "Movie", createdAt = Instant.fromEpochSeconds(0))
+            val server = FakeServer()
+            server.bodies[REPORTS] = { json.encodeToString(ProblemReportsResponse(listOf(report))) }
+            val client = server.client()
+            server.session.writePermissions(setOf(Permission.ManageCollection))
+            val presenter = OverviewPagePresenter(client)
+            val props = OverviewPageProps(OverviewPage.PROBLEMS, lastLoaded = LastLoaded())
+            present({ presenter.model(props) }) { models ->
+                models.awaitModel<ProblemsModel> { it.reports != null }.onDraftChanged(report, "Later ")
+                models.awaitModel<ProblemsModel> { it.drafts.isNotEmpty() }.onAnswer(report, "Later", false)
+                models.awaitModel<ProblemsModel> { it.feedback.message != null }.drafts shouldBe mapOf(1 to "Later ")
+            }
+            server.bodies["/api/problems/1"] = { "" }
+            present({ presenter.model(props) }) { models ->
+                val model = models.awaitModel<ProblemsModel> { it.reports != null }
+                model.drafts shouldBe mapOf(1 to "Later ")
+                model.onAnswer(report, "Later", false)
+                models.awaitModel<ProblemsModel> { it.feedback.message == "Answer saved" }.drafts shouldBe emptyMap<Int, String>()
+                model.onDraftChanged(report, "Never")
+                models.awaitModel<ProblemsModel> { it.drafts.isNotEmpty() }.onDraftChanged(report, null)
+                models.awaitModel<ProblemsModel> { it.drafts.isEmpty() }
+            }
         }
     })

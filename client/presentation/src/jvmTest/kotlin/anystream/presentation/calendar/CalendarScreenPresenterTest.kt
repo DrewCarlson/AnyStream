@@ -263,6 +263,23 @@ class CalendarScreenPresenterTest :
             calendar.asked.size shouldBe 1
         }
 
+        test("an unexpected answer doesn't replace a calendar that was loaded") {
+            val calendar = FakeCalendar(days("2026-01-10"))
+            val presenter = createPresenter(calendar.server.client())
+            present({ presenter.model(props()) }) { models ->
+                val loaded = models.await { it.isReady }
+                calendar.server.bodies[CALENDAR] = { "<html></html>" }
+                calendar.server.contentTypes[CALENDAR] = "text/html"
+                loaded.onMoveMonths(2)
+                val failed = models.await { it.month == YearMonth(2026, 3) && it.monthState.hasFailed }
+                failed.isSupported shouldBe true
+                calendar.server.contentTypes.remove(CALENDAR)
+                calendar.server.bodies[CALENDAR] = { calendar.answer() }
+                failed.onRetry()
+                models.await { it.monthState.isLoaded }.isSupported shouldBe true
+            }
+        }
+
         test("returning to it loads what has changed, and shows what was there until then") {
             val calendar = FakeCalendar(days("2026-01-10"))
             val presenter = createPresenter(calendar.server.client())

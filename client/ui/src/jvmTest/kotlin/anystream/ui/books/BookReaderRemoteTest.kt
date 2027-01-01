@@ -43,6 +43,7 @@ import anystream.models.api.BookFormat
 import anystream.models.api.BookResponse
 import anystream.models.api.OpenBookResponse
 import anystream.models.api.ReaderStyle
+import anystream.models.api.ReadingProgress
 import anystream.presentation.books.BookReaderScreenModel
 import anystream.presentation.books.BookScreenModel
 import anystream.presentation.books.EpubPages
@@ -465,13 +466,14 @@ class BookReaderRemoteTest :
         }
 
         fun details(
-            file: BookFile,
+            vararg files: BookFile,
+            progress: ReadingProgress? = null,
             showsEpub: Boolean = false,
             hasOtherReaders: Boolean = false,
             onRead: (MediaLinkId) -> Unit = {},
         ) = ScreenFixture {
             BookScreen(
-                BookScreenModel(MusicState.Loaded(BookResponse(Book(MetadataId("book"), "Book"), listOf(file)))),
+                BookScreenModel(MusicState.Loaded(BookResponse(Book(MetadataId("book"), "Book", progress = progress), files.toList()))),
                 { _, id -> onRead(id) },
                 { _, _ -> },
                 {},
@@ -505,5 +507,24 @@ class BookReaderRemoteTest :
                 details(file, hasOtherReaders = true).use { it.focused shouldBe "Open in another app" }
             }
             read.shouldBeEmpty()
+        }
+
+        test("a file that the TV can show is read when the first or last one can't be") {
+            val epub = epub().file
+            val pdf = BookFile(MediaLinkId("pdf"), BookFormat.PDF, "a.pdf", length = 3, hasPages = true)
+            val read = mutableListOf<MediaLinkId>()
+            // The place in the EPUB says nothing about the PDF.
+            listOf(null, ReadingProgress(1, mediaLinkId = epub.mediaLinkId)).forEach { progress ->
+                details(epub, pdf, progress = progress) { read += it }.use { screen ->
+                    screen.focused shouldBe "Read"
+                    screen.press(Key.DirectionCenter)
+                }
+            }
+            read shouldBe listOf(pdf.mediaLinkId, pdf.mediaLinkId)
+            details(epub, pdf, progress = ReadingProgress(1, mediaLinkId = pdf.mediaLinkId)).use { it.focused shouldBe "Continue" }
+            details(epub, pdf.copy(hasPages = false)).use { screen ->
+                screen.names shouldContain "This TV can't show EPUB books."
+                screen.names shouldNotContain "Read"
+            }
         }
     })

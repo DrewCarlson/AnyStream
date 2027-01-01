@@ -130,8 +130,8 @@ internal fun SearchResults(
     newTitles: NewTitlesModel? = null,
 ) {
     var chosenType by rememberSaveable { mutableStateOf<SearchResultType?>(null) }
-    // The next results can be without it.
-    val shownType = chosenType?.takeIf { type -> state.groups.any { it.type == type } }
+    // The next results can be without it, or have nothing else. Then there are no chips to show everything again.
+    val shownType = chosenType?.takeIf { type -> state.groups.size > 1 && state.groups.any { it.type == type } }
     val sections = remember(state, shownType) { state.sections(shownType) }
     val bestMatch = state.bestMatch.takeIf { shownType == null }
     // Without the key, new results above the visible ones stay out of sight.

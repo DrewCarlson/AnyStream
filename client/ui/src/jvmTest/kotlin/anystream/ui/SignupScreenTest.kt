@@ -42,6 +42,7 @@ class SignupScreenTest :
             val addresses = mapOf(
                 "test.local:3000" to "The address has to start with http:// or https://.",
                 "http://test.local" to "Can't find an AnyStream server at this address.",
+                "Http://test.local" to "Can't find an AnyStream server at this address.",
             )
             for ((address, reason) in addresses) {
                 val login = LoginScreenModel(serverUrl = address, serverValidation = ServerValidation.INVALID)

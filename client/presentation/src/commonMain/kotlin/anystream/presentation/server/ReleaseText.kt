@@ -329,10 +329,11 @@ val SearchCategory.label: String
         SearchCategory.OTHER -> "Other"
     }
 
-/** Like "Movies, shows". Null without any that is known. */
+/** Like "Movies, shows", or how many it has. Null without any that is known. */
 internal fun siteCategoriesText(categories: List<String>): String? {
     val known = SearchCategory.entries.filter { it.name in categories }.ifEmpty { return null }
-    if (known.size > MANY_CATEGORIES) return "All categories"
+    if (known.size == SearchCategory.entries.size) return "All categories"
+    if (known.size > MANY_CATEGORIES) return "${known.size} categories"
     return known.joinToString { it.label.lowercase() }.replaceFirstChar(Char::titlecaseChar)
 }
 
@@ -347,9 +348,13 @@ val QualityProfileInfo.qualitiesText: String?
             .distinct()
         return when (resolutions.size) {
             0 -> null
+
             1 -> "Only ${resolutions.single()}"
+
             2 -> resolutions.joinToString(", otherwise ")
-            else -> "Up to ${resolutions.first()}"
+
+            // The preferred one is first, which doesn't have to be the highest.
+            else -> "Up to ${resolutions.maxBy { it.removeSuffix("p").toIntOrNull() ?: 0 }}"
         }
     }
 

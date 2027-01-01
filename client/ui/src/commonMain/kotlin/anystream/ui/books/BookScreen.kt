@@ -218,8 +218,9 @@ private fun BookHeader(
         ).joinToString(" · ")
         Text(facts, color = SecondaryTextColor, style = MaterialTheme.typography.bodyMedium, textAlign = textAlign)
         TitleRatings(book.title, model.options, if (textAlign == TextAlign.Center) Alignment.CenterHorizontally else Alignment.Start)
-        // The one that was read last, or else the best one.
-        val file = content.files.find { it.mediaLinkId == book.progress?.mediaLinkId } ?: content.files.firstOrNull()
+        // The one that was read last, or else the best one. Another one only when nothing here can show it.
+        val preferred = content.files.find { it.mediaLinkId == book.progress?.mediaLinkId } ?: content.files.firstOrNull()
+        val file = preferred?.takeIf { fileClick(it) != null } ?: content.files.firstOrNull { fileClick(it) != null } ?: preferred
         val onFileClick = file?.let(fileClick)
         if (file != null && onFileClick == null) Text(unreadableMessage(file), textAlign = textAlign)
         Row(
@@ -229,7 +230,8 @@ private fun BookHeader(
         ) {
             if (file != null && onFileClick != null) {
                 val canReadFile = canRead(file)
-                val isStarted = book.progress?.isFinished == false
+                // A position belongs to its file.
+                val isStarted = book.progress?.let { !it.isFinished && (it.mediaLinkId ?: file.mediaLinkId) == file.mediaLinkId } == true
                 HeaderButton(
                     label = if (!canReadFile) {
                         "Open in another app"

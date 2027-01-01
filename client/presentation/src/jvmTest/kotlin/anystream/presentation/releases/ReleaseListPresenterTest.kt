@@ -172,6 +172,35 @@ class ReleaseListPresenterTest :
             }
         }
 
+        test("a worse release is only best because of seeders when the next one has too few") {
+            fun explain(
+                seeders: Int?,
+                protocol: DownloadProtocol = DownloadProtocol.TORRENT,
+            ): String? {
+                val server = FakeServer()
+                val usual = release("1", group = "FOX", labels = listOf("H.264"), score = FakePolicies.lynx.score)
+                val better = release(
+                    "2",
+                    group = "FOX",
+                    labels = listOf("AV1"),
+                    score = FakePolicies.fox.score,
+                    seeders = seeders,
+                    protocol = protocol,
+                )
+                server.answer(SEARCHES, search(usual, better, policyName = "Shows"))
+                var explanation: String? = null
+                server.show { models -> explanation = models.awaitModel<ReleaseListModel> { it.best != null }.best?.explanation }
+                return explanation
+            }
+
+            val forSeason = "FOX (H.264) wins over FOX (AV1) because it's more like the other files of the season, " +
+                "although FOX (AV1) fits better."
+            explain(seeders = 200) shouldBe forSeason
+            explain(seeders = null, protocol = DownloadProtocol.USENET) shouldBe forSeason
+            explain(seeders = 2) shouldBe
+                "FOX (H.264) wins over FOX (AV1) because FOX (AV1) has too few seeders, although it fits better."
+        }
+
         test("a release without a group doesn't get one from another word of its name") {
             val server = FakeServer()
             server.answer(SEARCHES, search(release("1", score = FakePolicies.fox.score)))

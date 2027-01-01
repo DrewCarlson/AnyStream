@@ -131,7 +131,14 @@ internal fun usedSpace(
     audio: List<AudioDownloadItem>,
 ): Long =
     (videos + audio.flatMap(AudioDownloadItem::files).distinctBy { it.mediaLinkId }).sumOf { item ->
-        val latest = if (item.status == DownloadStatus.Complete) item.size else (item.record.info.size * item.progress.toDouble()).toLong()
+        val latest = when (item.status) {
+            DownloadStatus.Complete -> item.size
+
+            // The progress is that of the server, nothing is here yet.
+            is DownloadStatus.Preparing -> 0L
+
+            else -> (item.record.info.size * item.progress.toDouble()).toLong()
+        }
         latest + (
             item.record.previous
                 ?.info

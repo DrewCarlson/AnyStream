@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
 import anystream.client.AnyStreamClientException
 import anystream.models.MetadataId
+import anystream.models.api.ImportPodcastsResponse
 import anystream.models.api.Podcast
 import anystream.models.api.PodcastEpisode
 import anystream.models.api.PodcastProblem
@@ -92,13 +93,9 @@ class PodcastsScreenPresenter(
             onImport = { opml ->
                 scope.launch {
                     message = try {
-                        val added = client.podcasts.import(opml).added
+                        val result = client.podcasts.import(opml)
                         revision += 1
-                        when (added) {
-                            0 -> "This file doesn't have any new podcasts."
-                            1 -> "Added 1 podcast. Episodes will appear soon."
-                            else -> "Added $added podcasts. Episodes will appear soon."
-                        }
+                        result.message
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Throwable) {
@@ -220,6 +217,18 @@ class PodcastScreenPresenter(
         )
     }
 }
+
+private val ImportPodcastsResponse.message: String
+    get() {
+        val addedText = if (added == 1) "Added 1 podcast." else "Added $added podcasts."
+        return when {
+            omitted > 0 && added == 0 -> PodcastProblem.TOO_MANY.message
+            omitted == 1 -> "$addedText 1 more wasn't added, because you've reached the podcast limit."
+            omitted > 1 -> "$addedText $omitted more weren't added, because you've reached the podcast limit."
+            added == 0 -> "This file doesn't have any new podcasts."
+            else -> "$addedText Episodes will appear soon."
+        }
+    }
 
 private val PodcastProblem.message: String
     get() = when (this) {

@@ -18,6 +18,7 @@
 package anystream.presentation.policies
 
 import anystream.client.findNumberStyle
+import anystream.models.DownloadProtocol
 import anystream.models.api.FoundRelease
 import anystream.models.api.NumberStyle
 import anystream.models.api.ReleaseScore
@@ -91,6 +92,12 @@ internal val ScoredRelease.shownGroup: String? get() = group ?: groupInName(titl
 internal fun FoundRelease.toScored(): ScoredRelease? =
     score?.let { ScoredRelease(title, labels.ifEmpty { listOfNotNull(quality) }, it, group) }
 
+/** The server prefers a worse release over one with fewer. */
+private const val RELIABLE_SEEDERS = 3
+
+internal val FoundRelease.hasTooFewSeeders: Boolean
+    get() = protocol == DownloadProtocol.TORRENT && (seeders ?: 0) < RELIABLE_SEEDERS
+
 /** Points are rounded to one decimal place, so smaller differences don't exist. */
 private const val SMALLEST_DIFFERENCE = 0.05
 private const val NO_DIFFERENCE = 1e-6
@@ -117,10 +124,13 @@ internal fun explainPicks(releases: List<ScoredRelease>): String {
 /**
  * Why the server prefers the [first] release, like "FOX wins over LYNX because of the same group, although LYNX is better in video
  * codec."
+ *
+ * @param isForSeeders whether the [second] has too few seeders and the [first] has enough, null when nobody knows.
  */
 fun explainPick(
     first: ScoredRelease,
     second: ScoredRelease,
+    isForSeeders: Boolean? = null,
 ): String {
     val (winner, other) = namesOf(first, second)
     second.score.refusedText?.let { return "$winner wins over $other because the policy refuses $it." }
@@ -139,8 +149,17 @@ fun explainPick(
             "$winner wins over $other because $other only has subtitles in other languages."
         }
 
-        isBehind -> {
+        isBehind && isForSeeders != false -> {
             "$winner wins over $other because $other has too few seeders, although it fits better."
+        }
+
+        // Of one group, the server takes the release that is like the present files.
+        isBehind && first.shownGroup?.equals(second.shownGroup, ignoreCase = true) == true -> {
+            "$winner wins over $other because it's more like the other files of the season, although $other fits better."
+        }
+
+        isBehind -> {
+            "$winner is taken, although $other fits better."
         }
 
         better.isEmpty() || abs(total) < NO_DIFFERENCE -> {

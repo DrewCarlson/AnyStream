@@ -162,6 +162,32 @@ class BookApiClientTest :
                 ?.position shouldBe 7
         }
 
+        test("the book opens at a newer position that still can't be saved") {
+            val file = BookFile(MediaLinkId("l"), BookFormat.COMIC, "a.cbz", length = 50)
+            var current = ReadingProgress(4, mediaLinkId = file.mediaLinkId, updatedAt = Instant.parse("2026-01-01T00:00:00Z"))
+            val previous = current
+            var canSave = false
+            val (core, _) = fakeCore { request ->
+                if (!request.url.encodedPath.endsWith("progress")) {
+                    return@fakeCore respondJson(json.encodeToString(OpenBookResponse(book.copy(progress = current), file, "/file")))
+                }
+                if (!canSave) throw IOException("No connection")
+                val sent = json.decodeFromString<SaveReadingProgress>((request.body as TextContent).text)
+                current = current.copy(position = sent.position, part = sent.part, updatedAt = current.updatedAt?.plus(1.days))
+                respondJson(json.encodeToString(current))
+            }
+            val client = BookApiClient(core, InMemoryDataStore())
+            shouldThrow<Exception> { client.saveProgress(id, SaveReadingProgress(file.mediaLinkId, 40, 0.5f), previous) }
+            client.open(id).book.progress shouldBe previous.copy(position = 40, part = 0.5f)
+
+            canSave = true
+            client
+                .open(id)
+                .book.progress
+                ?.position shouldBe 40
+            current.position shouldBe 40
+        }
+
         test("the direction is remembered for each book") {
             val (core, _) = fakeCore { respondJson("") }
             val client = BookApiClient(core, InMemoryDataStore())

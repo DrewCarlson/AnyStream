@@ -237,6 +237,9 @@ class DownloadsTest :
 
             var version = "1"
             var isOnline = true
+
+            /** Of the answer to positions, null when they are received. */
+            var progressStatus: HttpStatusCode? = null
             var subtitleStatus = HttpStatusCode.OK
             var checks: Map<MediaLinkId, DownloadCheck> = emptyMap()
 
@@ -257,6 +260,10 @@ class DownloadsTest :
                 val user = sessions.fetchUser()?.id
                 val path = request.url.encodedPath
                 when {
+                    path == "/api/stream/progress" && progressStatus != null -> {
+                        respond("", checkNotNull(progressStatus))
+                    }
+
                     path == "/api/stream/progress" -> {
                         val progress = json.decodeFromString<PlaybackProgressRequest>(body)
                         if (progress.userId == user) received += progress
@@ -626,6 +633,28 @@ class DownloadsTest :
                 .entries
                 .single()
                 .run { mediaLinkId to position } shouldBe (file to 21.minutes)
+        }
+
+        downloadsTest("a position is sent later when the server isn't available for the moment") {
+            download()
+            progressStatus = HttpStatusCode.ServiceUnavailable
+            play(20, 21)
+            awaitItems { it!!.single().position == 21.minutes }
+            eventually(5.seconds) { transfers.syncRequests shouldBe 1 }
+            downloads.sync() shouldBe false
+
+            // It wouldn't be accepted later either.
+            progressStatus = HttpStatusCode.UnprocessableEntity
+            downloads.sync() shouldBe true
+            received.shouldBeEmpty()
+
+            progressStatus = null
+            downloads.sync() shouldBe true
+            received
+                .single()
+                .entries
+                .single()
+                .position shouldBe 21.minutes
         }
 
         downloadsTest("the position of another device is used, unless this one has a newer one to send") {
@@ -1046,6 +1075,22 @@ class DownloadsTest :
             next = next.copy(watched = setOf(MediaLinkId("e2")))
             downloads.sync()
             eventually(5.seconds) { kept() shouldBe listOf("e2", "own") }
+        }
+
+        downloadsTest("another number of episodes doesn't bring back what the user removed") {
+            val showId = MetadataId("show")
+            next = next.copy(files = listOf(episodeFile(1), episodeFile(2)))
+            downloads.keepEpisodes(showId, "Show", 2)
+            eventually(5.seconds) { kept() shouldBe listOf("e1", "e2") }
+            downloads.remove(MediaLinkId("e2"))
+            next = next.copy(files = listOf(episodeFile(1), episodeFile(2), episodeFile(3)))
+            downloads.keepEpisodes(showId, "Show", 3)
+            eventually(5.seconds) { kept() shouldBe listOf("e1", "e3") }
+
+            // Turning it on again starts anew.
+            downloads.keepEpisodes(showId, "Show", 0)
+            downloads.keepEpisodes(showId, "Show", 3)
+            eventually(5.seconds) { kept() shouldBe listOf("e1", "e2", "e3") }
         }
 
         downloadsTest("a watched episode stays while another session still plays it") {

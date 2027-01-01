@@ -21,6 +21,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import anystream.client.downloads.DownloadItem
 import anystream.models.MediaLinkId
 import anystream.models.api.CinemaVideo
 import kotlinx.coroutines.CoroutineScope
@@ -89,3 +90,6 @@ internal class CinemaIntro(
         (current?.mediaLinkId ?: movieId)?.let { playerHandle.loadMediaLink(it) }
     }
 }
+
+/** Whether a file starts without the server. One that is still on its way is streamed. */
+internal fun List<DownloadItem>.canPlay(id: MediaLinkId): Boolean = any { it.mediaLinkId == id && it.canPlay }

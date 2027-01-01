@@ -286,6 +286,7 @@ internal fun settingRow(
     onSave: (SettingInput) -> Unit,
     onCancel: () -> Unit,
     onRun: () -> Unit = {},
+    onRemember: () -> (() -> Unit) = { {} },
 ): SettingRow {
     val field = setting.field
     val value = setting.value
@@ -314,5 +315,6 @@ internal fun settingRow(
         kind = setting.form?.kind ?: FieldKind.TEXT,
         maxLength = setting.form?.maxLength,
         isRequired = setting.form?.isRequired == true,
+        onRemember = onRemember,
     )
 }

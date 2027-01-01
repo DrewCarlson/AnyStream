@@ -21,12 +21,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
+import anystream.client.api.AcquisitionsException
 import anystream.client.api.ReleaseFileChoiceException
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.WantedState
 import anystream.models.WantedVersionId
 import anystream.models.api.AcquisitionInfo
+import anystream.models.api.AcquisitionProblem
 import anystream.models.api.ChooseFileBody
 import anystream.models.api.SearchWantedBody
 import anystream.models.api.UpdateEpisodesBody
@@ -331,40 +333,54 @@ class WantedActions internal constructor(
             client.acquisitions.searchWanted(SearchWantedBody(keys, ignoresDate, downloadsAgain, target.isGroup)).leftOut
         }
         val reason = leftOut.firstOrNull()
+        val skipped = leftOut.map { it.item }.toSet()
+        val searched = target.keys.filterNot { it in skipped }
         if (target.isGroup && (reason == null || leftOut.size < (target.episodeCount ?: Int.MAX_VALUE))) {
             // The others are searched, and there is no single end to wait for.
             val exception = reason?.let { " ${count(leftOut.size.toLong(), "episode")} left out: ${it.text}." }.orEmpty()
             return "Searching for $title. Good releases will be downloaded.$exception"
         }
-        if (reason != null) return "$title isn't searched: ${reason.text}"
+        // For a season or show, the answer names its episodes instead of the key that was asked for.
+        if (reason != null && (target.isGroup || searched.isEmpty())) return "$title isn't searched: ${reason.text}"
         // Only as long as the page is shown.
-        scope.launch { followSearch(target) }
+        scope.launch { followSearch(target, searched) }
         return "Searching for $title. The best release will be downloaded if there is one."
     }
 
     /** Nobody would learn otherwise that nothing was found. */
-    private suspend fun followSearch(target: WantedTarget) {
+    private suspend fun followSearch(
+        target: WantedTarget,
+        searched: List<WantedKey>,
+    ) {
         val title = target.title
+        var followed = searched
         repeat(SEARCH_CHECKS) {
             delay(SEARCH_CHECK_INTERVAL)
-            val status = try {
-                findStatus(target)
+            val found = try {
+                followed.mapNotNull { key -> findStatus(target, key)?.let { key to it } }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
                 // The next time.
                 return@repeat
             }
-            if (status == null) return
-            if (status.isSearching && !status.isUnanswered && status.state != WantedState.DOWNLOADING) return@repeat
+            if (found.isEmpty()) return
+            followed = found.map { it.first }
+            val statuses = found.map { it.second }
+            val downloading = statuses.find { it.state == WantedState.DOWNLOADING }
+            if (downloading == null && statuses.any { it.isSearching && !it.isUnanswered }) return@repeat
+            // One message has to do for all versions.
+            val status = downloading ?: statuses.minBy { it.searchRank(title) }
             hasFailed = status.isUnanswered
             message = status.describeSearch(title)
             return onDone()
         }
     }
 
-    private suspend fun findStatus(target: WantedTarget): WantedStatus? {
-        val key = target.key
+    private suspend fun findStatus(
+        target: WantedTarget,
+        key: WantedKey,
+    ): WantedStatus? {
         val part = target.part
         return if (part == null) {
             client.acquisitions
@@ -380,6 +396,15 @@ class WantedActions internal constructor(
                 ?.status
         }
     }
+
+    /** The most useful one is the lowest. */
+    private fun WantedStatus.searchRank(title: String): Int =
+        when {
+            isUnanswered -> 1
+            state == WantedState.SUGGESTED || state == WantedState.WAITING -> 0
+            describeSearch(title) != null -> 2
+            else -> 3
+        }
 
     private fun WantedStatus.describeSearch(title: String): String? =
         when {
@@ -408,22 +433,32 @@ private suspend fun AnyStreamClient.changeMonitoring(
     val part = target.part
     val season = part?.season
     if (part == null || season == null) {
-        val versions = target.keys.map { it.versionId }
-        changeMonitoring(target.key.metadataId, isMonitored) { it.id in versions }
+        changeMonitoring(target.key.metadataId, isMonitored, target.keys.map { it.versionId }.toSet())
     } else {
         val seasons = setOf(season).takeIf { part.episodeIds.isEmpty() }.orEmpty()
         acquisitions.updateEpisodes(part.showId, UpdateEpisodesBody(seasons, part.episodeIds, isMonitored))
     }
 }
 
-/** Of a movie or show. When it has several versions, the others stay as they are. */
+/**
+ * Of a movie or show. When it has several versions, the others stay as they are.
+ *
+ * @param versionIds empty for all of it, as older servers don't tell the versions apart.
+ */
 private suspend fun AnyStreamClient.changeMonitoring(
     id: MetadataId,
     isMonitored: Boolean,
-    isChanged: (WantedVersion) -> Boolean,
+    versionIds: Set<WantedVersionId>,
 ) {
+    fun isChanged(version: WantedVersion) = version.id in versionIds
     val wanted = acquisitions.getWanted(id)
-    if (wanted == null || wanted.versions.size < 2 || wanted.versions.none(isChanged)) {
+    val present = wanted?.versions.orEmpty().mapNotNull { it.id }
+    if (versionIds.isNotEmpty() && present.isNotEmpty() && present.none { it in versionIds }) {
+        // It was removed meanwhile, and the other versions stay as they are.
+        if (isMonitored) throw AcquisitionsException(AcquisitionProblem.TITLE_NOT_FOUND)
+        return
+    }
+    if (wanted == null || wanted.versions.size < 2 || wanted.versions.none(::isChanged)) {
         acquisitions.updateMonitoring(UpdateMonitoringBody(listOf(id), isMonitored))
     } else {
         val versions = wanted.versions.map { if (isChanged(it)) it.monitored(isMonitored) else it }
@@ -436,7 +471,7 @@ suspend fun AnyStreamClient.stopMonitoring(download: AcquisitionInfo) {
     val title = download.metadataId ?: return
     val episodes = download.neededEpisodes.map { it.metadataId }.toSet()
     if (episodes.isEmpty()) {
-        changeMonitoring(title, isMonitored = false) { it.id == download.versionId }
+        changeMonitoring(title, isMonitored = false, setOfNotNull(download.versionId))
     } else {
         acquisitions.updateEpisodes(title, UpdateEpisodesBody(episodeIds = episodes, isMonitored = false))
     }

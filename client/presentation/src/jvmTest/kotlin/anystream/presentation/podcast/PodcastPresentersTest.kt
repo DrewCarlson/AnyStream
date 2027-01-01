@@ -94,6 +94,29 @@ class PodcastPresentersTest :
             }
         }
 
+        test("an import tells how many podcasts were added and left out") {
+            val server = FakeServer()
+            server.bodies[PATH] = { json.encodeToString(PodcastsResponse(listOf(podcast))) }
+            var answer = ""
+            server.bodies["$PATH/opml"] = { answer }
+            val presenter = PodcastsScreenPresenter(server.client())
+            present({ presenter.model(PodcastsScreenProps()) }) { models ->
+                models.awaitModel<PodcastsScreenModel> { it.state is MusicState.Loaded }
+                mapOf(
+                    """{"added":0}""" to "This file doesn't have any new podcasts.",
+                    """{"added":2}""" to "Added 2 podcasts. Episodes will appear soon.",
+                    """{"added":1,"omitted":1}""" to "Added 1 podcast. 1 more wasn't added, because you've reached the podcast limit.",
+                    """{"added":0,"omitted":3}""" to "You've reached the podcast limit. Unsubscribe from one first.",
+                ).forEach { (body, expected) ->
+                    answer = body
+                    models.awaitModel<PodcastsScreenModel> { it.message == null }.onImport("list")
+                    val shown = models.awaitModel<PodcastsScreenModel> { it.message != null }
+                    shown.message shouldBe expected
+                    shown.onMessageShown()
+                }
+            }
+        }
+
         test("the user leaves a podcast") {
             val server = FakeServer()
             server.bodies["$PATH/tea"] = { json.encodeToString(PodcastResponse(podcast, episodes = listOf(episode))) }

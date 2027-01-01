@@ -88,8 +88,9 @@ internal class RequestForm {
     var error by mutableStateOf<String?>(null)
     private var chosen by mutableStateOf<RequestScope?>(null)
 
-    fun open() {
-        chosen = null
+    /** The first of the [choices] is selected at the start. When it can't be chosen anymore, the user decides on another one. */
+    fun open(choices: List<RequestChoice>) {
+        chosen = choices.firstOrNull { it.isEnabled }?.scope
         error = null
         isOpen = true
     }
@@ -104,7 +105,7 @@ internal class RequestForm {
         choices: List<RequestChoice>,
         onSend: (RequestScope) -> Unit,
     ): RequestFormModel {
-        val selected = choices.find { it.scope == chosen && it.isEnabled } ?: choices.firstOrNull { it.isEnabled }
+        val selected = choices.find { it.scope == chosen && it.isEnabled }
         return RequestFormModel(
             heading = "$verb $title",
             choices = choices.map { it.copy(isSelected = it.scope == selected?.scope) },

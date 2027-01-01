@@ -164,7 +164,8 @@ internal class ChartParts(
                 val y = (top - place.y).coerceAtLeast(place.y - bottom).coerceAtLeast(0f)
                 x * x + y * y
             }
-        val closest = used.minByOrNull(::distance) ?: return null
+        // The later ones are drawn above the others.
+        val closest = used.asReversed().minByOrNull(::distance) ?: return null
         val reach = 24.dp.toPx()
         return closest.takeIf { distance(it) <= reach * reach }
     }

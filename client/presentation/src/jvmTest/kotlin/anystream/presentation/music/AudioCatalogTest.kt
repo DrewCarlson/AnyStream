@@ -143,6 +143,16 @@ class AudioCatalogTest :
             (catalog.selectBySearch("") as AudioSelection.Book).book.book.id shouldBe MetadataId("started")
         }
 
+        test("without a name an album of any library is played when there is nothing else") {
+            val server = createServer()
+            server.libraries = listOf(music, Library(LibraryId("more"), MediaKind.MUSIC, "More"), books)
+            server.bodies["/api/audiobooks/library/books"] = { json.encodeToString(AudiobooksResponse(listOf(book("new")))) }
+            server.bodies["/api/music/playlists"] = { "[]" }
+            server.bodies["/api/music/library/music/albums"] = { json.encodeToString(MusicAlbumsResponse(emptyList(), total = 0)) }
+            server.bodies["/api/music/library/more/albums"] = { json.encodeToString(MusicAlbumsResponse(listOf(album), total = 1)) }
+            AudioCatalog(server.client()).selectBySearch("") shouldBe AudioSelection.Tracks(tracks)
+        }
+
         test("ids of other apps can't lead anywhere else") {
             val server = createServer()
             val catalog = AudioCatalog(server.client())

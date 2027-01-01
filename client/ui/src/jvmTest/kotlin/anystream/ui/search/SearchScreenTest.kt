@@ -95,6 +95,26 @@ class SearchScreenTest :
             }
         }
 
+        test("a kind that is the only one left hides nothing else") {
+            fun found(response: SearchResponse) =
+                SearchScreenModel("movie", SearchScreenModel.State.Loaded(response, "movie"), newTitles = newTitles)
+            var model by mutableStateOf(found(results))
+            phone { SearchScreen(model, {}, {}, {}, emptyFlow()) }.use { screen ->
+                screen.click("Show all: Movies")
+                screen.names shouldNotContain "Not in your library"
+                model = found(SearchResponse(movies))
+                screen.advance(1.seconds)
+                screen.names shouldNotContain "All"
+                screen.names shouldContain "Not in your library"
+                screen.names shouldContain "Dune: Prophecy"
+                // The choice comes back with its chip.
+                model = found(results)
+                screen.advance(1.seconds)
+                screen.names shouldContain "All"
+                screen.names shouldNotContain "Moviemaker"
+            }
+        }
+
         test("titles that aren't in the library are below the results, also when nothing else was found") {
             val opened = mutableListOf<Routes>()
             var searched = 0

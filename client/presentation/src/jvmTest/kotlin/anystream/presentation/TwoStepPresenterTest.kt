@@ -148,7 +148,11 @@ class TwoStepPresenterTest :
 
         test("it is hidden for older servers and users without a password") {
             val unavailable = json.encodeToString(TwoStepStatus(isAvailable = false, isEnabled = false))
-            listOf("<html></html>" to "text/html", unavailable to "application/json").forEach { (body, contentType) ->
+            val answers = listOf(
+                Triple("<html></html>", "text/html", true),
+                Triple(unavailable, "application/json", false),
+            )
+            answers.forEach { (body, contentType, hasPassword) ->
                 val server = FakeServer()
                 val status = CompletableDeferred<Unit>()
                 server.bodies[STATUS] = {
@@ -160,8 +164,14 @@ class TwoStepPresenterTest :
                 present({ presenter.model(AccountScreenProps) }) { models ->
                     status.await()
                     delay(500.milliseconds)
-                    (models.value as AccountScreenModel).twoStep.state shouldBe null
+                    val model = models.value as AccountScreenModel
+                    model.twoStep.state shouldBe null
+                    model.hasPassword shouldBe hasPassword
                 }
+            }
+            val presenter = AccountScreenPresenter(FakeServer().client())
+            present({ presenter.model(AccountScreenProps) }) { models ->
+                models.awaitModel<AccountScreenModel> { it.twoStep.state == TwoStepState.FailedToLoad }.hasPassword shouldBe true
             }
         }
     })

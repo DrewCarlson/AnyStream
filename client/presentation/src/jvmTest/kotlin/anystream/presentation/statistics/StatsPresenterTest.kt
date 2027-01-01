@@ -60,6 +60,7 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
+import kotlin.time.TestTimeSource
 
 private const val OWN = "/api/statistics"
 private const val SERVER = "/api/admin/statistics"
@@ -437,5 +438,21 @@ class StatsPresenterTest :
                 models.awaitModel<StatsPageModel> { it.content is StatsContent.Overview }.filter.range shouldBe
                     StatsRange.Month(lastYear, 3)
             }
+        }
+
+        test("options are loaded again after a while, also when they were used meanwhile") {
+            val time = TestTimeSource()
+            val options = KeptStatsOptions(time)
+            var loads = 0
+
+            suspend fun get() = options.get { StatsOptions(years = listOf(++loads)) }.years.single()
+            get() shouldBe 1
+            time += 3.minutes
+            get() shouldBe 1
+            time += 3.minutes
+            get() shouldBe 2
+            options.expire()
+            options.value?.years shouldBe listOf(2)
+            get() shouldBe 3
         }
     })

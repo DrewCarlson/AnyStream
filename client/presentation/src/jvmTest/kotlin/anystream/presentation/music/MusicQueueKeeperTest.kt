@@ -70,7 +70,7 @@ class MusicQueueKeeperTest :
             data.writes.clear()
 
             keeper.update(queue, ZERO)
-            data.writes shouldContainExactly listOf("MUSIC_POSITION", "MUSIC_QUEUE")
+            data.writes shouldContainExactly listOf("MUSIC_QUEUE", "MUSIC_POSITION")
             data.writes.clear()
             (1..40).forEach { keeper.update(queue, it.seconds) }
             data.writes shouldContainExactly listOf("MUSIC_POSITION", "MUSIC_POSITION")
@@ -108,7 +108,7 @@ class MusicQueueKeeperTest :
             data.writes.clear()
             keeper.update(null, 90.minutes, book = book)
             keeper.update(null, 90.minutes + 20.seconds, book = book)
-            data.writes shouldContainExactly listOf("MUSIC_POSITION", "MUSIC_QUEUE", "MUSIC_POSITION")
+            data.writes shouldContainExactly listOf("MUSIC_QUEUE", "MUSIC_POSITION", "MUSIC_POSITION")
             keeper.update(null, 90.minutes + 20.seconds, book = book.copy(speed = 2f))
 
             val next = MusicQueueKeeper(store)

@@ -24,6 +24,8 @@ import kotlin.time.Duration.Companion.seconds
 data class TwoStepModel(
     /** Null until it is loaded, and for users and servers without it. */
     val state: TwoStepState? = null,
+    /** Null until it is known, and for older servers. */
+    val hasPassword: Boolean? = null,
     val isBusy: Boolean = false,
     /** Why the last change was refused. */
     val error: String? = null,

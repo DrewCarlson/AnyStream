@@ -292,7 +292,7 @@ internal fun FormFrame(
                         place = place,
                         mainText = part?.doneText.orEmpty(),
                         onMain = { (frame.onPartDone ?: frame.onPartBack)() },
-                        onCancel = { frame.onPartBack() },
+                        onCancel = { (frame.onPartCancel ?: frame.onPartBack)() },
                         isBusy = false,
                         second = null,
                         focus = frame.focus,

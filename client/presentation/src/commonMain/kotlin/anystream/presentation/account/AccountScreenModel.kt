@@ -32,7 +32,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 data class AccountScreenModel(
-    /** Managed profiles never have one. */
+    /** Managed profiles never have one, and neither do users who only sign in with another service. */
     val hasPassword: Boolean = true,
     val isChangingPassword: Boolean = false,
     /** Another object for each attempt. */

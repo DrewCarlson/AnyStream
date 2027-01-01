@@ -173,6 +173,12 @@ internal class GroupSync {
         return PlayerCommand.Seek(position)
     }
 
+    /** The player goes on by itself at the normal speed. */
+    fun onDisconnected() {
+        speedStep = 0
+        drifts.clear()
+    }
+
     /** @param serverTime now. */
     fun update(
         now: Long,

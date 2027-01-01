@@ -114,6 +114,29 @@ class PlaylistSharingTest :
             (sent.body as TextContent).text shouldBe """{"right":"EDIT"}"""
         }
 
+        test("a right that couldn't be changed is shown as it was, also without the server") {
+            val server = FakeServer()
+            val child = PlaylistPerson(UserId("child"), "Child", PlaylistRight.EDIT)
+            server.bodies["$PATH/people"] = { json.encodeToString(PlaylistPeople(listOf(child), canInvite = true)) }
+            server.openPlaylist(Playlist(id, "List", 1)) { models ->
+                models.awaitModel<PlaylistScreenModel.Loaded>().sharing.onShare()
+                val loaded = models.awaitModel<PlaylistScreenModel.Loaded> {
+                    it.sharing.people
+                        ?.people
+                        ?.singleOrNull() == child
+                }
+                server.bodies.remove("$PATH/people")
+                loaded.sharing.people
+                    .shouldNotBeNull()
+                    .onSetRight(child.id, null)
+                val failed = models.awaitModel<PlaylistScreenModel.Loaded> {
+                    val people = it.sharing.people
+                    people?.message != null && people.people?.singleOrNull() == child
+                }
+                failed.sharing.people?.message shouldBe "Couldn't change who can see this playlist."
+            }
+        }
+
         test("nobody is offered to add titles to a playlist that they only see") {
             val server = FakeServer()
             val lists = listOf(Playlist(id, "Mine", 1), Playlist(UserListId("other"), "Other", 1, ownerName = "Anna", canEdit = false))

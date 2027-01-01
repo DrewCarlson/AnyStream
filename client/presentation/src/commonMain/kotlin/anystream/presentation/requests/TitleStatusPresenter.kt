@@ -255,7 +255,7 @@ class TitleStatusPresenter(
                     isSending = actions.isRunning,
                     onClick = {
                         when {
-                            kind == MediaKind.TV -> form.open()
+                            kind == MediaKind.TV -> form.open(choices)
                             (options?.deletedCount ?: 0) > 0 -> isAskingAboutDeleted = true
                             else -> sendMovie()
                         }

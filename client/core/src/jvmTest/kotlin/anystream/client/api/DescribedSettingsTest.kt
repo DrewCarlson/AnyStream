@@ -104,6 +104,7 @@ private class SettingsServer(
     /** Answers with it instead, by method and path. */
     val statuses = ConcurrentHashMap<String, HttpStatusCode>()
     val bodies = ConcurrentHashMap<String, String>()
+    val contentTypes = ConcurrentHashMap<String, String>()
 
     @Volatile
     var isReachable = true
@@ -117,7 +118,10 @@ private class SettingsServer(
         if (!isReachable) throw IOException("No connection")
         val path = request.url.encodedPath
         val call = "${request.method.value} $path"
-        statuses[call]?.let { return@MockEngine respondJson(bodies[call].orEmpty(), it) }
+        statuses[call]?.let { status ->
+            val headers = headersOf(HttpHeaders.ContentType, contentTypes[call] ?: "application/json")
+            return@MockEngine respond(bodies[call].orEmpty(), status, headers)
+        }
         when (call) {
             "GET $SETTING_PAGES_PATH" -> {
                 val tag = "\"${pages.hashCode()}\""
@@ -289,6 +293,20 @@ class DescribedSettingsTest :
             with(SettingsServer()) {
                 statuses["GET $SETTING_VALUES_PATH"] = HttpStatusCode.InternalServerError
                 open { shown -> shown.await { it.connection == SettingsConnection.FAILED } }
+            }
+        }
+
+        test("an answer that can't be read isn't a lost connection") {
+            listOf("{" to "application/json", "<html></html>" to "text/html").forEach { (body, contentType) ->
+                with(SettingsServer()) {
+                    val call = "GET $SETTING_VALUES_PATH"
+                    statuses[call] = HttpStatusCode.OK
+                    bodies[call] = body
+                    contentTypes[call] = contentType
+                    open { shown ->
+                        shown.await { it.connection != SettingsConnection.LOADING }.connection shouldBe SettingsConnection.FAILED
+                    }
+                }
             }
         }
 

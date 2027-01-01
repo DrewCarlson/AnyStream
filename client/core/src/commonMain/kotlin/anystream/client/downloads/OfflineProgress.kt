@@ -94,12 +94,13 @@ internal data class OfflineProgress(
         now: Instant,
     ): OfflineProgress {
         val received = sent.toSet()
-        val positions = positions + received.sortedBy { it.updatedAt }.associate { it.mediaLinkId to Position(it.position, it.updatedAt) }
+        val latest = received.sortedBy { it.updatedAt }.associateBy { it.mediaLinkId }
         return copy(
             entries = entries
                 .map { if (it.progress in received) it.copy(isSent = true) else it }
                 .filterNot { it.isSent && (now - it.progress.updatedAt).absoluteValue > MAX_BREAK },
-            positions = positions - received.filter { it.isComplete }.map { it.mediaLinkId }.toSet(),
+            positions = positions - latest.keys +
+                latest.filterValues { !it.isComplete }.mapValues { (_, last) -> Position(last.position, last.updatedAt) },
         )
     }
 

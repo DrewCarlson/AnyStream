@@ -111,6 +111,9 @@ class CalendarScreenPresenter(
             private set
         var selected by mutableStateOf(today)
         var isSupported by mutableStateOf(true)
+
+        /** Whether the server has answered for any month, so it isn't an older one. */
+        var hasAnswered = false
         val months = mutableStateMapOf<YearMonth, LoadedMonth>()
 
         /** Months that were loaded in an earlier round are loaded again when they're needed. */
@@ -313,11 +316,13 @@ class CalendarScreenPresenter(
     ) {
         val round = content.round
         val response = try {
-            client.calendar.get(month.firstDay, month.lastDay, content.scope, content.kinds)
+            client.calendar
+                .get(month.firstDay, month.lastDay, content.scope, content.kinds)
+                .also { content.hasAnswered = true }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            if (e.isUnknownAddress) content.isSupported = false
+            if (e.isUnknownAddress && !content.hasAnswered) content.isSupported = false
             null
         }
         content.months[month] = LoadedMonth(response ?: content.months[month]?.response, round, hasFailed = response == null)

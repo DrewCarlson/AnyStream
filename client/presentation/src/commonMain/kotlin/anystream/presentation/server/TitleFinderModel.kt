@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
+import anystream.commands.CommandAcceptance
 import anystream.models.api.ItemMatchCandidate
 import anystream.models.api.ProblemGroupMatchBody
 import anystream.models.api.ProblemGroupView
@@ -103,7 +104,10 @@ internal fun titleFinder(
         if (isChoosing) return
         isSearching = false
         isChoosing = true
-        request("Couldn't change the match. Try again later.") { onChoose(title.title, client.chooseTitle(group, title.remoteId)) }
+        request("Couldn't change the match. Try again later.") {
+            val files = client.chooseTitle(group, title.remoteId)
+            if (files == null) error = "The file is being processed. Try again in a moment." else onChoose(title.title, files)
+        }
     }
 
     LaunchedEffect(Unit) { search() }
@@ -144,12 +148,13 @@ private suspend fun AnyStreamClient.findTitles(
     }
 }
 
+/** How many files get it, null when the server doesn't change the file now. */
 private suspend fun AnyStreamClient.chooseTitle(
     group: ProblemGroupView,
     remoteId: String,
-): Int {
+): Int? {
     val folder = group.directoryId
     if (folder != null) return activity.matchProblemGroup(folder, ProblemGroupMatchBody(remoteId)).files
-    group.mediaLinkId?.let { activity.matchItem(it, remoteId) }
-    return 1
+    val answer = group.mediaLinkId?.let { activity.matchItem(it, remoteId) }
+    return if (answer is CommandAcceptance.Rejected) null else 1
 }

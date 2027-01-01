@@ -58,6 +58,7 @@ import anystream.presentation.FakeServer
 import anystream.presentation.awaitModel
 import anystream.presentation.policies.FakePolicies
 import anystream.presentation.present
+import anystream.presentation.server.ServerFeedback
 import anystream.presentation.settings.things.FakeSites
 import anystream.presentation.settings.things.answer
 import anystream.presentation.settings.things.count
@@ -73,8 +74,10 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.delay
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 private const val WANTED = "/api/wanted"
 private const val AUTOMATION = "/api/automation"
@@ -304,6 +307,96 @@ class WantedPresentersTest :
             }
         }
 
+        class Told(
+            val actions: WantedActions,
+            val feedback: ServerFeedback,
+        )
+
+        /** Searches for both versions of a movie. */
+        fun FakeServer.searchVersions(
+            leftOut: List<String>,
+            block: suspend (suspend ((String) -> Boolean) -> String) -> Unit,
+        ) {
+            val keys = listOf("v", "w").map { WantedKey(WantedVersionId(it), MetadataId("m")) }
+            val skipped = keys.filter { it.versionId.value in leftOut }
+            answer("/api/wanted/search", SearchNowResponse(skipped.map { LeftOutItem(it, "Varnholm", RefusalReason.BLOCKED) }))
+            val client = client()
+            present({
+                val scope = rememberCoroutineScope()
+                val actions = remember { WantedActions(client, scope) {} }
+                Told(actions, actions.feedback)
+            }) { models ->
+                val target = WantedTarget(keys, "Varnholm")
+                models.awaitModel<Told>().actions.run(WantedAction.SEARCH, target, WantedStatus(WantedState.MISSING))
+                block { isExpected ->
+                    models
+                        .awaitModel<Told> { it.feedback.message?.let(isExpected) == true }
+                        .feedback.message
+                        .shouldNotBeNull()
+                }
+            }
+        }
+
+        test("a version that is left out doesn't hide the search for the other one") {
+            val server = FakeServer()
+            val versions = listOf(version(WantedState.SUGGESTED), version(WantedState.DOWNLOADING, "w"))
+            server.answer("/api/wanted/m", WantedTitleInfo(MetadataId("m"), versions = versions))
+            server.searchVersions(leftOut = listOf("v")) { await ->
+                await { true } shouldContain "Searching for Varnholm"
+                await { "Searching" !in it } shouldBe "Varnholm is being downloaded"
+            }
+            FakeServer().searchVersions(leftOut = listOf("v", "w")) { await ->
+                await { true } shouldContain "Varnholm isn't searched: "
+            }
+        }
+
+        test("a season whose episodes are all left out isn't searched") {
+            val server = FakeServer()
+            val version = WantedVersionId("v")
+            val skipped = listOf("e1", "e2").map { LeftOutItem(WantedKey(version, MetadataId(it)), it, RefusalReason.BLOCKED) }
+            server.answer("/api/wanted/search", SearchNowResponse(skipped))
+            val client = server.client()
+            present({
+                val scope = rememberCoroutineScope()
+                val actions = remember { WantedActions(client, scope) {} }
+                Told(actions, actions.feedback)
+            }) { models ->
+                val season = WantedKey(version, MetadataId("season"))
+                val target = WantedTarget(listOf(season), "Varnholm Season 1", ShowPart(MetadataId("show"), season = 1), episodeCount = 2)
+                models.awaitModel<Told>().actions.run(WantedAction.SEARCH, target, WantedStatus(state = null))
+                models
+                    .awaitModel<Told> { it.feedback.message != null }
+                    .feedback.message
+                    .shouldNotBeNull() shouldContain
+                    "Varnholm Season 1 isn't searched: "
+            }
+        }
+
+        test("a search for several versions tells the best result once all of them have ended") {
+            val server = FakeServer()
+            var isSearching = true
+            server.bodies["/api/wanted/m"] = {
+                val second = if (isSearching) {
+                    WantedVersion(
+                        id = WantedVersionId("w"),
+                        libraryId = library,
+                        isMonitored = true,
+                        status = WantedStatus(WantedState.MISSING, isSearching = true),
+                    )
+                } else {
+                    version(WantedState.SUGGESTED, "w")
+                }
+                json.encodeToString(WantedTitleInfo(MetadataId("m"), versions = listOf(version(WantedState.MISSING), second)))
+            }
+            server.searchVersions(leftOut = emptyList()) { await ->
+                await { true } shouldContain "Searching for Varnholm"
+                delay(10.seconds)
+                await { true } shouldContain "Searching for Varnholm"
+                isSearching = false
+                await { "Searching" !in it } shouldBe "A release was found for Varnholm"
+            }
+        }
+
         test("one of several files is chosen") {
             val server = server(WantedState.FILE_UNCLEAR, WantedState.MISSING)
             server.bodies["/api/wanted/m/file"] = { "" }
@@ -333,6 +426,36 @@ class WantedPresentersTest :
                 .versions
                 .map { it.isMonitored } shouldBe
                 listOf(false, true)
+        }
+
+        fun FakeServer.changesOfMonitoring() =
+            requests.filter { it.method == HttpMethod.Put && it.url.encodedPath in listOf("/api/wanted/m", "/api/wanted/monitoring") }
+
+        test("a version that was removed meanwhile doesn't change the others") {
+            for (left in listOf(listOf("other"), listOf("other", "another"))) {
+                val server = server(WantedState.MISSING)
+                val versions = left.map { version(WantedState.MISSING, it) }
+                server.answer("/api/wanted/m", WantedTitleInfo(MetadataId("m"), versions = versions))
+                server.showList { await ->
+                    await { it.items?.isNotEmpty() == true }.items!!.single().run(WantedAction.STOP_MONITORING)
+                    val stopped = await { it.feedback.message != null && !it.items!!.single().isBusy }
+                    stopped.feedback.isError shouldBe false
+                    stopped.items!!.single().run(WantedAction.MONITOR)
+                    await { it.feedback.isError }
+                }
+                server.changesOfMonitoring().shouldBeEmpty()
+            }
+        }
+
+        test("the only version is no longer monitored together with its title") {
+            val server = server(WantedState.MISSING)
+            server.answer("/api/wanted/m", WantedTitleInfo(MetadataId("m"), versions = listOf(version(WantedState.MISSING))))
+            server.bodies["/api/wanted/monitoring"] = { "" }
+            server.showList { await ->
+                await { it.items?.isNotEmpty() == true }.items!!.single().run(WantedAction.STOP_MONITORING)
+                await { it.feedback.message == "Varnholm is no longer monitored" }
+            }
+            server.changesOfMonitoring().map { it.url.encodedPath } shouldContainExactly listOf("/api/wanted/monitoring")
         }
 
         test("the page of a movie offers to monitor it when nothing is") {
@@ -427,6 +550,24 @@ class WantedPresentersTest :
             )
             val body = server.sent<UpdateWantedBody>(HttpMethod.Put, "/api/wanted/m").single()
             body.versions.map { it.isMonitored } shouldBe listOf(true, false)
+        }
+
+        test("nothing changes after a download for a version that was removed") {
+            val server = FakeServer()
+            server.answer("/api/wanted/m", WantedTitleInfo(MetadataId("m"), versions = listOf(version(WantedState.MISSING, "hd"))))
+            server.client().stopMonitoring(
+                AcquisitionInfo(
+                    id = AcquisitionId("a"),
+                    protocol = null,
+                    metadataId = MetadataId("m"),
+                    libraryId = library,
+                    versionId = WantedVersionId("uhd"),
+                    state = null,
+                    releaseTitle = "Varnholm.2020.2160p",
+                    createdAt = Clock.System.now(),
+                ),
+            )
+            server.changesOfMonitoring().shouldBeEmpty()
         }
 
         test("without missing movies it's turned on without a question") {

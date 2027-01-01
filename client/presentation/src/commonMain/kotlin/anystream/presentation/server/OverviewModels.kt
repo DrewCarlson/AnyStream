@@ -91,6 +91,10 @@ data class ProblemsModel(
     val onRetry: () -> Unit = {},
     /** Without an answer it keeps the one it has. */
     val onAnswer: (report: ProblemReport, answer: String?, isClosed: Boolean) -> Unit = { _, _, _ -> },
+    /** Answers that weren't saved yet, by the id of their report. */
+    val drafts: Map<Int, String> = emptyMap(),
+    /** Null forgets it. */
+    val onDraftChanged: (report: ProblemReport, text: String?) -> Unit = { _, _ -> },
 ) : OverviewPageModel
 
 /** The shows and folders with files that need a decision, like in [ActivityModel]. */

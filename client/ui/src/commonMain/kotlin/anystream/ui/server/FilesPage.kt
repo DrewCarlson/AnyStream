@@ -37,6 +37,7 @@ import anystream.ui.forms.RenameSheet
 import anystream.ui.manage.TitleFinderSheet
 import anystream.ui.settings.ActionRow
 import anystream.ui.settings.InfoRow
+import anystream.ui.settings.RetryMessage
 import anystream.ui.settings.SettingsGroup
 import anystream.ui.settings.SettingsMessage
 import anystream.ui.theme.Space
@@ -76,6 +77,11 @@ internal fun FilesPage(
                         groups.forEachIndexed { index, group ->
                             InfoRow(group.name, group.details, isFirst = index == 0)
                             group.onImprove?.let { ActionRow("Improve match", it) }
+                        }
+                        if (model.hasFailed) {
+                            RetryMessage("Couldn't load these files.", model.onRetry, isFirst = groups.isEmpty())
+                        } else if (model.hasMore) {
+                            ActionRow("Show more", model.onShowMore, isFirst = groups.isEmpty())
                         }
                         SettingsMessage(FIX_ELSEWHERE, Modifier.padding(vertical = Space.xs))
                     } else {

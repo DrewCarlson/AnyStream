@@ -94,11 +94,14 @@ class MusicQueueStore(
         createContent: (UserId) -> Content,
     ) {
         val userId = sessionManager.fetchUser()?.id ?: return
-        writePosition(position)
-        store(QUEUE_KEY, json.encodeToString(createContent(userId)))
+        // It belongs to what was heard before.
+        dataStore.remove(POSITION_KEY)
+        if (store(QUEUE_KEY, json.encodeToString(createContent(userId)))) writePosition(position) else clear()
     }
 
-    fun writePosition(position: Duration) = store(POSITION_KEY, position.inWholeMilliseconds.toString())
+    fun writePosition(position: Duration) {
+        store(POSITION_KEY, position.inWholeMilliseconds.toString())
+    }
 
     /** Only [readLast] knows it from now on. */
     fun close() {
@@ -110,15 +113,17 @@ class MusicQueueStore(
         dataStore.remove(POSITION_KEY)
     }
 
+    /** @return false when nothing was stored. */
     private fun store(
         key: String,
         value: String,
-    ) {
+    ): Boolean =
         try {
             dataStore.write(key, value)
+            true
         } catch (e: Throwable) {
             // Browsers limit the space, and the music goes on without it.
             println("[music] the queue can't be stored: $e")
+            false
         }
-    }
 }

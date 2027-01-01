@@ -49,15 +49,18 @@ internal fun JoinRequestsResponse.toNotice(since: Instant?): AppNotice? {
     val asked = received.filter { since == null || it.createdAt > since }
     val new = joined.filter { since != null && (it.decidedAt ?: return@filter false) > since }
     val list = Routes.SettingsPage(ThingKind.PROFILE.page)
+    val joinedText = when (new.size) {
+        0 -> null
+        1 -> "${new.single().user.displayName} joined your household"
+        else -> "${new.size} people joined your household"
+    }
     val title = when {
         asked.size == 1 -> asked.single().question
         asked.isNotEmpty() -> "${asked.size} requests to join a household"
-        new.size == 1 -> "${new.single().user.displayName} joined your household"
-        new.isNotEmpty() -> "${new.size} people joined your household"
-        else -> return null
+        else -> joinedText ?: return null
     }
     val opens = asked.singleOrNull()?.let { Routes.SettingsThing(list.page, ThingKind.PROFILE, it.thingId) } ?: list
-    return AppNotice(title, opens = opens, until = latest)
+    return AppNotice(title, text = joinedText.takeIf { asked.isNotEmpty() }, opens = opens, until = latest)
 }
 
 /**

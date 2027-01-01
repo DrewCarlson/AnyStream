@@ -171,6 +171,31 @@ class UsersPresenterTest :
             }
         }
 
+        test("the web form doesn't ask what somebody can see who sees everything by their identity provider") {
+            val manager = user("kim", Permission.ManageCollection, authSource = AuthSource.OIDC)
+            showThings(server(own, manager).presenter(), openId = "kim", isOneForm = true) {
+                val rows = awaitForm().rows.map { it.id }
+                rows shouldNotContain "all-libraries"
+                rows shouldNotContain "age"
+                rows shouldContain "streams"
+            }
+
+            val server = server(own, user("kim", access = ContentAccess(maxAge = 12), authSource = AuthSource.OIDC))
+            server.bodies["$KIM/access"] = { "" }
+            showThings(server.presenter(), openId = "kim", isOneForm = true) {
+                enter("age", "16")
+                awaitForm().onSave()
+                await { it.open == null }
+            }
+            server.sent<ContentAccess>(HttpMethod.Put, "$KIM/access") shouldBe listOf(ContentAccess(maxAge = 16))
+
+            showThings(server(own, user("kim")).presenter(), openId = "kim", isOneForm = true) {
+                awaitForm().rows.map { it.id } shouldContain "age"
+                enter("admin", "true")
+                awaitForm().rows.map { it.id } shouldNotContain "age"
+            }
+        }
+
         test("the web form stops at the part that fails and doesn't send the others again") {
             val server = server(own, user("kim", access = ContentAccess(maxAge = 12)))
             server.bodies["$KIM/access"] = {

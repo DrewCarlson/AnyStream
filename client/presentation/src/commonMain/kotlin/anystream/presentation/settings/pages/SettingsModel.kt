@@ -169,6 +169,8 @@ class SettingRow(
     val kind: FieldKind = FieldKind.TEXT,
     val maxLength: Int? = null,
     val isRequired: Boolean = false,
+    /** Returns what brings back what is entered now. Only in a form that is saved as a whole. */
+    val onRemember: () -> (() -> Unit) = { {} },
 )
 
 class SettingFormModel(

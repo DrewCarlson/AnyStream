@@ -220,9 +220,10 @@ internal fun ActionRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
+    isFirst: Boolean = false,
 ) {
     PressSurface(
-        modifier = modifier.keepsFocus(),
+        modifier = modifier.keepsFocus(isFirst),
         pressModifier = Modifier.clickable(role = Role.Button, onClick = onClick),
         shape = Corners.medium,
     ) {

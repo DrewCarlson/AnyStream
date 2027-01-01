@@ -178,16 +178,21 @@ internal class PolicyNames(
         ).joinToString(" · ").replaceFirstChar(Char::titlecaseChar)
     }
 
-    /** Whether it has all resolutions, so that the first one alone would say something else. */
+    /**
+     * Whether it has all resolutions, so that the first one alone would say something else. One with only some of its sources
+     * doesn't count.
+     */
     private fun PolicyItem.takesAnyPicture(): Boolean {
         if (type != PICTURE_ITEM) return false
-        val resolutions = find(type)
-            ?.choices
-            .orEmpty()
-            .map { it.value }
-            .filter { '/' !in it }
-        val allowed = choices.filterNot { it.isNever }.map { it.value.substringBefore('/') }
-        return resolutions.size > 1 && allowed.containsAll(resolutions)
+        val values = find(type)?.choices.orEmpty().map { it.value }
+        val resolutions = values.filter { '/' !in it }
+        val allowed = choices.filterNot { it.isNever }.map { it.value }.toSet()
+
+        fun isCovered(resolution: String): Boolean {
+            val sources = values.filter { it.startsWith("$resolution/") }
+            return resolution in allowed || (sources.isNotEmpty() && allowed.containsAll(sources))
+        }
+        return resolutions.size > 1 && resolutions.all(::isCovered)
     }
 
     private companion object {

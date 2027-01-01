@@ -169,4 +169,16 @@ class LibrariesPresenterTest :
                 await { it.feedback != null }.feedback?.text shouldBe "Scan started"
             }
         }
+
+        test("a folder that isn't scanned is named although others are") {
+            val server = server()
+            val answers = listOf(CommandAcceptance.Accepted(JobId(1)), CommandAcceptance.Rejected(RejectionReason.TargetNotFound))
+            server.answer<List<CommandAcceptance>>("/api/library/movies/scan", answers)
+            showThings(server.presenter(Permission.ManageCollection)) {
+                await { it.items != null }.item("movies").actions.run("scan")
+                val feedback = await { it.feedback != null }.feedback.shouldNotBeNull()
+                feedback.text shouldBe "Scan partially started. No matching library folder or file was found."
+                feedback.isError shouldBe true
+            }
+        }
     })

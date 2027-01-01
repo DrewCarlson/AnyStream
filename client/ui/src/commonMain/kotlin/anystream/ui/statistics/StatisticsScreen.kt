@@ -233,15 +233,18 @@ private fun LazyListScope.pageItems(
     }
 }
 
-/** Something that was loaded, it fades while the next one is. */
+/** Whether what is shown doesn't belong to the filters, because the next one is loaded or couldn't be. */
+internal val StatsPageModel.showsFormerContent: Boolean
+    get() = (isLoading || hasFailed) && content?.place != place
+
+/** Something that was loaded, it fades when it [showsFormerContent]. */
 internal fun LazyListScope.card(
     model: StatsPageModel,
     key: Any,
     contentType: Any? = null,
     content: @Composable LazyItemScope.() -> Unit,
 ) = item(key = key, contentType = contentType) {
-    val isFormer = model.isLoading && model.content?.place != model.place
-    Box(Modifier.pageWidth().then(if (isFormer) Modifier.alpha(0.6f) else Modifier)) { content() }
+    Box(Modifier.pageWidth().then(if (model.showsFormerContent) Modifier.alpha(0.6f) else Modifier)) { content() }
 }
 
 /** The end of a list with more pages. */

@@ -65,6 +65,7 @@ import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.util.arrowKeys
 import anystream.ui.util.fadesAtEnds
+import anystream.ui.util.fittingInto
 import anystream.ui.util.focusShape
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.listWidth
@@ -105,6 +106,8 @@ internal fun ProblemList(
     reports?.firstOrNull { it.id == openedId }?.let { report ->
         ReportDialog(
             report = report,
+            draft = model.drafts[report.id],
+            onDraftChange = { model.onDraftChanged(report, it) },
             onAnswer = { answer, isClosed -> model.onAnswer(report, answer, isClosed) },
             onMediaClick = onMediaClick,
             onDismiss = { openedId = null },
@@ -167,15 +170,25 @@ private fun ReportRow(
 @Composable
 private fun ReportDialog(
     report: ProblemReport,
+    /** What was written before, but not saved. */
+    draft: String?,
+    /** Gets null when there is nothing to keep. */
+    onDraftChange: (String?) -> Unit,
     /** The answer is null when it wasn't changed. */
     onAnswer: (answer: String?, isClosed: Boolean) -> Unit,
     onMediaClick: (metadataId: MetadataId) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var answer by remember { mutableStateOf(TextFieldValue(report.answer.orEmpty())) }
+    var answer by remember { mutableStateOf(TextFieldValue(draft ?: report.answer.orEmpty())) }
     val newAnswer = answer.text.trim().takeIf { it != report.answer.orEmpty() }
+
+    // Everything else keeps the answer until it is saved.
+    fun discard() {
+        onDraftChange(null)
+        onDismiss()
+    }
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = ::discard,
         modifier = Modifier.arrowKeys(),
         title = { Text(report.heading) },
         text = {
@@ -193,7 +206,10 @@ private fun ReportDialog(
                 }
                 OutlineTextField(
                     textFieldValue = answer,
-                    onValueChange = { if (it.text.length <= MAX_PROBLEM_TEXT_LENGTH) answer = it },
+                    onValueChange = {
+                        answer = it.fittingInto(MAX_PROBLEM_TEXT_LENGTH)
+                        onDraftChange(answer.text.takeIf { text -> text.trim() != report.answer.orEmpty() })
+                    },
                     leadingIcon = null,
                     label = "Answer",
                     isError = false,
@@ -213,7 +229,7 @@ private fun ReportDialog(
         },
         dismissButton = {
             if (newAnswer == null) {
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                TextButton(onClick = ::discard) { Text("Cancel") }
             } else {
                 TextButton(
                     onClick = {

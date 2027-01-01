@@ -82,16 +82,20 @@ class PluginsPresenter(
     private fun ThingsState<LoadedPlugins>.lookForNew() =
         ThingAction(RELOAD, "Look for new plugins", icon = "arrow-repeat", help = content?.response?.folder, isBusy = isBusy(RELOAD)) {
             run(RELOAD) {
-                val before = content?.response?.plugins?.size
+                val before = content
+                    ?.response
+                    ?.plugins
+                    ?.map { it.key }
+                    ?.toSet()
                 val found = client.admin.reloadPlugins()
                 update { LoadedPlugins(found) }
-                if (found.plugins.size == before) tell("No new plugins")
+                if (before != null && found.plugins.all { it.key in before }) tell("No new plugins")
             }
         }
 
     private fun ThingsState<LoadedPlugins>.item(plugin: PluginInfo) =
         ThingItem(
-            id = plugin.id ?: plugin.fileName ?: plugin.name,
+            id = plugin.key,
             title = plugin.name,
             text = plugin.warning ?: if (plugin.isEnabled) plugin.origin else "Off",
             state = when {
@@ -227,6 +231,9 @@ class PluginsPresenter(
         }
     }
 }
+
+/** Files that aren't plugins don't have an id. */
+private val PluginInfo.key: String get() = id ?: fileName ?: name
 
 private val PluginSettingInfo.present: SettingValue
     get() = if (type == PluginSettingType.SECRET) secretValue(hasValue) else valueOf(value)

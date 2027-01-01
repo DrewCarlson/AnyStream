@@ -143,7 +143,13 @@ class SeasonGroupPresenter(
         KeepUpToDate(client, content) { it is Notification.AcquisitionsChanged }
         val actions = remember { ServerActions(scope) }
         var asked by remember { mutableStateOf<WantedVersionId?>(null) }
-        val now = currentTime(props.statuses.values.mapNotNull { it.waitsUntil })
+        val searches = content.value
+            ?.response
+            ?.versions
+            .orEmpty()
+            .flatMap { it.group.episodes }
+            .mapNotNull { it.searchesUntil }
+        val now = currentTime(props.statuses.values.mapNotNull { it.waitsUntil } + searches)
         val versions = content.value
             ?.response
             ?.versions
@@ -253,7 +259,11 @@ internal fun currentTime(
         while (true) {
             val now = clock.now()
             val left = ends.map { (it - now).inWholeMilliseconds }.filter { it > 0 }
-            if (left.isEmpty()) break
+            if (left.isEmpty()) {
+                // The last one can have ended before this was started.
+                if (ends.isNotEmpty()) minutes += 1
+                break
+            }
             // The minutes of each of them end at another time.
             delay(left.minOf { it % MILLIS_PER_MINUTE } + 1)
             minutes += 1

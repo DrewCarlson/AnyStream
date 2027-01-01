@@ -18,12 +18,16 @@
 package anystream.ui.profile
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import anystream.models.api.ScrobbleConnection
+import anystream.models.api.ScrobbleLogin
 import anystream.models.api.ScrobbleService
 import anystream.presentation.account.AccountScreenModel
 import anystream.presentation.account.PasswordResult
@@ -232,6 +236,34 @@ class AccountSheetsTest :
             }
             tokens shouldBe listOf("token")
             removed shouldBe listOf(ScrobbleService.TRAKT)
+        }
+
+        test("the address of a service is shown when no browser opens") {
+            val url = "https://example.org/activate"
+            val scrobbling = ScrobblingModel(
+                connections = listOf(ScrobbleConnection(ScrobbleService.TRAKT)),
+                connecting = ScrobbleService.TRAKT,
+                login = ScrobbleLogin("login", url, code = "ABCD", intervalSeconds = 5),
+            )
+            listOf(true, false).forEach { hasBrowser ->
+                val opened = mutableListOf<String>()
+                val browser = object : UriHandler {
+                    override fun openUri(uri: String) {
+                        opened += uri
+                        require(hasBrowser) { "No browser" }
+                    }
+                }
+                phone {
+                    CompositionLocalProvider(LocalUriHandler provides browser) { ScrobblingRows(scrobbling) }
+                }.use { screen ->
+                    screen.names shouldNotContain url
+                    screen.clickMain("Open Trakt")
+                    opened shouldBe listOf(url)
+                    (url in screen.names) shouldBe !hasBrowser
+                    ("QR code for Trakt" in screen.names) shouldBe !hasBrowser
+                    screen.names shouldContain "ABCD"
+                }
+            }
         }
     })
 

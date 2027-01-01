@@ -564,6 +564,8 @@ class DownloadsPresenterTest :
             textOf(Failed(Failed.Reason.OTHER)) shouldBe ("Saving stopped at 34%." to true)
             listOf(999_499_999L, 999_999_999L, 2_960_000_000L).map(::formatBytes) shouldBe listOf("999 MB", "1.0 GB", "3.0 GB")
             listOf(0L, 12L, 45_600L, 999_400L, 1_200_000L).map(::formatBytes) shouldBe listOf("0 KB", "1 KB", "46 KB", "999 KB", "1 MB")
+            listOf(1_000_000_000_000L, 3_000_000_000L, 40_000_000L).map { shareOf(0.5f, it) } shouldBe
+                listOf("0.5 of 1.0 TB", "1.5 of 3.0 GB", "20 of 40 MB")
         }
 
         test("the next season follows without the server, which knew that nothing is missing in between") {
@@ -609,6 +611,14 @@ class DownloadsPresenterTest :
             saved.run { listOf(status, onRetry) } shouldBe listOf("0.5 of 1.5 GB", null)
             listOf(item(2), replacing).findAdjacentEpisodes(MediaLinkId("1-2")).next?.mediaLinkId shouldBe replacing.mediaLinkId
             formatBytes(usedSpace(listOf(replacing), emptyList())) shouldBe "2.0 GB"
+        }
+
+        test("what the server still transcodes takes no space on the device") {
+            val running = item(1, status = DownloadStatus.Running).copy(progress = 0.5f)
+            usedSpace(listOf(running), emptyList()) shouldBe info.size / 2
+            val preparing = running.copy(status = DownloadStatus.Preparing(isRunning = true))
+            usedSpace(listOf(preparing), emptyList()) shouldBe 0L
+            usedSpace(listOf(preparing, item(2)), emptyList()) shouldBe info.size
         }
 
         test("the player knows the title and only the episodes that follow without a gap") {

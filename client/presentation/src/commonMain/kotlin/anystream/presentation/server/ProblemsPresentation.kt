@@ -22,6 +22,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -41,6 +42,9 @@ private class ProblemsContent(
     var isLoaded by mutableStateOf(false)
     var isForbidden by mutableStateOf(false)
         private set
+
+    /** Answers that weren't sent yet, by the id of their report. */
+    val drafts = mutableStateMapOf<Int, String>()
     val pager = CursorPager<ProblemReport, String> { cursor ->
         try {
             client.problems.getAll(isClosed = showsClosed, cursor = cursor).run {
@@ -83,6 +87,7 @@ internal fun problems(
         isLoading = state.loading,
         hasFailed = state.failed,
         feedback = actions.feedback,
+        drafts = content.drafts.toMap(),
         onShowsClosedChanged = { showsClosed ->
             if (showsClosed != content.showsClosed) {
                 content.isLoaded = false
@@ -94,6 +99,8 @@ internal fun problems(
         onAnswer = { report, answer, isClosed ->
             actions.run("Couldn't change the report. Try again.") {
                 client.problems.answer(report.id, ProblemAnswerBody(answer, isClosed))
+                // Another one can have been started meanwhile.
+                if (content.drafts[report.id]?.trim() == answer) content.drafts.remove(report.id)
                 if (isClosed != report.isClosed) {
                     pager.remove { it.id == report.id }
                 } else if (answer != null) {
@@ -105,6 +112,9 @@ internal fun problems(
                     else -> "Report reopened"
                 }
             }
+        },
+        onDraftChanged = { report, text ->
+            if (text == null) content.drafts.remove(report.id) else content.drafts[report.id] = text
         },
     )
 }

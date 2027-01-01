@@ -45,6 +45,7 @@ import anystream.models.api.SearchReleasesBody
 import anystream.presentation.account.count
 import anystream.presentation.core.Presenter
 import anystream.presentation.policies.explainPick
+import anystream.presentation.policies.hasTooFewSeeders
 import anystream.presentation.policies.toScored
 import anystream.presentation.requests.ALREADY_DECIDED
 import anystream.presentation.server.acquisitionExplanation
@@ -116,6 +117,16 @@ class EmptyReleases(
     val needsSites: Boolean = false,
 )
 
+/** Null without a policy. */
+private fun explainBest(
+    best: FoundRelease,
+    second: FoundRelease?,
+): String? {
+    val first = best.toScored() ?: return null
+    if (second == null) return "It's the only suitable release."
+    return second.toScored()?.let { explainPick(first, it, isForSeeders = second.hasTooFewSeeders && !best.hasTooFewSeeders) }
+}
+
 /** The releases for a movie, show, season or episode. */
 @SingleIn(AppScope::class)
 @Inject
@@ -143,9 +154,7 @@ class ReleaseListPresenter(
         val found = info?.releases.orEmpty()
         // The order of the server is the one of the policy.
         val (best, second) = found.filter { it.isSuitable }.let { it.firstOrNull() to it.getOrNull(1) }
-        val explanation = best?.toScored()?.let { first ->
-            if (second == null) "It's the only suitable release." else second.toScored()?.let { explainPick(first, it) }
-        }
+        val explanation = best?.let { explainBest(it, second) }
         val releases = found.sortedBy(order).map { release ->
             downloads.toModel(release, orderNames, info?.files, explanation.takeIf { release === best && release.isBetter })
         }

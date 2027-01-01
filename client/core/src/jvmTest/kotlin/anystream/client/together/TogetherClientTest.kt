@@ -103,6 +103,7 @@ private class FakePlayer(
     override val playingChanges = MutableStateFlow(true)
     override val userSeeks = MutableSharedFlow<Duration>()
     var position = ZERO
+    val speedFactor = MutableStateFlow(1f)
 
     override fun read() = PlayerReading(position, 100.minutes, playingChanges.value, isReady = true)
 
@@ -132,7 +133,9 @@ private class FakePlayer(
 
     override fun setSpeed(speed: Float) = Unit
 
-    override fun adjustSpeed(factor: Float) = Unit
+    override fun adjustSpeed(factor: Float) {
+        speedFactor.value = factor
+    }
 
     override fun selectAudio(index: Int) = Unit
 
@@ -315,6 +318,35 @@ class TogetherClientTest :
                 together.joinGroup(GROUP)
                 server.await<DeviceRequest.JoinGroup>().id shouldBe GROUP
                 together.invitation.value.shouldBeNull()
+            }
+        }
+
+        test("an invitation that can't be accepted without a connection stays") {
+            withTogether { together, connections ->
+                together.askToJoin(GROUP)
+                together.joinGroup(GROUP)
+                together.invitation.value?.groupId shouldBe GROUP
+                val server = connections.receive()
+                server.send(DeviceEvent.GroupChanged(null))
+                together.isConnected.first { it }
+                together.joinGroup(GROUP)
+                server.await<DeviceRequest.JoinGroup>().id shouldBe GROUP
+                together.invitation.value.shouldBeNull()
+            }
+        }
+
+        test("the player has its normal speed again when the connection is lost") {
+            withTogether { together, connections ->
+                val player = FakePlayer()
+                launch { together.connectPlayer(player) }
+                val server = connections.receive()
+                server.send(group(isPlaying = true))
+                // It stands still, so it falls behind the group.
+                player.speedFactor.first { it != 1f }
+                server.drop()
+                together.isConnected.first { !it }
+                player.speedFactor.first { it == 1f }
+                together.isConnected.value shouldBe false
             }
         }
 

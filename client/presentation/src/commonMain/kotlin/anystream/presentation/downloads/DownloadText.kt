@@ -134,6 +134,7 @@ internal fun shareOf(
     val all = formatBytes(bytes)
     val done = bytes * progress.toDouble()
     val amount = when (all.substringAfter(' ')) {
+        "TB" -> (done / 1e11).roundToInt().let { "${it / 10}.${it % 10}" }
         "GB" -> (done / 1e8).roundToInt().let { "${it / 10}.${it % 10}" }
         "MB" -> (done / 1e6).roundToInt().toString()
         else -> (done / 1e3).roundToInt().toString()

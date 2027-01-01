@@ -242,12 +242,13 @@ class CastPlayerHandle(
         isLoading = true
         emitState(PlayerHandle.State.BUFFERING)
         val tracks = activeTracks()
+        val speed = appliedSpeed
         val request = MediaLoadRequestData
             .Builder()
             .setMediaInfo(media)
             .setAutoplay(autoplay)
             .setCurrentTime(position.inWholeMilliseconds)
-            .setPlaybackRate(appliedSpeed.toDouble().coerceIn(SPEEDS))
+            .setPlaybackRate(speed.toDouble().coerceIn(SPEEDS))
             .setActiveTrackIds(tracks)
             .build()
         remote.load(request).setResultCallback { result ->
@@ -259,6 +260,7 @@ class CastPlayerHandle(
             }
             // What the user has changed meanwhile.
             if (!activeTracks().contentEquals(tracks)) remote.setActiveMediaTracks(activeTracks())
+            if (appliedSpeed != speed) applySpeed(appliedSpeed)
             val playWhenReady = playWhenReadyFlow.value
             when {
                 playWhenReady == autoplay -> showStatus(remote)

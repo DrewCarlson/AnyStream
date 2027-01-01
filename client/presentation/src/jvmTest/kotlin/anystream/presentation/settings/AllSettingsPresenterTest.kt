@@ -26,6 +26,8 @@ import anystream.models.Permission
 import anystream.models.TrackPreferences
 import anystream.models.UserId
 import anystream.models.UserPublic
+import anystream.models.api.CinemaMode
+import anystream.models.api.NewEpisodesResponse
 import anystream.models.api.NumberStyle
 import anystream.models.api.Profile
 import anystream.models.api.SwitchProfileResponse
@@ -56,6 +58,7 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -180,6 +183,26 @@ class AllSettingsPresenterTest :
                 rows["account.loudness"].shouldNotBeNull().control.shouldBeNull()
                 rows.getValue("account.sdh").onSave(SettingInput.Values("true"))
                 await { it["account.sdh"]?.text == "On" }["account.audio-language"]?.text shouldBe "German"
+            }
+        }
+
+        test("a setting that is loaded last is shown, whether it is on or off") {
+            listOf(true, false).forEach { isOn ->
+                val gate = CompletableDeferred<Unit>()
+                val server = server()
+                server.bodies[TRACKS] = { json.encodeToString(TrackPreferences()) }
+                server.bodies["/api/cinema"] = { json.encodeToString(CinemaMode(isOn = true)) }
+                server.bodies["/api/new-episodes"] = {
+                    gate.await()
+                    json.encodeToString(NewEpisodesResponse(followsWatched = isOn))
+                }
+                server.run {
+                    val rows = await { it["account.audio-language"]?.text != null && it["account.cinema"]?.text == "On" }
+                    rows.getValue("account.follow-watched").control.shouldBeNull()
+                    gate.complete(Unit)
+                    await { it["account.follow-watched"]?.control != null }["account.follow-watched"]?.control shouldBe
+                        SettingControl.Switch(isOn)
+                }
             }
         }
 

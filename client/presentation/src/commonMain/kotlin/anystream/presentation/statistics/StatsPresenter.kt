@@ -57,6 +57,7 @@ import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 data class StatsProps(
@@ -95,6 +96,29 @@ private class Loaded(
     val isOld: Boolean get() = since.elapsedNow() > MAX_AGE
 }
 
+/** Asked for again after [MAX_AGE], as a new entry can bring a device or a year. */
+internal class KeptStatsOptions(
+    private val time: TimeSource = TimeSource.Monotonic,
+) {
+    /** What was loaded last, also when it is old. */
+    var value by mutableStateOf<StatsOptions?>(null)
+        private set
+    private var since: TimeMark? = null
+
+    suspend fun get(load: suspend () -> StatsOptions): StatsOptions {
+        val isFresh = since?.let { it.elapsedNow() < MAX_AGE } == true
+        value?.takeIf { isFresh }?.let { return it }
+        return load().also {
+            value = it
+            since = time.markNow()
+        }
+    }
+
+    fun expire() {
+        since = null
+    }
+}
+
 /** Stays while another screen is open. */
 private class StatsSession(
     var initial: StatsPlace,
@@ -103,10 +127,7 @@ private class StatsSession(
 
     /** What was open before, the last one is where back leads. */
     var former by mutableStateOf(emptyList<StatsPlace>())
-    var options by mutableStateOf<StatsOptions?>(null)
-        private set
-    private var optionsSince = TimeSource.Monotonic.markNow()
-    private var areOptionsKept = false
+    val options = KeptStatsOptions()
     var current by mutableStateOf<Loaded?>(null)
     var play by mutableStateOf<StatsPlay?>(null)
     var message by mutableStateOf<String?>(null)
@@ -123,19 +144,10 @@ private class StatsSession(
 
     fun keptFor(place: StatsPlace): Loaded? = kept[place]?.takeUnless { it.isOld }
 
-    /** Null when they have to be loaded, a new entry can bring a device or a year. */
-    fun freshOptions(): StatsOptions? = options?.takeIf { areOptionsKept && optionsSince.elapsedNow() < MAX_AGE }
-
-    fun useOptions(loaded: StatsOptions) {
-        options = loaded
-        optionsSince = TimeSource.Monotonic.markNow()
-        areOptionsKept = true
-    }
-
     /** What is shown stays until something newer is loaded. */
     fun forget() {
         kept.clear()
-        areOptionsKept = false
+        options.expire()
     }
 
     /** The address was changed from outside, for example by the back button of the browser. */
@@ -205,7 +217,7 @@ class StatsPresenter(
         LaunchedEffect(session, place, loads, props.groupsByQuarter, session.isNarrow) {
             hasFailed = false
             val kept = session.keptFor(place)
-            if (kept != null && session.options != null) {
+            if (kept != null && session.options.value != null) {
                 session.current = kept
                 isLoading = false
                 return@LaunchedEffect
@@ -440,7 +452,7 @@ class StatsPresenter(
             }
         }
 
-        val options = session.options
+        val options = session.options.value
         val range = place.filter.range
         return StatsPageModel(
             isServer = props.isServer,
@@ -479,7 +491,7 @@ class StatsPresenter(
     ) {
         val views = if (props.isServer) client.statistics.server else client.statistics
         val options = try {
-            session.freshOptions() ?: views.getOptions(props.zoneId)
+            session.options.get { views.getOptions(props.zoneId) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -487,7 +499,6 @@ class StatsPresenter(
             throw e
         }
         session.isOutdated = false
-        session.useOptions(options)
         if (options.first != null) session.keep(loadContent(place, options, today, props))
     }
 

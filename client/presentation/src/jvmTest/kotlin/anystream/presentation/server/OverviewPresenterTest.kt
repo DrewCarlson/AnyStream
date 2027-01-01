@@ -239,4 +239,12 @@ class OverviewPresenterTest :
             PreparedVersionsResponse(emptyList(), 1, mapOf("FAILED" to 1, "READY" to 0), usedBytes = 0, qualities = emptyList())
                 .countsLabel shouldBe "1 failed"
         }
+
+        test("versions that aren't needed are only named when there are no others") {
+            fun label(vararg counts: Pair<String, Int>) =
+                PreparedVersionsResponse(emptyList(), 1, mapOf(*counts), usedBytes = 0, qualities = emptyList()).countsLabel
+            label("UNNEEDED" to 2) shouldBe "2 not needed"
+            label("READY" to 1, "UNNEEDED" to 2) shouldBe "1 ready"
+            label("UNNEEDED" to 0).shouldBeNull()
+        }
     })

@@ -658,4 +658,47 @@ class RequestListsTest :
             }
             finished shouldBe listOf("The server looks for the rest.")
         }
+
+        test("an approval of several rows that only worked for some of the users says so") {
+            val requests = FakeRequests()
+            requests.open(toReview(request(1), requesters = listOf(anna, ben), ids = setOf(1, 2)), toReview(request(3)))
+            requests.server.answer("$REQUESTS/approve", RequestsResult(mapOf(2 to RequestProblem.NO_LIBRARY)))
+            requests.review { models ->
+                models
+                    .awaitModel<RequestsToReviewModel> { it.approveAll != null }
+                    .approveAll
+                    .shouldNotBeNull()
+                    .onApprove()
+                models.awaitModel<RequestsToReviewModel> { it.feedback.message != null }.feedback.message shouldBe
+                    "Only some of the requests were approved."
+            }
+        }
+
+        test("stopping that didn't work for everybody says so") {
+            val requests = FakeRequests()
+            requests.server.answer("$REQUESTS/stop", RequestsResult(mapOf(2 to RequestProblem.DOWNLOAD_STARTED)))
+            val searching = request(kind = MediaKind.TV, title = "The Bear", progress = RequestProgress.NOT_FOUND_YET, due = 10, here = 4)
+            requests.active(
+                toReview(
+                    request = searching,
+                    state = RequestState.APPROVED,
+                    requesters = listOf(anna, ben),
+                    isGranted = true,
+                    ids = setOf(1, 2),
+                    canStop = true,
+                ),
+            )
+            requests.review { models ->
+                models.awaitModel<RequestsToReviewModel>().onFilter(RequestFilter.ACTIVE)
+                models.row().onAction(RequestAction.STOP_LOOKING)
+                models
+                    .awaitModel<RequestsToReviewModel> { it.question != null }
+                    .question
+                    ?.onConfirm
+                    ?.invoke()
+                models.awaitModel<RequestsToReviewModel> { it.feedback.message != null }.feedback.message shouldBe
+                    "It was only stopped for some of the requests. " +
+                    "The download has already started. Remove it in Downloads if you don't want it."
+            }
+        }
     })

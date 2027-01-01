@@ -77,6 +77,9 @@ internal class FormFrameState {
     /** Null to do the same as [onPartBack]. */
     var onPartDone: (() -> Unit)? = null
 
+    /** Of the button. Null to do the same as [onPartBack], which can keep what was entered. */
+    var onPartCancel: (() -> Unit)? = null
+
     val focus = FormFocus()
 
     fun open(row: String) {
@@ -101,12 +104,14 @@ internal fun FormPartEffect(
     part: FormPart,
     onBack: () -> Unit,
     onDone: (() -> Unit)? = null,
+    onCancel: (() -> Unit)? = null,
 ) {
     val frame = LocalFormFrame.current ?: return
     SideEffect {
         frame.part = part
         frame.onPartBack = onBack
         frame.onPartDone = onDone
+        frame.onPartCancel = onCancel
     }
     DisposableEffect(frame, part.id) {
         onDispose { if (frame.part?.id == part.id) frame.part = null }

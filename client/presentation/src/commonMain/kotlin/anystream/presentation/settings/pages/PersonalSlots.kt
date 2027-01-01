@@ -644,7 +644,7 @@ private class Stored<T : Any>(
     private val onSaved: (T) -> Unit,
 ) {
     /** Changes with everything that is shown. */
-    val state: Any get() = value ?: isMissing
+    val state: Any get() = value to isMissing
 
     /** @param row gets null while it isn't known. */
     fun row(row: (T?) -> Row): Row? = if (isMissing) null else row(value)

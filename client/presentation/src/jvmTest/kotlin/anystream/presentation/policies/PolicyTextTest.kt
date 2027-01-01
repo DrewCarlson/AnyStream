@@ -55,6 +55,25 @@ class PolicyTextTest :
             explainPick(fox, equal) shouldBe "FOX and OWL fit equally well. A corrected release or the one with more seeders is taken."
         }
 
+        test("a worse release of the same group is taken for the season, and not for seeders that the other one has") {
+            fun ofGroup(
+                codec: String,
+                points: Double,
+            ) = FakePolicies.release(
+                "FOX",
+                80,
+                mapOf("picture" to 10.0, "language" to 5.0, "group_before" to 5.0, "codec" to points),
+                listOf("1080p WEB", codec),
+            )
+            val usual = ofGroup("H.264", 1.0)
+            val better = ofGroup("AV1", 3.0)
+            explainPick(usual, better, isForSeeders = false) shouldBe "FOX (H.264) wins over FOX (AV1) because it's more like " +
+                "the other files of the season, although FOX (AV1) fits better."
+            explainPick(usual, better, isForSeeders = true) shouldBe
+                "FOX (H.264) wins over FOX (AV1) because FOX (AV1) has too few seeders, although it fits better."
+            explainPick(lynx, fox, isForSeeders = false) shouldBe "LYNX is taken, although FOX fits better."
+        }
+
         test("only subtitles in other languages are a reason, also with more points") {
             val foreign = fox.run {
                 ScoredRelease(
@@ -119,6 +138,21 @@ class PolicyTextTest :
                 listOf(PolicyItemInfo("picture", "Picture quality", "", resolutions.map { PolicyChoiceInfo(it, it) }, item = codec)),
             )
             all.summary(listOf(PolicyItem("picture", 10, resolutions.map { PolicyChoice(it) }))) shouldBe "Any quality"
+        }
+
+        test("only some sources of each resolution aren't any quality") {
+            val resolutions = listOf("2160p", "1080p", "720p")
+            val sources = resolutions.flatMap { listOf("$it/web", "$it/bluray") }
+            val values = resolutions + sources + "sd"
+            val item = PolicyItem("picture", 10, emptyList())
+            val known = PolicyNames(
+                listOf(PolicyItemInfo("picture", "Picture quality", "", values.map { PolicyChoiceInfo(it, it) }, item = item)),
+            )
+
+            fun summary(choices: List<String>) = known.summary(listOf(PolicyItem("picture", 10, choices.map { PolicyChoice(it) })))
+            summary(listOf("2160p/web", "1080p/web", "720p/web", "sd")) shouldBe "2160p/web"
+            summary(resolutions + "sd") shouldBe "Any quality"
+            summary(sources + "sd") shouldBe "Any quality"
         }
 
         test("an unknown value isn't refused by the name of its item") {

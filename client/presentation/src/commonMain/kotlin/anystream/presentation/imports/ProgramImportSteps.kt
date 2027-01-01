@@ -120,6 +120,9 @@ class ProgramImportSteps internal constructor(
 
     /** Movies and shows that were chosen by hand. */
     private var singleTitles by mutableStateOf(emptyMap<String, SingleTitle>())
+
+    /** Whether the [singleTitles] have the groups of the present preview. */
+    private var areGroupsCurrent = true
     private var singleOthers by mutableStateOf(emptyMap<String, Boolean>())
 
     /** What the sites of the other program are, by their ids there. Only those that somebody has chosen. */
@@ -298,6 +301,7 @@ class ProgramImportSteps internal constructor(
 
     /** Whether all of it is. */
     fun isGroupSelected(group: ProgramPreviewGroup?): Boolean {
+        if (singleTitles.values.any { it.group == group && !it.isOn }) return false
         val counted = preview?.titleCounts?.find { it.group == group }
         return wholeGroups[group] ?: counted?.run { preselectedCount?.let { it == count } } ?: (group?.isPreselected == true)
     }
@@ -369,6 +373,7 @@ class ProgramImportSteps internal constructor(
             isSame = null
             wholeGroups = emptyMap()
             singleTitles = emptyMap()
+            areGroupsCurrent = true
             singleOthers = emptyMap()
             sites = emptyMap()
             folders = connected.folders.associate { folder ->
@@ -407,6 +412,7 @@ class ProgramImportSteps internal constructor(
             return false
         }
         preview = null
+        areGroupsCurrent = singleTitles.isEmpty()
         titles = PagingState()
         group = null
         query = ""
@@ -419,7 +425,12 @@ class ProgramImportSteps internal constructor(
     private suspend fun watchPreview() {
         while (true) {
             // A short break of the connection doesn't end it.
-            ignoringFailures { client.programImports.getPreview()?.let { preview = it } }
+            var isGone = false
+            ignoringFailures {
+                val current = client.programImports.getPreview()
+                if (current == null) isGone = true else preview = current
+            }
+            if (isGone) return leavePreview()
             if (preview?.isRunning == false) break
             delay(PROGRAM_POLL_INTERVAL)
         }
@@ -427,6 +438,13 @@ class ProgramImportSteps internal constructor(
         loadTitles()
         // They stay as they were chosen, but another folder or profile can put them into other groups.
         if (singleTitles.isNotEmpty()) ignoringFailures { updateGroups() }
+    }
+
+    /** The server doesn't have it anymore, like after a restart. */
+    private fun leavePreview() {
+        preview = null
+        step = steps[steps.indexOf(ProgramImportStep.PREVIEW) - 1]
+        error = "The preview has ended. Try again."
     }
 
     private suspend fun updateGroups() {
@@ -444,6 +462,7 @@ class ProgramImportSteps internal constructor(
                 val item = found[key]
                 item?.group?.takeIf { it.isSelectable }?.let { key to SingleTitle(it, choice.isOn, item.isPreselected) }
             }.toMap()
+        areGroupsCurrent = true
     }
 
     private fun stopPreview() {
@@ -474,7 +493,8 @@ class ProgramImportSteps internal constructor(
         val (on, off) = (
             others.map { it.key to isSelected(it) } +
                 singleTitles
-                    .filterValues { it.isOn != isSelectedByGroup(it.group, it.isPreselected) }
+                    // In another group, a choice can differ from what the server takes there.
+                    .filterValues { !areGroupsCurrent || it.isOn != isSelectedByGroup(it.group, it.isPreselected) }
                     .map { (key, choice) -> key to choice.isOn }
         ).partition { it.second }
         return ProgramSelection(

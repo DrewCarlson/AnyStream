@@ -17,8 +17,15 @@
  */
 package anystream.ui.video
 
+import anystream.client.downloads.DownloadItem
+import anystream.client.downloads.DownloadRecord
+import anystream.client.downloads.DownloadStatus
+import anystream.client.downloads.DownloadTitle
 import anystream.models.MediaLinkId
+import anystream.models.MetadataId
+import anystream.models.PlaybackSource
 import anystream.models.api.CinemaVideo
+import anystream.models.api.DownloadInfo
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.CompletableDeferred
@@ -27,8 +34,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 class CinemaIntroTest :
     FunSpec({
@@ -94,6 +103,27 @@ class CinemaIntroTest :
                 found.complete(videos)
                 player.awaitCalls("other")
             }
+        }
+
+        test("only a complete download plays without the server") {
+            val record = DownloadRecord(
+                mediaLinkId = movie,
+                title = DownloadTitle(MetadataId("movie"), "Movie"),
+                info = DownloadInfo("1", 1, 1.hours, PlaybackSource("/media", "video/mp4")),
+                createdAt = Instant.fromEpochSeconds(0),
+            )
+
+            fun canPlay(
+                status: DownloadStatus,
+                previous: DownloadRecord? = null,
+                id: MediaLinkId = movie,
+            ) = listOf(DownloadItem(record.copy(previous = previous), status, progress = 0f, position = null)).canPlay(id)
+            canPlay(DownloadStatus.Complete) shouldBe true
+            canPlay(DownloadStatus.Running) shouldBe false
+            canPlay(DownloadStatus.Failed(DownloadStatus.Failed.Reason.OTHER)) shouldBe false
+            // The former file is played until the newer one is complete.
+            canPlay(DownloadStatus.Running, previous = record) shouldBe true
+            canPlay(DownloadStatus.Complete, id = MediaLinkId("other")) shouldBe false
         }
 
         test("everything starts at once without it") {

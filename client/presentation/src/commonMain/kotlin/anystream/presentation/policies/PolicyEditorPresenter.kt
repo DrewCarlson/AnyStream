@@ -170,7 +170,9 @@ private class OpenPolicy(
     private val starts = if (saved == null) response.policies.sortedBy { !it.isUsed } else emptyList()
 
     private val id = saved?.id?.value ?: NEW_THING
-    private val kept = drafts?.kept?.get(id)?.takeIf { it.original == findOriginal(it.startId) }
+
+    /** A new one can't undo what somebody else has saved, so it also stays when the one it was started with has changed. */
+    private val kept = drafts?.kept?.get(id)?.takeIf { saved == null || it.original == findOriginal(it.startId) }
 
     /** The one for movies is a better start than an empty one. */
     private var startId by mutableStateOf(

@@ -28,6 +28,7 @@ import anystream.presentation.settings.pages.SettingFormPresenter
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -146,6 +147,25 @@ class PluginsPresenterTest :
             showThings(server(running).presenter(), openId = "lights") {
                 await { it.items != null }.actions.single().help shouldBe "/plugins"
                 awaitPage().text shouldBe "Version 1.2. Adds subtitles, scheduled tasks"
+            }
+        }
+
+        test("a plugin that takes the place of another one is new") {
+            val server = server(plugin())
+            server.answer("$PLUGINS/reload", PluginsResponse("/plugins", listOf(plugin())))
+            showThings(server.presenter()) {
+                await { it.items != null }.actions.run("reload")
+                await { it.feedback != null }.feedback?.text shouldBe "No new plugins"
+            }
+
+            val other = PluginInfo(id = "blinds", fileName = "blinds.jar", name = "Blinds")
+            server.answer("$PLUGINS/reload", PluginsResponse("/plugins", listOf(other)))
+            showThings(server.presenter()) {
+                val model = await { it.items != null }
+                server.answer(PLUGINS, PluginsResponse("/plugins", listOf(other)))
+                model.actions.run("reload")
+                val found = await { found -> found.items?.map { it.id } == listOf("blinds") && found.actions.none { it.isBusy } }
+                found.feedback.shouldBeNull()
             }
         }
     })

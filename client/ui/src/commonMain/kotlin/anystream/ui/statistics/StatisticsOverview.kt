@@ -435,6 +435,16 @@ private const val LONG_KEY_STEP = 30
 
 private enum class StripPart { START, END, WINDOW }
 
+/** The days of a month, counted from [first]. */
+internal fun monthDays(
+    first: LocalDate,
+    year: Int,
+    month: Int,
+): IntRange {
+    val start = LocalDate(year, month, 1)
+    return first.daysUntil(start).coerceAtLeast(0) until first.daysUntil(start.plus(1, DateTimeUnit.MONTH))
+}
+
 /** The whole history with a window for what is shown above it. The window and its ends can be moved. */
 @Composable
 private fun HistoryStrip(
@@ -524,12 +534,12 @@ private fun HistoryStrip(
                         }
                     }.drawBehind {
                         points.forEach { (month, height) ->
-                            val from = first.daysUntil(LocalDate(month.year, month.month, 1)).coerceAtLeast(0)
-                            val next = first.daysUntil(LocalDate(month.year, month.month, 28)) + 3
-                            val left = size.width * from / lastDay
+                            val span = monthDays(first, month.year, month.month)
+                            val next = span.last + 1
+                            val left = size.width * span.first / lastDay
                             val right = (size.width * next.coerceAtMost(lastDay) / lastDay - 1.dp.toPx()).coerceAtLeast(left + 1f)
                             val top = size.height * (1 - height)
-                            val isInside = next >= window.first && from <= window.last
+                            val isInside = span.last >= window.first && span.first <= window.last
                             val color = if (isInside) StatsColors.shows else StatsColors.muted
                             drawRect(color, Offset(left, top), Size(right - left, size.height - top))
                         }

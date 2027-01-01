@@ -83,6 +83,20 @@ private val KEY_INTERNAL_ERROR = AttributeKey<Throwable>("INTERNAL_ERROR")
 private const val PAGE = "page"
 private const val QUERY = "query"
 
+/** The same for every way to write an address. Only its protocol, host and port can be written in capitals. */
+internal fun cleanServerUrl(text: String): String {
+    val url = text.trim().trimEnd('/')
+    val protocolEnd = url.indexOf("://")
+    if (protocolEnd < 0) return url
+    val loginStart = protocolEnd + "://".length
+    val hostEnd = url.indexOfAny(charArrayOf('/', '?', '#'), loginStart).let { if (it < 0) url.length else it }
+    val hostStart = maxOf(loginStart, url.lastIndexOf('@', hostEnd - 1) + 1)
+    return url.substring(0, protocolEnd).lowercase() +
+        url.substring(protocolEnd, hostStart) +
+        url.substring(hostStart, hostEnd).lowercase() +
+        url.substring(hostEnd)
+}
+
 class AnyStreamApiCore(
     serverUrl: String?,
     httpClient: HttpClient,
@@ -200,13 +214,17 @@ class AnyStreamApiCore(
     }
 
     internal fun replaceServerUrl(serverUrl: String) {
-        if (this.serverUrl.equals(serverUrl, ignoreCase = true)) return
-        this.serverUrl = serverUrl
-        sessionManager.writeServerUrl(serverUrl)
+        if (isCurrentServer(serverUrl)) return
+        val newUrl = cleanServerUrl(serverUrl)
+        this.serverUrl = newUrl
+        sessionManager.writeServerUrl(newUrl)
     }
 
+    /** Also when its address is written in another way. */
+    fun isCurrentServer(serverUrl: String): Boolean = this.serverUrl?.let(::cleanServerUrl) == cleanServerUrl(serverUrl)
+
     suspend fun verifyAndSetServerUrl(serverUrl: String): ServerValidation {
-        val candidateUrl = serverUrl.trim().trimEnd('/')
+        val candidateUrl = cleanServerUrl(serverUrl)
         if (!candidateUrl.startsWith("http://") && !candidateUrl.startsWith("https://")) {
             return ServerValidation.INVALID
         }
@@ -215,7 +233,7 @@ class AnyStreamApiCore(
                 url.takeFrom(candidateUrl)
                 url.path("api", "users", "auth-types")
                 attributes[ServerUrlAttribute] = candidateUrl
-                if (!candidateUrl.equals(this@AnyStreamApiCore.serverUrl, ignoreCase = true)) {
+                if (!isCurrentServer(candidateUrl)) {
                     attributes[OmitSessionAttribute] = Unit
                 }
             }

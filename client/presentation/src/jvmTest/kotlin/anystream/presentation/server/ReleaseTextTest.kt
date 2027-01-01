@@ -18,10 +18,14 @@
 package anystream.presentation.server
 
 import anystream.models.ProviderProblem
+import anystream.models.QualityProfileId
 import anystream.models.Refusal
 import anystream.models.RefusalReason
+import anystream.models.SearchCategory
+import anystream.models.api.QualityProfileInfo
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 
@@ -57,5 +61,21 @@ class ReleaseTextTest :
         test("every problem of a site has a text of its own") {
             val problems = ProviderProblem.entries + null
             problems.map { it.text }.toSet().size shouldBe problems.size
+        }
+
+        test("a site only has all categories when none is missing") {
+            val all = SearchCategory.entries.map { it.name }
+            siteCategoriesText(all) shouldBe "All categories"
+            siteCategoriesText((all - setOf("MOVIES", "SHOWS")).take(6)) shouldBe "6 categories"
+            siteCategoriesText(listOf("SHOWS", "MOVIES")) shouldBe "Movies, shows"
+            siteCategoriesText(listOf("NEWER")).shouldBeNull()
+        }
+
+        test("the highest resolution is named, also when another one is preferred") {
+            fun text(vararg qualities: String) =
+                QualityProfileInfo(QualityProfileId("profile"), "Profile", qualities = qualities.map { listOf(it) }).qualitiesText
+            text("720p WEB-DL", "1080p WEB-DL", "2160p WEB-DL") shouldBe "Up to 2160p"
+            text("1080p WEB-DL", "720p WEB-DL", "DVD") shouldBe "Up to 1080p"
+            text("720p WEB-DL", "1080p WEB-DL") shouldBe "720p, otherwise 1080p"
         }
     })

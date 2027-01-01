@@ -117,8 +117,7 @@ class AuthScreenPresenter(
             }
         }
         // It can still be the one of the address before, where nothing must be sent any more.
-        val isOutdated = lastValidation == ServerValidation.VALID &&
-            !serverUrl.trim().trimEnd('/').equals(client.core.serverUrl, ignoreCase = true)
+        val isOutdated = lastValidation == ServerValidation.VALID && !client.core.isCurrentServer(serverUrl)
         val serverValidation = if (isOutdated) ServerValidation.VALIDATING else lastValidation
         var oidcError by remember { mutableStateOf<OidcLoginError?>(null) }
         var isCompletingOidc by remember { mutableStateOf(false) }

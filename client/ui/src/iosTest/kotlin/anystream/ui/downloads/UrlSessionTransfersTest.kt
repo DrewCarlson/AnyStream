@@ -18,12 +18,21 @@
 package anystream.ui.downloads
 
 import anystream.client.downloads.DownloadStatus.Failed
+import platform.Foundation.NSCocoaErrorDomain
+import platform.Foundation.NSError
+import platform.Foundation.NSFileNoSuchFileError
+import platform.Foundation.NSFileWriteNoPermissionError
+import platform.Foundation.NSFileWriteOutOfSpaceError
+import platform.Foundation.NSFileWriteUnknownError
+import platform.Foundation.NSPOSIXErrorDomain
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSUUID
+import platform.Foundation.NSUnderlyingErrorKey
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -61,6 +70,21 @@ class UrlSessionTransfersTest {
         assertEquals(Failed.Reason.REPLACED, findFailure(409))
         assertEquals(Failed.Reason.OTHER, findFailure(401))
         assertEquals(Failed.Reason.OTHER, findFailure(null))
+    }
+
+    @Test
+    fun onlyAFullDiskIsALackOfSpace() {
+        fun error(
+            domain: String?,
+            code: Long,
+            underlying: NSError? = null,
+        ) = NSError(domain, code, underlying?.let { mapOf<Any?, Any?>(NSUnderlyingErrorKey to it) })
+        val full = error(NSPOSIXErrorDomain, 28)
+        assertTrue(full.isNoSpace())
+        assertTrue(error(NSCocoaErrorDomain, NSFileWriteOutOfSpaceError).isNoSpace())
+        assertTrue(error(NSCocoaErrorDomain, NSFileWriteUnknownError, full).isNoSpace())
+        assertFalse(error(NSCocoaErrorDomain, NSFileWriteNoPermissionError).isNoSpace())
+        assertFalse(error(NSCocoaErrorDomain, NSFileNoSuchFileError).isNoSpace())
     }
 
     @Test

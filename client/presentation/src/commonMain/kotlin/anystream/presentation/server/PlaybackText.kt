@@ -253,7 +253,7 @@ fun reasonLabel(reasons: Set<PlaybackReason>): String? {
             PlaybackReason.AUDIO_TRACK -> "The player can't switch audio tracks"
             PlaybackReason.AUDIO_MODE -> "Night mode is on"
             PlaybackReason.KEYFRAMES -> "The video has too few keyframes"
-            PlaybackReason.QUALITY -> "The user chose a lower quality"
+            PlaybackReason.QUALITY -> "The quality isn't set to Original"
             PlaybackReason.BANDWIDTH_LIMIT -> "It's over the bandwidth limit"
             PlaybackReason.SUBTITLES -> "Image-based subtitles are burned into the video"
             PlaybackReason.STREAMED_SUBTITLES -> "The player needs subtitles in the stream"
@@ -344,16 +344,20 @@ private val StreamDetails.audioLabel: String? get() = audioCodec?.let { audioFor
 fun videoCodecLabel(codec: String): String = VIDEO_CODECS[codec] ?: codec.uppercase()
 
 /** The bars of wide movies are often cut off, so the height alone doesn't tell. */
-internal fun resolutionLabel(
+fun resolutionLabel(
     width: Int,
     height: Int,
-): String =
-    when {
-        width >= 3200 || height >= 1800 -> "4K"
-        width >= 1600 || height >= 900 -> "1080p"
-        width >= 1100 || height >= 650 -> "720p"
-        else -> "${height}p"
+): String {
+    // Upright videos have the same names.
+    val longSide = maxOf(width, height)
+    val shortSide = minOf(width, height).takeIf { it > 0 } ?: longSide
+    return when {
+        longSide >= 3200 || shortSide >= 1800 -> "4K"
+        longSide >= 1600 || shortSide >= 900 -> "1080p"
+        longSide >= 1100 || shortSide >= 650 -> "720p"
+        else -> "${shortSide}p"
     }
+}
 
 /** Always in Mbps, so that all of them can be compared. */
 fun mbpsLabel(bitsPerSecond: Long): String {

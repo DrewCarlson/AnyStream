@@ -329,6 +329,10 @@ class LibrariesPresenter(
                     tell(refusal.reason.message(), isError = true)
                 }
 
+                refusal != null -> {
+                    tell("Scan partially started. ${refusal.reason.message()}", isError = true)
+                }
+
                 else -> {
                     tell("Scan started")
                 }

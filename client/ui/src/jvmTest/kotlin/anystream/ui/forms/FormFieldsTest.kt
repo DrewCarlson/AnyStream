@@ -28,11 +28,18 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import anystream.models.api.NumberStyle
+import anystream.models.api.SettingField
+import anystream.models.api.SettingFieldType
 import anystream.models.api.SettingOption
+import anystream.models.api.SettingValue
 import anystream.presentation.settings.pages.FieldKind
+import anystream.presentation.settings.pages.FormField
 import anystream.presentation.settings.pages.SettingAmount
 import anystream.presentation.settings.pages.SettingControl
 import anystream.presentation.settings.pages.SettingFormModel
+import anystream.presentation.settings.pages.SettingFormPresenter
+import anystream.presentation.settings.pages.SettingFormProps
 import anystream.presentation.settings.pages.SettingInput
 import anystream.presentation.settings.pages.SettingRow
 import anystream.presentation.settings.things.FakeThings
@@ -131,6 +138,48 @@ class FormFieldsTest :
                 screen.focused shouldBe "Color"
             }
             saves.shouldBeEmpty()
+        }
+
+        test("cancelling a long list brings back what was chosen before") {
+            val options = List(8) { SettingOption("$it", "Option $it") }
+            val fields = listOf(
+                SettingField("name", SettingFieldType.TEXT, "Name", default = ""),
+                SettingField("groups", SettingFieldType.CHOICES, "Groups", options = options),
+            )
+            val props = SettingFormProps(
+                id = "form",
+                title = "Form",
+                fields = fields.map { FormField(it) },
+                values = mapOf("groups" to SettingValue(values = listOf("0"), text = "Option 0", version = "")),
+                onSave = { null },
+                onClose = {},
+                numbers = NumberStyle.English,
+            )
+            val presenter = SettingFormPresenter()
+            var form: SettingFormModel? = null
+
+            fun chosen() = (form?.rows?.last()?.control as SettingControl.Choices).selected
+            Device.TABLET
+                .show {
+                    val model = presenter.model(props)
+                    form = model
+                    FormSheet(model)
+                }.use { screen ->
+                    fun choose(
+                        option: String,
+                        button: String,
+                    ) {
+                        screen.click("Groups")
+                        screen.click(option)
+                        screen.click(button)
+                    }
+                    choose("Option 3", "Cancel")
+                    chosen() shouldBe listOf("0")
+                    choose("Option 3", "Done")
+                    chosen() shouldBe listOf("0", "3")
+                    choose("Option 5", "Cancel")
+                    chosen() shouldBe listOf("0", "3")
+                }
         }
 
         test("several answers are sent in the order of the list") {

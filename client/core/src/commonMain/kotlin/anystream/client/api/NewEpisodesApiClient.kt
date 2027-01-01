@@ -113,7 +113,7 @@ class NewEpisodesApiClient(
     @OptIn(FlowPreview::class)
     suspend fun keepUnseenCount() {
         val changes = notifications.notifications
-            .filter { it is Notification.MediaChanged || it is Notification.SessionReady }
+            .filter { it is Notification.MediaChanged || it is Notification.SessionReady || it is Notification.ResyncRequired }
             .debounce(COUNT_DEBOUNCE)
             .map { }
         // Only some users are told about changes.

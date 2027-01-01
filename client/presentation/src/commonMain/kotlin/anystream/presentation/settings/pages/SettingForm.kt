@@ -228,7 +228,16 @@ internal class SettingForm(
     ): List<SettingRow> =
         settings.map { setting ->
             val onEdit = { input: SettingInput -> edit(setting, input) }
-            settingRow(setting, drafts[setting.field.id], numbers, canChange, onEdit, onEdit, onCancel = { cancel(setting.field.id) })
+            settingRow(
+                setting = setting,
+                draft = drafts[setting.field.id],
+                numbers = numbers,
+                canChange = canChange,
+                onEdit = onEdit,
+                onSave = onEdit,
+                onCancel = { cancel(setting.field.id) },
+                onRemember = { rememberDraft(setting.field.id) },
+            )
         }
 
     /** What is in all fields of the client, without secrets that are saved. */
@@ -256,6 +265,16 @@ internal class SettingForm(
         if (isBusy || isClosed) return
         drafts.remove(id)
         forgetAnswers()
+    }
+
+    private fun rememberDraft(id: String): () -> Unit {
+        val former = drafts[id]
+        return {
+            if (!isBusy && !isClosed && drafts[id] !== former) {
+                if (former == null) drafts.remove(id) else drafts[id] = former
+                forgetAnswers()
+            }
+        }
     }
 
     private fun forgetAnswers() {

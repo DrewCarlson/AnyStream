@@ -316,7 +316,7 @@ private fun ReleaseList(
         model.policyText?.let { item(key = "policy") { SecondaryText(it, Modifier.listWidth().padding(horizontal = Space.m)) } }
         items(model.notices) { SecondaryText(it, Modifier.listWidth().padding(horizontal = Space.m, vertical = Space.xs)) }
         // The details name the files that it replaces.
-        releaseItems(suitable, hasBest = model.best != null, hasButton = model.first != null, onOpen) {
+        releaseItems(suitable, bestId = model.best?.id, hasButton = model.first != null, onOpen) {
             if (it.action == ReleaseAction.REPLACE) onOpen(it) else model.onDownload(it, null, false)
         }
         if (hasOnlyUnsuitable) {
@@ -329,15 +329,18 @@ private fun ReleaseList(
             item(key = "unsuitable") {
                 UnsuitableHeading(unsuitable.size, isOpen, onToggle = { showsUnsuitable = !isOpen }.takeUnless { hasOnlyUnsuitable })
             }
-            if (isOpen) releaseItems(unsuitable, hasBest = false, hasButton = false, onOpen) {}
+            if (isOpen) releaseItems(unsuitable, bestId = null, hasButton = false, onOpen) {}
         }
     }
 }
 
-/** Only the first one has a button. The names of the others are read before one is downloaded. */
+/**
+ * Only the first one has a button. The names of the others are read before one is downloaded. While the order is held, the best one can
+ * be further down, but the button stays where it is.
+ */
 private fun LazyListScope.releaseItems(
     releases: List<ReleaseModel>,
-    hasBest: Boolean,
+    bestId: String?,
     hasButton: Boolean,
     onOpen: (ReleaseModel) -> Unit,
     onDownload: (ReleaseModel) -> Unit,
@@ -346,7 +349,7 @@ private fun LazyListScope.releaseItems(
     val canDownload = release.action == ReleaseAction.DOWNLOAD || release.action == ReleaseAction.REPLACE
     ReleaseRow(
         release = release,
-        isBest = hasBest && isFirst,
+        isBest = release.id == bestId,
         onOpen = { onOpen(release) },
         onDownload = { onDownload(release) }.takeIf { hasButton && isFirst && canDownload },
     )

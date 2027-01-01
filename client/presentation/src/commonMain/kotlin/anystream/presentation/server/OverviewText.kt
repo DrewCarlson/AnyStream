@@ -64,12 +64,13 @@ internal val List<HealthCheck>.summary: String
         warningCount.takeIf { it > 0 }?.let { count(it.toLong(), "warning") },
     ).joinToString().ifEmpty { OverviewText.WORKS }
 
-/** Like "12 ready, 3 waiting", null without any. */
+/** Like "12 ready, 3 waiting". Those that aren't needed only count when there are no others. Null without any. */
 internal val PreparedVersionsResponse.countsLabel: String?
     get() = listOf(
         PreparedVersionState.READY to "ready",
         PreparedVersionState.QUEUED to "waiting",
         PreparedVersionState.FAILED to "failed",
     ).mapNotNull { (state, label) -> counts[state.name]?.takeIf { it > 0 }?.let { "$it $label" } }
+        .ifEmpty { listOfNotNull(counts[PreparedVersionState.UNNEEDED.name]?.takeIf { it > 0 }?.let { "$it not needed" }) }
         .joinToString()
         .ifEmpty { null }

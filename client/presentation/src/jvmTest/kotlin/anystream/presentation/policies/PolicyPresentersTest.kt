@@ -519,6 +519,24 @@ class PolicyPresentersTest :
             }
         }
 
+        test("a search for the group ends without news from the server") {
+            val end = Clock.System.now() + 2.seconds
+            val group = SeasonGroup(2, "FOX", episodes = listOf(EpisodeGroup(two, "OWL", searchesUntil = end)))
+            val server = FakeServer().apply { answer(GROUPS, SeasonGroupsResponse(listOf(version("v", group)))) }
+            server.group { models ->
+                fun SeasonGroupsModel.episode() = versions.single().episodes[two]
+                val searching = models.awaitGroups { it.episode()?.isPending == true }.episode()
+                searching?.text.orEmpty().startsWith("looking for FOX until ") shouldBe true
+                // Only the delays are virtual.
+                Thread.sleep((end - Clock.System.now()).inWholeMilliseconds.coerceAtLeast(0) + 10)
+                models
+                    .awaitGroups { it.episode()?.isPending == false }
+                    .episode()
+                    ?.text
+                    .shouldBeNull()
+            }
+        }
+
         test("versions without a label are told apart by their library") {
             fun unnamed(
                 id: String,

@@ -190,6 +190,40 @@ class TitleStatusPresenterTest :
             }
         }
 
+        test("an open form doesn't change to all episodes by itself") {
+            val requests = FakeRequests()
+            val server = requests.server
+            val former = request(6, SHOW, kind = MediaKind.TV, season = 4, progress = RequestProgress.SEARCHING)
+            val all = EpisodesOffer(5, 48)
+            server.answer(OPTIONS, RequestOptions(true, latestSeason = SeasonOffer(5, 10), allEpisodes = all, request = former))
+            server.answer("$REQUESTS/6", former)
+            requests.show { models ->
+                models
+                    .awaitModel<TitleStatusModel> { it.ask != null }
+                    .ask
+                    ?.onClick
+                    ?.invoke()
+                val form = models.awaitModel<TitleStatusModel> { it.form != null }.form.shouldNotBeNull()
+                form.choices.map { it.isSelected } shouldBe listOf(true, false)
+                form.canSend shouldBe true
+
+                // What can be requested is loaded again once the request has ended.
+                server.offers(latest = SeasonOffer(5, 10, isHere = true))
+                server.answer(
+                    "$REQUESTS/6",
+                    request(6, SHOW, kind = MediaKind.TV, season = 4, progress = RequestProgress.ENDED),
+                )
+                val changed = models.awaitModel<TitleStatusModel> { it.form?.canSend == false }.form.shouldNotBeNull()
+                changed.choices.map { it.isSelected } shouldBe listOf(false, false)
+                changed.onSend()
+                delay(1.seconds)
+                server.count(HttpMethod.Post, REQUESTS) shouldBe 0
+                changed.onSelect(RequestScope.ALL_EPISODES)
+                val chosen = models.awaitModel<TitleStatusModel> { it.form?.canSend == true }.form.shouldNotBeNull()
+                chosen.choices.map { it.isSelected } shouldBe listOf(false, true)
+            }
+        }
+
         test("nothing is offered when everything is here or the server can't download") {
             val here = FakeRequests()
             here.server.offers(SeasonOffer(5, 10, isHere = true), EpisodesOffer(5, 48, isHere = true))

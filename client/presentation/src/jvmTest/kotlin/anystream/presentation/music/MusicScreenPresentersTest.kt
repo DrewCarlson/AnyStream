@@ -33,12 +33,15 @@ import anystream.models.api.MusicArtist
 import anystream.models.api.MusicArtistsResponse
 import anystream.presentation.FakeServer
 import anystream.presentation.awaitModel
+import anystream.presentation.core.LastLoaded
 import anystream.presentation.library.Paging
 import anystream.presentation.present
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlin.time.Duration.Companion.seconds
 
 private const val ALBUMS = "/api/music/library/music/albums"
 private const val ARTISTS = "/api/music/library/music/artists"
@@ -148,6 +151,28 @@ class MusicScreenPresentersTest :
             }
         }
 
+        test("an unexpected answer neither ends nor empties a list that was loaded") {
+            val server = musicServer()
+            presentMusic(server) { models ->
+                val loaded = models.awaitModel<MusicLibraryScreenModel.Loaded>()
+                server.bodies[ALBUMS] = { "<!doctype html><html></html>" }
+                server.contentTypes[ALBUMS] = "text/html"
+                loaded.onLoadMore()
+                val failed = models.awaitModel<MusicLibraryScreenModel.Loaded> { it.paging == Paging.FAILED }
+                failed.albums.map(MusicAlbum::title) shouldContainExactly listOf("a", "b")
+                failed.countLabel() shouldBe "3 albums"
+                failed.onRefresh()
+                val kept = models.awaitModel<MusicLibraryScreenModel.Loaded> { it.message != null }
+                kept.albums.size shouldBe 2
+
+                server.contentTypes.remove(ALBUMS)
+                server.bodies[ALBUMS] = { albums(listOf("c"), total = 3) }
+                kept.onLoadMore()
+                val more = models.awaitModel<MusicLibraryScreenModel.Loaded> { it.paging == Paging.COMPLETE }
+                more.albums.map(MusicAlbum::title) shouldContainExactly listOf("a", "b", "c")
+            }
+        }
+
         test("an album loads again after a failure and is not found on older servers") {
             val server = musicServer()
             val presenter = AlbumScreenPresenter(server.client())
@@ -165,6 +190,29 @@ class MusicScreenPresentersTest :
             server.bodies["/api/music/albums/old"] = { "<!doctype html><html></html>" }
             server.contentTypes["/api/music/albums/old"] = "text/html"
             present({ presenter.model(MusicDetailsProps(MetadataId("old"))) }) { models ->
+                models.awaitModel<AlbumScreenModel> { it.state == MusicState.NotFound }
+            }
+        }
+
+        test("an album that is shown stays after an unexpected answer, unless it's gone") {
+            val server = musicServer()
+            val path = "/api/music/albums/a"
+            server.bodies[path] = { json.encodeToString(MusicAlbumResponse(album("a"), listOf(track("t")))) }
+            val presenter = AlbumScreenPresenter(server.client())
+            val props = MusicDetailsProps(MetadataId("a"), LastLoaded())
+            present({ presenter.model(props) }) { models -> models.awaitModel<AlbumScreenModel> { it.state is MusicState.Loaded } }
+
+            server.bodies[path] = { "<!doctype html><html></html>" }
+            server.contentTypes[path] = "text/html"
+            present({ presenter.model(props) }) { models ->
+                delay(1.seconds)
+                (models.awaitModel<AlbumScreenModel>().state is MusicState.Loaded) shouldBe true
+            }
+            server.requests.count { it.url.encodedPath == path } shouldBe 2
+
+            server.contentTypes.remove(path)
+            server.missing += path
+            present({ presenter.model(props) }) { models ->
                 models.awaitModel<AlbumScreenModel> { it.state == MusicState.NotFound }
             }
         }

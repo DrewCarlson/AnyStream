@@ -67,6 +67,7 @@ import kotlinx.serialization.encodeToString
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 private const val IMPORTS = "/api/admin/program-imports"
@@ -300,6 +301,72 @@ class ProgramImportPresenterTest :
             }
         }
 
+        test("every choice is sent while nobody knows the groups of the new preview") {
+            val server = server()
+            server.show { await ->
+                await { it.sources != null }.onImport(null)
+                val steps = await { it.steps != null }.steps.shouldNotBeNull()
+                steps.toPreview()
+                // The same as without a choice, but only in these groups.
+                steps.select(new, true)
+                steps.select(removed, false)
+                steps.goBack()
+                server.statuses[TITLES] = HttpStatusCode.BadGateway
+                steps.goOn()
+                until { steps.canGoOn && steps.step == ProgramImportStep.PREVIEW && steps.titles.failed }
+                steps.goOn()
+                until { steps.step == ProgramImportStep.RESULT }
+            }
+            server.sent<ImportProgramBody>(HttpMethod.Post, RUN).single().selection shouldBe
+                ProgramSelection(selected = setOf("new"), deselected = setOf("removed"))
+        }
+
+        test("a preview that the server lost ends, and can be made again") {
+            val server = server()
+            server.answer(PREVIEW, ProgramPreview("p", ImportProgram.RADARR, isRunning = true))
+            server.show { await ->
+                await { it.sources != null }.onImport(null)
+                val steps = await { it.steps != null }.steps.shouldNotBeNull()
+                steps.connect()
+                steps.goOn()
+                steps.goOn()
+                until { steps.preview?.isRunning == true && !steps.isBusy }
+                server.bodies[PREVIEW] = { "" }
+                server.statuses[PREVIEW] = HttpStatusCode.NoContent
+                until { steps.step == ProgramImportStep.QUALITY }
+                steps.error shouldBe "The preview has ended. Try again."
+                steps.preview.shouldBeNull()
+                val asked = server.count(HttpMethod.Get, PREVIEW)
+                delay(5.seconds)
+                server.count(HttpMethod.Get, PREVIEW) shouldBe asked
+
+                server.statuses -= PREVIEW
+                server.answer(PREVIEW, preview)
+                steps.goOn()
+                until { steps.canChoose }
+                steps.error.shouldBeNull()
+            }
+        }
+
+        test("a preview goes on after a short break of the connection") {
+            val server = server()
+            server.answer(PREVIEW, ProgramPreview("p", ImportProgram.RADARR, isRunning = true))
+            server.show { await ->
+                await { it.sources != null }.onImport(null)
+                val steps = await { it.steps != null }.steps.shouldNotBeNull()
+                steps.connect()
+                steps.goOn()
+                steps.goOn()
+                until { steps.preview?.isRunning == true && !steps.isBusy }
+                server.statuses[PREVIEW] = HttpStatusCode.BadGateway
+                delay(3.seconds)
+                steps.step shouldBe ProgramImportStep.PREVIEW
+                server.statuses -= PREVIEW
+                server.answer(PREVIEW, preview)
+                until { steps.canChoose }
+            }
+        }
+
         test("what was changed in both can't be chosen, except for file names") {
             val server = server()
             val names = ProgramPreviewItem("names:m", null, ProgramPreviewGroup.BOTH_CHANGED, "Movies")
@@ -470,6 +537,11 @@ class ProgramImportPresenterTest :
                 steps.isSelected(doubtful) shouldBe false
                 steps.selectGroup(ProgramPreviewGroup.NEW, true)
                 steps.selectedTitles shouldBe 10
+                steps.isGroupSelected(ProgramPreviewGroup.NEW) shouldBe true
+                steps.select(doubtful, false)
+                steps.isGroupSelected(ProgramPreviewGroup.NEW) shouldBe false
+                steps.selectGroup(ProgramPreviewGroup.NEW, true)
+                steps.isGroupSelected(ProgramPreviewGroup.NEW) shouldBe true
                 steps.select(doubtful, false)
                 steps.selectedTitles shouldBe 9
                 steps.goOn()

@@ -164,8 +164,9 @@ private fun <S, T> AnyStreamClient.loadPages(
     ): LibraryPage<T> {
         val page = try {
             loadPage(selection, offset, limit)
-        } catch (_: NoTransformationFoundException) {
-            // Older servers know nothing about this kind of library.
+        } catch (e: NoTransformationFoundException) {
+            // Older servers know nothing about this kind of library, but one that has listed it before does.
+            if (offset > 0 || content?.page?.items?.isNotEmpty() == true) throw e
             LibraryPage(emptyList(), total = 0)
         }
         // Without more items there would be no end of loading.

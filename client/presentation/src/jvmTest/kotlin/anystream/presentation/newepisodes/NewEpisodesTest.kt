@@ -24,11 +24,14 @@ import anystream.models.UserPublic
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.NewEpisode
 import anystream.models.api.NewEpisodesResponse
+import anystream.models.api.Notification
+import anystream.models.api.NotificationBatch
 import anystream.models.api.SeenEpisodesBody
 import anystream.models.api.TvShowResponse
 import anystream.models.api.UpcomingEpisode
 import anystream.models.api.UpcomingEpisodesResponse
 import anystream.presentation.FakeServer
+import anystream.presentation.FakeSocket
 import anystream.presentation.awaitModel
 import anystream.presentation.changes
 import anystream.presentation.core.LastLoaded
@@ -44,13 +47,21 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.ktor.client.engine.mock.toByteArray
 import io.ktor.http.HttpMethod
+import io.ktor.websocket.Frame
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import kotlinx.datetime.LocalDate
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 private const val NEW_EPISODES = "/api/new-episodes"
@@ -217,6 +228,31 @@ class NewEpisodesTest :
                 client.newEpisodes.unseenCount
                     .first { it != null }
                     .toBadge() shouldBe "99+"
+            }
+        }
+
+        test("the count is asked for again after changes were missed") {
+            val server = FakeServer()
+            val socket = FakeSocket()
+            server.bodies["$NEW_EPISODES/count"] = { """{"count":1}""" }
+            server.sockets["/api/ws/notifications"] = { socket }
+            val client = server.client()
+            val scope = CoroutineScope(Dispatchers.Default)
+            try {
+                scope.launch { client.newEpisodes.keepUnseenCount() }
+                client.notifications.start()
+                withTimeout(20.seconds) {
+                    client.newEpisodes.unseenCount.first { it == 1 }
+                    // Until it also listens to changes.
+                    delay(500.milliseconds)
+                    server.bodies["$NEW_EPISODES/count"] = { """{"count":2}""" }
+                    val batch = NotificationBatch(listOf(Notification.ResyncRequired))
+                    socket.incoming.trySend(Frame.Text(json.encodeToString(NotificationBatch.serializer(), batch)))
+                    client.newEpisodes.unseenCount.first { it == 2 }
+                }
+            } finally {
+                scope.cancel()
+                client.notifications.close()
             }
         }
 

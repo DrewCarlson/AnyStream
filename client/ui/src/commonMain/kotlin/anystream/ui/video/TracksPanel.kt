@@ -143,7 +143,7 @@ internal fun TracksPanel(
         // Behind the panel, because screen readers would see a button around it as one element. They use the one in the panel.
         Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { currentOnClose() } })
         // Unknown while it loads and for older servers.
-        val hasTracks = tracks.audio.isNotEmpty() || tracks.subtitles.isNotEmpty()
+        val hasTracks = tracks.audio.isNotEmpty() || tracks.subtitles.isNotEmpty() || tracks.canFindSubtitles
         val nightMode = @Composable { if (isNightModeOn != null) NightMode(isNightModeOn, onNightModeChange) }
         val audioTiming = @Composable { if (audioDelay != null) DelayControls("Audio timing", audioDelay, onAudioDelayChange) }
         val subtitleTiming = @Composable { SubtitleTiming(tracks, onSubtitleDelayChange) }

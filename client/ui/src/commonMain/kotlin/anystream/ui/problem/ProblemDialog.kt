@@ -55,6 +55,7 @@ import anystream.ui.login.OutlineTextField
 import anystream.ui.theme.Corners
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.arrowKeys
+import anystream.ui.util.fittingInto
 import anystream.ui.util.focusShape
 import anystream.ui.util.scrollsVertically
 import anystream.ui.util.takesFocus
@@ -123,10 +124,8 @@ private fun ProblemFields(model: ProblemFormModel) {
 private fun ProblemTextField(model: ProblemFormModel) {
     var value by remember { mutableStateOf(TextFieldValue(model.text)) }
     val onValueChange = { changed: TextFieldValue ->
-        if (changed.text.length <= MAX_PROBLEM_TEXT_LENGTH) {
-            value = changed
-            model.onTextChanged(changed.text)
-        }
+        value = changed.fittingInto(MAX_PROBLEM_TEXT_LENGTH)
+        model.onTextChanged(value.text)
     }
     val modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
     if (LocalKeyFocus.current.isTelevision) {

@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,7 +60,7 @@ internal fun RequestsScreen(
     val requests = model.requests
     val failure = model.failure
     val isTelevision = LocalKeyFocus.current.isTelevision
-    var withdrawn by remember { mutableStateOf<RequestItem?>(null) }
+    var withdrawnId by remember { mutableStateOf<Int?>(null) }
     ServerPageBox(model.feedback, modifier) {
         Column(Modifier.fillMaxSize()) {
             ScreenHeader(title = "Requests", onBackClick = onBackClick, modifier = if (isTelevision) Modifier else Modifier.listWidth())
@@ -75,14 +76,14 @@ internal fun RequestsScreen(
                     onAction = onSearchClick,
                 )
 
-                isTelevision -> RequestGrid(model, requests, onOpen, onWithdrawClick = { withdrawn = it })
+                isTelevision -> RequestGrid(model, requests, onOpen, onWithdrawClick = { withdrawnId = it.id })
 
                 else -> RequestList(requests.size, model.hasMore, model.isLoadingMore, failure, model.onLoadMore, model.onRetry) {
                     items(requests, key = { it.id }, contentType = { "request" }) { item ->
                         RequestItemRow(
                             item = item,
                             onClick = { onOpen(item.route) },
-                            onWithdrawClick = { withdrawn = item },
+                            onWithdrawClick = { withdrawnId = item.id },
                             isFirst = item === requests.first(),
                             modifier = Modifier.rowMotion(),
                         )
@@ -91,8 +92,15 @@ internal fun RequestsScreen(
             }
         }
     }
-    withdrawn?.let { item ->
-        WithdrawQuestion(item.request, onWithdraw = { item.onWithdraw?.invoke() }, onDismiss = { withdrawn = null })
+    withdrawnId?.let { id ->
+        val item = requests?.find { it.id == id }
+        val onWithdraw = item?.onWithdraw
+        if (item == null || onWithdraw == null) {
+            // The download has started in the meantime. The question doesn't come back by itself.
+            LaunchedEffect(Unit) { withdrawnId = null }
+        } else {
+            WithdrawQuestion(item.request, onWithdraw, onDismiss = { withdrawnId = null })
+        }
     }
 }
 

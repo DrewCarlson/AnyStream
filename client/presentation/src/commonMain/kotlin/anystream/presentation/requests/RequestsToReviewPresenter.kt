@@ -222,7 +222,7 @@ class RequestsToReviewPresenter(
                 }
 
                 refused.isEmpty() -> {
-                    null
+                    "Only some of the requests were approved."
                 }
 
                 else -> {
@@ -308,14 +308,12 @@ class RequestsToReviewPresenter(
         fun stop(item: RequestToReview) =
             change(listOf(item), "Couldn't stop it. Try again.") {
                 val problems = client.requests.stop(item.ids).failures
-                if (item.ids.any { it !in problems }) {
-                    "The server doesn't look for the rest anymore."
-                } else {
-                    // Nobody else has to have decided something, it can also be too early.
-                    problems.values
-                        .first()
-                        .takeIf { it != RequestProblem.ALREADY_DECIDED }
-                        .reviewText(item.requesters, STOP_FAILED)
+                // Nobody else has to have decided something, it can also be too early.
+                val problem = problems.values.firstOrNull().takeIf { it != RequestProblem.ALREADY_DECIDED }
+                when {
+                    problems.isEmpty() -> "The server doesn't look for the rest anymore."
+                    item.ids.all { it in problems } -> problem.reviewText(item.requesters, STOP_FAILED)
+                    else -> "It was only stopped for some of the requests. ${problem.reviewText(emptyList(), STOP_FAILED)}"
                 }
             }
 
