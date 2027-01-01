@@ -45,10 +45,16 @@ class MediaImageVersions {
     fun version(
         id: MetadataId,
         type: ImageType,
-    ): Long = maxOf(versions[id to type] ?: 0L, reconnectVersion)
+    ): Long = versions[id to type] ?: reconnectVersion
 
     fun apply(notification: Notification.MediaImageChanged) {
         versions[notification.metadataId to notification.imageType] = notification.version
+    }
+
+    /** Changes were missed. What the server sends from now on is newer, whatever the clock of the browser says. */
+    internal fun reconnect() {
+        versions.clear()
+        reconnectVersion = Date.now().toLong()
     }
 
     /** Wire to the notifications stream. Call once near the app root. */
@@ -65,10 +71,7 @@ class MediaImageVersions {
 
                     is Notification.SessionReady -> {
                         // Changes were missed while there was no connection, but not before the first one.
-                        if (wasConnected) {
-                            versions.clear()
-                            reconnectVersion = Date.now().toLong()
-                        }
+                        if (wasConnected) reconnect()
                         wasConnected = true
                     }
 

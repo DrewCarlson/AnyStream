@@ -192,8 +192,8 @@ class SettingRowViewTest {
             field().enter("5,5")
             field().press("Enter")
             assertEquals(listOf("edit 5,5", "save 5,5"), calls)
-            show(row(number(selected = null, amount = SettingAmount("700")), error = "Enter 0 to 10 seconds.", range = "0 to 10 seconds"))
-            assertEquals("700", field().value)
+            show(row(number(selected = null, amount = SettingAmount("5,5")), error = "Enter 0 to 10 seconds.", range = "0 to 10 seconds"))
+            assertEquals("5,5", field().value)
             assertEquals("true", field().getAttribute("aria-invalid"))
             val described = field().getAttribute("aria-describedby").orEmpty().split(' ')
             assertContains(described.mapNotNull { document.getElementById(it)?.textContent }, "Enter 0 to 10 seconds.")
@@ -204,6 +204,46 @@ class SettingRowViewTest {
             field().press("Enter")
             assertEquals(listOf("save 5,5"), calls)
         }
+
+    @Test
+    fun enterDoesNotReplaceWhatSomebodyElseHasSaved() =
+        check(number(selected = null, amount = SettingAmount("10"))) {
+            field().focus()
+            field().enter("5")
+            field().press("Enter")
+            assertEquals(listOf("edit 5", "save 5"), calls)
+            show(row(number(selected = null, amount = SettingAmount("700")), error = "Changed on another device."))
+            assertEquals("700", field().value)
+            calls.clear()
+            field().press("Enter")
+            assertEquals(emptyList(), calls)
+            field().enter("6")
+            field().press("Enter")
+            assertEquals(listOf("edit 6", "save 6"), calls)
+        }
+
+    @Test
+    fun enterDoesNotReplaceTheSameNumberWithAnotherUnit(): TestResult {
+        fun hours(amount: SettingAmount) =
+            SettingControl.Number(
+                choices = emptyList(),
+                selected = null,
+                amount = amount,
+                other = amount,
+                units = listOf(SettingUnit.MINUTES, SettingUnit.HOURS),
+                unit = null,
+            )
+        return check(hours(SettingAmount("2", SettingUnit.HOURS))) {
+            field().focus()
+            field().enter("5")
+            field().press("Enter")
+            assertEquals(listOf("edit 5 hours", "save 5 hours"), calls)
+            show(row(hours(SettingAmount("5", SettingUnit.MINUTES)), error = "Changed on another device."))
+            calls.clear()
+            field().press("Enter")
+            assertEquals(emptyList(), calls)
+        }
+    }
 
     @Test
     fun aNumberCanBeAnyOther() =

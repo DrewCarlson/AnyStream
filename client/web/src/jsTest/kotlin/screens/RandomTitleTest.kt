@@ -32,6 +32,7 @@ import anystream.models.TvShow
 import anystream.models.api.RandomTitle
 import anystream.models.api.TvShowsResponse
 import anystream.playerMediaLinkId
+import anystream.settle
 import anystream.waitUntil
 import kotlinx.browser.document
 import kotlinx.coroutines.test.runTest
@@ -41,6 +42,7 @@ import org.w3c.dom.HTMLElement
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Instant
 
@@ -78,5 +80,27 @@ class RandomTitleTest {
             button()!!.click()
             waitUntil { playerMediaLinkId.value != null }
             assertEquals(MediaLinkId("file"), playerMediaLinkId.value)
+        }
+
+    /** @return whether a random title can be played once the server has answered for the filters. */
+    private suspend fun offersRandomTitle(id: String): Boolean {
+        val library = Library(LibraryId(id), MediaKind.TV, "TV")
+        val show = TvShow(MetadataId("show"), "Show", 1, "", firstAirDate = null, createdAt = Instant.fromEpochSeconds(0))
+        server.bodies["/api/library"] = json.encodeToString(listOf(library))
+        server.bodies["/api/library/$id"] = json.encodeToString(TvShowsResponse(listOf(show), emptyList(), total = 1))
+        composition = renderComposable(root) { FakeApp(server.client, FakeRouter()) { LibraryScreen(library.id) } }
+        waitUntil { "GET /api/library/$id/filters" in server.requests && "Show" in root.textContent.orEmpty() }
+        settle()
+        return root.querySelector("[aria-label='Play a random title']") != null
+    }
+
+    @Test
+    fun aFailedRequestForTheFiltersHidesNothing() = runTest { assertTrue(offersRandomTitle("failed-filters")) }
+
+    @Test
+    fun olderServersWithoutFiltersHaveNoRandomTitle() =
+        runTest {
+            server.unknown = setOf("/api/library/no-filters/filters")
+            assertFalse(offersRandomTitle("no-filters"))
         }
 }

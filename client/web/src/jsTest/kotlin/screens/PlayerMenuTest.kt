@@ -319,4 +319,15 @@ class PlayerMenuTest {
         find.click()
         assertEquals(1, finds)
     }
+
+    @Test
+    fun findsSubtitlesForAVideoWithoutTracks() {
+        val buttons = render(PlayerMenu.TRACKS, tracks = PlayerTracks.State(canFindSubtitles = true))
+            .querySelectorAll("button")
+            .asList()
+            .map { it as HTMLElement }
+        buttons.single { it.textContent == "Find subtitles…" }.click()
+        assertEquals(1, finds)
+        assertContains(render(PlayerMenu.TRACKS).textContent.orEmpty(), "This video has no audio or subtitle options.")
+    }
 }

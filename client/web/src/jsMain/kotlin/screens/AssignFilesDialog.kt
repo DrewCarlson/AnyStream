@@ -108,7 +108,7 @@ internal fun AssignFilesDialog(
 
             shown.episodes.isEmpty() -> {
                 P { Text("Which file is ${acquisition.title ?: "the movie"}?") }
-                MovieFileList(shown) { change(it) }
+                MovieFileList(shown, isEnabled = !isSaving) { change(it) }
             }
 
             else -> {
@@ -144,6 +144,7 @@ internal fun AssignFilesDialog(
 @Composable
 private fun MovieFileList(
     assignments: FileAssignments,
+    isEnabled: Boolean,
     onChange: (FileAssignments) -> Unit,
 ) {
     assignments.files.forEach { file ->
@@ -152,6 +153,7 @@ private fun MovieFileList(
                 RadioInput(checked = assignments.movieFile == file.index) {
                     classes("form-check-input")
                     name("movie-file")
+                    if (!isEnabled) disabled()
                     onChange { onChange(assignments.withMovieFile(file.index)) }
                 }
                 Div({ classes("as-setting-text") }) { FileName(file) }

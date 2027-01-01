@@ -216,6 +216,12 @@ private fun BonusFileList(files: List<BonusFile>) {
 
 private const val MAX_FILES = 3
 
+/** There is only room for one. What keeps the file from being played comes first. */
+private fun List<ItemProblemView>.mostImportant(): ItemProblemView? {
+    val found = filter { it.code.needsAttention }
+    return found.firstOrNull { it.code.blocking } ?: found.firstOrNull()
+}
+
 @Composable
 private fun MediaFiles(
     response: MediaLookupResponse,
@@ -242,7 +248,7 @@ private fun MediaFiles(
         links.forEach { link ->
             val streams = response.streamEncodings[link.id].orEmpty()
             val video = streams.video()
-            val problem = problems[link.id].orEmpty().firstOrNull { it.code.needsAttention }
+            val problem = problems[link.id].orEmpty().mostImportant()
             MediaFile(link.filename, summary = {
                 if (video?.width != null &&
                     video.height != null
@@ -254,7 +260,10 @@ private fun MediaFiles(
                 link.sizeBytes?.let { Span { Text(it.fileSize()) } }
             }) {
                 if (problem != null) {
-                    LinkedText(fileAddress(link.id.value), attrs = { classes("as-folder-status-problem", "blocking") }) {
+                    LinkedText(fileAddress(link.id.value), attrs = {
+                        classes("as-folder-status-problem")
+                        if (problem.code.blocking) classes("blocking")
+                    }) {
                         Text(problem.code.text().title)
                     }
                 }

@@ -435,8 +435,7 @@ private suspend fun AnyStreamClient.findTitles(
     showing.cancel()
     // The provider doesn't find all of them, for example by a changed title.
     val ids = found.flatten().mapNotNull { it.metadataId }.toSet()
-    val others = if (stored.isCompleted) stored.await().getOrNull().orEmpty() else emptyList()
-    stored.cancel()
+    val others = stored.await().getOrNull().orEmpty()
     onFound(FoundTitles((others.map { titles -> titles.filter { it.metadataId !in ids } } + found).merge(), failure = null))
 }
 

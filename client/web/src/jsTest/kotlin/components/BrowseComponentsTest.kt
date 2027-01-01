@@ -153,6 +153,43 @@ class BrowseComponentsTest {
         }
 
     @Test
+    fun aGridThatIsNarrowerThanAnItemHasOneColumn() =
+        runTest {
+            var rendered = IntRange.EMPTY
+            var jumpTarget by mutableStateOf<Int?>(null)
+            render {
+                VerticalGridScroller(
+                    items = List(1000) { it },
+                    attrs = {
+                        style {
+                            width(60.px)
+                            height(200.px)
+                        }
+                    },
+                    placeholderBody = {
+                        Div({
+                            style {
+                                width(100.px)
+                                height(50.px)
+                            }
+                        })
+                    },
+                    onRendered = { rendered = it },
+                    jumpTarget = jumpTarget,
+                    onJumped = { jumpTarget = null },
+                ) { Div({ classes("item") }) { Text(it.toString()) } }
+            }
+            settle()
+            assertEquals("0", root.all(".item").firstOrNull()?.textContent)
+            assertEquals(0, rendered.first)
+
+            jumpTarget = 20
+            settle()
+            assertEquals(1000.0, (root.firstElementChild as HTMLElement).scrollTop)
+            assertNull(jumpTarget)
+        }
+
+    @Test
     fun theGridScrollsWithItsHeader() =
         runTest {
             var jumpTarget by mutableStateOf<Int?>(null)

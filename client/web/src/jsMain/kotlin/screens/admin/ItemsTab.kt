@@ -92,7 +92,7 @@ private val VERB_CATEGORIES = listOf(
 @Composable
 fun ItemsTab() {
     val link = remember { Url(window.location.href).parameters }
-    val folder = remember { link["directoryId"]?.let(::DirectoryId) }
+    var folder by remember { mutableStateOf(link["directoryId"]?.let(::DirectoryId)) }
     var libraryId by remember { mutableStateOf(link["libraryId"]?.let(::LibraryId)) }
     val libraries by LocalAnyStreamClient.current.library.libraries
         .collectAsState()
@@ -119,6 +119,15 @@ fun ItemsTab() {
                 classes("as-btn-ghost")
                 onClick { libraryId = null }
             }) { Text("Show all libraries") }
+        }
+    }
+    if (folder != null) {
+        Div({ classes("as-activity-toolbar") }) {
+            Span { Text("Only files in one folder") }
+            Button({
+                classes("as-btn-ghost")
+                onClick { folder = null }
+            }) { Text("Show all folders") }
         }
     }
     if (filter == "attention") {

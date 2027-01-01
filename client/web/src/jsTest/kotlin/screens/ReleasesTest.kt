@@ -771,7 +771,8 @@ class ReleasesTest {
             server.bodies["$SEARCHES/s"] = search(release("a"), release("b"), release("c"))
             waitUntil { shownReleases().size == 3 }
             assertEquals(listOf<String?>("b", "c", "a"), shownReleases())
-            assertEquals("b", root.all(".as-release.is-primary").single().getAttribute("data-release"))
+            // It is still marked as the best one.
+            assertEquals("a", root.all(".as-release.is-primary").single().getAttribute("data-release"))
 
             isMoving = false
             moving.join()
@@ -962,6 +963,34 @@ class ReleasesTest {
             waitUntil { root.all("dialog").size == 2 }
             assertEquals(2, root.all("dialog").size)
             assertTrue(server.requests.none { it.endsWith("/download") })
+        }
+
+    @Test
+    fun blockedReleasesThatDidNotLoadCanBeLoadedAgain() =
+        runTest {
+            answer()
+            show { DownloadsScreen(DownloadsTab.HISTORY) }
+            waitUntil { "Couldn't load the blocked releases." in text() }
+            assertContains(text(), "Couldn't load the blocked releases.")
+            val blocked = BlockedRelease(
+                id = 7,
+                releaseTitle = "Varnholm.2020-bad",
+                protocol = DownloadProtocol.TORRENT,
+                metadataId = movie.id,
+                title = movie.title,
+                reason = AcquisitionReason.INCOMPLETE,
+                blockedAt = epoch,
+            )
+            server.bodies["/api/blocked-releases"] = json.encodeToString(BlockedReleasesResponse(listOf(blocked)))
+            root
+                .all("[role=alert]")
+                .single { "blocked releases" in it.textContent.orEmpty() }
+                .all("button")
+                .single()
+                .click()
+            waitUntil { buttons("Show blocked releases").isNotEmpty() }
+            assertEquals(1, buttons("Show blocked releases").size)
+            assertFalse("Couldn't load the blocked releases." in text())
         }
 
     @Test

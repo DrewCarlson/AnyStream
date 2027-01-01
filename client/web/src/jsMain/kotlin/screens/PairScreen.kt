@@ -96,7 +96,8 @@ internal fun PairScreen(presenter: Presenter<PairingScannerScreenProps, PairingS
 private fun readLink(): PairingLink? {
     var link by remember { mutableStateOf(takeLink()) }
     DisposableEffect(Unit) {
-        val listener: (Event) -> Unit = { takeLink()?.let { link = it } }
+        // Another code that can't be read must not leave the device of the last one.
+        val listener: (Event) -> Unit = { if (window.location.hash.isNotEmpty()) link = takeLink() }
         window.addEventListener("hashchange", listener)
         onDispose { window.removeEventListener("hashchange", listener) }
     }

@@ -86,7 +86,8 @@ internal fun HardwareCards() {
 
     LoadingState(status, "Couldn't load your hardware.")
     val hardware = status.value ?: return
-    Devices(hardware, isTurnedOn.value != false, isBusy) {
+    // The server configuration is only the reason when the setting is known to be on.
+    Devices(hardware, isTurnedOn.value == true, isBusy) {
         if (isBusy) return@Devices
         isBusy = true
         scope.launch {

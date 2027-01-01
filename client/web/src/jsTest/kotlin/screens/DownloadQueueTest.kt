@@ -882,6 +882,66 @@ class DownloadQueueTest {
         }
 
     @Test
+    fun anotherMovieFileCannotBeChosenWhileItIsSaved() =
+        runTest {
+            open(problem(id = "a", reason = AcquisitionReason.FILES_UNCLEAR, action = AcquisitionAction.ASSIGN_FILES))
+            val files = listOf("Part 1.mkv", "Part 2.mkv").mapIndexed { index, name ->
+                AcquisitionFile(index, name, sizeBytes = 1, kind = AcquisitionFileKind.VIDEO, canAssign = true)
+            }
+            server.bodies["$QUEUE/a/files"] = json.encodeToString(AcquisitionFilesResponse(files))
+            server.refused = setOf("$QUEUE/a/files")
+            val answered = CompletableDeferred<Unit>()
+            server.beforeChange = { answered.await() }
+            waitUntil { root.all(".as-download").isNotEmpty() }
+            button("Assign files: Title a").click()
+
+            fun options() = root.all("dialog input[type=radio]")
+            waitUntil { options().size == 2 }
+            options().first().click()
+            waitUntil { !button("Save").hasAttribute("disabled") }
+            button("Save").click()
+            waitUntil { server.changes.isNotEmpty() && options().all { it.hasAttribute("disabled") } }
+            assertEquals(listOf(true, true), options().map { it.hasAttribute("disabled") })
+            val sent = json.decodeFromString<AssignFilesBody>(server.changes.single())
+            assertEquals(listOf(0), sent.files.filter { it.metadataIds.isNotEmpty() }.map { it.index })
+
+            answered.complete(Unit)
+            waitUntil { options().none { it.hasAttribute("disabled") } }
+            assertEquals(listOf(false, false), options().map { it.hasAttribute("disabled") })
+        }
+
+    @Test
+    fun titlesThatOnlyTheServerKnowsAreListedWhenItIsSlow() =
+        runTest {
+            open()
+            val movie = Movie(
+                id = MetadataId("known"),
+                title = "Varnholm",
+                overview = "",
+                tmdbId = 1,
+                imdbId = null,
+                runtime = 100.minutes,
+                releaseDate = null,
+                createdAt = Instant.fromEpochSeconds(0),
+                contentRating = null,
+            )
+            val answered = CompletableDeferred<Unit>()
+            server.beforeAnswer = { if (it == "/api/search") answered.await() }
+            server.bodies["/api/search"] = json.encodeToString(SearchResponse(movies = listOf(movie)))
+            val other = WantedLookupResult("tmdb:movie:2", MediaKind.MOVIE, "Varnholm 2")
+            server.bodies["/api/wanted/lookup"] = json.encodeToString(WantedLookupResponse(listOf(other)))
+            waitUntil { buttons("Add download").isNotEmpty() }
+            button("Add download").click()
+            waitUntil { root.all("dialog input[placeholder=Search]").isNotEmpty() }
+            enter(root.all("dialog input[placeholder=Search]").single(), "Varn")
+            waitUntil { "GET /api/wanted/lookup" in server.requests }
+            settle()
+            answered.complete(Unit)
+            waitUntil { root.all(".as-title-result").size == 2 }
+            assertEquals(2, root.all(".as-title-result").size)
+        }
+
+    @Test
     fun titlesOfTheServerDoNotWaitForTheProvider() =
         runTest {
             open()

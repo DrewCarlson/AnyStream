@@ -21,6 +21,8 @@ import anystream.client.cast.CastSubtitle
 import anystream.models.SubtitleTrack
 import js.objects.unsafeJso
 import kotlinx.browser.document
+import org.w3c.dom.HTMLElement
+import org.w3c.dom.events.Event
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -60,5 +62,29 @@ class GoogleCastTest {
         val subtitles = listOf("a", "b").mapIndexed { index, id -> CastSubtitle(index + 1, SubtitleTrack(id, "subrip"), "/$id") }
         assertContentEquals(arrayOf(2), subtitles.activeTrackIds("b"))
         assertContentEquals(emptyArray(), subtitles.activeTrackIds(null))
+    }
+
+    @Test
+    fun aScriptThatDidNotLoadIsLoadedAgain() {
+        val head = document.head!!
+        val scripts = mutableListOf<HTMLElement>()
+        // Nothing may really be loaded.
+        head.asDynamic().appendChild = { node: HTMLElement ->
+            scripts += node
+            node
+        }
+        try {
+            GoogleCast.turnOn()
+            GoogleCast.turnOn()
+            assertEquals(1, scripts.size)
+            scripts.last().dispatchEvent(Event("error"))
+            GoogleCast.turnOn()
+            assertEquals(2, scripts.size)
+        } finally {
+            // The next test starts as if nothing was loaded.
+            scripts.last().dispatchEvent(Event("error"))
+            GoogleCast.turnOff()
+            js("delete document.head.appendChild")
+        }
     }
 }

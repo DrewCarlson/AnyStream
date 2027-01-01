@@ -54,6 +54,7 @@ import anystream.presentation.settings.things.ThingsPresenter
 import anystream.presentation.settings.things.ThingsProps
 import anystream.settle
 import anystream.waitUntil
+import app.softwork.routingcompose.Router
 import kotlinx.browser.document
 import kotlinx.browser.localStorage
 import kotlinx.coroutines.test.runTest
@@ -147,7 +148,10 @@ class SettingsScreenTest {
         )
     }
 
-    private fun show(content: @Composable (SettingsModel) -> Unit) {
+    private fun show(
+        router: Router = this.router,
+        content: @Composable (SettingsModel) -> Unit,
+    ) {
         composition = renderComposable(root) {
             val model = model()
             FakeApp(server.client, router) {
@@ -185,6 +189,41 @@ class SettingsScreenTest {
             val back = root.all(".as-settings-menu-back").single()
             assertEquals("Back to Home", back.textContent)
             assertEquals("/home", back.getAttribute("href"))
+        }
+
+    @Test
+    fun signingOutWaitsForWhatIsNotSaved() =
+        runTest {
+            val form = "/settings/integrations/webhook/lights"
+            router.navigate(form)
+            val changes = UnsavedChanges()
+            show(GuardedRouter(router, changes)) {
+                CompositionLocalProvider(LocalUnsavedChanges provides changes) {
+                    HoldUnsavedChanges(hasChanges = true, address = form) {}
+                    SettingsMenu(it, "integrations", onLeave = {})
+                    UnsavedChangesDialog(changes)
+                }
+            }
+
+            suspend fun signOut() {
+                root.all("nav button").single { it.textContent == "Sign out" }.click()
+                waitUntil { root.all("dialog button").any { it.textContent == "Sign out" } }
+                root.all("dialog button").single { it.textContent == "Sign out" }.click()
+                waitUntil { root.all("dialog").singleOrNull()?.getAttribute("aria-label") == "Discard your changes?" }
+            }
+            signOut()
+            root.all("dialog button").single { it.textContent == "Keep editing" }.click()
+            settle()
+            assertEquals(form, router.path)
+            assertTrue(server.client.user.isAuthenticated())
+            assertFalse("DELETE /api/users/session" in server.requests)
+
+            signOut()
+            root.all("dialog button").single { it.textContent == "Discard" }.click()
+            waitUntil { "DELETE /api/users/session" in server.requests }
+            assertContains(server.requests, "DELETE /api/users/session")
+            assertEquals("/login", router.path)
+            assertFalse(server.client.user.isAuthenticated())
         }
 
     @Test

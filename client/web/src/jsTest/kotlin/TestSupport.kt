@@ -112,6 +112,9 @@ internal class FakeServer {
     val results = mutableMapOf<String, String>()
     val requests = mutableListOf<String>()
 
+    /** The paths and queries of everything that was read. */
+    val reads = mutableListOf<String>()
+
     /** The queries of all changes. */
     val queries = mutableListOf<String>()
     var refused = emptySet<String>()
@@ -185,7 +188,10 @@ internal class FakeServer {
                     changes += request.body.toByteArray().decodeToString()
                     beforeChange()
                 }
-                if (request.method == HttpMethod.Get) beforeAnswer(path)
+                if (request.method == HttpMethod.Get) {
+                    reads += "$path?${request.url.encodedQuery}"
+                    beforeAnswer(path)
+                }
                 val body = if (request.method == HttpMethod.Get) bodies[path] else answer.takeIf { path !in refused }
                 val conflict = conflicts.remove("${request.method.value} $path")
                 val failure = failures["${request.method.value} $path"]

@@ -433,6 +433,7 @@ private fun SignOut() {
     val client = LocalAnyStreamClient.current
     val router = Router.current
     val scope = rememberCoroutineScope()
+    val changes = LocalUnsavedChanges.current
     var isAsking by remember { mutableStateOf(false) }
     var isBusy by remember { mutableStateOf(false) }
     Div({ classes("as-settings-menu-section") }) {
@@ -447,17 +448,22 @@ private fun SignOut() {
         }
     }
     if (!isAsking) return
+
+    fun signOut() {
+        isBusy = true
+        LastPlace.clear()
+        // The next user doesn't need the page of this one.
+        router.navigate("/login")
+        scope.launch { client.user.logout() }
+    }
     QuestionFrame(
         title = "Sign out?",
         text = null,
         confirm = "Sign out",
         isBusy = isBusy,
         onConfirm = {
-            isBusy = true
-            LastPlace.clear()
-            // The next user doesn't need the page of this one.
-            router.navigate("/login")
-            scope.launch { client.user.logout() }
+            // What isn't saved is asked for first, and keeping it keeps the user signed in.
+            if (changes.canLeave("/login", ::signOut)) signOut() else isAsking = false
         },
         onDismiss = { isAsking = false },
     )

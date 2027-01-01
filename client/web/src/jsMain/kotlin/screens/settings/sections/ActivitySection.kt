@@ -142,7 +142,7 @@ private fun rememberActivityPage(): ActivityPage {
 }
 
 /** Servers that also have the web client answer with its page. */
-private val Throwable.isUnknownAddress: Boolean
+internal val Throwable.isUnknownAddress: Boolean
     get() = this is NoTransformationFoundException || (this as? AnyStreamClientException)?.response?.status == HttpStatusCode.NotFound
 
 private fun ActivitySnapshot.pauseText(): String? {

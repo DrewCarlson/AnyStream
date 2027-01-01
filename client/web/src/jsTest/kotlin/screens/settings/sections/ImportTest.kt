@@ -127,6 +127,30 @@ class ImportTest {
         }
 
     @Test
+    fun aNameThatTwoUsersHaveIsNotAssigned() =
+        check(ImportStatus(isPreview = false, isRunning = false)) {
+            val users = listOf(
+                UserPublic(UserId("ann-id"), "ann", "Ann"),
+                UserPublic(UserId("profile-id"), "profile-1", "Ann", isManaged = true),
+                UserPublic(UserId("kid-id"), "kid", "Kid"),
+            )
+            server.bodies["/api/users/admin"] = json.encodeToString(
+                users.map { user ->
+                    ManagedUser(user, emptySet(), AuthSource.INTERNAL, isDisabled = false, createdAt = Clock.System.now())
+                },
+            )
+            listOf("http://plex.test", "secret").forEachIndexed(::enter)
+            waitUntil { !button("Connect").disabled }
+            button("Connect").click()
+            waitUntil { root.all("button").any { it.textContent == "Preview" } }
+            waitUntil { !button("Preview").disabled }
+            button("Preview").click()
+            waitUntil { "POST $IMPORT" in server.requests }
+            assertContains(server.changes.last(), "\"5\":\"kid-id\"")
+            assertEquals(false, "\"1\"" in server.changes.last())
+        }
+
+    @Test
     fun anotherServerDoesNotGetTheToken() =
         check(ImportStatus(isPreview = false, isRunning = false)) {
             enter(0, "http://plex.tst")

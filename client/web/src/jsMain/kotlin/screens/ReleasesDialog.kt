@@ -276,10 +276,10 @@ private fun Releases(
     val suitable = model.suitable
     val order = model.sorting?.order
     if (suitable.isNotEmpty()) {
-        ReleaseItems(suitable, order) { release, isFirst ->
+        ReleaseItems(suitable, order, primaryId = model.best?.id) { release ->
             ReleaseRow(
                 release = release,
-                isPrimary = isFirst && model.best != null,
+                isPrimary = release.id == model.best?.id,
                 onOpen = { onOpen(release) },
                 onDownload = {
                     // The details name the files that it replaces.
@@ -291,7 +291,7 @@ private fun Releases(
     val unsuitable = model.unsuitable
     if (unsuitable.isEmpty()) return
     val rows = @Composable {
-        ReleaseItems(unsuitable, order) { release, _ ->
+        ReleaseItems(unsuitable, order) { release ->
             // The details have all reasons, so they come first.
             val onDownload = { onOpen(release) }.takeIf { release.score != null && release.action != null }
             ReleaseRow(release, onOpen = { onOpen(release) }, onDownload = onDownload)
@@ -351,13 +351,14 @@ private fun rememberCalmly(
 
 /**
  * @param arrangement how somebody has chosen to sort and filter them.
- * @param row gets whether it's the first one.
+ * @param primaryId the one whose row looks different.
  */
 @Composable
 internal fun ReleaseItems(
     releases: List<ReleaseModel>,
     arrangement: Any?,
-    row: @Composable (ReleaseModel, isFirst: Boolean) -> Unit,
+    primaryId: String? = null,
+    row: @Composable (ReleaseModel) -> Unit,
 ) {
     var shown by remember { mutableStateOf(RELEASES_SHOWN) }
     val use = remember { ListUse() }
@@ -368,8 +369,8 @@ internal fun ReleaseItems(
         onTouchStart { use.note() }
         addEventListener("focusin") { use.note() }
     }) {
-        calm.take(shown).forEachIndexed { index, release -> key(release.id) { row(release, index == 0) } }
-        val state = calm.map { Triple(it.id, it.isAdding, it.isAdded) }
+        calm.take(shown).forEach { release -> key(release.id) { row(release) } }
+        val state = calm.map { Triple(it.id, it.isAdding, it.isAdded) } to primaryId
         // Before the page changes.
         val focused = remember(state) { document.activeElement }
         val focusedId = remember(state) { releaseIdAt(focused) }

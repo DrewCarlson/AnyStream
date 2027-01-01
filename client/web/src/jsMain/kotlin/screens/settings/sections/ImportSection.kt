@@ -105,7 +105,8 @@ internal fun ImportContent() {
             users = client.user.getManagedUsers()
             assigned.clear()
             connected.users.forEach { remote ->
-                val same = users.firstOrNull { it.nameToCompare.equals(remote.name, ignoreCase = true) }
+                // With more than one, only a person knows who it is.
+                val same = users.filter { it.nameToCompare.equals(remote.name, ignoreCase = true) }.singleOrNull()
                 if (same != null) assigned[remote.id] = same.user.id
             }
             server = connected

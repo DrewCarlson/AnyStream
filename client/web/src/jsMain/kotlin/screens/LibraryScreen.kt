@@ -30,6 +30,7 @@ import anystream.playerMediaLinkId
 import anystream.presentation.core.latest
 import anystream.presentation.library.countLabel
 import anystream.routing.Routes
+import anystream.screens.settings.sections.isUnknownAddress
 import anystream.screens.settings.settingsAddress
 import anystream.state.LibraryTitles
 import anystream.state.PlaybackEndEffect
@@ -163,8 +164,17 @@ private fun LibraryContent(
     }
     val filterRequest = client.library.filters(library.id)
     val filters = filterRequest.latest()
-    // Older servers have no filters and ignore the order.
-    val hasNoFilters by produceState(false, filterRequest) { value = runCatching { filterRequest.get() }.isFailure }
+    // Older servers have no filters and ignore the order. Any other failure says nothing about that.
+    val hasNoFilters by produceState(false, filterRequest) {
+        value = try {
+            filterRequest.get()
+            false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            e.isUnknownAddress
+        }
+    }
     val total = titles.total
 
     fun setQuery(newQuery: LibraryQuery) {

@@ -278,7 +278,7 @@ private fun TracksPage(
     onFindSubtitles: () -> Unit,
     onSubtitleDelayChange: (Duration) -> Unit,
 ) {
-    if (!tracks.isKnown) {
+    if (!tracks.isKnown && !tracks.canFindSubtitles) {
         P({ classes("as-player-menu-note") }) { Text("This video has no audio or subtitle options.") }
         return
     }

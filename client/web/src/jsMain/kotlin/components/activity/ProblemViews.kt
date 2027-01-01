@@ -30,6 +30,7 @@ import anystream.client.util.ProblemFix
 import anystream.client.util.filesLabel
 import anystream.client.util.label
 import anystream.client.util.text
+import anystream.components.ErrorBar
 import anystream.components.LocalToaster
 import anystream.components.ToastLevel
 import anystream.components.media.count
@@ -72,7 +73,10 @@ fun ProblemGroups(
         .filterKeys { it.needsAttention }
         .entries
         .sortedByDescending { it.value }
-    if (counts.isEmpty()) return
+    if (counts.isEmpty()) {
+        if (page.failed) ErrorBar("Couldn't load the problems.") { scope.launch { pager.refresh() } }
+        return
+    }
 
     Div({ classes("as-problem-groups") }) {
         counts.forEach { (code, count) ->

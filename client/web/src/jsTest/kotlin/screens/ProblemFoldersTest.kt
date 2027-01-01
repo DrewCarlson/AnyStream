@@ -50,12 +50,14 @@ import anystream.models.api.ProblemGroupView
 import anystream.models.api.ProblemRetryBody
 import anystream.models.api.ProblemSectionView
 import anystream.screens.admin.ItemDrillIn
+import anystream.screens.admin.ItemsTab
 import anystream.screens.admin.ProblemFolderScreen
 import anystream.screens.admin.ProblemFolders
 import anystream.screens.admin.folderPageOf
 import anystream.settle
 import anystream.waitUntil
 import kotlinx.browser.document
+import kotlinx.browser.window
 import kotlinx.coroutines.test.TestResult
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.decodeFromString
@@ -260,6 +262,45 @@ class ProblemFoldersTest {
             )
         }
     }
+
+    @Test
+    fun countsThatDidNotLoadCanBeLoadedAgain() =
+        check({
+            Text(SHOW.name)
+            ProblemGroups(onSelect = {})
+        }) {
+            waitUntil { "Couldn't load the problems." in text() }
+            assertContains(text(), "Couldn't load the problems.")
+            server.bodies["/api/activity/problems"] = json.encodeToString(ProblemCountsView(mapOf(ProblemCode.PROBE_FAILED to 300)))
+            click("Try again")
+            waitUntil { "Retry all 300" in text() }
+            assertContains(text(), "Retry all 300")
+            assertFalse("Couldn't load the problems." in text())
+        }
+
+    @Test
+    fun theFilesOfOneFolderLeadToThoseOfAllFolders() =
+        runTest {
+            val original = window.location.pathname + window.location.search
+            server.bodies["/api/activity/problems"] = json.encodeToString(ProblemCountsView(emptyMap()))
+            server.bodies["/api/activity/items"] = json.encodeToString(ItemListView(emptyList()))
+            window.history.replaceState(null, "", "/files?directoryId=league&view=files")
+            try {
+                composition = renderComposable(root) { FakeApp(server.client, router) { ItemsTab() } }
+
+                fun reads() = server.reads.filter { it.startsWith("/api/activity/items?") }
+                waitUntil { reads().isNotEmpty() }
+                assertContains(text(), "Only files in one folder")
+                assertContains(reads().last(), "directoryId=league")
+
+                click("Show all folders")
+                waitUntil { "directoryId" !in reads().last() }
+                assertFalse("directoryId" in reads().last())
+                assertFalse("Only files in one folder" in text())
+            } finally {
+                window.history.replaceState(null, "", original)
+            }
+        }
 
     @Test
     fun theSeasonIsOnlyAskedForFilesOfOne() =

@@ -21,17 +21,36 @@ import anystream.FakeApp
 import anystream.FakeRouter
 import anystream.FakeServer
 import anystream.all
+import anystream.client.json
+import anystream.client.util.text
 import anystream.models.CastCredit
 import anystream.models.CreditJob
 import anystream.models.CrewCredit
+import anystream.models.Descriptor
+import anystream.models.DirectoryId
+import anystream.models.Episode
+import anystream.models.LibraryId
+import anystream.models.LifecycleState
 import anystream.models.MediaExtras
+import anystream.models.MediaKind
+import anystream.models.MediaLink
+import anystream.models.MediaLinkId
+import anystream.models.MediaLinkType
 import anystream.models.MetadataId
 import anystream.models.Movie
 import anystream.models.Person
+import anystream.models.ProblemCode
 import anystream.models.Rating
+import anystream.models.RunCause
+import anystream.models.Stage
 import anystream.models.TagId
 import anystream.models.TvSeason
 import anystream.models.TvShow
+import anystream.models.api.EpisodeResponse
+import anystream.models.api.ItemDetailView
+import anystream.models.api.ItemProblemView
+import anystream.models.api.ItemSummaryView
+import anystream.models.api.ItemVerbState
 import anystream.models.api.MovieResponse
 import anystream.models.api.PersonResponse
 import anystream.models.api.SeasonResponse
@@ -40,6 +59,7 @@ import anystream.presentation.media.TrackModel
 import anystream.waitUntil
 import kotlinx.browser.document
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.encodeToString
 import org.jetbrains.compose.web.renderComposable
 import org.w3c.dom.HTMLButtonElement
 import kotlin.test.Test
@@ -96,6 +116,20 @@ class MediaDetailsTest {
         val details = MediaDetails(SeasonResponse(show, season))
         assertEquals("Season 17 · Blood War", details.title)
         assertEquals("Show · Season 17 · Blood War", details.toDownloadTitle().name)
+    }
+
+    @Test
+    fun genresOfSeasonsAndEpisodesLeadToTheLibraryOfTheirShow() {
+        val show = TvShow(MetadataId("show"), "Show", 1, "", firstAirDate = null, createdAt = Instant.fromEpochSeconds(0))
+        val season = TvSeason(MetadataId("s1"), "", "", 1, airDate = null, tmdbId = null)
+        val episode = Episode(MetadataId("e1"), show.id, season.id, "Pilot", 1, "", null, 1, 1, null)
+        val library = LibraryId("library")
+        listOf(SeasonResponse(show, season, libraryId = library), EpisodeResponse(episode, show, libraryId = library)).forEach {
+            val details = MediaDetails(it)
+            assertEquals(library, details.genreLibraryId)
+            assertEquals(null, details.libraryId)
+        }
+        assertEquals(library, MediaDetails(MovieResponse(movie, libraryId = library)).genreLibraryId)
     }
 
     @Test
@@ -195,4 +229,59 @@ class MediaDetailsTest {
         assertEquals("2020 · as Ava · Director", response.part(movie.id, "2020"))
         assertEquals("0 titles", PersonResponse(person).summary())
     }
+
+    @Test
+    fun whatKeepsAFileFromBeingPlayedIsShownFirst() =
+        runTest {
+            val epoch = Instant.fromEpochSeconds(0)
+            val codes = mapOf(
+                "a" to listOf(ProblemCode.UNCERTAIN_MATCH, ProblemCode.PROBE_FAILED),
+                "b" to listOf(ProblemCode.UNCERTAIN_MATCH),
+            )
+            val server = FakeServer()
+            val links = codes.map { (id, found) ->
+                val linkId = MediaLinkId(id)
+                val problems = found.mapIndexed { index, code ->
+                    ItemProblemView(index.toLong(), linkId, Stage.ANALYZE, "", code, null, null, 1, 1, RunCause.USER, null)
+                }
+                val summary = ItemSummaryView(
+                    mediaLinkId = linkId,
+                    libraryId = null,
+                    libraryName = null,
+                    filePath = "/movies/$id.mkv",
+                    lifecycleState = LifecycleState.SCANNED,
+                    lifecycleUpdatedAt = 1,
+                    metadataId = movie.id,
+                    metadataTitle = movie.title,
+                    verbState = ItemVerbState.BROKEN,
+                    problems = problems,
+                )
+                server.bodies["/api/activity/items/$id"] = json.encodeToString(ItemDetailView(summary))
+                MediaLink(
+                    id = linkId,
+                    metadataId = movie.id,
+                    directoryId = DirectoryId("movies"),
+                    filePath = "/movies/$id.mkv",
+                    descriptor = Descriptor.VIDEO,
+                    mediaKind = MediaKind.MOVIE,
+                    type = MediaLinkType.LOCAL,
+                    createdAt = epoch,
+                    updatedAt = epoch,
+                )
+            }
+            val response = MovieResponse(movie, mediaLinks = links)
+            val root = document.createElement("div")
+            val composition = renderComposable(root) {
+                FakeApp(server.client, FakeRouter()) { MediaDetailsSection(MediaDetails(response), response, canManage = true) }
+            }
+            waitUntil { root.all(".as-folder-status-problem").size == 2 }
+            assertEquals(
+                listOf<Pair<String?, Boolean>>(
+                    ProblemCode.PROBE_FAILED.text().title to true,
+                    ProblemCode.UNCERTAIN_MATCH.text().title to false,
+                ),
+                root.all(".as-folder-status-problem").map { it.textContent to it.classList.contains("blocking") },
+            )
+            composition.dispose()
+        }
 }

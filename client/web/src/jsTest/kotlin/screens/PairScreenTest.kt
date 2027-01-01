@@ -37,6 +37,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
 import org.jetbrains.compose.web.renderComposable
 import org.w3c.dom.Element
+import org.w3c.dom.events.Event
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContains
@@ -140,6 +141,20 @@ class PairScreenTest {
             assertContains(root.textContent.orEmpty(), "Scan the code again")
             assertEquals("", window.location.hash)
             assertTrue(server.requests.none { "pairing" in it })
+        }
+    }
+
+    @Test
+    fun aBrokenCodeDoesNotLeaveTheLastDevice(): TestResult {
+        usePhone(false)
+        return page { root ->
+            waitUntil { root.all(".as-pair-device-name").isNotEmpty() }
+            window.history.replaceState(null, "", "/pair#c=other")
+            window.dispatchEvent(Event("hashchange"))
+            waitUntil { "Scan the code again" in root.textContent.orEmpty() }
+            assertContains(root.textContent.orEmpty(), "Scan the code again")
+            assertEquals(0, root.all(".as-pair-device-name").size)
+            assertEquals("", window.location.hash)
         }
     }
 }

@@ -56,6 +56,8 @@ internal fun BlockedReleases() {
             }
             SettingsButton("Show", "Show blocked releases") { isOpen = true }
         }
+    } else if (model.releases == null && model.hasFailed && !isOpen) {
+        ErrorBar("Couldn't load the blocked releases.", model.onRetry)
     }
     if (!isOpen) return
     Dialog("Blocked releases", onClose = { isOpen = false }) {

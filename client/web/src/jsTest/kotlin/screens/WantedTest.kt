@@ -76,6 +76,7 @@ import anystream.models.api.WantedVersion
 import anystream.presentation.settings.things.FakeSites
 import anystream.screens.settings.sections.AutomationContent
 import anystream.screens.settings.sections.ProgramImportContent
+import anystream.screens.settings.sections.findSource
 import anystream.settle
 import anystream.waitUntil
 import io.ktor.websocket.Frame
@@ -94,6 +95,7 @@ import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
 
@@ -466,6 +468,15 @@ class WantedTest {
             waitUntil { "POST $IMPORTS/preview/import" in server.requests }
             assertContains(server.changes.last(), "\"deselected\":[\"m1\"]")
         }
+
+    @Test
+    fun theConnectedProgramIsNotMistakenForOneWithItsName() {
+        val sources = listOf("a", "b").map { id -> ProgramSource(ImportSourceId(id), ImportProgram.RADARR, "Radarr", "http://$id.test") }
+        assertEquals(ImportSourceId("b"), sources.findSource(ImportSourceId("b"), "Radarr")?.id)
+        assertNull(sources.findSource(ImportSourceId("c"), "Radarr"))
+        assertNull(sources.findSource(id = null, name = "Radarr"))
+        assertEquals(ImportSourceId("a"), sources.take(1).findSource(id = null, name = "Radarr")?.id)
+    }
 
     @Test
     fun showsAreImportedWithTheirEpisodes() =

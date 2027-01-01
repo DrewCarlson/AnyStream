@@ -41,6 +41,7 @@ import anystream.components.settings.SubmitButton
 import anystream.components.settings.focusRow
 import anystream.components.settings.hasLostFocus
 import anystream.components.settings.rememberFolderBrowserState
+import anystream.models.ImportSourceId
 import anystream.models.api.ProgramFolder
 import anystream.models.api.ProgramPreview
 import anystream.models.api.ProgramPreviewItem
@@ -167,7 +168,13 @@ internal fun ProgramImportDialog(
 
 /** Null at the first import. */
 private fun ProgramImportModel.findSource(steps: ProgramImportSteps): ProgramSource? =
-    sources?.find { it.id == steps.connection?.sourceId || it.name == steps.name }
+    sources?.findSource(steps.connection?.sourceId, steps.name)
+
+/** The name only counts without an [id], and only when no other one has it. */
+internal fun List<ProgramSource>.findSource(
+    id: ImportSourceId?,
+    name: String,
+): ProgramSource? = if (id != null) find { it.id == id } else filter { it.name == name }.singleOrNull()
 
 /** Where the import is. */
 @Composable

@@ -21,6 +21,7 @@ import anystream.models.*
 import anystream.models.api.*
 import anystream.presentation.media.PersonModel
 import anystream.presentation.media.people
+import anystream.presentation.server.resolutionLabel
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlin.math.roundToInt
@@ -44,6 +45,13 @@ internal class MediaDetails(
         is MovieResponse -> response.libraryId
         is TvShowResponse -> response.libraryId
         else -> null
+    }
+
+    /** Where titles with the same genre are, for a season or an episode the library of its show. */
+    val genreLibraryId = when (response) {
+        is SeasonResponse -> response.libraryId
+        is EpisodeResponse -> response.libraryId
+        else -> libraryId
     }
     val rootId = item.rootMetadataId ?: item.mediaId
     val posterId = if (response is EpisodeResponse) response.show.id else item.mediaId
@@ -150,13 +158,7 @@ internal fun List<StreamEncoding>.video() =
 /** The bars of wide movies are often cut off, so the height alone doesn't tell. */
 internal fun StreamEncoding.quality(): String? {
     val height = height ?: return null
-    val width = width ?: 0
-    val resolution = when {
-        width >= 3200 || height >= 1800 -> "4K"
-        width >= 1600 || height >= 900 -> "1080p"
-        width >= 1100 || height >= 650 -> "720p"
-        else -> "${height}p"
-    }
+    val resolution = resolutionLabel(width ?: 0, height)
     return resolution + if (colorTransfer in setOf("smpte2084", "arib-std-b67")) " HDR" else ""
 }
 

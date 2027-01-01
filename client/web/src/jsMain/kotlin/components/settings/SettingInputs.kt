@@ -96,6 +96,15 @@ internal fun AttrsScope<*>.describe(
     }
 }
 
+/** Whether the [input] is what stands in the field. */
+private fun SettingRow.isShowing(input: SettingInput): Boolean =
+    when (val shown = control) {
+        is SettingControl.Number -> input is SettingInput.Amounts && input.amounts.singleOrNull() == shown.amount
+        is SettingControl.Text -> input is SettingInput.Values && input.values.singleOrNull() == shown.text
+        is SettingControl.Secret -> input is SettingInput.Values && input.values.singleOrNull() == shown.entered
+        else -> false
+    }
+
 /** Keeps what is typed until the field is left. Isn't a state, as an event can follow before anything is drawn again. */
 private class Typing {
     var input: SettingInput? = null
@@ -115,7 +124,8 @@ private class Typing {
     }
 
     fun save(row: SettingRow) {
-        val typed = input ?: last.takeIf { row.error != null } ?: return
+        // After a refusal the field can show what somebody else has saved, which isn't to be replaced then.
+        val typed = input ?: last?.takeIf { row.error != null && row.isShowing(it) } ?: return
         input = null
         row.onSave(typed)
     }

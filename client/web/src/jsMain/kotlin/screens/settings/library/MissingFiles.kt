@@ -79,7 +79,15 @@ fun MissingFiles(
                         .takeIf { result.kept > 0 },
                 )
                 isOpen = false
-                missing = client.library.getMissingFiles(library.id)
+                // Those of before are gone, also when the rest can't be loaded.
+                missing = null
+                try {
+                    missing = client.library.getMissingFiles(library.id)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // They are loaded again with the next scan.
+                }
                 onRemoved()
             } catch (e: CancellationException) {
                 throw e

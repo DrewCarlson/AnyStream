@@ -60,6 +60,11 @@ internal object GoogleCast {
         window.asDynamic().__onGCastApiAvailable = { isAvailable: Boolean -> if (isAvailable) start() }
         val script = document.createElement("script") as HTMLScriptElement
         script.src = SENDER_SCRIPT
+        // The next one who turns it on tries again.
+        script.addEventListener("error", {
+            script.remove()
+            isLoaded = false
+        })
         document.head?.appendChild(script)
     }
 

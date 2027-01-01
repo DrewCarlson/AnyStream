@@ -171,6 +171,17 @@ class HardwareCardsTest {
         }
 
     @Test
+    fun theServerConfigurationIsNotBlamedWhileTheSettingIsUnknown() =
+        runTest {
+            server.session.writePermissions(setOf(Permission.ConfigureSystem))
+            server.bodies[PATH] = json.encodeToString(status(isEnabled = false))
+            composition = renderComposable(root) { FakeApp(server.client, FakeRouter()) { HardwareCards() } }
+            waitUntil { "Hardware acceleration is off" in text() && "GET /api/settings/hardware.enabled" in server.requests }
+            assertContains(text(), "Hardware acceleration is off. Your CPU transcodes all videos.")
+            assertFalse("server configuration" in text())
+        }
+
+    @Test
     fun formatsAreListedByCodec() {
         assertEquals(
             listOf(

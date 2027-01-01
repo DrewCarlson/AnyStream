@@ -105,6 +105,7 @@ internal fun AllReports() {
     var type by remember { mutableStateOf<ProblemType?>(null) }
     var refreshes by remember { mutableStateOf(0) }
     var answered by remember { mutableStateOf<ProblemReport?>(null) }
+    var isSaving by remember { mutableStateOf(false) }
     val pager = remember(client, showsClosed, type) {
         CursorPager<ProblemReport, String> { cursor ->
             client.problems.getAll(showsClosed, type, cursor).run { CursorPage(reports, nextCursor) }
@@ -122,6 +123,8 @@ internal fun AllReports() {
         report: ProblemReport,
         isClosed: Boolean,
         answer: String? = null,
+        onChanged: () -> Unit = {},
+        onEnd: () -> Unit = {},
     ) {
         scope.launch {
             try {
@@ -131,12 +134,32 @@ internal fun AllReports() {
                     if (shown.id != report.id) return@update shown
                     shown.copy(answer = if (answer == null) shown.answer else answer.ifEmpty { null }, isClosed = isClosed)
                 }
+                onChanged()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
                 toaster.show("Couldn't change the report", ToastLevel.Error, "Check your connection and try again.")
+            } finally {
+                onEnd()
             }
         }
+    }
+
+    /** The dialog stays open until the server has the answer, so that the text isn't lost. */
+    fun save(
+        report: ProblemReport,
+        answer: String,
+        isClosed: Boolean,
+    ) {
+        if (isSaving) return
+        isSaving = true
+        change(
+            report = report,
+            isClosed = isClosed,
+            answer = answer,
+            onChanged = { if (answered?.id == report.id) answered = null },
+            onEnd = { isSaving = false },
+        )
     }
 
     val kinds = listOf<Pair<ProblemType?, String>>(null to "All") + ProblemType.entries.map { it to it.label }
@@ -171,10 +194,8 @@ internal fun AllReports() {
     answered?.let { report ->
         AnswerDialog(
             report = report,
-            onSave = { answer, isClosed ->
-                answered = null
-                change(report, isClosed, answer)
-            },
+            isSaving = isSaving,
+            onSave = { answer, isClosed -> save(report, answer, isClosed) },
             onClose = { answered = null },
         )
     }
@@ -272,6 +293,7 @@ private fun ProblemDetails.facts(): List<String> {
 @Composable
 private fun AnswerDialog(
     report: ProblemReport,
+    isSaving: Boolean,
     onSave: (answer: String, isClosed: Boolean) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -297,12 +319,14 @@ private fun AnswerDialog(
                 Button({
                     classes("as-btn-secondary")
                     type(ButtonType.Button)
+                    if (isSaving) disabled()
                     onClick { onSave(text.trim(), report.isClosed) }
                 }) { Text("Save") }
                 if (!report.isClosed) {
                     Button({
                         classes("as-btn-primary")
                         type(ButtonType.Submit)
+                        if (isSaving) disabled()
                     }) { Text("Save and close") }
                 }
             }

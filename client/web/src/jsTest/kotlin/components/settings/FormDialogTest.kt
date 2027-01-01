@@ -44,6 +44,7 @@ import kotlinx.browser.document
 import kotlinx.coroutines.test.TestResult
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.compose.web.renderComposable
+import org.w3c.dom.HTMLElement
 import org.w3c.dom.HTMLInputElement
 import org.w3c.dom.events.Event
 import org.w3c.dom.events.MouseEvent
@@ -241,6 +242,62 @@ class FormDialogTest {
             button("Cancel").click()
             assertEquals(listOf("close"), calls)
         }
+
+    @Test
+    fun aRunningTestDoesNotLoseChanges() =
+        check {
+            form = form(hasChanges = true)
+            settle(50)
+            button("Test").click()
+            form = form(hasChanges = true, isBusy = true)
+            waitUntil { root.all("button").any { it.textContent == "Testing\u2026" } }
+            listOf<() -> Unit>({ button("Cancel").click() }, { root.all("dialog").single().press("Escape") }).forEach { leave ->
+                leave()
+                waitUntil { titles.size == 2 }
+                assertEquals(listOf<String?>("Lights", "Discard your changes?"), titles)
+                button("Keep editing").click()
+                waitUntil { titles.size == 1 }
+            }
+            assertEquals(listOf("test"), calls)
+
+            // Saving afterwards isn't taken for a test.
+            form = form(hasChanges = true)
+            settle(50)
+            root
+                .all("input")
+                .first()
+                .asDynamic()
+                .form
+                .requestSubmit()
+            form = form(hasChanges = true, isBusy = true)
+            waitUntil { root.all("button").any { it.textContent == "Saving\u2026" } }
+            button("Cancel").click()
+            assertEquals(listOf("test", "save", "close"), calls)
+        }
+
+    @Test
+    fun theMenuOfABusyFormDoesNothing(): TestResult {
+        val actions = listOf("one", "two", "three").map { id -> FakeThings.action(id, id) { calls += id } }
+        form = form(isBusy = true)
+        return check({ FormDialog("Lights", form, actions = actions) }) {
+            suspend fun openMenu(): List<HTMLElement> {
+                root.all("dialog [aria-label=More]").single().click()
+                waitUntil { root.all("[role=menuitem]").size == 3 }
+                return root.all("[role=menuitem]")
+            }
+            val items = openMenu()
+            assertEquals(listOf(true, true, true), items.map { it.hasAttribute("disabled") })
+            items.forEach { it.click() }
+            assertEquals(emptyList(), calls)
+            root.all("dialog [aria-label=More]").single().click()
+            waitUntil { root.all("[role=menuitem]").isEmpty() }
+
+            form = form()
+            settle(50)
+            openMenu().first().click()
+            assertEquals(listOf("one"), calls)
+        }
+    }
 
     @Test
     fun theTestSaysWhatItFound() =

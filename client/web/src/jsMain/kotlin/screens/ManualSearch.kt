@@ -228,7 +228,7 @@ private fun Results(
         }) { Text("Clear filters") }
         return
     }
-    ReleaseItems(results.releases, results.filter to results.sorting.order) { release, _ ->
+    ReleaseItems(results.releases, results.filter to results.sorting.order) { release ->
         ReleaseRow(release, isNamed = true, onOpen = { onOpen(release) }, onDownload = { onDownload(release) })
     }
 }

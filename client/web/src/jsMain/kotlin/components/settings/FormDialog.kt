@@ -92,10 +92,14 @@ internal fun FormDialog(
     var lastOpenRow by remember { mutableStateOf<String?>(null) }
     val row = form.rows.find { it.id == openRow }
 
+    /** Whether the form is or was last busy with a test, and not with saving. */
+    var isTesting by remember { mutableStateOf(false) }
+
     fun leave(onLeave: () -> Unit) {
         if (!canClose) return
         // What is being saved is saved in any case.
-        if (isUnsaved && !form.isBusy) leaving = onLeave else onLeave()
+        val isSaving = form.isBusy && !isTesting
+        if (isUnsaved && !isSaving) leaving = onLeave else onLeave()
     }
     // Nothing else is asked for, so its folders are shown at once.
     val onlyRow = form.rows.singleOrNull()
@@ -130,12 +134,23 @@ internal fun FormDialog(
             isHidden = row != null,
             returnTo = lastOpenRow,
             isBusy = form.isBusy,
-            onSubmit = form.onSave,
+            onSubmit = {
+                isTesting = false
+                form.onSave()
+            },
             errorCount = form.errorCount,
             firstError = form.firstError,
-            answers = { FormAnswers(form, problem) },
+            answers = {
+                FormAnswers(form, problem) {
+                    if (!form.isBusy) isTesting = false
+                    problem?.onAction()
+                }
+            },
             footer = {
-                FormButtons(form, mainText, actions) {
+                FormButtons(form, mainText, actions, isTesting, onTest = {
+                    isTesting = true
+                    form.onTest?.invoke()
+                }) {
                     if (onBack == null) {
                         FooterButton("Cancel", isEnabled = canClose) { leave(onClose) }
                     } else {
@@ -239,13 +254,14 @@ internal fun AdvancedButton(
 private fun FormAnswers(
     form: SettingFormModel,
     problem: FormProblem?,
+    onAction: () -> Unit,
 ) {
     val error = form.error
     when {
-        problem != null && problem.text.isNotEmpty() -> Alert(problem.text) { ProblemButton(problem) }
+        problem != null && problem.text.isNotEmpty() -> Alert(problem.text) { ProblemButton(problem, onAction) }
 
         // The reason is at a field.
-        problem != null -> Div({ classes("as-form-answer") }) { ProblemButton(problem) }
+        problem != null -> Div({ classes("as-form-answer") }) { ProblemButton(problem, onAction) }
 
         error != null -> DialogError(error)
     }
@@ -261,12 +277,15 @@ private fun FormAnswers(
 }
 
 @Composable
-private fun ProblemButton(problem: FormProblem) {
+private fun ProblemButton(
+    problem: FormProblem,
+    onAction: () -> Unit,
+) {
     val text = problem.actionText ?: return
     Button({
         classes("as-btn-ghost")
         attr("type", "button")
-        onClick { problem.onAction() }
+        onClick { onAction() }
     }) { Text(text) }
 }
 
@@ -292,21 +311,19 @@ private fun FormButtons(
     form: SettingFormModel,
     mainText: String,
     actions: List<ThingAction>,
+    isTesting: Boolean,
+    onTest: () -> Unit,
     leaveButton: @Composable () -> Unit,
 ) {
-    var isTesting by remember { mutableStateOf(false) }
-    val onTest = form.onTest
-    if (onTest != null) {
-        FooterButton(if (form.isBusy && isTesting) "Testing\u2026" else "Test", isEnabled = !form.isBusy) {
-            isTesting = true
-            onTest()
-        }
+    val canTest = form.onTest != null
+    if (canTest) {
+        FooterButton(if (form.isBusy && isTesting) "Testing\u2026" else "Test", isEnabled = !form.isBusy, onClick = onTest)
     }
     // The form tests what is entered, the action what was saved.
-    ActionButtons(actions.filter { onTest == null || it.id != "test" }, isEnabled = !form.isBusy)
+    ActionButtons(actions.filter { !canTest || it.id != "test" }, isEnabled = !form.isBusy)
     Span({ classes("as-form-space") })
     leaveButton()
-    SubmitButton(if (form.isBusy && !isTesting) "Saving\u2026" else mainText, isEnabled = !form.isBusy) { isTesting = false }
+    SubmitButton(if (form.isBusy && !isTesting) "Saving\u2026" else mainText, isEnabled = !form.isBusy)
 }
 
 @Composable
@@ -320,12 +337,12 @@ internal fun ActionButtons(
             FooterButton(action.title, canRun, action.isDangerous, action.help, onClick = action.onRun)
         }
     } else {
-        OverflowMenu(actions.toMenu())
+        OverflowMenu(actions.toMenu(isEnabled))
     }
 }
 
 /** What deletes comes last. */
-internal fun List<ThingAction>.toMenu(): List<List<ContextMenuItem>> {
+internal fun List<ThingAction>.toMenu(isEnabled: Boolean = true): List<List<ContextMenuItem>> {
     val (dangerous, others) = partition { it.isDangerous }
     return listOf(others, dangerous).map { group ->
         group.map { action ->
@@ -333,7 +350,7 @@ internal fun List<ThingAction>.toMenu(): List<List<ContextMenuItem>> {
                 label = action.title,
                 icon = action.icon?.let(::actionIcon),
                 danger = action.isDangerous,
-                disabled = !action.isEnabled || action.isBusy,
+                disabled = !isEnabled || !action.isEnabled || action.isBusy,
                 onClick = action.onRun,
             )
         }

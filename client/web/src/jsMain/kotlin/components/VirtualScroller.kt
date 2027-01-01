@@ -46,9 +46,12 @@ private class VirtualScrollerState(
     var viewportWH by mutableStateOf(0 to 0)
     var scrollTop by mutableStateOf(0)
 
-    /** The number of items in a row. */
+    /** The number of items in a row, 0 until the sizes are known. An item that is wider than the grid still has a row. */
     private val itemsPerRow: Int
-        get() = if (itemSizeWH.first == 0 || itemSizeWH.second == 0) 0 else viewportWH.first / itemSizeWH.first
+        get() = when {
+            itemSizeWH.first == 0 || itemSizeWH.second == 0 || viewportWH.first == 0 -> 0
+            else -> (viewportWH.first / itemSizeWH.first).coerceAtLeast(1)
+        }
 
     /** The space that is left in a row is spread between the items. */
     private val columnWidth: Int

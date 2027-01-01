@@ -392,7 +392,7 @@ private fun GenreLink(
         .collectAsState()
     val kind = if (details.item.mediaType == MediaType.MOVIE) MediaKind.MOVIE else MediaKind.TV
     // Older servers don't send it.
-    val libraryId = details.libraryId ?: libraries.firstOrNull { it.mediaKind == kind }?.id
+    val libraryId = details.genreLibraryId ?: libraries.firstOrNull { it.mediaKind == kind }?.id
     if (libraryId == null) {
         Span { Text(genre.name) }
     } else {

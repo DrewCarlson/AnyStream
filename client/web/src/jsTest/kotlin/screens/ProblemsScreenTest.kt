@@ -242,4 +242,30 @@ class ProblemsScreenTest {
             root.all("dialog input[role=switch]").single().click()
             assertEquals(false, followsWatched)
         }
+
+    @Test
+    fun anAnswerThatWasNotSavedStays() =
+        runTest {
+            val report = ProblemReport(id = 1, title = "Movie", createdAt = now)
+            server.bodies["/api/problems/all"] = json.encodeToString(ProblemReportsResponse(listOf(report)))
+            server.bodies["/api/problems/count"] = """{"open":1}"""
+            server.session.writePermissions(setOf(Permission.ManageCollection))
+            server.refused = setOf("/api/problems/1")
+            show { AllReports() }
+            waitUntil { root.all("li").size == 1 }
+            button("Answer").click()
+            waitUntil { root.all("dialog textarea").isNotEmpty() }
+            root.all("dialog textarea").single().change("Replaced it", "input")
+            button("Save").click()
+            waitUntil { "Couldn't change the report" in document.body!!.textContent.orEmpty() && !button("Save").hasAttribute("disabled") }
+            assertContains(document.body!!.textContent.orEmpty(), "Couldn't change the report")
+            assertEquals("Replaced it", (root.all("dialog textarea").single() as HTMLTextAreaElement).value)
+
+            server.refused = emptySet()
+            button("Save").click()
+            waitUntil { root.all("dialog").isEmpty() }
+            assertTrue(root.all("dialog").isEmpty())
+            val change = json.decodeFromString<ProblemAnswerBody>(server.changes.last())
+            assertEquals(ProblemAnswerBody("Replaced it", isClosed = false), change)
+        }
 }
