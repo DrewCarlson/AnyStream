@@ -21,11 +21,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import anystream.client.api.MusicApiClient
 import anystream.models.Lyrics
 import anystream.models.MediaLinkId
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlin.time.Duration
 
 /** What is shown while nothing is sung. */
 const val INSTRUMENTAL_LINE = "♪"
@@ -78,5 +83,38 @@ fun rememberLyrics(
             value = loadLyrics(music, mediaLinkId, currentFindStored)
         }
         state
+    }
+}
+
+/**
+ * Follow the playback clock only while timed lyrics are on screen. Wake near the
+ * next timestamp and recheck the clock so a stall never advances the words.
+ * Observable position changes also wake us on seeks, including while paused.
+ */
+@Composable
+fun rememberLyricsLine(
+    lyrics: Lyrics,
+    playing: Boolean,
+    position: () -> Duration,
+): Int? {
+    if (!lyrics.isSynchronized) return null
+    val clock by rememberUpdatedState(position)
+    return key(lyrics) {
+        val initial = remember { lyrics.findLine(clock()) }
+        val line by produceState(initial, playing) {
+            snapshotFlow { clock() }.collectLatest { reported ->
+                var now = reported
+                while (true) {
+                    val index = lyrics.findLine(now)
+                    value = index
+                    if (!playing) break
+                    val next = lyrics.lines.getOrNull((index ?: -1) + 1)?.start
+                    val wait = next?.minus(now)?.inWholeMilliseconds ?: 250L
+                    delay(wait.coerceIn(16L, 250L))
+                    now = clock()
+                }
+            }
+        }
+        line
     }
 }

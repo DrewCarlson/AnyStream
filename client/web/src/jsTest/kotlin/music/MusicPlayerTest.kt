@@ -318,6 +318,37 @@ class MusicPlayerTest {
         }
 
     @Test
+    fun expandedLyricsFollowTheAudioClockBetweenBrowserEvents() =
+        runTest {
+            ignoreSources()
+            val lyrics = Lyrics(List(60) { LyricsLine("Line $it", (it + 1).seconds) })
+            server.bodies["/api/music/tracks/link-a/lyrics"] = json.encodeToString(lyrics)
+            show {}
+            player.play(tracks)
+            awaitPlay(1)
+            js("Object").defineProperty(audio, "readyState", js("({ value: 4, configurable: true })"))
+            audio.playTo(1.0)
+            audio.dispatchEvent(Event("playing"))
+            waitUntil { root.all(".as-music-bar").isNotEmpty() }
+            button("Expand player").click()
+            waitUntil { root.all(".as-stage").isNotEmpty() }
+            root.all(".as-stage [aria-label='Lyrics']").single().click()
+
+            fun current() = root.querySelector(".as-music-line[aria-current]")?.textContent
+            waitUntil { current() == "Line 0" }
+            assertEquals("Line 0", current())
+
+            // No timeupdate event. Only the media clock moves.
+            audio.currentTime = 45.0
+            waitUntil { current() == "Line 44" }
+            assertEquals("Line 44", current())
+            assertEquals(1.seconds, player.shownPosition)
+            audio.playTo(0.0)
+            waitUntil { current() == null }
+            assertNull(current())
+        }
+
+    @Test
     fun aRepeatedTrackPlaysAgain() =
         runTest {
             player.play(tracks)

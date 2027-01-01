@@ -37,5 +37,15 @@ data class Lyrics(
     val isSynchronized: Boolean get() = lines.firstOrNull()?.start != null
 
     /** The index of the line at this [position], null before the first one and when the lines have no start. */
-    fun findLine(position: Duration): Int? = lines.indexOfLast { line -> line.start?.let { it <= position } == true }.takeIf { it >= 0 }
+    fun findLine(position: Duration): Int? {
+        if (!isSynchronized) return null
+        // Upper bound keeps the last line when several share a timestamp.
+        var low = 0
+        var high = lines.size
+        while (low < high) {
+            val middle = (low + high) ushr 1
+            if (lines[middle].start!! <= position) low = middle + 1 else high = middle
+        }
+        return (low - 1).takeIf { it >= 0 }
+    }
 }

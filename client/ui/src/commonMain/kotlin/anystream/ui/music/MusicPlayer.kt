@@ -416,6 +416,12 @@ class MusicPlayer(
         prepareNext()
     }
 
+    /** Read the active decoder between progress reports, never the previous track during handoff. */
+    internal fun lyricsPosition(reported: Duration): Duration {
+        val active = player ?: return reported
+        return if (active.mediaLinkIdFlow.value == loadedId && active.isReady) active.position else reported
+    }
+
     /** Null when the track isn't on this device. */
     suspend fun findStoredLyrics(mediaLinkId: MediaLinkId): Lyrics? = downloads?.findLyrics(mediaLinkId)
 

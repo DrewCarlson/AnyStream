@@ -30,9 +30,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -46,10 +45,12 @@ import anystream.models.LyricsLine
 import anystream.presentation.music.INSTRUMENTAL_LINE
 import anystream.presentation.music.LyricsState
 import anystream.presentation.music.message
+import anystream.presentation.music.rememberLyricsLine
 import anystream.ui.components.SecondaryLabelColor
 import anystream.ui.theme.Corners
 import anystream.ui.util.focusShape
 import anystream.ui.util.scrollsWithKeys
+import kotlinx.coroutines.flow.first
 import kotlin.time.Duration
 
 /** The words of a track. Those with a time follow the [progress], and [onSeek] is called for the one that is touched. */
@@ -59,6 +60,7 @@ internal fun LyricsView(
     progress: () -> Duration,
     onSeek: (Duration) -> Unit,
     modifier: Modifier = Modifier,
+    playing: Boolean = false,
 ) {
     val message = state.message
     if (message != null) {
@@ -67,18 +69,28 @@ internal fun LyricsView(
         }
     } else if (state is LyricsState.Loaded) {
         val lyrics = state.lyrics
-        val list = rememberLazyListState()
-        val current by remember(lyrics) { derivedStateOf { lyrics.findLine(progress()) } }
-        LaunchedEffect(lyrics, current) { current?.let { list.showLine(it) } }
-        LazyColumn(modifier.fillMaxWidth(), state = list) {
-            itemsIndexed(lyrics.lines) { index, line -> LineText(line, isCurrent = index == current, onSeek = onSeek) }
+        key(lyrics) {
+            val list = rememberLazyListState()
+            val current = rememberLyricsLine(lyrics, playing, progress)
+            if (lyrics.isSynchronized) {
+                LaunchedEffect(current) { list.showLine(current ?: 0) }
+            }
+            LazyColumn(modifier.fillMaxWidth(), state = list) {
+                itemsIndexed(lyrics.lines) { index, line -> LineText(line, isCurrent = index == current, onSeek = onSeek) }
+            }
         }
     }
 }
 
-/** In the middle, unless the user looks for another one at the moment. */
+/** Avoid animating through a whole verse after a seek or when opening mid-song. */
 private suspend fun LazyListState.showLine(index: Int) {
-    if (!isScrollInProgress) animateScrollToItem(index, scrollOffset = -layoutInfo.viewportSize.height / 3)
+    snapshotFlow { layoutInfo.viewportSize.height > 0 && !isScrollInProgress }.first { it }
+    val offset = -layoutInfo.viewportSize.height / 3
+    if (layoutInfo.visibleItemsInfo.any { it.index == index }) {
+        animateScrollToItem(index, scrollOffset = offset)
+    } else {
+        scrollToItem(index, scrollOffset = offset)
+    }
 }
 
 @Composable

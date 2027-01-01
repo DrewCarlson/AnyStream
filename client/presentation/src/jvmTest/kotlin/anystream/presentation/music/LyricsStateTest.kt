@@ -17,6 +17,7 @@
  */
 package anystream.presentation.music
 
+import androidx.compose.runtime.mutableStateOf
 import anystream.client.json
 import anystream.models.Lyrics
 import anystream.models.LyricsLine
@@ -26,10 +27,48 @@ import anystream.presentation.awaitModel
 import anystream.presentation.present
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 class LyricsStateTest :
     FunSpec({
+        test("the media clock determines each line between progress events, even after a stall or restart") {
+            val lyrics = Lyrics(listOf(LyricsLine("One", 1.seconds), LyricsLine("Two", 1050.milliseconds), LyricsLine("", 2.seconds)))
+            var position = 980.milliseconds
+            val playing = mutableStateOf(true)
+            val seek = mutableStateOf(0.seconds)
+            present({ rememberLyricsLine(lyrics, playing.value) { position + seek.value } ?: -1 }) { models ->
+                delay(100)
+                models.value shouldBe -1
+                position = 1.seconds
+                delay(30)
+                models.value shouldBe 0
+                position = 1050.milliseconds
+                delay(60)
+                models.value shouldBe 1
+                position = 2.seconds
+                models.awaitModel<Int> { it == 2 }
+                playing.value = false
+                delay(10)
+                position = 0.seconds
+                delay(500)
+                models.value shouldBe 2
+                seek.value = 1.seconds
+                models.awaitModel<Int> { it == 0 }
+                seek.value = 0.seconds
+                models.awaitModel<Int> { it == -1 }
+            }
+        }
+
+        test("a timestamp is inclusive and the last matching line wins") {
+            val lyrics = Lyrics(listOf(LyricsLine("One", 1.seconds), LyricsLine("Two", 1.seconds), LyricsLine("Three", 3.seconds)))
+            lyrics.findLine(999.milliseconds) shouldBe null
+            lyrics.findLine(1.seconds) shouldBe 1
+            lyrics.findLine(3.seconds) shouldBe 2
+            Lyrics(listOf(LyricsLine("Plain"))).findLine(3.seconds) shouldBe null
+        }
+
         test("lyrics are loaded from this device or the server, or tell why there are none") {
             val server = FakeServer()
             val lyrics = Lyrics(listOf(LyricsLine("One", 1.seconds)))

@@ -107,7 +107,6 @@
   color: var(--as-color-text-secondary);
   font-size: 20px;
   text-align: center;
-  scroll-behavior: smooth;
   &:focus-visible { outline: 2px solid white; outline-offset: -2px; }
   p { min-height: 1em; margin: 0 0 6px; }
 }
@@ -131,7 +130,7 @@
   color: inherit;
   text-align: center;
   &:hover { color: white; }
-  &[aria-current] { color: white; font-weight: 700; }
+  &[aria-current] { color: white; font-weight: 700; background: var(--as-surface-active); }
 }
 
 .as-music-track {

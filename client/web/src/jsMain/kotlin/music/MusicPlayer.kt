@@ -177,6 +177,15 @@ internal class MusicPlayer(
 
     /** In the current track or the whole book. */
     val shownPosition: Duration get() = partStart + position
+
+    /** The active deck can advance several lines between browser timeupdate events. */
+    internal fun lyricsPosition(): Duration {
+        val reported = position
+        val element = deck?.element ?: return reported
+        if (sessionJob == null || element.readyState.toInt() == 0 || element.ended || element.seeking) return reported
+        return element.currentTime.seconds
+    }
+
     val shownDuration: Duration get() = book?.book?.duration ?: duration
 
     /** The last file of a book can be shorter than what the server knows. */

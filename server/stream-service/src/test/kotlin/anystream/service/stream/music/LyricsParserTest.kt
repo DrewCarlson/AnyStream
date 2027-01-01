@@ -73,6 +73,11 @@ class LyricsParserTest :
                 listOf("One two", "three")
         }
 
+        test("the first timed word supplies a missing line time without overriding an explicit one") {
+            val lyrics = parseLyrics("[offset:+100]\n<00:01.250>One<00:01.60> two\n[00:03]<00:03.50>Three")
+            lyrics.lines shouldBe listOf(LyricsLine("One two", 1150.milliseconds), LyricsLine("Three", 2900.milliseconds))
+        }
+
         test("text without times keeps its verses") {
             val lyrics = parseLyrics("\n[Chorus: Artist]\nOne\n\n Two \n\n")
             lyrics.isSynchronized shouldBe false

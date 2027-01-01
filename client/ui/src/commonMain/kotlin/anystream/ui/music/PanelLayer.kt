@@ -179,7 +179,10 @@ internal fun PanelLayer(
                         .then(if (panel.isOpen) Modifier else Modifier.clearAndSetSemantics {}),
                 ) { page ->
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                        TabContent(tabs[page], player, state, content, background, isShown = isVisible)
+                        val tab = tabs[page]
+                        // The pager retains adjacent tabs. Only follow the clock while lyrics are in view.
+                        val shown = isVisible && (tab != PlayerTab.LYRICS || pager.currentPage == page || pager.isScrollInProgress)
+                        TabContent(tab, player, state, content, background, isShown = shown)
                     }
                 }
             }
@@ -298,7 +301,7 @@ internal fun TabContent(
 
         // They follow the music all the time.
         PlayerTab.LYRICS -> {
-            if (isShown) PlayerLyrics(player, content.lyrics)
+            if (isShown) PlayerLyrics(player, content.lyrics, state.isPlaying && !state.isLoading)
         }
 
         PlayerTab.RELATED -> {
@@ -319,11 +322,13 @@ internal fun TabContent(
 private fun PlayerLyrics(
     player: MusicPlayer,
     state: LyricsState,
+    playing: Boolean,
 ) {
     val progress = player.progress.collectAsState()
     LyricsView(
         state = state,
-        progress = { progress.value.position },
+        progress = { player.lyricsPosition(progress.value.position) },
+        playing = playing,
         onSeek = player::seekTo,
         modifier = Modifier.listWidth().fillMaxHeight().padding(horizontal = PLAYER_MARGIN),
     )

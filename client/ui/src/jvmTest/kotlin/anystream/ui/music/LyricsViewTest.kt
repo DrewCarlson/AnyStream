@@ -62,6 +62,21 @@ class LyricsViewTest :
             }
         }
 
+        test("TV opens at the current verse and returns to the top before the first line") {
+            val lyrics = Lyrics(List(100) { LyricsLine("Line $it", (it + 1).seconds) })
+            val position = mutableStateOf(80.seconds)
+            ScreenFixture(isTelevision = true, hasTabs = false) {
+                LyricsView(LyricsState.Loaded(lyrics), progress = { position.value }, onSeek = {})
+            }.use { screen ->
+                screen.advance(1.seconds)
+                screen.selectedLine() shouldBe "Line 79"
+                position.value = ZERO
+                screen.advance(1.seconds)
+                screen.names shouldContain "Line 0"
+                screen.nodes.count { it.config.getOrNull(SemanticsProperties.Selected) == true } shouldBe 0
+            }
+        }
+
         test("lines without a time are only read") {
             val lyrics = Lyrics(listOf(LyricsLine("One"), LyricsLine(""), LyricsLine("Two")))
             ScreenFixture(isTelevision = false, hasTabs = false) {

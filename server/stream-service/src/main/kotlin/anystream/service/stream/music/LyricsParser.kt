@@ -29,10 +29,9 @@ import kotlin.time.Duration.Companion.seconds
 private const val MAX_LINES = 5_000
 private const val MAX_LINE_LENGTH = 1_000
 
-private val TIMESTAMP = Regex("""\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?]""")
-
-/** Some files also have the time of every word. */
-private val WORD_TIMESTAMP = Regex("""<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>\s?""")
+private const val TIME = """(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?"""
+private val TIMESTAMP = Regex("""\[$TIME]""")
+private val WORD_TIMESTAMP = Regex("<$TIME>")
 
 private val INFORMATION = Regex("""\[(ar|al|ti|au|by|id|la|lr|re|ve|tool|length|offset|#)\s*:.*]""", RegexOption.IGNORE_CASE)
 
@@ -69,11 +68,20 @@ private fun parseTimedLine(
     var rest = line
     while (true) {
         val match = TIMESTAMP.matchAt(rest, 0) ?: break
-        val (minutes, seconds, fraction) = match.destructured
-        val start = minutes.toInt().minutes + seconds.toInt().seconds + fraction.padEnd(3, '0').toInt().milliseconds
-        starts += maxOf(start - offset, ZERO)
+        starts += match.startTime(offset)
         rest = rest.substring(match.range.last + 1).trimStart()
+    }
+    // Some enhanced lyrics give only the words a time. An explicit line time takes priority.
+    if (starts.isEmpty()) {
+        val firstWord = WORD_TIMESTAMP.matchAt(rest, 0) ?: return emptyList()
+        starts += firstWord.startTime(offset)
     }
     val text = rest.replace(WORD_TIMESTAMP, "").trim()
     return starts.map { LyricsLine(text, it) }
+}
+
+private fun MatchResult.startTime(offset: Duration): Duration {
+    val (minutes, seconds, fraction) = destructured
+    val start = minutes.toInt().minutes + seconds.toInt().seconds + fraction.padEnd(3, '0').toInt().milliseconds
+    return maxOf(start - offset, ZERO)
 }

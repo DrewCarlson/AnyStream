@@ -19,18 +19,22 @@ package anystream.music
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
 import anystream.LocalAnyStreamClient
 import anystream.models.Lyrics
 import anystream.presentation.music.INSTRUMENTAL_LINE
 import anystream.presentation.music.LyricsState
 import anystream.presentation.music.message
 import anystream.presentation.music.rememberLyrics
+import anystream.presentation.music.rememberLyricsLine
+import anystream.util.rememberDomElement
+import kotlinx.browser.window
 import org.jetbrains.compose.web.dom.*
+import org.w3c.dom.HTMLDivElement
 import org.w3c.dom.HTMLElement
+import kotlin.js.json
+import kotlin.math.abs
 
 /** The words of the current track, above the bar. Those with a time follow the music. */
 @Composable
@@ -47,24 +51,27 @@ internal fun LyricsPanel(player: MusicPlayer) {
         val message = state.message
         when {
             message != null -> P({ attr("role", "status") }) { Text(message) }
-            state is LyricsState.Loaded && state.lyrics.isSynchronized -> SynchronizedLines(player, state.lyrics)
+            state is LyricsState.Loaded && state.lyrics.isSynchronized -> key(track.mediaLinkId) { SynchronizedLines(player, state.lyrics) }
             state is LyricsState.Loaded -> state.lyrics.lines.forEach { line -> P { Text(line.text) } }
         }
     }
 }
 
 @Composable
-private fun SynchronizedLines(
+private fun ElementScope<HTMLDivElement>.SynchronizedLines(
     player: MusicPlayer,
     lyrics: Lyrics,
 ) {
-    val current by remember(lyrics) { derivedStateOf { lyrics.findLine(player.shownPosition) } }
-    val elements = remember(lyrics) { mutableStateMapOf<Int, HTMLElement>() }
-    LaunchedEffect(lyrics, current) {
-        val line = elements[current ?: return@LaunchedEffect] ?: return@LaunchedEffect
-        // Unlike scrollIntoView this never moves the page.
-        val panel = line.parentElement ?: return@LaunchedEffect
-        panel.scrollTop = line.offsetTop - (panel.clientHeight - line.offsetHeight) / 2.0
+    val current = rememberLyricsLine(lyrics, player.isPlaying && !player.isLoading, player::lyricsPosition)
+    val element by rememberDomElement()
+    LaunchedEffect(element, lyrics, current) {
+        val panel = element ?: return@LaunchedEffect
+        val line = panel.children.item(current ?: 0) as? HTMLElement ?: return@LaunchedEffect
+        // Scroll only this panel. Jump immediately on a seek across several verses.
+        val top = line.offsetTop - (panel.clientHeight - line.offsetHeight) / 2.0
+        val nearby = abs(panel.scrollTop - top) < panel.clientHeight
+        val animate = nearby && !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        panel.asDynamic().scrollTo(json("top" to top, "behavior" to if (animate) "smooth" else "instant"))
     }
     lyrics.lines.forEachIndexed { index, line ->
         val start = line.start ?: return@forEachIndexed
@@ -73,10 +80,6 @@ private fun SynchronizedLines(
             attr("type", "button")
             if (index == current) attr("aria-current", "true")
             onClick { player.seekTo(start) }
-            ref { element ->
-                elements[index] = element
-                onDispose { elements -= index }
-            }
         }) { Text(line.text.ifEmpty { INSTRUMENTAL_LINE }) }
     }
 }
