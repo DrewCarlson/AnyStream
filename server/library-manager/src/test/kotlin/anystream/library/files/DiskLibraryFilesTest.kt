@@ -877,6 +877,37 @@ class DiskLibraryFilesTest :
             recycledFileDao.find(file.id).shouldBeNull()
         }
 
+        test("a file that was moved back is recognized by its size when its time isn't known") {
+            val root = addRoot()
+            val movie = titles.addMovie("movie", hasFile = false)
+            write("/movies/A.mkv")
+            write("/movies/B.mkv")
+            scanner.scan(root)
+            val file = files.recycleOrFail(request(match("/movies/A.mkv", movie), keepsRecord = false))
+            db.execute("UPDATE recycled_file SET modified_at = NULL")
+            fs.getPath(file.path).moveTo(fs.getPath("/movies/A.mkv"))
+            files.finishInterrupted()
+            find("/movies/A.mkv")?.metadataId shouldBe movie
+        }
+
+        test("another file of the same size at the old path doesn't get the title of the recycled one") {
+            val root = addRoot()
+            val movie = titles.addMovie("movie", hasFile = false)
+            write("/movies/A.mkv", "old")
+            write("/movies/B.mkv")
+            scanner.scan(root)
+            val file = files.recycleOrFail(request(match("/movies/A.mkv", movie), keepsRecord = false))
+            fs.getPath(file.path).deleteExisting()
+            write("/movies/A.mkv", "new")
+
+            files.finishInterrupted()
+            find("/movies/A.mkv").shouldBeNull()
+
+            files.restore(file.id) shouldBe RestoreResult.NotFound
+            fs.getPath("/movies/A.mkv").readText() shouldBe "new"
+            recycledFileDao.find(file.id).shouldBeNull()
+        }
+
         test("an imported file is analyzed when the server stopped before the job was stored") {
             val root = addRoot()
             val movie = titles.addMovie("movie", hasFile = false)

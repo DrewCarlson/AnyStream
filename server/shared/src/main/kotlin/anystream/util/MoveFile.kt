@@ -27,7 +27,8 @@ import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 
 /**
  * Moves a file on its disk. Fails with a [FileAlreadyExistsException] when there is one at [target], also when that has just
- * appeared, which moving can't guarantee by itself.
+ * appeared, which moving can't guarantee by itself. On disks without hard links, one that appears right between the check and
+ * the move is still replaced, as there is no other way to move it there.
  */
 fun moveWithoutReplacing(
     source: Path,

@@ -144,7 +144,7 @@ class MediaFileScannerDeleteTest :
             outside.exists() shouldBe true
         }
 
-        test("a linked folder stays") {
+        test("a file in a linked folder is deleted, but the link stays") {
             create("B/B.mkv")
             val outside = fs.getPath("/outside").createDirectories()
             outside.resolve("A.mkv").createFile()
@@ -232,6 +232,20 @@ class MediaFileScannerDeleteTest :
             delete("A/A.mkv") shouldBe true
 
             path("A/A.en.srt").exists() shouldBe true
+        }
+
+        test("subtitles that were changed since the last scan stay") {
+            create("A/A.mkv", "A/A.en.srt", "A/A.de.srt", "B/B.mkv")
+            scan()
+            path("A/A.en.srt").writeText("corrected")
+
+            delete("A/A.mkv") shouldBe true
+
+            path("A/A.mkv").notExists() shouldBe true
+            path("A/A.de.srt").notExists() shouldBe true
+            path("A/A.en.srt").exists() shouldBe true
+            link("A/A.de.srt").shouldBeNull()
+            link("A/A.en.srt").shouldNotBeNull()
         }
 
         test("a folder that replaced the file stays") {

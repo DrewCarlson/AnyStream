@@ -29,16 +29,19 @@ class MediaScanRequest(
 
 @Serializable
 sealed class MediaScanResult {
+    /** @property unreadPaths files and folders that had to be left out. Everything known about them stays as it is. */
     @Serializable
     data class Success(
         val directories: ContentIdContainer,
         val mediaLinks: ContentIdContainer,
+        val unreadPaths: List<String> = emptyList(),
     ) : MediaScanResult() {
         fun merge(others: List<Success>): MediaScanResult {
             return others.fold(this) { result, next ->
                 Success(
                     directories = result.directories.merge(next.directories),
                     mediaLinks = result.mediaLinks.merge(next.mediaLinks),
+                    unreadPaths = result.unreadPaths + next.unreadPaths,
                 )
             }
         }

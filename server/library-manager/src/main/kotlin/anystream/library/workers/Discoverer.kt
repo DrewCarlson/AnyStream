@@ -26,6 +26,7 @@ import anystream.db.MediaLinkDao
 import anystream.di.ServerScope
 import anystream.library.jobs.ClaimedJob
 import anystream.library.jobs.JobPayload
+import anystream.library.jobs.JobProblem
 import anystream.library.jobs.JobQueue
 import anystream.library.jobs.JobResult
 import anystream.library.jobs.JobTrigger
@@ -43,6 +44,7 @@ import anystream.models.MediaKind
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.MediaLinkType
+import anystream.models.ProblemCode
 import anystream.models.Stage
 import anystream.models.api.MediaScanResult
 import anystream.music.MusicLibrary
@@ -161,7 +163,9 @@ class Discoverer(
         if (rootDirectories.isEmpty()) return WorkerOutcome.Failure.NoLibraryForTarget
         // An unavailable root must not stop the remaining roots from being scanned.
         val outcomes = rootDirectories.map { directory -> discoverDirectory(directory.id, rootJobId, trigger) }
-        return outcomes.firstOrNull { it is WorkerOutcome.Failure } ?: WorkerOutcome.Success(JobResult.None)
+        return outcomes.firstOrNull { it is WorkerOutcome.Failure }
+            ?: outcomes.firstOrNull { it is WorkerOutcome.Success && it.value.problem != null }
+            ?: WorkerOutcome.Success(JobResult.None)
     }
 
     private suspend fun removeDirectory(
@@ -275,7 +279,15 @@ class Discoverer(
         // The files of a renamed folder are found before the old ones are forgotten.
         nfoFiles.update(current, rootJobId, trigger)
         nfoFiles.removeMissing(directory.filePath, rootJobId, trigger)
-        return WorkerOutcome.Success(JobResult.None)
+        return WorkerOutcome.Success(JobResult(problem = result.toProblem()))
+    }
+
+    /** What the scan had to leave out. Everything else was added. */
+    private fun MediaScanResult.toProblem(): JobProblem? {
+        val paths = (this as? MediaScanResult.Success)?.unreadPaths.orEmpty()
+        val first = paths.minOrNull() ?: return null
+        val others = if (paths.size > 1) " and ${paths.size - 1} more" else ""
+        return JobProblem(ProblemCode.PATH_UNAVAILABLE, "Couldn't read $first$others")
     }
 
     private suspend fun identify(

@@ -27,6 +27,7 @@ import anystream.models.ProblemCode
 import anystream.models.Stage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withTimeoutOrNull
@@ -39,12 +40,15 @@ import org.slf4j.LoggerFactory
  *
  * When no job is available the loop waits for [JobQueue.queueVersion] to
  * change, or [idleBackoffMs] at most so retries scheduled for later are picked up.
+ *
+ * @param recordRetryMs how long to wait before an outcome that couldn't be saved is saved again.
  */
 class WorkerLoop(
     private val worker: Worker,
     private val queue: JobQueue,
     private val idleBackoffMs: Long = 1_000L,
     private val scanInflightCap: Int = Int.MAX_VALUE,
+    private val recordRetryMs: Long = 5_000L,
 ) {
     private val logger = LoggerFactory.getLogger("${this::class.java.name}-${worker.workerId}")
 
@@ -102,31 +106,59 @@ class WorkerLoop(
             outcomeLabel,
         )
 
-        try {
-            when (outcome) {
-                is WorkerOutcome.Success -> {
-                    queue.complete(claimed.row.id, outcome.value)
-                }
+        record(claimed, outcome)
+    }
 
-                is WorkerOutcome.Failure.Cancelled -> {
-                    queue.markShouldCancel(claimed.row.id)
-                    queue.complete(claimed.row.id)
-                }
-
-                is WorkerOutcome.Failure -> {
-                    queue.fail(
-                        claimed.row.id,
-                        outcome.describe(),
-                        terminal = !outcome.isRetriable,
-                        problem = outcome.toProblem(claimed.row.stage),
-                    )
-                }
+    /** Nobody else ends a claimed job before the next start, so this goes on until the database works again. */
+    private suspend fun record(
+        claimed: ClaimedJob,
+        outcome: WorkerOutcome<JobResult>,
+    ) {
+        var recorded = outcome
+        var attempts = 0
+        while (true) {
+            try {
+                save(claimed, recorded)
+                return
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                logger.error("Failed to record outcome for ${claimed.row.id}, trying again", t)
+                // Then it may be the result that can't be saved, and the job has to run again.
+                if (++attempts == MAX_RECORD_ATTEMPTS) recorded = WorkerOutcome.Failure.DatabaseFailure(cause = t)
             }
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (t: Throwable) {
-            logger.error("Failed to record outcome for ${claimed.row.id}", t)
+            delay(recordRetryMs)
         }
+    }
+
+    private suspend fun save(
+        claimed: ClaimedJob,
+        outcome: WorkerOutcome<JobResult>,
+    ) {
+        when (outcome) {
+            is WorkerOutcome.Success -> {
+                queue.complete(claimed.row.id, outcome.value)
+            }
+
+            is WorkerOutcome.Failure.Cancelled -> {
+                queue.markShouldCancel(claimed.row.id)
+                queue.complete(claimed.row.id)
+            }
+
+            is WorkerOutcome.Failure -> {
+                queue.fail(
+                    claimed.row.id,
+                    outcome.describe(),
+                    terminal = !outcome.isRetriable,
+                    problem = outcome.toProblem(claimed.row.stage),
+                )
+            }
+        }
+    }
+
+    private companion object {
+        /** About a minute, so that a short problem doesn't cost the result. */
+        const val MAX_RECORD_ATTEMPTS = 12
     }
 }
 

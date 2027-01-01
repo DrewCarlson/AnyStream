@@ -29,7 +29,9 @@ import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.library.jobs.ClaimedJob
 import anystream.library.jobs.JobPayload
+import anystream.library.jobs.JobProblem
 import anystream.library.jobs.JobQueue
+import anystream.library.jobs.JobResult
 import anystream.library.jobs.JobRow
 import anystream.library.jobs.JobState
 import anystream.library.jobs.SqliteJobDao
@@ -48,6 +50,7 @@ import anystream.models.MediaKind
 import anystream.models.MediaType
 import anystream.models.Metadata
 import anystream.models.MetadataId
+import anystream.models.ProblemCode
 import anystream.models.Stage
 import anystream.models.api.ItemVerbState
 import anystream.util.ObjectId
@@ -64,13 +67,17 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import org.jooq.DSLContext
+import java.nio.file.FileSystem
+import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.FileTime
+import java.nio.file.attribute.PosixFilePermissions
 import kotlin.io.path.absolutePathString
 import kotlin.io.path.createDirectories
 import kotlin.io.path.createDirectory
 import kotlin.io.path.createFile
 import kotlin.io.path.deleteExisting
+import kotlin.io.path.deleteRecursively
 import kotlin.io.path.setLastModifiedTime
 import kotlin.io.path.writeBytes
 import kotlin.io.path.writeText
@@ -250,8 +257,9 @@ class DiscovererTest :
             targetKind: TargetKind,
             targetId: String,
             payload: String? = null,
+            fileSystem: FileSystem = fs,
         ): WorkerOutcome<*> {
-            val scanner = MediaFileScanner(mediaLinkDao, libraryDao, MetadataDao(db), fs, testMediaChangeNotifier())
+            val scanner = MediaFileScanner(mediaLinkDao, libraryDao, MetadataDao(db), fileSystem, testMediaChangeNotifier())
             val queue = SqliteJobQueue(SqliteJobDao(db))
             queue.submit(
                 testNewJobRow(
@@ -270,11 +278,11 @@ class DiscovererTest :
                 mediaLinkDao,
                 queue,
                 LifecyclePublisher(),
-                fs,
+                fileSystem,
                 watcher,
-                testLocalArtwork(db, fs),
+                testLocalArtwork(db, fileSystem),
                 mockk(),
-                testNfoFiles(db, fs),
+                testNfoFiles(db, fileSystem),
                 mockk(),
             ).run(claimed)
         }
@@ -397,6 +405,34 @@ class DiscovererTest :
 
                 libraryDao.fetchDirectory(missing.id).shouldNotBeNull()
                 mediaLinkDao.all().shouldNotBeEmpty()
+            }
+
+        test("folders that can't be read are reported, everything else is added")
+            .config(timeout = Duration.parse("10s")) {
+                libraryDao.insertDefaultLibraries().shouldBeTrue()
+                val library = libraryDao.fetchLibraries().first { it.mediaKind == MediaKind.MOVIE }
+                val root = Files.createTempDirectory("discoverer").toRealPath()
+                val unreadable = listOf("A", "C").map { root.resolve(it).createDirectory() }
+                try {
+                    root
+                        .resolve("B")
+                        .createDirectory()
+                        .resolve("B.mkv")
+                        .createFile()
+                    unreadable.forEach { Files.setPosixFilePermissions(it, emptySet()) }
+                    val directory = libraryDao.insertDirectory(null, library.id, root.absolutePathString())
+                    val problem = JobProblem(ProblemCode.PATH_UNAVAILABLE, "Couldn't read $root/A and 1 more")
+
+                    listOf(TargetKind.DIRECTORY to directory.id.value, TargetKind.LIBRARY to library.id.value).forEach { (kind, id) ->
+                        discover(kind, id, fileSystem = root.fileSystem)
+                            .shouldBeInstanceOf<WorkerOutcome.Success<*>>()
+                            .value shouldBe JobResult(problem = problem)
+                    }
+                    mediaLinkDao.all().map { it.filePath } shouldBe listOf("$root/B/B.mkv")
+                } finally {
+                    unreadable.forEach { Files.setPosixFilePermissions(it, PosixFilePermissions.fromString("rwx------")) }
+                    root.deleteRecursively()
+                }
             }
 
         test("a rescan links late subtitles, repairs wrong links and leaves correct ones alone")

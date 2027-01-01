@@ -360,7 +360,9 @@ adds them again, unless an administrator also chooses to delete the files. This 
 - Videos are deleted together with subtitles of the same name next to them, and folders that are empty afterward.
   Folders with other content are kept.
 - A file with several episodes is deleted with all of them.
-- For symbolic links, only the link is deleted, not the file. Hard links only free up space once all of them are deleted.
+- If a video is a symbolic link, only the link is deleted, not the file it leads to. If its folder is the link, the video
+  itself is deleted and the link to the folder stays, even if it leads outside the library folder.
+- Hard links only free up space once all of them are deleted.
 - Files are kept if their disk is disconnected or read-only, if they changed since the last scan or since you opened the
   list, or if a linked folder in any library also leads to them.
 

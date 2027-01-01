@@ -261,6 +261,8 @@ class SqliteJobDao(
             if (result == JobResult.None && job.stage == Stage.IDENTIFY && isHeldAgain(job)) return
             val actor = runs.actor(job.runId)
             val target = problemTarget(job)
+            // Folders that couldn't be read aren't a problem of a file.
+            if (job.stage == Stage.DISCOVER) result.problem?.let { runs.recordLastProblem(job.runId, it) }
             for (file in filesOf(job)) {
                 touchedFiles += file
                 val cleared = runs.clearProblem(file, job.stage, target)

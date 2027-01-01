@@ -111,6 +111,9 @@ class MediaFileScanner(
         private val THEME_EXTENSIONS = setOf("mp3", "m4a", "aac", "flac", "ogg", "oga", "opus", "wav")
         private const val THEME_FOLDER = "theme-music"
 
+        /** Of disks and network storage, which often only the system can read. */
+        private val SYSTEM_FOLDERS = setOf("lost+found", "System Volume Information", "\$RECYCLE.BIN", "@eaDir", "#recycle", "@Recycle")
+
         /** How many files are loaded with one query. */
         private const val MAX_LINKS = 500
     }
@@ -286,23 +289,26 @@ class MediaFileScanner(
         if (scan.isForVideos()) updateTheme(path, directoryDb, children)
 
         // Only what could be read is returned, files below directories that couldn't be are left as they are.
-        val subResults = children
-            .map { childPath ->
-                val attributes = childPath.readAttributesOrNull()
-                when {
-                    attributes == null -> MediaScanResult.ErrorFileNotFound
+        val results = children.map { childPath ->
+            val attributes = childPath.readAttributesOrNull()
+            when {
+                attributes == null -> MediaScanResult.ErrorFileNotFound
 
-                    attributes.isDirectory && childPath.leadsToParent() -> MediaScanResult.ErrorFileNotFound
+                attributes.isDirectory && childPath.leadsToParent() -> MediaScanResult.ErrorNothingToScan
 
-                    attributes.isDirectory && childPath.discType != null -> scanDisc(childPath, scan, directoryDb, knownDirectories)
+                attributes.isDirectory && childPath.discType != null -> scanDisc(childPath, scan, directoryDb, knownDirectories)
 
-                    attributes.isDirectory -> scanDirectory(childPath, null, directoryDb)
+                attributes.isDirectory -> scanDirectory(childPath, null, directoryDb)
 
-                    else -> scan.scanFile(childPath, attributes.toFileVersion()).also {
-                        if (it is MediaScanResult.ErrorNothingToScan) scan.countSkipped(childPath)
-                    }
+                else -> scan.scanFile(childPath, attributes.toFileVersion()).also {
+                    if (it is MediaScanResult.ErrorNothingToScan) scan.countSkipped(childPath)
                 }
-            }.filterIsInstance<MediaScanResult.Success>()
+            }
+        }
+        val subResults = results.filterIsInstance<MediaScanResult.Success>()
+        val unread = children.zip(results).filter { (child, result) ->
+            (result is MediaScanResult.ErrorFileNotFound || result is MediaScanResult.ErrorDatabaseException) && child.isExpected()
+        }
         scan.saveKnownFiles()
         libraryDao.saveSkippedFiles(directoryDb.id, scan.skippedTypes)
 
@@ -327,6 +333,7 @@ class MediaFileScanner(
             .Success(
                 directories = resultIdContainer,
                 mediaLinks = ContentIdContainer.EMPTY,
+                unreadPaths = unread.map { (child, _) -> child.absolutePathString() },
             ).merge(subResults + removed)
     }
 
@@ -410,7 +417,7 @@ class MediaFileScanner(
      * are empty without them, and remove their records.
      *
      * @return false when the file is still there or its disk is disconnected, its record is kept then. Files that were
-     * replaced since the last scan aren't deleted, or that another record leads to as well.
+     * changed since the last scan or that another record leads to as well aren't deleted, and neither are changed subtitles.
      */
     suspend fun delete(video: MediaLink): Boolean {
         val path = fs.getPath(video.filePath ?: return false)
@@ -427,7 +434,10 @@ class MediaFileScanner(
             val subtitles = findSubtitlesOnlyFor(video)
             if (!deleteFile(path, video.isDisc)) return@withContext false
             for (subtitle in subtitles) {
-                if (deleteFile(fs.getPath(subtitle.filePath!!), isDisc = false)) remove(subtitle)
+                val file = fs.getPath(subtitle.filePath!!)
+                // Somebody can have changed them since the last scan as well.
+                if (!file.notExists() && !file.isVersionOf(subtitle)) continue
+                if (deleteFile(file, isDisc = false)) remove(subtitle)
             }
             deleteEmptyFolders(path.parent, root)
             remove(video)
@@ -473,7 +483,7 @@ class MediaFileScanner(
         }
     }
 
-    /** Links are deleted instead of what they lead to. Only discs are folders. */
+    /** Links are deleted instead of what they lead to, but files in linked folders are deleted themselves. Only discs are folders. */
     internal fun deleteFile(
         path: Path,
         isDisc: Boolean,
@@ -740,6 +750,9 @@ class MediaFileScanner(
             null
         }
 
+    /** Whether this should have been read. It can be deleted meanwhile, and systems have folders of their own on every disk. */
+    private fun Path.isExpected(): Boolean = !notExists() && name !in SYSTEM_FOLDERS && !runCatching { isHidden() }.getOrDefault(false)
+
     private suspend fun pruneAllPathRecords(path: Path): MediaScanResult.Success {
         val pathString = path.absolutePathString()
         val nestedRoots = nestedRoots(path)
@@ -903,6 +916,14 @@ class MediaFileScanner(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
+                val added = mediaLinkDao.findByFilePath(path.absolutePathString())
+                if (added != null && added.id != mediaLink.id) {
+                    // Another scan was faster.
+                    return MediaScanResult.Success(
+                        directories = ContentIdContainer.EMPTY,
+                        mediaLinks = ContentIdContainer(existingIds = listOf(added.id.value)),
+                    )
+                }
                 logger.error("Failed to insert media link", e)
                 return MediaScanResult.ErrorDatabaseException(e.stackTraceToString())
             }

@@ -487,6 +487,22 @@ class LibraryRunStorageTest :
             dao.operationSummary(root)!!.lastProblemCode shouldBe ProblemCode.PATH_UNAVAILABLE
         }
 
+        test("a successful scan tells which folders it couldn't read") {
+            val libraries = LibraryDao(db)
+            libraries.insertDefaultLibraries()
+            val library = libraries.fetchLibraries().first()
+            val folder = libraries.insertDirectory(null, library.id, "/movies")
+            val dao = SqliteJobDao(db)
+            val root = dao.enqueue(
+                testNewJobRow(Stage.DISCOVER, TargetKind.DIRECTORY, folder.id.value, "/movies", 0, library.id, folder.id),
+            )
+            dao.complete(root, 1, JobResult(problem = JobProblem(ProblemCode.PATH_UNAVAILABLE, "Couldn't read /movies/A")))
+            val run = dao.operationSummary(root).shouldNotBeNull()
+            run.state shouldBe ScanState.Completed
+            run.lastProblemCode shouldBe ProblemCode.PATH_UNAVAILABLE
+            run.lastError shouldBe "Couldn't read /movies/A"
+        }
+
         test("folder status retains current non-scan errors until that operation succeeds") {
             val libraries = LibraryDao(db)
             libraries.insertDefaultLibraries()

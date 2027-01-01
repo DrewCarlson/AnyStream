@@ -44,6 +44,7 @@ import anystream.models.CollectionId
 import anystream.models.LibraryId
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.ProblemCode
 import anystream.models.TagId
 import anystream.models.UserListId
 import anystream.models.api.Notification
@@ -262,11 +263,18 @@ private fun RunResultToasts(client: AnyStreamClient) {
                     ToastLevel.Warning,
                     when {
                         // Only the problem of the last file is known.
-                        run.itemsFailed == 1 -> run.lastProblemCode?.filesLabel(1) ?: attentionText(1)
+                        run.itemsFailed == 1 -> {
+                            // A folder that couldn't be read isn't what is wrong with the file.
+                            run.lastProblemCode?.takeIf { it != ProblemCode.PATH_UNAVAILABLE }?.filesLabel(1) ?: attentionText(1)
+                        }
 
-                        run.itemsFailed > 1 -> attentionText(run.itemsFailed)
+                        run.itemsFailed > 1 -> {
+                            attentionText(run.itemsFailed)
+                        }
 
-                        else -> run.lastProblemCode?.text()?.title ?: run.lastError
+                        else -> {
+                            run.lastProblemCode?.text()?.title ?: run.lastError
+                        }
                     },
                     ToastAction("Review files", filesAddress(folder)),
                 )

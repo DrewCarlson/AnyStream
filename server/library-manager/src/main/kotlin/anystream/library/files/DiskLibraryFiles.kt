@@ -353,6 +353,7 @@ class DiskLibraryFiles(
             metadataIds = request.titleIds,
             title = request.title,
             sizeBytes = link.sizeBytes ?: 0,
+            modifiedAt = link.modifiedAt,
             release = release,
             chosenAt = link.chosenAt,
             isNumberFromName = link.isNumberFromName,
@@ -502,8 +503,12 @@ class DiskLibraryFiles(
         }
     }
 
+    /** Moving a file changes neither its size nor its time, which isn't known for every entry. */
     private fun isAtOldPath(row: RecycledFileRow): Boolean =
-        runCatching { fs.getPath(row.originalPath).readFileVersion().sizeBytes == row.sizeBytes }.getOrDefault(false)
+        runCatching {
+            val version = fs.getPath(row.originalPath).readFileVersion()
+            version.sizeBytes == row.sizeBytes && (row.modifiedAt == null || version.modifiedAt == row.modifiedAt)
+        }.getOrDefault(false)
 
     private suspend fun moveBack(
         source: Path,

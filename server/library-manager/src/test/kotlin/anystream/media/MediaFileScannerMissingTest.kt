@@ -60,6 +60,7 @@ import java.nio.file.attribute.FileTime
 import java.nio.file.attribute.PosixFilePermissions
 import kotlin.io.path.createDirectories
 import kotlin.io.path.createDirectory
+import kotlin.io.path.createSymbolicLinkPointingTo
 import kotlin.io.path.deleteExisting
 import kotlin.io.path.deleteRecursively
 import kotlin.io.path.moveTo
@@ -182,8 +183,15 @@ class MediaFileScannerMissingTest :
                         .resolve("$name.mkv")
                         .writeText(name)
                 }
+                // Nobody has to know about these.
+                Files.setPosixFilePermissions(folder.resolve("lost+found").createDirectory(), emptySet())
+                folder.resolve("Loop").createSymbolicLinkPointingTo(folder)
                 val root = libraryDao.insertDirectory(null, libraryDao.fetchLibraries().first().id, folder.toString())
-                realScanner.scan(root).shouldBeInstanceOf<MediaScanResult.Success>()
+                realScanner
+                    .scan(root)
+                    .shouldBeInstanceOf<MediaScanResult.Success>()
+                    .unreadPaths
+                    .shouldBeEmpty()
 
                 folder.resolve("A/A.mkv").deleteExisting()
                 folder.resolve("B/B.mkv").deleteExisting()
@@ -191,14 +199,16 @@ class MediaFileScannerMissingTest :
                 runCatching { Files.newDirectoryStream(folder.resolve("A")).close() }
                     .exceptionOrNull()
                     .shouldBeInstanceOf<AccessDeniedException>()
-                realScanner.scan(root).shouldBeInstanceOf<MediaScanResult.Success>()
+                realScanner.scan(root).shouldBeInstanceOf<MediaScanResult.Success>().unreadPaths shouldBe listOf("$folder/A")
                 mediaLinkDao.findMissing().map { it.filePath } shouldBe listOf("$folder/B/B.mkv")
 
                 val unreadable = libraryDao.fetchDirectoryByPath("$folder/A").shouldNotBeNull()
                 realScanner.scan(unreadable).shouldBeInstanceOf<MediaScanResult.ErrorFileNotFound>()
                 find("$folder/A/A.mkv").shouldNotBeNull().missingSince.shouldBeNull()
             } finally {
-                Files.setPosixFilePermissions(folder.resolve("A"), PosixFilePermissions.fromString("rwx------"))
+                listOf("A", "lost+found").forEach {
+                    Files.setPosixFilePermissions(folder.resolve(it), PosixFilePermissions.fromString("rwx------"))
+                }
                 folder.deleteRecursively()
             }
         }
