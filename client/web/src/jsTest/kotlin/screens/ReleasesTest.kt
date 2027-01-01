@@ -952,6 +952,7 @@ class ReleasesTest {
             assertFalse("Best match" in rows[1].textContent.orEmpty())
             assertEquals(1, root.all(".as-release-why").size)
             assertEquals(2, rows[0].querySelectorAll(".as-score li").length)
+            rows.forEach { assertContains(it.textContent.orEmpty(), "Site a") }
             // What is refused is there at once, with the reason.
             assertContains(text(), "Not suitable (1)")
             assertTrue(rows[2].all(".as-btn-primary").isEmpty())

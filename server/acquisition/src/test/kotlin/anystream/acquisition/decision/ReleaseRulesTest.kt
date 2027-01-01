@@ -33,6 +33,7 @@ import anystream.acquisition.release.Revision
 import anystream.acquisition.release.TitleMatch
 import anystream.models.ChosenBy
 import anystream.models.DownloadProtocol
+import anystream.models.MetadataId
 import anystream.models.Refusal
 import anystream.models.RefusalReason
 import io.kotest.core.spec.style.FunSpec
@@ -115,6 +116,42 @@ class ReleaseRulesTest :
                     listOf(RefusalReason.PARTIAL_SEASON)
                 decideEpisodes(EpisodeMatch.Certain(listOf(episodeId(1)), seasonCount = 3)).refusals shouldContainExactly
                     listOf(Refusal(RefusalReason.SEVERAL_SEASONS, "3"))
+            }
+
+            test("several seasons fit a person who searches the whole show") {
+                val season2 = MetadataId("season2")
+                val episodes = arrayOf(episode(1), episode(2).copy(seasonId = season2), episode(3).copy(seasonId = MetadataId("season3")))
+                val pack = episodeRelease(1, 2).copy(
+                    identity = ReleaseIdentity(TitleMatch.EXACT, EpisodeMatch.Certain(listOf(episodeId(1), episodeId(2)), seasonCount = 2)),
+                )
+                val refusal = listOf(Refusal(RefusalReason.SEVERAL_SEASONS, "2"))
+                decide(pack, wantedShow(*episodes), state = byHand).refusals.shouldBeEmpty()
+                // Not for a single season, and the server never picks one by itself.
+                decide(pack, wantedShow(*episodes, searched = setOf(episodeId(1))), state = byHand).refusals shouldContainExactly refusal
+                decide(pack, wantedShow(*episodes)).refusals shouldContainExactly refusal
+            }
+
+            test("a release with several seasons can follow one that failed, also when another season is there already") {
+                val seasons = List(3) { MetadataId("season${it + 1}") }
+
+                fun decideWith(file: PresentFile?): ReleaseDecision {
+                    val episodes = seasons.mapIndexed { index, season ->
+                        episode(index + 1, file.takeIf { index == 0 }).copy(seasonId = season)
+                    }
+                    val ids = episodes.map { it.id }
+                    val pack = seasonPack(1..3).run {
+                        copy(
+                            name = name!!.copy(episodes = ReleaseEpisodes.Seasons(listOf(1, 2, 3))),
+                            identity = ReleaseIdentity(TitleMatch.EXACT, EpisodeMatch.Certain(ids, seasonCount = 3)),
+                        )
+                    }
+                    return decide(pack, wantedShow(*episodes.toTypedArray(), searched = ids.drop(1).toSet()), state = byHand)
+                }
+                decideWith(presentFile(items = setOf(episodeId(1)), quality = web1080)).run {
+                    refusals.shouldBeEmpty()
+                    skippedItems shouldBe setOf(episodeId(1))
+                }
+                decideWith(file = null).refusals shouldContainExactly listOf(Refusal(RefusalReason.SEVERAL_SEASONS, "3"))
             }
 
             test("bonus material isn't the season") {

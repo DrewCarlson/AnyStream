@@ -545,6 +545,11 @@ class ReleaseListPresenterTest :
             note("e1", "e2") shouldBe "It replaces your present files, which stay in the recycle bin for 7 days."
         }
 
+        test("the sites of a release can be shown by themselves") {
+            release("1", sites = listOf("a", "b", "a")).toModel().sites shouldBe "A, B"
+            release("1", sites = emptyList()).toModel().sites shouldBe null
+        }
+
         test("a language is named before the others that a release has") {
             fun details(vararg codes: String) = release("1", languages = codes.toList()).toModel().details[2]
             details("eng") shouldBe "English"

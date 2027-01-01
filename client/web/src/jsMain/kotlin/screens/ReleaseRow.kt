@@ -167,6 +167,7 @@ private fun ScoredHeading(
         }
     }
     ReleaseLabels(listOfNotNull(release.part) + release.labels)
+    release.sites?.let { Span({ classes("as-setting-hint") }) { Text(it) } }
 }
 
 /** In lines that end after a dot or a space. Nothing is added to the text for that, so that it can be copied. */

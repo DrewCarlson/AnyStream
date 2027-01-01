@@ -432,6 +432,7 @@ private fun ReleaseRow(
                 ScoredHeading(release, score, isBest)
                 release.part?.let { SecondaryText(it) }
                 ReleaseLabels(release.labels, Modifier.padding(vertical = 2.dp))
+                release.sites?.let { SecondaryText(it) }
             }
             release.reasons.firstOrNull()?.let {
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = WarningColor)

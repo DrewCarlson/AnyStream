@@ -240,6 +240,7 @@ internal val scoredReleases: ReleaseListModel
                 release = it.release,
                 group = group,
                 labels = listOf("1080p WEB-DL", "French", "H.264", "5.1", "12.4 GB", "87 seeders"),
+                sites = "Site of $group",
                 score = ReleaseScoreModel(
                     percentText = percent,
                     refused = null,

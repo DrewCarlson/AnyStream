@@ -66,9 +66,14 @@ object ReleaseRules {
         val contents = findContents(candidate, wanted)
         val grading = profile.grading
         val grade = name?.let { grading.grade(candidate.toSubject(it, contents, wanted)) }
+        val files = if (name == null) {
+            FileCheck()
+        } else {
+            checkFiles(Replacement(name, grade!!, contents.ids), contents, candidate, wanted, profile, state)
+        }
         val refusals = mutableListOf<Refusal>()
 
-        refusals += checkIdentity(candidate, wanted, contents, state)
+        refusals += checkIdentity(candidate, wanted, contents, files.skippedItems, state)
         refusals += checkTime(candidate, wanted, contents, state)
         if (name != null) {
             refusals += grade!!.refusals
@@ -81,11 +86,6 @@ object ReleaseRules {
                 refusals += Refusal(RefusalReason.QUALITY_UNKNOWN, actual = name.quality.toText())
             }
             refusals += checkSize(name, candidate, contents, profile, state)
-        }
-        val files = if (name == null) {
-            FileCheck()
-        } else {
-            checkFiles(Replacement(name, grade!!, contents.ids), contents, candidate, wanted, profile, state)
         }
         refusals += files.refusals
         val isImported = candidate.isImported || (state.isOfPerson && candidate.importedItems.any { it in wanted.searchedItems })
@@ -184,6 +184,7 @@ private fun checkIdentity(
     candidate: ReleaseCandidate,
     wanted: WantedRelease,
     contents: Contents,
+    skippedItems: Set<MetadataId>,
     state: DecisionState,
 ): List<Refusal> {
     val name = candidate.name
@@ -199,7 +200,7 @@ private fun checkIdentity(
         if (name.isBonusMaterial) add(Refusal(RefusalReason.BONUS_MATERIAL))
         if (name.part != null) add(Refusal(RefusalReason.MOVIE_IN_PARTS, actual = name.part.toString()))
         if (wanted.isShow) {
-            addAll(checkEpisodes(name, identity, wanted, contents, state))
+            addAll(checkEpisodes(name, identity, wanted, contents, skippedItems, state))
         } else if (identity.title == TitleMatch.EXACT && name.episodes.isOfShow()) {
             // A show can have the same title and year.
             add(Refusal(RefusalReason.OTHER_TITLE, actual = name.titles.firstOrNull()))
@@ -215,6 +216,7 @@ private fun checkEpisodes(
     identity: ReleaseIdentity,
     wanted: WantedRelease,
     contents: Contents,
+    skippedItems: Set<MetadataId>,
     state: DecisionState,
 ): List<Refusal> =
     when (val episodes = identity.episodes) {
@@ -231,10 +233,28 @@ private fun checkEpisodes(
                 val hasOnlyExtras = (name.episodes as? ReleaseEpisodes.Seasons)?.isExtras == true
                 if (hasOnlyExtras || contents.ids.none { it in wanted.searchedItems }) add(Refusal(RefusalReason.OTHER_EPISODE))
                 if (episodes.isPartialSeason || contents.isPartOfSeason(wanted, state)) add(Refusal(RefusalReason.PARTIAL_SEASON))
-                if (episodes.seasonCount > 1) add(Refusal(RefusalReason.SEVERAL_SEASONS, actual = episodes.seasonCount.toString()))
+                if (episodes.seasonCount > 1 && !(state.isOfPerson && contents.hasOnlySearchedSeasons(wanted, skippedItems))) {
+                    add(Refusal(RefusalReason.SEVERAL_SEASONS, actual = episodes.seasonCount.toString()))
+                }
             }
         }
     }
+
+/**
+ * Somebody who searches a whole show also means releases with several of its seasons. Once a download has failed, only the episodes
+ * that it would have brought are searched, without the seasons that are there already.
+ */
+private fun Contents.hasOnlySearchedSeasons(
+    wanted: WantedRelease,
+    skippedItems: Set<MetadataId>,
+): Boolean {
+    val searched = wanted.items
+        .filter { it.id in wanted.searchedItems }
+        .mapNotNull { it.seasonId }
+        .toSet()
+    val others = items.filter { it.seasonId !in searched }
+    return items.isNotEmpty() && (others.isEmpty() || (searched.size > 1 && others.all { it.id in skippedItems }))
+}
 
 /** Packs of anime name their first and last episode, which can be only some of the season. */
 private fun Contents.isPartOfSeason(

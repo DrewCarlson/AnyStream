@@ -93,6 +93,8 @@ class ReleaseModel(
     val group: String? = null,
     /** What to know at a glance, like "1080p WEB-DL", "French + English", "H.264", "5.1", "1.9 GB" and "84 seeders". */
     val labels: List<String> = emptyList(),
+    /** Like "1337x, Nyaa", for rows that don't show the [details]. Null for older servers. */
+    val sites: String? = null,
     /** How well it fits the policy, item by item. Null without a policy and for older servers. */
     val score: ReleaseScoreModel? = null,
     /** "Why this one" for the best release, in one sentence. Null for all others. */
@@ -189,6 +191,7 @@ internal fun FoundRelease.toModel(
     val seeding = seeders?.let { count(it.toLong(), "seeder") }
     val size = sizeBytes?.takeIf { it > 0 }?.let(::formatBytes)
     val sites = locations.map { it.providerName }.distinct()
+    val siteNames = sites.joinToString().ifEmpty { null }
     val episodes = items.size.takeIf { it > 1 }?.let { "$it episodes" }
     val popularity = if (protocol == DownloadProtocol.USENET) age else seeding ?: age
     val fileNames = files.orEmpty().associate { it.id to it.name }
@@ -206,7 +209,7 @@ internal fun FoundRelease.toModel(
             size,
             popularity,
             languages,
-            sites.joinToString().ifEmpty { null },
+            siteNames,
         ),
         reasons = sorted.map { refusal ->
             // Newer servers have reasons that this version doesn't know.
@@ -255,6 +258,7 @@ internal fun FoundRelease.toModel(
         release = this,
         group = group,
         labels = (labels.ifEmpty { listOfNotNull(quality, languageLabel) } + listOfNotNull(size, popularity)).distinct(),
+        sites = siteNames,
         score = score?.toModel(),
         explanation = explanation,
     )

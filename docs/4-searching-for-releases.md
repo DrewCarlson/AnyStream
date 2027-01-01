@@ -59,7 +59,7 @@ you can search for releases.
 ## Choose a Release
 
 On the page of a title, choose **Show releases**. If there's something to play already, it's in the **More** menu. For a show, choose
-the season or episode, or search for the whole show.
+the season or episode, or search for the whole show. Only then, a release with several seasons counts as suitable.
 
 The best release that suits is at the top. A release that doesn't state a language counts as one in the original language,
 but for titles that aren't in English, one that states it comes first. You can also sort by quality, size, age, seeders, or name.
