@@ -167,6 +167,25 @@ class OrderFinderTest :
             find(firstSeason, halves, current = "halves").shouldBeNull()
         }
 
+        test("files gain or lose by another order") {
+            fun findGain(
+                files: List<NamedEpisode>,
+                current: String?,
+                next: ProviderOrder,
+            ) = OrderFinder(files, listOf("Show")).findGain(ProviderOrders(default, listOf(halves, reversed)), current, next, episodes)
+
+            val inHalves = firstSeason + (1..6).map { file(2, it) }
+            findGain(inHalves, null, halves) shouldBe 6
+            findGain(inHalves, "halves", default) shouldBe -6
+            findGain((1..12).map { file(1, it) }, null, halves) shouldBe -6
+            // They have the same numbers in both.
+            findGain(firstSeason, null, halves) shouldBe 0
+            findGain(inHalves, "halves", reversed) shouldBe 0
+            val titled = (1..6).map { file(2, it, TITLES[12 - it]) }
+            findGain(titled, "halves", reversed) shouldBe 6
+            findGain(titled, "reversed", halves) shouldBe -6
+        }
+
         test("absolute numbers follow the only absolute order") {
             val absolute = order("absolute", EpisodeOrderKind.ABSOLUTE, (3..12).toList())
             val other = order("other", EpisodeOrderKind.ABSOLUTE, (12 downTo 1).toList())

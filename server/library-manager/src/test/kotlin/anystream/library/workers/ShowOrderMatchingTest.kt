@@ -35,9 +35,11 @@ import anystream.db.pojos.toMediaLink
 import anystream.library.CommandCoordinator
 import anystream.library.EpisodeOrderEditor
 import anystream.library.ShowMatcher
+import anystream.library.jobs.JobPayload
 import anystream.library.jobs.SqliteJobDao
 import anystream.library.jobs.SqliteJobQueue
 import anystream.library.jobs.TargetKind
+import anystream.library.jobs.encode
 import anystream.library.jobs.stubJobScopeResolver
 import anystream.library.jobs.testNewJobRow
 import anystream.library.observability.testMediaChangeNotifier
@@ -88,6 +90,7 @@ import kotlin.io.path.createDirectories
 import kotlin.io.path.createFile
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 private val SHOW_ID = RemoteId.parseOrThrow("wire:tv:1")
@@ -242,8 +245,11 @@ class ShowOrderMatchingTest :
             libraryDao.fetchDirectoryByPath(path.toString())?.id
                 ?: libraryDao
                     .insertDirectory(
-                        parentId = if (path.toString() == "/tv") null else directoryId(path.parent),
-                        libraryId = libraryDao.fetchLibraries().first { it.mediaKind == MediaKind.TV }.id,
+                        parentId = if (path.nameCount == 1) null else directoryId(path.parent),
+                        libraryId = libraryDao
+                            .fetchLibraries()
+                            .first { it.mediaKind == MediaKind.TV && (it.name == "Editions") == path.startsWith("/editions") }
+                            .id,
                         path = path.toString(),
                     ).id
 
@@ -271,8 +277,9 @@ class ShowOrderMatchingTest :
         suspend fun add(
             names: List<String>,
             folder: String = "Show",
+            root: String = "/tv",
         ) = names.forEach { name ->
-            val file = fs.getPath("/tv/$folder/$name.mkv")
+            val file = fs.getPath("$root/$folder/$name.mkv")
             file.parent.createDirectories()
             val link = file.createFile().toMediaLink(MediaKind.TV, Descriptor.VIDEO, directoryId(file.parent))
             mediaLinkDao.insertLink(link)
@@ -288,8 +295,11 @@ class ShowOrderMatchingTest :
         suspend fun show(): Metadata = metadataDao.findByRemoteId(SHOW_ID.canonical).shouldNotBeNull()
 
         /** The default numbers of the episodes that the files have, by their names. */
-        suspend fun matches(folder: String = "Show"): Map<String, String?> =
-            mediaLinkDao.findByBasePath("/tv/$folder").associate { link ->
+        suspend fun matches(
+            folder: String = "Show",
+            root: String = "/tv",
+        ): Map<String, String?> =
+            mediaLinkDao.findByBasePath("$root/$folder").associate { link ->
                 val episode = link.metadataId?.let { metadataDao.find(it) }
                 fs
                     .getPath(link.filePath!!)
@@ -302,6 +312,21 @@ class ShowOrderMatchingTest :
         suspend fun shown(): Map<String, String> =
             metadataDao.findAllByRootIdAndType(show().id, MediaType.TV_EPISODE).filter { it.remoteId != null }.associate {
                 it.remoteId!!.removePrefix("wire:tv:1-") to "${it.parentIndex}x${it.index}"
+            }
+
+        /** Like after a switch of the order. */
+        suspend fun matchAgain() =
+            mediaLinkDao.findFilesToRenumber(show().id).forEach { link ->
+                queue.submit(
+                    testNewJobRow(
+                        stage = Stage.IDENTIFY,
+                        targetKind = TargetKind.MEDIA_LINK,
+                        targetId = link.id.value,
+                        targetPath = "/x/${link.id.value}",
+                        nextAttemptAt = 0,
+                        payload = JobPayload.Renumber.encode(),
+                    ),
+                )
             }
 
         suspend fun uncertain() = mediaLinkDao.findIdsWithProblem("/tv/Show", ProblemCode.UNCERTAIN_MATCH)
@@ -569,6 +594,93 @@ class ShowOrderMatchingTest :
             add(season(1, 1..4) + season(2, 1..4) + season(3, 1..4))
             process()
             matches("Show (Extended)") shouldBe mapOf("S02E01" to "1-5", "S02E02" to "1-6")
+            orderDao.isRematchDue(show().id) shouldBe false
+        }
+
+        val twoSeasons = listOf((1..8).map { "1-$it" }, (1..4).map { "2-$it" })
+        val threeSeasons = listOf((1..4).map { "1-$it" }, (5..8).map { "1-$it" }, (1..4).map { "2-$it" })
+        val inTwoSeasons = (season(1, 1..8) + season(2, 1..4)).zip(twoSeasons.flatten()).toMap()
+        val inThreeSeasons = (1..3).flatMap { season(it, 1..4) }.zip(threeSeasons.flatten()).toMap()
+
+        test("two folders of a show in different orders keep their own, also in two libraries").config(timeout = 60.seconds) {
+            libraryDao.insertLibrary(MediaKind.TV, "Editions")
+            provider.default = twoSeasons
+            provider.orders["aired"] = EpisodeOrderKind.AIRED to threeSeasons
+            add(inTwoSeasons.keys.toList(), root = "/editions")
+            process()
+            matches(root = "/editions") shouldBe inTwoSeasons
+
+            // Nothing tells yet that they are in another order.
+            add(season(1, 1..4) + season(2, 1..4))
+            process()
+            matches()["S02E01"] shouldBe "2-1"
+            add(season(3, 1..4))
+            process(makeIdentifier())
+            matches() shouldBe inThreeSeasons
+            matches(root = "/editions") shouldBe inTwoSeasons
+            orderDao.find(show().id) shouldBe ShowOrder()
+            orderDao.isRematchDue(show().id) shouldBe false
+
+            // Nothing has to be remembered for it.
+            matchAgain()
+            process(makeIdentifier())
+            matches() shouldBe inThreeSeasons
+            matches(root = "/editions") shouldBe inTwoSeasons
+
+            // The show follows the files that are left.
+            mediaLinkDao.findByBasePath("/editions/Show").forEach { mediaLinkDao.deleteById(it.id) }
+            matchAgain()
+            process(makeIdentifier())
+            matches() shouldBe inThreeSeasons
+            orderDao.find(show().id) shouldBe ShowOrder(display = "aired", applied = "aired", files = "aired")
+        }
+
+        for (isOtherFirst in listOf(false, true)) {
+            val order = if (isOtherFirst) "the other order first" else "the default order first"
+            test("two folders in different orders can be found in one scan, $order").config(timeout = 60.seconds) {
+                provider.default = twoSeasons
+                provider.orders["aired"] = EpisodeOrderKind.AIRED to threeSeasons
+                val folders = listOf("Show (Extended)" to inTwoSeasons, "Show" to inThreeSeasons)
+                (if (isOtherFirst) folders.reversed() else folders).forEach { (folder, episodes) -> add(episodes.keys.toList(), folder) }
+                process()
+                matches("Show (Extended)") shouldBe inTwoSeasons
+                matches() shouldBe inThreeSeasons
+                orderDao.isRematchDue(show().id) shouldBe false
+            }
+        }
+
+        test("files without an episode get one when their folder turns out to have an order of its own").config(timeout = 60.seconds) {
+            provider.default = twoSeasons
+            provider.orders["aired"] = EpisodeOrderKind.AIRED to threeSeasons
+            add(inTwoSeasons.keys.toList(), folder = "Show (Extended)")
+            add(season(1, 1..4) + season(2, 1..4) + season(3, 1..2))
+            process()
+            matches()["S03E01"] shouldBe null
+            add(season(3, 3..4))
+            process(makeIdentifier())
+            matches() shouldBe inThreeSeasons
+            matches("Show (Extended)") shouldBe inTwoSeasons
+        }
+
+        test("the order stays although both folders have files with wrong titles").config(timeout = 60.seconds) {
+            val firstNames = "Anchor Bridge Candle Desert Engine Forest Garden Harbor Island Jungle Kettle Lantern".split(' ')
+            val names = firstNames + listOf("Meadow", "Needle", "Orchard", "Palace", "Quarry", "Ribbon")
+            provider.default = listOf((1..12).map { "1-$it" }, (1..6).map { "2-$it" })
+            provider.orders["aired"] =
+                EpisodeOrderKind.AIRED to listOf((1..6).map { "1-$it" }, (7..12).map { "1-$it" }, (1..6).map { "2-$it" })
+            provider.titles += provider.default.flatten().zip(names)
+            // Neither order fits all of them.
+            val inFiles = listOf("Bridge", "Candle", "Anchor") + names.drop(3)
+
+            fun List<String>.titled() = zip(inFiles) { number, title -> "$number - $title" }
+            add((season(1, 1..12) + season(2, 1..6)).titled(), folder = "Show (Extended)")
+            process()
+            add((1..3).flatMap { season(it, 1..6) }.titled())
+            process()
+            orderDao.find(show().id) shouldBe ShowOrder()
+            matchAgain()
+            process(makeIdentifier())
+            orderDao.find(show().id) shouldBe ShowOrder()
             orderDao.isRematchDue(show().id) shouldBe false
         }
 

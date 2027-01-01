@@ -42,6 +42,8 @@ import kotlin.time.Duration.Companion.seconds
  * @property absolute The same only for the files with absolute numbers, when they have an order of their own.
  * @property others Episodes that the order of the files doesn't have.
  * @property ofFiles Episodes that the provider doesn't have, but only the names of files.
+ * @property isOfFolder Whether only this folder has the order of these files, because those in other folders of the show have
+ * a different one.
  * @property waiting Why the episodes that aren't certain can't be told now.
  */
 internal class SolvedShow(
@@ -50,6 +52,7 @@ internal class SolvedShow(
     private val absolute: Map<NamedEpisode, FoundEpisodes>,
     private val others: Map<NamedEpisode, FoundEpisodes>,
     val ofFiles: Set<MetadataId>,
+    val isOfFolder: Boolean,
     val waiting: WorkerOutcome.Failure?,
 ) {
     val isShowContradicted: Boolean get() = waiting == null && order.isShowContradicted
@@ -98,15 +101,21 @@ internal class FileOrders(
 
     private val answers = LinkedHashMap<MetadataId, Answer>()
 
+    /**
+     * @param files of the [show] in one folder.
+     * @param findOtherFiles those in each of its other folders, which only matter when [files] are in another order than the show.
+     */
     suspend fun solve(
         show: Metadata,
         files: List<NamedEpisode>,
+        findOtherFiles: suspend () -> List<List<NamedEpisode>>,
     ): SolvedShow {
         val (stored, all) = readEpisodes(show.id)
         val (ofFiles, episodes) = all.partition { it.isFromFile }
         val titles = listOf(show, metadataDao.findAsProvided(show)).mapNotNull { it.title }.distinct()
         val finder = OrderFinder(files, titles)
         var order = stored
+        var isOfFolder = false
         var orders: ProviderOrders? = null
         var failure: WorkerOutcome.Failure? = null
 
@@ -134,8 +143,16 @@ internal class FileOrders(
         if (!stored.isChosen && finder.hasMisfits(numbered)) {
             val better = (orders ?: loadOrders())?.let { finder.findBetter(it, stored.files, episodes) }
             if (better != null) {
-                val changed = stored.withFiles(better, orders!!)
-                if (showOrderDao.saveFound(show.id, changed.display, changed.files, better.places)) {
+                val known = orders!!
+                val gain = finder.findGain(known, stored.files, better, episodes)
+                val gains = findOtherFiles().map { OrderFinder(it, titles).findGain(known, stored.files, better, episodes) }
+                // Editions can have different orders, and the show would change between them forever. It only gets one that
+                // fits more of all its files than before.
+                isOfFolder = gains.any { it <= -MIN_EVIDENCE } || gain + gains.sum() <= 0
+                val changed = stored.withFiles(better, known)
+                if (isOfFolder) {
+                    numbered = episodes.inOrder(better.places)
+                } else if (showOrderDao.saveFound(show.id, changed.display, changed.files, better.places)) {
                     logger.info("The files of {} are in the order {}", show.title, better.name)
                     order = changed
                     numbered = episodes.inOrder(better.places)
@@ -172,8 +189,9 @@ internal class FileOrders(
             stored = order,
             order = solved,
             absolute = absolute,
-            others = if (order.files == null) emptyMap() else findOthers(files, episodes, numbered, solved),
+            others = if (order.files == null && !isOfFolder) emptyMap() else findOthers(files, episodes, numbered, solved),
             ofFiles = ofFiles.map { it.id }.toSet(),
+            isOfFolder = isOfFolder,
             // Without other orders, files are matched as well as possible.
             waiting = failure?.takeIf { it is WorkerOutcome.Failure.NotReady },
         )
@@ -232,8 +250,13 @@ internal class FileOrders(
     private suspend fun findOrders(show: Metadata): WorkerOutcome<ProviderOrders?> {
         val remoteId = show.remoteId?.let(RemoteId::parse) ?: return WorkerOutcome.Success(null)
         val now = System.currentTimeMillis()
-        synchronized(answers) { answers[show.id] }?.takeIf { it.isCurrent(now, show.metadataRevision) }?.let { return it.outcome }
-        return core.findOrders(remoteId).also { outcome ->
+        val known = synchronized(answers) { answers[show.id] }
+        if (known?.isCurrent(now, show.metadataRevision) == true) return known.outcome
+        val latest = core.findOrders(remoteId)
+        // An older answer is better than none while the provider can't be reached.
+        val isOlderUsed = latest is WorkerOutcome.Failure.ProviderFailure &&
+            known?.outcome is WorkerOutcome.Success && known.revision == show.metadataRevision
+        return (if (isOlderUsed) known.outcome else latest).also { outcome ->
             synchronized(answers) {
                 answers.remove(show.id)
                 answers[show.id] = Answer(outcome, System.currentTimeMillis(), show.metadataRevision)

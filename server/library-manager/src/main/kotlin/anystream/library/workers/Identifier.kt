@@ -533,6 +533,10 @@ class Identifier(
             if (link.isRenamed && targets == null) return keepTitle(link, rootJobId, scope, trigger)
             if (targets == null && resume?.uncertain == true) return keepTitle(link, rootJobId, scope, trigger, TitleFit.UNCERTAIN)
             if (targets == null) return WorkerOutcome.Success(JobResult.None)
+            // The names of imported files follow the order of the show, and not the one of their folder.
+            if (name?.isOfFolder == true && !link.isRenamed && mediaLinkDao.hasImportedTitle(link)) {
+                return WorkerOutcome.Success(JobResult.None)
+            }
             if (!link.isRenamed && targets.map(Metadata::id) == current) {
                 val isShowCertain = resume?.uncertain != true || name?.isShowConfirmed == true
                 return WorkerOutcome.Success(resolve(link, isCertain = isShowCertain && name?.episodes?.isCertain != false))
@@ -1260,6 +1264,8 @@ class Identifier(
         val isByOrder: Boolean = false,
         /** See [OrderedEpisodes.isShown]. */
         val isShown: Boolean = true,
+        /** See [OrderedEpisodes.isOfFolder]. */
+        val isOfFolder: Boolean = false,
         val waiting: WorkerOutcome.Failure? = null,
     )
 
@@ -1281,13 +1287,15 @@ class Identifier(
         correctEpisodes(ordered.toCorrect, show, rootJobId, scope, trigger)
         followNewOrder(link, show, rootJobId, scope, trigger)
         return EpisodesByName(
-            // It can have been added since the others were read.
-            episodes = ordered.episodes ?: findEpisodesByNumber(show, file).takeIf { ordered.waiting == null },
+            // It can have been added since the others were read. In another order, the number means another episode.
+            episodes = ordered.episodes
+                ?: findEpisodesByNumber(show, file).takeIf { ordered.waiting == null && !ordered.isOfFolder },
             isShowConfirmed = ordered.isShowConfirmed,
             isForeign = ordered.isForeign,
             isShowContradicted = ordered.isShowContradicted,
             isByOrder = true,
             isShown = ordered.isShown,
+            isOfFolder = ordered.isOfFolder,
             waiting = ordered.waiting,
         )
     }
@@ -1322,7 +1330,7 @@ class Identifier(
         }
     }
 
-    /** Files that got an episode by their numbers, before the others showed that this show has a different order. */
+    /** Files that got an episode by their numbers or none, before the others showed that they have a different order. */
     private suspend fun correctEpisodes(
         files: List<Pair<MediaLink, EpisodeFile>>,
         show: Metadata,
@@ -1334,7 +1342,9 @@ class Identifier(
         for ((link, episode) in files) {
             // Its NFO file has the right number.
             if (nfoMatcher.findEpisode(fs.getPath(link.filePath ?: continue)) != null) continue
-            val payload = JobPayload.Identify(remoteId, episode, filePath = link.filePath, replaces = true)
+            val payload = JobPayload
+                .Identify(remoteId, episode, filePath = link.filePath, replaces = true)
+                .takeIf { link.metadataId != null }
             submit(Stage.IDENTIFY, link, rootJobId, scope, trigger, payload)
         }
     }

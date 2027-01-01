@@ -29,7 +29,7 @@ import anystream.models.Metadata
 import anystream.models.api.EpisodeOrderKind
 
 /** So many files have to speak for another order at least. */
-private const val MIN_EVIDENCE = 3
+internal const val MIN_EVIDENCE = 3
 
 /** With the numbers of the provider, however the show is arranged here. */
 internal fun List<Metadata>.inDefaultOrder(): List<Metadata> =
@@ -112,7 +112,9 @@ internal class OrderFinder(
         val confirmed: Set<File>,
         val places: List<List<String>>,
         val found: Set<File>,
-    )
+    ) {
+        val score: Int get() = confirmed.size - missing.size
+    }
 
     private val ignored = ignoredTitles.mapNotNull(::episodeTitleKey).toSet()
     private val numbered = files.toFiles { episode ->
@@ -176,6 +178,23 @@ internal class OrderFinder(
         // An order with episodes that the show doesn't have is one of another version.
         val most = complete.maxOfOrNull { (_, fit) -> fit.found.size }
         return complete.filter { (_, fit) -> fit.found.size == most }.singleOrder()
+    }
+
+    /**
+     * How many more files fit the order [next] than the one with the id [currentId], negative when it has fewer of their numbers
+     * and titles. What [findBetter] returns always gains at least [MIN_EVIDENCE].
+     *
+     * @param episodes of the show in any order.
+     */
+    fun findGain(
+        orders: ProviderOrders,
+        currentId: String?,
+        next: ProviderOrder,
+        episodes: List<Metadata>,
+    ): Int {
+        val current = currentId?.let(orders::find) ?: orders.default
+        val titles = orders.findTitles(episodes)
+        return numbered.fit(next.toNumbering(titles)).score - numbered.fit(current.toNumbering(titles)).score
     }
 
     /**

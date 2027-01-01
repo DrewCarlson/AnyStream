@@ -42,7 +42,8 @@ import kotlin.time.Duration.Companion.seconds
  * @property episodes Null when neither titles nor numbers tell the episode.
  * @property isForeign Whether the season of the file can be another show.
  * @property toCorrect Other files whose titles belong to another episode than the one they have, and those whose uncertain match
- * is certain by now. Only returned once.
+ * is certain by now. Those without an episode can have one in the order of their folder. Only returned once.
+ * @property isOfFolder Whether the folder has an order of its own, see [SolvedShow.isOfFolder].
  * @property isShown Whether the numbers of the files are also those that the show is meant to have.
  * @property waiting Why the episode can't be told now.
  */
@@ -52,6 +53,7 @@ internal class OrderedEpisodes(
     val isForeign: Boolean,
     val isShowContradicted: Boolean,
     val toCorrect: List<Pair<MediaLink, EpisodeFile>>,
+    val isOfFolder: Boolean,
     val isShown: Boolean,
     val waiting: WorkerOutcome.Failure?,
 )
@@ -106,7 +108,8 @@ internal class EpisodeOrders(
                 isForeign = entry.show.isForeign(name),
                 isShowContradicted = entry.show.isShowContradicted,
                 toCorrect = toCorrect,
-                isShown = entry.show.stored.run { files == display },
+                isOfFolder = entry.show.isOfFolder,
+                isShown = !entry.show.isOfFolder && entry.show.stored.run { files == display },
                 waiting = entry.show.waitingFor(name),
             )
         }
@@ -161,12 +164,19 @@ internal class EpisodeOrders(
     ): Entry {
         val createdAt = System.currentTimeMillis()
         val uncertain = mediaLinkDao.findIdsWithProblem(folder.toString(), ProblemCode.UNCERTAIN_MATCH)
-        val solved = fileOrders.solve(show, files.map { (_, name) -> name })
+        val solved = fileOrders.solve(show, files.map { (_, name) -> name }) { findOtherFiles(show, files) }
+        // The files of a folder with its own order aren't matched again with those of the whole show.
+        val missing = if (solved.isOfFolder) mediaLinkDao.findFilesMissingEpisode(show.id).map { it.id }.toSet() else emptySet()
         val toCorrect = files.filter { (link, name) ->
             val found = solved[name]
-            val canChange = link.metadataId != null && link.rootMetadataId == show.id && !link.isEpisodeChosen && link.renamedAt == null
-            if (!canChange || found == null || !found.isCertain || solved.waitingFor(name) != null) return@filter false
+            val canChange = !link.isEpisodeChosen && link.renamedAt == null
+            if (!canChange || found == null || solved.waitingFor(name) != null) return@filter false
+            if (link.metadataId == null) return@filter link.id in missing
+            if (link.rootMetadataId != show.id) return@filter false
             val isOther = found.episodes.first().id != link.metadataId
+            // The names of imported files follow the order of the show.
+            if (isOther && solved.isOfFolder && !mediaLinkDao.hasImportedTitle(link)) return@filter true
+            if (!found.isCertain) return@filter false
             val isMoved = link.id in uncertain && (solved.isAbsolute(name) || solved.stored.files != null)
             (isOther && (isMoved || found.isByTitle || link.metadataId in solved.ofFiles)) ||
                 (link.id in uncertain && solved.isConfirmed(name))
@@ -181,6 +191,23 @@ internal class EpisodeOrders(
             refreshes = known?.refreshes.orEmpty() + setOfNotNull(refresh),
             toCorrect = corrected + known?.toCorrect.orEmpty().filter { (link, _) -> link.id !in correctedIds },
         )
+    }
+
+    /** What the names tell about the files of [show] in each folder that doesn't have these [files]. */
+    private suspend fun findOtherFiles(
+        show: Metadata,
+        files: List<Pair<MediaLink, NamedEpisode>>,
+    ): List<List<NamedEpisode>> {
+        val seen = files.map { (link, _) -> link.id }.toMutableSet()
+        return mediaLinkDao.findFilesOfShow(show.id).filter { it.extraType == null && !it.isEpisodeChosen }.mapNotNull { link ->
+            if (!seen.add(link.id)) return@mapNotNull null
+            val file = fs.getPath(link.filePath ?: return@mapNotNull null).titleFile()
+            val directory = libraryDao.fetchDirectory(link.directoryId) ?: return@mapNotNull null
+            if (showLocator.folderOfShow(directory, file) == null) return@mapNotNull null
+            val others = showLocator.findEpisodeNames(directory, file)
+            seen += others.map { (other, _) -> other.id }
+            others.map { (_, name) -> name }
+        }
     }
 
     private companion object {

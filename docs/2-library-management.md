@@ -432,6 +432,7 @@ looks for a better order:
   same applies to files that are all in one season while the show has several.
 - All of the show's other files are matched again after a switch, and what you watched moves with them. Files that you matched
   yourself are kept.
+- If two folders of a show use different orders, like two editions, each is matched by its own, and the show keeps its order.
 - Episodes that an order leaves out are in a season called *Other episodes* behind its last one. Files are only matched to them
   by their titles.
 
