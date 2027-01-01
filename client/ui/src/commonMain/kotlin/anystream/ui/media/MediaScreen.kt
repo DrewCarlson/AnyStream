@@ -74,7 +74,7 @@ import anystream.ui.components.SectionHeader
 import anystream.ui.manage.ManagementSheets
 import anystream.ui.playlist.PlaylistPicker
 import anystream.ui.policies.EpisodeGroupLine
-import anystream.ui.policies.SeasonGroupCard
+import anystream.ui.policies.SeasonGroupButtons
 import anystream.ui.policies.TitlePolicies
 import anystream.ui.policies.TitlePolicyFrame
 import anystream.ui.policies.episodeLines
@@ -405,8 +405,10 @@ private fun sections(
 private fun LazyListScope.groupItems(
     season: SeasonGroupsModel?,
     modifier: Modifier = Modifier,
-) = items(season?.versions.orEmpty(), key = { "group ${it.versionId.value}" }, contentType = { "group" }) { version ->
-    SeasonGroupCard(version, modifier.padding(start = screenMargin, end = screenEndMargin))
+) {
+    val versions = season?.versions.orEmpty().filter { it.isShown }
+    if (versions.isEmpty()) return
+    item(key = "groups") { SeasonGroupButtons(versions, modifier.padding(start = screenMargin, end = screenEndMargin)) }
 }
 
 /**

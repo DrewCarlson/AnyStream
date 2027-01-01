@@ -78,6 +78,7 @@ internal fun MediaEpisodes(
         attr("aria-labelledby", "media-episodes")
     }) {
         SectionHeader(seasons.singleOrNull()?.label ?: "Episodes", titleId = "media-episodes") {
+            if (groups != null && season?.episodes?.isNotEmpty() == true) SeasonGroups(groups)
             if (seasons.size > 1) {
                 Select({
                     classes("form-select", "as-media-season-select")
@@ -93,7 +94,6 @@ internal fun MediaEpisodes(
             }
             season?.season?.let { OverflowMenu(downloads.seasonMenu(it.id), label = "More for ${it.label}", tooltip = "More") }
         }
-        if (groups != null && season?.episodes?.isNotEmpty() == true) SeasonGroups(groups)
         when {
             hasFailed -> ErrorBar("Couldn't load this season.", onRetry)
 

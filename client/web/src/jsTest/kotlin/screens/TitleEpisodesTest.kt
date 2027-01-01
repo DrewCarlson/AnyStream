@@ -301,14 +301,17 @@ class TitleEpisodesTest {
 
             val path = "/api/wanted/versions/v/seasons/1/group"
             server.results[path] = ""
-            root.all("button").single { it.textContent == "Change group" }.click()
+            groupButtons().single().click()
             waitUntil { root.all("dialog .as-option").isNotEmpty() }
+            assertContains(root.all("dialog").single().textContent!!, "1080p WEB. Learned from episode 1.")
             assertEquals(1, root.all("dialog [aria-pressed=true]").size)
             root.all("dialog .as-option").single { it.textContent == "HERON" }.click()
             waitUntil { "PUT $path" in server.requests }
             assertContains(server.changes.single(), "HERON")
             assertTrue(root.all("dialog").isEmpty())
         }
+
+    private fun groupButtons() = root.all("button.as-season-group")
 
     private fun button(name: String) = root.all("button").single { it.textContent == name }
 
@@ -318,7 +321,7 @@ class TitleEpisodesTest {
             openWithGroup()
             val path = "/api/wanted/versions/v/seasons/1/group"
             server.results[path] = ""
-            button("Change group").click()
+            groupButtons().single().click()
             waitUntil { root.all("dialog input[type=text]").isNotEmpty() }
             assertTrue(button("Follow this group").hasAttribute("disabled"))
             val field = root.all("dialog input[type=text]").single()
@@ -336,15 +339,19 @@ class TitleEpisodesTest {
         runTest {
             openWithGroup()
             val path = "/api/wanted/versions/v/seasons/1/group/replace"
-            button("Replace other episodes").click()
+            groupButtons().single().click()
             waitUntil { root.all("dialog").isNotEmpty() }
+            button("Replace other episodes").click()
+            waitUntil { "Replace 1 episode of another group?" in root.textContent!! }
             assertContains(root.all("dialog").single().textContent!!, "Replace 1 episode of another group?")
             button("Cancel").click()
             waitUntil { root.all("dialog").isEmpty() }
             assertTrue(server.changes.isEmpty())
             server.results[path] = ""
-            button("Replace other episodes").click()
+            groupButtons().single().click()
             waitUntil { root.all("dialog").isNotEmpty() }
+            button("Replace other episodes").click()
+            waitUntil { root.all("button").any { it.textContent == "Replace 1 episode" } }
             button("Replace 1 episode").click()
             waitUntil { "POST $path" in server.requests && root.all("dialog").isEmpty() }
             assertEquals(1, server.requests.count { it == "POST $path" })
@@ -356,20 +363,20 @@ class TitleEpisodesTest {
             openWithGroup()
             val path = "/api/wanted/versions/v/seasons/1/group"
             server.refused = setOf(path)
-            button("Change group").click()
+            groupButtons().single().click()
             waitUntil { root.all("dialog .as-option").isNotEmpty() }
             root.all("dialog .as-option").single { it.textContent == "HERON" }.click()
             waitUntil { "PUT $path" in server.requests }
             settle()
             assertContains(document.body!!.textContent!!, "Couldn't change the group")
-            assertContains(root.querySelector(".as-season-group")?.textContent.orEmpty(), "Following FOX")
+            assertContains(root.querySelector(".as-season-group")?.textContent.orEmpty(), "FOX")
         }
 
     @Test
     fun eachVersionFollowsItsOwnGroup() =
         runTest {
             openWithGroup(listOf("HD", "4K"))
-            assertEquals(listOf<String?>("Following FOX HD", "Following FOX 4K"), root.all(".as-season-group h3").map { it.textContent })
+            assertEquals(listOf<String?>("HD · FOX", "4K · FOX"), groupButtons().map { it.textContent })
             assertEquals(
                 listOf<String?>("HD · FOX", "4K · FOX", "HD · LYNX", "4K · LYNX"),
                 root.all(".as-media-episode-actions .as-label").map { it.textContent },
@@ -377,7 +384,7 @@ class TitleEpisodesTest {
             assertEquals("4K: Waiting for FOX, 6 minutes left.", root.all("article .as-text-warning").last().textContent)
             val path = "/api/wanted/versions/vv/seasons/1/group"
             server.results[path] = ""
-            root.all("button").last { it.textContent == "Change group" }.click()
+            groupButtons().last().click()
             waitUntil { root.all("dialog .as-option").isNotEmpty() }
             root.all("dialog .as-option").single { it.textContent == "LYNX" }.click()
             waitUntil { "PUT $path" in server.requests }

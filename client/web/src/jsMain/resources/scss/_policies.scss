@@ -183,18 +183,29 @@ a.as-thing-main {
 // ── The group of a season ───────────────────────────────────────
 // Its list would cut the usual outline off.
 .as-media-page .as-options { button.as-option:focus-visible { outline-offset: -2px; } }
-.as-season-group {
-  display: flex;
+// Long names of several versions go below the heading.
+.as-section-header:has(> .as-season-groups) {
   flex-wrap: wrap;
-  align-items: center;
-  gap: var(--as-space-12) var(--as-space-24);
-  margin: var(--as-space-8) 0 var(--as-space-16);
-  padding: var(--as-space-16) 20px;
-  border-radius: var(--as-radius-medium);
-  background: var(--as-surface);
+  @media (min-width: 576px) { > h2 { flex: 1 0 auto; max-width: 100%; } }
+}
+.as-season-groups { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--as-space-8); min-width: 0; margin-right: var(--as-space-8); }
+.as-season-group {
+  gap: var(--as-space-8);
+  max-width: 100%;
+  min-height: 36px;
+  padding: 4px 12px;
+  font-size: var(--as-text-detail);
+  > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+.as-season-group-state {
+  margin-bottom: var(--as-space-16);
   h3 { margin: 0; font-size: 16px; font-weight: 600; }
-  p { margin-bottom: 0; }
-  > .as-setting-text { flex-basis: 280px; }
+  p { margin-bottom: var(--as-space-12); }
+}
+@media (max-width: 575px) {
+  // Below the other buttons, which have no room left.
+  .as-season-groups { order: 1; flex: 0 0 100%; justify-content: flex-start; margin: 0 0 var(--as-space-8); }
+  .as-season-group { min-height: 44px; }
 }
 .as-media-episode-actions > .as-label { align-self: center; }
 @media (max-width: 575px) {

@@ -105,7 +105,16 @@ class SeasonGroupChoices(
         val profile: QualityProfile,
         val episodes: List<EpisodeFacts>,
         val groups: FollowedGroups,
-    )
+    ) {
+        /** Requests are downloaded without it. */
+        val isMonitored: Boolean get() = version.isMonitored == true || episodes.any { it.item?.isRequested == true }
+
+        /** Specials only count for their own season, as most libraries don't have all of them. */
+        fun hasEachFile(season: Int): Boolean =
+            episodes
+                .filter { it.episode.season == season || (it.episode.season ?: 0) > 0 }
+                .all { it.file != null }
+    }
 
     /**
      * @param season null for all of them.
@@ -117,6 +126,7 @@ class SeasonGroupChoices(
         access: ContentAccess,
     ): SeasonGroupsResponse {
         val title = wantedDao.find(showId, access) ?: return SeasonGroupsResponse()
+        val isOver = wantedDao.hasEnded(showId)
         return SeasonGroupsResponse(
             title.versions.mapNotNull { load(title, it) }.flatMap { facts ->
                 val seasons = facts.episodes.mapNotNull { it.episode.season }.toSortedSet()
@@ -125,7 +135,8 @@ class SeasonGroupChoices(
                         versionId = facts.version.id,
                         libraryId = facts.version.libraryId,
                         label = facts.version.label,
-                        group = facts.describe(number),
+                        group = facts.describe(number, isComplete = isOver && facts.hasEachFile(number)),
+                        isMonitored = facts.isMonitored,
                     )
                 }
             },
@@ -239,7 +250,10 @@ class SeasonGroupChoices(
         )
     }
 
-    private suspend fun Facts.describe(season: Int): SeasonGroup {
+    private suspend fun Facts.describe(
+        season: Int,
+        isComplete: Boolean,
+    ): SeasonGroup {
         val row = groups.findRow(season)?.takeIf { it.releaseGroup.isNotEmpty() }
         val usual = row?.let { statistics.find(it.releaseGroup) }
         val ofShow = episodes
@@ -267,6 +281,7 @@ class SeasonGroupChoices(
                 .distinctBy { it.lowercase() }
                 .filter { !it.equals(row?.releaseGroup, ignoreCase = true) }
                 .take(OTHERS_SHOWN),
+            isComplete = isComplete,
         )
     }
 

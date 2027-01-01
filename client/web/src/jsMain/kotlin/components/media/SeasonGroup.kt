@@ -44,31 +44,31 @@ import org.jetbrains.compose.web.dom.P
 import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
 
-/** The release group that the season follows, once for each version. */
+/** A small button with the release group that the season follows, once for each version. */
 @Composable
 internal fun SeasonGroups(model: SeasonGroupsModel) {
     ShowFeedback(model.feedback)
-    model.versions.forEach { version -> key(version.versionId.value) { SeasonGroupView(version) } }
+    val versions = model.versions.filter { it.isShown }
+    if (versions.isEmpty()) return
+    Div({ classes("as-season-groups") }) {
+        versions.forEach { version -> key(version.versionId.value) { SeasonGroupButton(version) } }
+    }
 }
 
 @Composable
-private fun SeasonGroupView(model: SeasonGroupModel) {
+private fun SeasonGroupButton(model: SeasonGroupModel) {
     var isChanging by remember { mutableStateOf(false) }
-    Div({ classes("as-season-group") }) {
-        Div({ classes("as-setting-text") }) {
-            H3 {
-                Text(model.title)
-                model.label?.let {
-                    Text(" ")
-                    Span({ classes("as-label") }) { Text(it) }
-                }
-            }
-            P({ classes("as-setting-hint") }) { Text(model.text) }
-        }
-        Div({ classes("as-wanted-actions") }) {
-            SettingsButton(model.changeLabel, isEnabled = !model.isBusy) { isChanging = true }
-            model.replace?.let { SettingsButton(it.title, isEnabled = it.isEnabled && !it.isBusy, onClick = it.onRun) }
-        }
+    Button({
+        classes("as-btn-secondary", "as-season-group")
+        type(ButtonType.Button)
+        attr("aria-haspopup", "dialog")
+        attr("aria-label", model.buttonLabel)
+        title("Release group")
+        if (model.isBusy) disabled()
+        onClick { isChanging = true }
+    }) {
+        BiIcon("bi-people")
+        Span { Text(model.buttonText) }
     }
     if (isChanging) ChangeGroupDialog(model) { isChanging = false }
     model.question?.let { QuestionDialog(it) }
@@ -81,6 +81,22 @@ private fun ChangeGroupDialog(
 ) {
     var name by remember { mutableStateOf("") }
     Dialog(model.changeLabel, onClose) {
+        Div({ classes("as-season-group-state") }) {
+            H3 {
+                Text(model.title)
+                model.label?.let {
+                    Text(" ")
+                    Span({ classes("as-label") }) { Text(it) }
+                }
+            }
+            P({ classes("as-setting-hint") }) { Text(model.text) }
+            model.replace?.let { replace ->
+                SettingsButton(replace.title, isEnabled = replace.isEnabled && !replace.isBusy) {
+                    onClose()
+                    replace.onRun()
+                }
+            }
+        }
         Div({
             classes("as-options")
             attr("role", "group")

@@ -17,23 +17,20 @@
  */
 package anystream.ui.policies
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import anystream.models.MetadataId
 import anystream.presentation.policies.PolicyTextInput
 import anystream.presentation.policies.SeasonGroupModel
@@ -46,9 +43,7 @@ import anystream.ui.forms.FormButton
 import anystream.ui.forms.FormFrame
 import anystream.ui.forms.QuestionDialog
 import anystream.ui.forms.SwitchRow
-import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
-import anystream.ui.theme.colors
 import anystream.ui.util.keepsFocus
 
 /** What a person decides about a single title. Everything is saved at once. */
@@ -89,40 +84,31 @@ internal fun SeasonGroupsModel.episodeLines(): Map<MetadataId, List<EpisodeGroup
             }
         }.groupBy({ (id) -> id }) { (_, line) -> line }
 
-/** The release group that a season follows, above its episodes. */
+/** Small buttons with the release group that a season follows, above its episodes. One for each version. */
 @Composable
-internal fun SeasonGroupCard(
-    model: SeasonGroupModel,
+internal fun SeasonGroupButtons(
+    versions: List<SeasonGroupModel>,
     modifier: Modifier = Modifier,
+) = FlowRow(
+    modifier = modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.spacedBy(Space.xs),
+    verticalArrangement = Arrangement.spacedBy(Space.xs),
 ) {
+    versions.forEach { version -> key(version.versionId.value) { SeasonGroupButton(version) } }
+}
+
+@Composable
+private fun SeasonGroupButton(model: SeasonGroupModel) {
     var isChoosing by rememberSaveable(model.versionId.value) { mutableStateOf(false) }
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(Corners.medium)
-            .background(colors.surfaceContainer)
-            .padding(Space.m),
-    ) {
-        Text(
-            text = listOfNotNull(model.label, model.title).joinToString(" · "),
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.semantics { heading() },
-        )
-        Text(
-            text = model.text,
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.onSurfaceVariant,
-            modifier = Modifier.padding(top = Space.xxs),
-        )
-        FlowRow(
-            modifier = Modifier.padding(top = Space.s),
-            horizontalArrangement = Arrangement.spacedBy(Space.xs),
-            verticalArrangement = Arrangement.spacedBy(Space.xs),
-        ) {
-            FormButton(model.changeLabel, { isChoosing = true }, Modifier.keepsFocus(), isEnabled = !model.isBusy)
-            model.replace?.let { FormButton(it.title, it.onRun, Modifier.keepsFocus(), isBusy = it.isBusy, isEnabled = it.isEnabled) }
-        }
-    }
+    FormButton(
+        text = model.buttonText,
+        onClick = { isChoosing = true },
+        modifier = Modifier.keepsFocus(),
+        isEnabled = !model.isBusy,
+        icon = Icons.Rounded.Groups,
+        minHeight = 40.dp,
+        label = model.buttonLabel,
+    )
     if (isChoosing) GroupFrame(model, onClose = { isChoosing = false })
     model.question?.let { QuestionDialog(it) }
 }
@@ -140,6 +126,20 @@ private fun GroupFrame(
     isBusy = false,
     isLow = true,
 ) {
+    FieldLabel(listOfNotNull(model.label, model.title).joinToString(" · "))
+    FieldHelp(model.text)
+    model.replace?.let { replace ->
+        FormButton(
+            text = replace.title,
+            onClick = {
+                onClose()
+                replace.onRun()
+            },
+            modifier = Modifier.padding(vertical = Space.s),
+            isBusy = replace.isBusy,
+            isEnabled = replace.isEnabled,
+        )
+    }
     OptionRows(model.options, onChoose = onClose)
     FieldLabel("Another group", Modifier.padding(top = Space.l))
     val input = PolicyTextInput("Name of the group") { name ->

@@ -649,12 +649,39 @@ class PolicyPresentersTest :
             }
         }
 
+        test("a group is only shown as long as it matters") {
+            fun isShown(
+                group: String?,
+                isMonitored: Boolean,
+                isComplete: Boolean,
+            ): Boolean {
+                val season = SeasonGroup(2, group, isComplete = isComplete)
+                val version = SeasonGroupVersion(WantedVersionId("v"), LibraryId("tv"), group = season, isMonitored = isMonitored)
+                val server = FakeServer().apply { answer(GROUPS, SeasonGroupsResponse(listOf(version))) }
+                var result = false
+                server.group { models ->
+                    result = models
+                        .awaitGroups()
+                        .versions
+                        .single()
+                        .isShown
+                }
+                return result
+            }
+            isShown(group = null, isMonitored = true, isComplete = false) shouldBe true
+            isShown(group = null, isMonitored = true, isComplete = true) shouldBe false
+            isShown(group = "FOX", isMonitored = true, isComplete = true) shouldBe true
+            isShown(group = "FOX", isMonitored = false, isComplete = false) shouldBe false
+        }
+
         test("a season without a group, and one of an older server") {
             val server = FakeServer().apply { answer(GROUPS, SeasonGroupsResponse(listOf(version("v", season(group = null))))) }
             server.group { models ->
                 val season = models.awaitGroups().versions.single()
                 season.title shouldBe "No group yet"
                 season.changeLabel shouldBe "Choose group"
+                season.isShown shouldBe true
+                season.buttonText shouldBe "No group yet"
                 season.replace.shouldBeNull()
                 season.options.last().isSelected shouldBe true
             }

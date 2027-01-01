@@ -187,6 +187,26 @@ class SeasonGroupChoicesTest :
             }
         }
 
+        test("people see whether anything is still downloaded") {
+            prepare().run {
+                suspend fun findVersion() = choices.find(version.metadataId, 1, ContentAccess.All).versions.single()
+                db.execute("UPDATE metadata SET show_status = 'ENDED' WHERE id = 'show'")
+                (1..3).forEach { publish(it, "FOX") }
+                show.base.advanceTo(DATES[2] + 10.hours)
+                findVersion().run {
+                    isMonitored shouldBe true
+                    group.isComplete shouldBe false
+                }
+                publish(4, "FOX")
+                show.base.advanceTo(DATES[3] + 10.hours)
+                findVersion().group.isComplete shouldBe true
+                db.execute("UPDATE metadata SET show_status = 'CONTINUING' WHERE id = 'show'")
+                findVersion().group.isComplete shouldBe false
+                db.execute("UPDATE wanted_version SET is_monitored = 0")
+                findVersion().isMonitored shouldBe false
+            }
+        }
+
         test("groups of other titles aren't offered") {
             prepare().run {
                 publish(1, "FOX")

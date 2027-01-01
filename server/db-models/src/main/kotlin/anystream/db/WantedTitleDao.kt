@@ -40,6 +40,7 @@ import anystream.models.MetadataId
 import anystream.models.Namesake
 import anystream.models.QualityProfileId
 import anystream.models.ReleaseSearchId
+import anystream.models.ShowStatus
 import anystream.models.StoredSearchPurpose
 import anystream.models.SuggestReason
 import anystream.models.TitleAvailability
@@ -142,6 +143,10 @@ class WantedTitleDao(
             }.toMap()
         return distinct.mapTo(LinkedHashSet()) { roots[it] ?: it }
     }
+
+    /** Whether the metadata says that no more episodes of the show follow. */
+    suspend fun hasEnded(showId: MetadataId): Boolean =
+        db.fetchCountAsync(METADATA, METADATA.ID.eq(showId), METADATA.SHOW_STATUS.eq(ShowStatus.ENDED)) > 0
 
     /** All of these shows, sorted by their seasons and numbers. */
     suspend fun findEpisodes(showIds: Collection<MetadataId>): List<WantedEpisode> =

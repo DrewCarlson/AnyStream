@@ -324,6 +324,8 @@ class SeasonGroup(
     val episodes: List<EpisodeGroup> = emptyList(),
     /** Others with releases of this show, the most likely one first. */
     val otherGroups: List<String> = emptyList(),
+    /** Whether the show is over and has a file for each episode, so that usually nothing else is downloaded. */
+    val isComplete: Boolean = false,
 )
 
 @Poko
@@ -357,6 +359,8 @@ class SeasonGroupVersion(
     val libraryId: LibraryId,
     val label: String? = null,
     val group: SeasonGroup,
+    /** Whether the server downloads episodes of the show by itself. Always true for older servers. */
+    val isMonitored: Boolean = true,
 )
 
 @Poko

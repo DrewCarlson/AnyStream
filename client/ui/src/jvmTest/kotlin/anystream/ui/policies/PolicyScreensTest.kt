@@ -349,6 +349,9 @@ class PolicyScreensTest :
         test("a season tells which group it follows") {
             Device.entries.forEach { device ->
                 device.season(TitlePolicies(season = seasonGroups())).use { screen ->
+                    screen.names shouldContain "Release group: FOX"
+                    screen.names shouldNotContain "Replace other episodes"
+                    screen.click("Release group: FOX")
                     screen.names shouldContainAll listOf("This season follows FOX", "Change group", "Replace other episodes")
                 }
             }
@@ -378,7 +381,7 @@ class PolicyScreensTest :
                         "season" to { MediaScreen(seasonModel, {}, {}, {}, {}, policies = TitlePolicies(season = versions)) },
                     ),
                 ).use { screen ->
-                    screen.names shouldContainAll listOf("HD · This season follows FOX", "4K · This season follows FOX")
+                    screen.names shouldContainAll listOf("Release group: HD · FOX", "Release group: 4K · FOX")
                     // The cards of a TV are read as one text.
                     val texts = screen.nodes.flatMap { node ->
                         node.config
@@ -407,14 +410,16 @@ class PolicyScreensTest :
 
         test("a remote control changes the group of a season") {
             Device.TELEVISION.season(TitlePolicies(season = seasonGroups(onEvent))).use { screen ->
+                // The episodes come first, the button is above all of them.
                 screen.press(Key.DirectionDown)
-                screen.moveTo("Change group", Key.DirectionLeft)
+                screen.press(Key.DirectionRight)
+                screen.moveTo("Release group: FOX", Key.DirectionUp)
                 screen.press(Key.Enter)
-                screen.focused shouldBe "FOX"
+                screen.moveTo("FOX", Key.DirectionDown)
                 screen.press(Key.DirectionDown)
                 screen.press(Key.Enter)
                 events shouldBe listOf("group LYNX")
-                screen.focused shouldBe "Change group"
+                screen.focused shouldBe "Release group: FOX"
             }
         }
 

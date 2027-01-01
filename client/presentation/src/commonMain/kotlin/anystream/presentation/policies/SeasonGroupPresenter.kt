@@ -95,8 +95,16 @@ class SeasonGroupModel(
     /** Those without anything to tell are missing. */
     val episodes: Map<MetadataId, EpisodeGroupModel>,
     val isBusy: Boolean,
+    /** Whether the group still matters: not when nothing is downloaded by itself, and not when a complete show has none. */
+    val isShown: Boolean = true,
 ) {
     val changeLabel: String get() = if (group == null) "Choose group" else "Change group"
+
+    /** For the button that opens all of it, like "FOX" or "4K · No group yet". */
+    val buttonText: String get() = listOfNotNull(label, group ?: title).joinToString(" · ")
+
+    /** The same for screen readers. */
+    val buttonLabel: String get() = "Release group: $buttonText"
 }
 
 class EpisodeGroupModel(
@@ -197,6 +205,7 @@ class SeasonGroupPresenter(
                     },
                     episodes = season.episodeModels(props.statuses, now),
                     isBusy = actions.isRunning,
+                    isShown = version.isMonitored && (group != null || !season.isComplete),
                 )
             },
             feedback = actions.feedback,
