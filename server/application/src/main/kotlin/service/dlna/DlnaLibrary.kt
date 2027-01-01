@@ -69,6 +69,7 @@ internal class DlnaFolder(
     override val parentId: String,
     override val title: String,
     override val metadata: Metadata? = null,
+    val isSearchable: Boolean = false,
 ) : DlnaObject
 
 /** A movie or an episode. */
@@ -105,7 +106,7 @@ class DlnaLibrary(
         id: String,
         viewer: DlnaViewer,
     ): DlnaObject? {
-        if (id == ROOT_ID) return DlnaFolder(ROOT_ID, parentId = "-1", title = "AnyStream")
+        if (id == ROOT_ID) return DlnaFolder(ROOT_ID, parentId = "-1", title = "AnyStream", isSearchable = true)
         findLibrary(id, viewer)?.let { return it.toFolder() }
         val metadata = findTitle(id, viewer) ?: return null
         return createObjects(listOf(metadata), findParentId(metadata, viewer) ?: return null, viewer).singleOrNull()
@@ -178,7 +179,7 @@ class DlnaLibrary(
 
     private fun Library.isVisible(viewer: DlnaViewer): Boolean = mediaKind in LIBRARY_TYPES && viewer.access.allowsLibrary(id)
 
-    private fun Library.toFolder() = DlnaFolder(LIBRARY_PREFIX + id.value, ROOT_ID, name)
+    private fun Library.toFolder() = DlnaFolder(LIBRARY_PREFIX + id.value, ROOT_ID, name, isSearchable = true)
 
     private suspend fun findTitle(
         id: String,

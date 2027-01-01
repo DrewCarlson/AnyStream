@@ -98,6 +98,8 @@ class PreparedVersionIntegrationTest :
                 client.delete("$PATH/$id") { withSession(manager) }.status shouldBe HttpStatusCode.NotFound
                 client.post("$PATH/x/retry") { withSession(manager) }.status shouldBe HttpStatusCode.NotFound
                 client.delete(PATH) { withSession(manager) }.status shouldBe HttpStatusCode.UnprocessableEntity
+                client.delete("$PATH?state=QUEUED&metadataId=movie") { withSession(manager) }.status shouldBe
+                    HttpStatusCode.UnprocessableEntity
                 read(manager).total shouldBe 2
                 client.delete("$PATH?state=QUEUED") { withSession(manager) }.status shouldBe HttpStatusCode.NoContent
                 read(manager).versions.shouldBeEmpty()

@@ -21,6 +21,9 @@ import anystream.db.SettingsDao
 import anystream.db.StoredSetting
 import anystream.db.TitleCastDao
 import anystream.di.ServerScope
+import anystream.jobs.LoudnessScheduler
+import anystream.jobs.MarkerScheduler
+import anystream.jobs.PreviewScheduler
 import anystream.library.observability.NotificationBus
 import anystream.library.watcher.FileSystemWatcher
 import anystream.models.Permission
@@ -73,6 +76,9 @@ class SettingsService(
     private val bus: NotificationBus,
     private val watcher: FileSystemWatcher,
     private val casts: TitleCastDao,
+    private val previews: PreviewScheduler,
+    private val markers: MarkerScheduler,
+    private val loudness: LoudnessScheduler,
     private val scope: CoroutineScope,
 ) {
     sealed interface Result {
@@ -263,6 +269,10 @@ class SettingsService(
         bus.emit(Notification.SettingsChanged)
         // The voice actors of dubs are those of this language.
         if (ServerSettings.Language.key in changed) casts.requestAll()
+        // They would only notice it at their next check.
+        if (ServerSettings.CreatePreviews.key in changed) previews.wakeUp()
+        if (ServerSettings.DetectMarkers.key in changed) markers.wakeUp()
+        if (ServerSettings.MeasureLoudness.key in changed) loudness.wakeUp()
         // It can take a while until all folders are watched.
         if (ServerSettings.WatchFiles.key in changed || ServerSettings.WatcherDelay.key in changed) scope.launch { watcher.applySettings() }
     }

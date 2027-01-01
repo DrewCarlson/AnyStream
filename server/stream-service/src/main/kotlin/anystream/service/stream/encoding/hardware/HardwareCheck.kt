@@ -221,7 +221,7 @@ class HardwareCheck internal constructor(
 
     private fun VideoJob.describeRange(): String = if (video.dynamicRange == DynamicRange.SDR) "" else " ${video.dynamicRange}"
 
-    /** Returns how often it failed. */
+    /** Returns how often it failed, including the processor, whose result is needed for the comparison. */
     private suspend fun convert(
         tests: ConversionTests,
         video: Video,
@@ -230,15 +230,21 @@ class HardwareCheck internal constructor(
     ): Int {
         report("")
         report("${video.name} to ${video.job.target}")
+        var failures = 0
         val expected = if (video.job.target == VideoTarget.H264) {
             val attempt = tests.convert(video.job, device = null, expected = null).single()
             printAttempt("CPU", attempt)
+            if (attempt.problem != null) failures++
             attempt.video
         } else {
             // The processor only encodes to H.264. The colors stay as they are in the file, but it has fewer keyframes.
-            tests.read(video.job.file)?.copy(keyframes = SECONDS_PER_VIDEO)
+            val original = tests.read(video.job.file)
+            if (original == null) {
+                report("  FAILED CPU: Couldn't read the test video")
+                failures++
+            }
+            original?.copy(keyframes = SECONDS_PER_VIDEO)
         }
-        var failures = 0
         for (device in devices) {
             val platform = detector.findPlatform(device.encoder) ?: continue
             val context = HardwareContext(device.device, build, device.needsLowPower)

@@ -123,13 +123,18 @@ internal class JellyfinServer(
         onProgress: OnProgress = { _, _ -> },
     ): List<JellyfinItem> {
         val items = mutableListOf<JellyfinItem>()
+        val ids = mutableSetOf<String>()
         while (true) {
             val pageParameters = parameters + mapOf("startIndex" to items.size, "limit" to PAGE_SIZE)
             val page = connection.get(path, JellyfinItems.serializer(), pageParameters)
+            val total = page.total
+            val hasNew = page.items.count { ids.add(it.id) } > 0
+            // Without a total, a server that always sends the first page would never end.
+            if (total == null && !hasNew && items.isNotEmpty()) return items
             items += page.items
-            val total = page.total ?: items.size
-            onProgress(items.size, total)
-            if (page.items.isEmpty() || items.size >= total) return items
+            onProgress(items.size, total ?: items.size)
+            val isLast = if (total == null) page.items.size < PAGE_SIZE else items.size >= total
+            if (page.items.isEmpty() || isLast) return items
         }
     }
 

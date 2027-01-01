@@ -133,8 +133,13 @@ class ActivityCenter internal constructor(
                 emit(emptyList())
                 delay(RETRY_INTERVAL)
                 true
-            }.collect {
-                tasks[source] = it
+            }.collect { found ->
+                // Together, so that no snapshot shows one without the other.
+                synchronized(steadyTasks) {
+                    val ended = tasks[source].orEmpty().map { it.id } - found.map { it.id }.toSet()
+                    ended.filter { source.hasStopped(it) }.forEach { steadyTasks.stop(it) }
+                    tasks[source] = found
+                }
                 wakeups.trySend(Unit)
             }
 

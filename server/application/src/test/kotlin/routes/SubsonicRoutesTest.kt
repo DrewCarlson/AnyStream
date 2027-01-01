@@ -44,6 +44,7 @@ import anystream.models.MetadataId
 import anystream.models.Permission
 import anystream.models.UserId
 import anystream.models.UserStreamLimits
+import anystream.models.api.PlaylistBody
 import anystream.service.PlaylistNotifier
 import anystream.service.stream.DownloadProvider
 import anystream.service.stream.StreamLimits
@@ -421,6 +422,16 @@ class SubsonicRoutesTest :
                 val playlist = read("getPlaylists").child("playlists").children("playlist").single()
                 listOf("name", "owner", "songCount", "duration").map { playlist.text(it) } shouldBe listOf("Later", "user", "2", "360")
                 read("createPlaylist").errorCode() shouldBe 10
+
+                suspend fun name() = read("getPlaylist", "id" to id).child("playlist").text("name")
+                val tooLong = "x".repeat(PlaylistBody.MAX_NAME_LENGTH + 1)
+                read("createPlaylist", "playlistId" to id, "name" to tooLong).errorCode() shouldBe 0
+                read("createPlaylist", "playlistId" to id, "name" to tooLong, "songId" to "a-2").errorCode() shouldBe 0
+                name() shouldBe "Later"
+                entries() shouldBe listOf("a-3", "a-1")
+                read("createPlaylist", "playlistId" to id, "name" to "Latest", "songId" to "a-2").text("status") shouldBe "ok"
+                name() shouldBe "Latest"
+                entries() shouldBe listOf("a-2")
                 read("deletePlaylist", "id" to id, key = "ask_read").errorCode() shouldBe 50
                 read("deletePlaylist", "id" to id).text("status") shouldBe "ok"
                 read("getPlaylist", "id" to id).errorCode() shouldBe 70

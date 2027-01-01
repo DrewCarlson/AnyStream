@@ -148,7 +148,7 @@ class DownloadConversions(
     internal var pollInterval = 5.seconds
 
     /**
-     * Asking again for the same [orderId] and file continues with the first order, unless that failed or its file is gone.
+     * Asking again for the same [orderId], file and [quality] continues with the first order, unless that failed or its file is gone.
      * Null when too many orders of the user are waiting.
      */
     suspend fun order(
@@ -161,6 +161,7 @@ class DownloadConversions(
         val existing = find(userId, orderId)
         val isUsable = existing?.mediaLinkId == mediaLinkId &&
             existing.fileVersion == fileVersion &&
+            existing.quality == quality &&
             existing.problem == null &&
             (existing.sizeBytes == null || files.open(existing.id) != null)
         if (isUsable) return existing

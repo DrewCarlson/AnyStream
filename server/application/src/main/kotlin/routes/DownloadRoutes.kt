@@ -170,11 +170,13 @@ class DownloadRoutes(
         val request = runCatching { call.receive<DownloadInfoRequest>() }.getOrNull()
             ?: return call.respond(UnprocessableEntity)
         if (request.userId != session.userId) return call.respond(Conflict)
+        val orderId = request.order
+        // Only apps that don't know orders leave it out, others would get a larger file than they asked for.
+        if (orderId != null && orderId.length > MAX_ORDER_ID_LENGTH) return call.respond(UnprocessableEntity)
         val download =
             downloads.describe(mediaLinkId(), session.userId, session.permissions, request.capabilities, request.quality)
                 ?: return call.respond(NotFound)
         val conversion = download.conversion
-        val orderId = request.order?.takeIf { it.length <= MAX_ORDER_ID_LENGTH }
         if (conversion == null || orderId == null) {
             if (!download.isPlayable) return call.respond(UnprocessableEntity)
             return call.respond(download.toInfo(mediaLinkId()))
@@ -284,14 +286,18 @@ class DownloadRoutes(
 
     private suspend fun RoutingContext.getOrder() {
         val session = checkNotNull(call.principal<UserSession>())
-        val order = conversions.find(session.userId, orderId())?.takeIf { it.mediaLinkId == mediaLinkId() }
-            ?: return call.respond(NotFound)
+        val order = findOrder(session) ?: return call.respond(NotFound)
         call.respond(conversions.describe(order))
     }
 
+    /** Only when it is one of this file. */
+    private suspend fun RoutingContext.findOrder(session: UserSession): DownloadConversionOrder? =
+        conversions.find(session.userId, orderId())?.takeIf { it.mediaLinkId == mediaLinkId() }
+
     private suspend fun RoutingContext.deleteOrder() {
         val session = checkNotNull(call.principal<UserSession>())
-        call.respond(if (conversions.delete(session.userId, orderId())) NoContent else NotFound)
+        val isDeleted = findOrder(session) != null && conversions.delete(session.userId, orderId())
+        call.respond(if (isDeleted) NoContent else NotFound)
     }
 
     private suspend fun RoutingContext.getNextDownloads() {

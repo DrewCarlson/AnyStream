@@ -21,6 +21,9 @@ import anystream.db.SettingsDao
 import anystream.db.TitleCastDao
 import anystream.db.UserDao
 import anystream.db.bindTestDatabase
+import anystream.jobs.LoudnessScheduler
+import anystream.jobs.MarkerScheduler
+import anystream.jobs.PreviewScheduler
 import anystream.library.observability.NotificationBus
 import anystream.models.Permission
 import anystream.models.api.SettingActionRequest
@@ -45,6 +48,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import org.jooq.DSLContext
 import java.nio.file.FileSystems
 import kotlin.time.Duration.Companion.days
@@ -66,6 +70,9 @@ class SettingsServiceTest :
             val dao = SettingsDao(db)
             val actions = mockk<SettingActions> { coEvery { run(any(), any()) } returns SettingActionResult(true, "Works") }
             val casts = mockk<TitleCastDao>(relaxed = true)
+            val previews = mockk<PreviewScheduler>(relaxed = true)
+            val markers = mockk<MarkerScheduler>(relaxed = true)
+            val loudness = mockk<LoudnessScheduler>(relaxed = true)
             private val dlna = mockk<DlnaSettings> {
                 coEvery { canWatch(any()) } answers { arg<String>(0).lowercase() == "kim" }
                 coEvery { findRejection(any(), any()) } returns null
@@ -89,6 +96,9 @@ class SettingsServiceTest :
                     NotificationBus(),
                     mockk(relaxed = true),
                     casts,
+                    previews,
+                    markers,
+                    loudness,
                     mockk(relaxed = true),
                 )
 
@@ -121,6 +131,29 @@ class SettingsServiceTest :
                 coVerify(exactly = 0) { casts.requestAll(any()) }
                 save(SettingChange(ServerSettings.Language.key, "de")).shouldBeInstanceOf<SettingsService.Result.Saved>()
                 coVerify(exactly = 1) { casts.requestAll(any()) }
+            }
+        }
+
+        test("work in the background looks again when its setting changes") {
+            fixture().run {
+                fun checkCalls(
+                    ofPreviews: Int,
+                    ofMarkers: Int,
+                    ofLoudness: Int,
+                ) {
+                    verify(exactly = ofPreviews) { previews.wakeUp() }
+                    verify(exactly = ofMarkers) { markers.wakeUp() }
+                    verify(exactly = ofLoudness) { loudness.wakeUp() }
+                }
+                save(SettingChange("libraries.scan_interval", "3600"))
+                save(SettingChange(ServerSettings.CreatePreviews.key, "true"))
+                checkCalls(0, 0, 0)
+                save(SettingChange(ServerSettings.CreatePreviews.key, "false")).shouldBeInstanceOf<SettingsService.Result.Saved>()
+                checkCalls(1, 0, 0)
+                save(SettingChange(ServerSettings.DetectMarkers.key, "false")).shouldBeInstanceOf<SettingsService.Result.Saved>()
+                checkCalls(1, 1, 0)
+                save(SettingChange(ServerSettings.MeasureLoudness.key, "false")).shouldBeInstanceOf<SettingsService.Result.Saved>()
+                checkCalls(1, 1, 1)
             }
         }
 

@@ -51,6 +51,8 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.maps.shouldBeEmpty
 import io.kotest.matchers.shouldBe
+import io.mockk.coEvery
+import io.mockk.mockk
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
 
@@ -62,17 +64,21 @@ class SearchServiceTest :
         val searchDao by bindForTest({ SearchableContentDao(db) })
         val mediaLinkDao by bindForTest({ MediaLinkDao(db) })
         val library by bindForTest({ TestLibrary(db) })
-        val searchService by bindForTest({
+
+        fun createService(
+            musicDao: MusicDao = MusicDao(db, metadataDao, TagsDao(db), mediaLinkDao),
+            titleDao: MetadataDao = metadataDao,
+        ): SearchService {
             val playbackStatesDao = PlaybackStatesDao(db)
             val watchedMediaDao = WatchedMediaDao(db)
             val userStates = UserMediaStateQueries(db, metadataDao, playbackStatesDao, watchedMediaDao)
             val queries = MetadataDbQueries(db, metadataDao, TagsDao(db), mediaLinkDao, playbackStatesDao, watchedMediaDao, userStates)
             val collections = CollectionQueries(CollectionDao(db), metadataDao, PlaylistDao(db), queries, userStates)
-            val musicDao = MusicDao(db, metadataDao, TagsDao(db), mediaLinkDao)
             val audiobookDao = AudiobookDao(db, TagsDao(db), mediaLinkDao)
             val bookDao = BookDao(db, metadataDao, TagsDao(db), mediaLinkDao)
-            SearchService(searchDao, metadataDao, mediaLinkDao, userStates, collections, musicDao, audiobookDao, bookDao)
-        })
+            return SearchService(searchDao, titleDao, mediaLinkDao, userStates, collections, musicDao, audiobookDao, bookDao)
+        }
+        val searchService by bindForTest({ createService() })
 
         fun createMovie(
             title: String,
@@ -174,6 +180,48 @@ class SearchServiceTest :
             result.movies.shouldBeEmpty()
             result.tvShows.map { it.tvShow.id } shouldBe listOf(show.id)
             result.episodes.map { it.episode.id } shouldBe listOf(episodes[0].id)
+        }
+
+        test("a problem with one kind of title doesn't hide the others") {
+            val movie = createMovie("Missing Movie")
+            addTitle(movie)
+            val show = createTvShow("Missing Show")
+            metadataDao.insertMetadata(show)
+            val episode = show.copy(
+                id = MetadataId("episode"),
+                rootId = show.id,
+                parentId = show.id,
+                parentIndex = 1,
+                index = 1,
+                title = "Missing Episode",
+                mediaType = MediaType.TV_EPISODE,
+                tmdbId = null,
+            )
+            metadataDao.insertMetadata(episode)
+            library.addFile(episode.id, show.id)
+
+            val musicDao = mockk<MusicDao> {
+                coEvery { findArtistsById(any(), any()) } throws IllegalStateException("Broken")
+                coEvery { findAlbumsById(any()) } returns emptyList()
+                coEvery { findTracksById(any(), any()) } returns emptyList()
+            }
+            createService(musicDao).search("Missing", limit = 10, access = ContentAccess.All).run {
+                movies.map { it.id } shouldBe listOf(movie.id)
+                tvShows.map { it.tvShow.id } shouldBe listOf(show.id)
+                episodes.map { it.episode.id } shouldBe listOf(episode.id)
+                music.artists.shouldBeEmpty()
+            }
+
+            // The show was just deleted.
+            val titleDao = mockk<MetadataDao> {
+                coEvery { findAllByIdsAndType(any(), any()) } returns emptyList()
+                coEvery { findAllByIdsAndType(any(), MediaType.MOVIE) } returns listOf(movie)
+                coEvery { findAllByIdsAndType(any(), MediaType.TV_EPISODE) } returns listOf(episode)
+            }
+            createService(titleDao = titleDao).search("Missing", limit = 10, access = ContentAccess.All).run {
+                movies.map { it.id } shouldBe listOf(movie.id)
+                episodes.shouldBeEmpty()
+            }
         }
 
         test("search finds people in the library") {

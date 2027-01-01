@@ -50,7 +50,8 @@ class SubtitleDownloaderTest :
             var limit = Int.MAX_VALUE
             val streamService = mockk<StreamService> { coEvery { hasSubtitles(any(), any()) } returns false }
             private val service = mockk<SubtitleService> {
-                coEvery { search(any(), any()) } answers {
+                // Nobody checks what is downloaded.
+                coEvery { search(any(), any(), onlyCertain = true) } answers {
                     val language = arg<String>(1)
                     searches.add(arg<MediaLink>(0).id to language)
                     listOf(

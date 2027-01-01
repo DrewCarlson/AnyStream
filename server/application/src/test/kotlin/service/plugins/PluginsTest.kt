@@ -36,6 +36,9 @@ import anystream.models.api.WebhookEvent
 import anystream.service.subtitles.SubtitleProviderException
 import anystream.service.subtitles.SubtitleQuery
 import anystream.service.webhook.WebhookMessage
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
@@ -50,6 +53,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import kotlinx.coroutines.runBlocking
+import org.slf4j.LoggerFactory
 import kotlin.io.path.deleteExisting
 import kotlin.io.path.exists
 import kotlin.io.path.readLines
@@ -191,6 +195,32 @@ class PluginsTest :
             plugins.send(WebhookMessage(WebhookEvent.TITLES_ADDED.id, titles = listOf(title), count = 1))
             eventually(5.seconds) { log() shouldContain "titles.added Memento" }
             log().none { "job.failed" in it } shouldBe true
+        }
+
+        test("a slow plugin gets the newest events, and the log tells how many it missed") {
+            val messages = ListAppender<ILoggingEvent>().apply { start() }
+            val logger = LoggerFactory.getLogger("plugin.$TEST_PLUGIN") as Logger
+            logger.addAppender(messages)
+            try {
+                file("test.jar").writePlugin()
+                plugins.start()
+                plugins.update(TEST_PLUGIN, ON)
+
+                fun send(name: String) {
+                    val title = WebhookMessage.Title("id", "MOVIE", name, null, null, null)
+                    plugins.send(WebhookMessage(WebhookEvent.TITLES_ADDED.id, titles = listOf(title), count = 1))
+                }
+                send("slow")
+                eventually(5.seconds) { log() shouldContain "titles.added slow" }
+                (1..103).forEach { send("$it") }
+                file("data").resolve(TEST_PLUGIN).resolve("continue").writeText("")
+                eventually(10.seconds) { log().last() shouldBe "titles.added 103" }
+                log().filter { it.startsWith("titles.added") }.drop(1) shouldBe (4..103).map { "titles.added $it" }
+                messages.list.map { it.formattedMessage }.filter { "missed" in it } shouldBe
+                    listOf("The plugin 'Test' is too slow and missed 3 notifications")
+            } finally {
+                logger.detachAppender(messages)
+            }
         }
 
         test("titles are found and loaded") {

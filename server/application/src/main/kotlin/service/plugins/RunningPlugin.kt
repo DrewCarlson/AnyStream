@@ -38,6 +38,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import org.slf4j.LoggerFactory
 import java.nio.file.Path
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
@@ -89,7 +90,11 @@ internal class RunningPlugin private constructor(
     /** For everything that isn't code of the plugin. */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val start = TimeSource.Monotonic.markNow()
-    private val events = Channel<ServerEvent>(MAX_WAITING_EVENTS, BufferOverflow.DROP_OLDEST)
+    private val logger = LoggerFactory.getLogger("plugin.${manifest.id}")
+
+    /** How many events were dropped and not logged yet. */
+    private val missed = AtomicInteger()
+    private val events = Channel<ServerEvent>(MAX_WAITING_EVENTS, BufferOverflow.DROP_OLDEST) { missed.incrementAndGet() }
 
     val metadataProvider: MetadataProvider? =
         parts.metadata?.let { PluginMetadata(manifest.id, manifest.name, it, parts.metadataKinds, runner, http) }
@@ -122,6 +127,8 @@ internal class RunningPlugin private constructor(
 
     private suspend fun deliver(notifier: Notifier) {
         for (event in events) {
+            val count = missed.getAndSet(0)
+            if (count > 0) logger.warn("The plugin '{}' is too slow and missed {} notifications", manifest.name, count)
             try {
                 runner.call("Notification about ${event.type}") { notifier.send(event) }
             } catch (_: PluginException) {

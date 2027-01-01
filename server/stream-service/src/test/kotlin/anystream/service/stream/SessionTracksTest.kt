@@ -155,5 +155,10 @@ class SessionTracksTest :
             belongs("/movies/Alien/Alien.en.srt", "/movies/Alien/Alien.Extended.mkv") shouldBe true
             belongs("/movies/Alien/English.srt", "/movies/Alien/Alien.Extended.mkv") shouldBe true
             belongs("/movies/Alien/4K/English.srt", "/movies/Alien/4K/Alien.mkv") shouldBe false
+            belongs("/movies/Alien/4K/Alien.en.srt", "/movies/Alien/4K/Alien.mkv") shouldBe false
+            // The name tells more than the folder, and only one of them can have it.
+            val film = Path("/movies/Alien/4K/Film.mkv")
+            belongs("/movies/Alien/4K/Alien.en.srt", "$film") shouldBe true
+            belongsTo(Path("/movies/Alien/4K/Alien.en.srt"), film, listOf(video)) shouldBe false
         }
     })

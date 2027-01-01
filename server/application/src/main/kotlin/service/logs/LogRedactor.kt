@@ -32,10 +32,13 @@ private const val MIN_SECRET_LENGTH = 4
 /** Sessions, invites, pairing codes and the addresses of streams, while ids are shorter. */
 private val TOKEN = Regex("(?<![0-9a-zA-Z])[0-9a-fA-F]{48,}(?![0-9a-zA-Z])")
 private val COOKIE = Regex("(cookie[\"']?\\s*[:=])[^\\n]+", RegexOption.IGNORE_CASE)
+
+/** A quoted value can contain escaped quotes. When the text was cut before its end, the rest of the line belongs to it. */
 private val NAMED_SECRET = Regex(
     "((?:password|passwd|secret|token|api[_-]?key|authorization|as-user-session)[\"']?\\s*[:=]\\s*)" +
-        "(?:\"[^\"]*\"|'[^']*'|(?:bearer |basic |digest )?[^\\s\"'&,;)}\\]]+)",
-    RegexOption.IGNORE_CASE,
+        "(?:\"(?:[^\"\\\\]|\\\\.)*+\"|'(?:[^'\\\\]|\\\\.)*+'|[\"'][^\\n]*|" +
+        "(?:bearer |basic |digest )?[^\\s\"'&,;)}\\]]+)",
+    setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
 )
 private val LOGIN_PARAMETER = Regex("([?&](?:code|state)=)[^&\\s\"']+", RegexOption.IGNORE_CASE)
 private val ADDRESS_LOGIN = Regex("(://)[^/\\s@]+@")

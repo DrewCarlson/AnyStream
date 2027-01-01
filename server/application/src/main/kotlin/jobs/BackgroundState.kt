@@ -26,7 +26,7 @@ import kotlinx.coroutines.flow.update
 import kotlin.time.Clock
 import kotlin.time.Instant
 
-/** Each change copies them. */
+/** Of those that succeeded and of those that failed. Each change copies them. */
 private const val MAX_FINISHED = 100
 
 /** What is done and left of one kind of work in the background. */
@@ -47,7 +47,7 @@ data class BackgroundState(
     /** Since the start of the server, like [failed]. */
     val succeeded: Int = 0,
     val failed: Int = 0,
-    /** The last ones since then, the oldest first. */
+    /** The last ones of each result since then, the oldest first. Many that succeed don't push out those that failed. */
     val finished: List<FinishedFile> = emptyList(),
 )
 
@@ -89,7 +89,7 @@ internal class WorkMeter(
             finished = if (result == null || file == null) {
                 state.finished
             } else {
-                (state.finished + FinishedFile(file, result, clock.now())).takeLast(MAX_FINISHED)
+                state.finished.withLimit(FinishedFile(file, result, clock.now()))
             },
         )
         val hasWork = left > 0 || current.isNotEmpty() || (canFindMore && state.startedAt != null)
@@ -105,6 +105,12 @@ internal class WorkMeter(
         } else {
             BackgroundState(succeeded = counted.succeeded, failed = counted.failed, finished = counted.finished)
         }
+    }
+
+    private fun List<FinishedFile>.withLimit(added: FinishedFile): List<FinishedFile> {
+        val isFull = count { it.isSuccessful == added.isSuccessful } >= MAX_FINISHED
+        val oldest = if (isFull) indexOfFirst { it.isSuccessful == added.isSuccessful } else -1
+        return filterIndexed { index, _ -> index != oldest } + added
     }
 }
 

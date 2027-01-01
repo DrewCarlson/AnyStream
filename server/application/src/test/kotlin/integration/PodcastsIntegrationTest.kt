@@ -17,6 +17,7 @@
  */
 package anystream.integration
 
+import anystream.db.PodcastDao
 import anystream.json
 import anystream.models.ContentAccess
 import anystream.models.PlaybackRequest
@@ -235,6 +236,29 @@ class PodcastsIntegrationTest :
                 import("something else").status shouldBe HttpStatusCode.UnprocessableEntity
                 awaitValue("the feed") { podcasts(admin).podcasts.firstOrNull { it.title == "Tea and Trains" } }
                 client.get("/api/podcasts/opml") { withSession(admin) }.bodyAsText() shouldContain "https://podcast.test/feed.xml"
+            }
+        }
+
+        test("an import tells how many podcasts are too many") {
+            integrationTest(httpHandler = podcast) {
+                val admin = signupAdmin()
+                val dao = PodcastDao(db)
+                val user = currentUserId(admin)
+                repeat(499) { dao.subscribe(user, "https://podcast.test/$it", "$it") }
+
+                suspend fun import() =
+                    client
+                        .post("/api/podcasts/opml") {
+                            withSession(admin)
+                            contentType(ContentType.Text.Xml)
+                            setBody(
+                                """<opml><body><outline text="Known" xmlUrl="https://podcast.test/1"/>""" +
+                                    """<outline text="Tea" xmlUrl="https://podcast.test/feed.xml"/>""" +
+                                    """<outline text="Other" xmlUrl="https://podcast.test/missing"/></body></opml>""",
+                            )
+                        }.body<ImportPodcastsResponse>()
+                import() shouldBe ImportPodcastsResponse(added = 1, omitted = 1)
+                import() shouldBe ImportPodcastsResponse(added = 0, omitted = 1)
             }
         }
     })

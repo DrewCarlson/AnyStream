@@ -153,10 +153,30 @@ class ActivityCenterTest :
                     .shouldBeEmpty()
             }
         }
+
+        test("work that its source has stopped disappears without being done") {
+            runTest {
+                val source = TestSource()
+                val center = createCenter(source)
+                source.tasks.value = listOf(createTask("downloads", ActivityKind.DOWNLOAD))
+                advanceTimeBy(5.seconds)
+                center.snapshot.value.tasks
+                    .single()
+                    .state shouldBe ActivityState.RUNNING
+                source.stopped = setOf("downloads")
+                source.tasks.value = emptyList()
+                advanceTimeBy(5.seconds)
+                center.snapshot.value.tasks
+                    .shouldBeEmpty()
+            }
+        }
     })
 
 private class TestSource : ActivitySource {
     override val tasks = MutableStateFlow(emptyList<ActivityTask>())
+    var stopped = emptySet<String>()
+
+    override fun hasStopped(taskId: String): Boolean = taskId in stopped
 
     override suspend fun cancel(taskId: String): CancelResult? = CancelResult.ALL.takeIf { tasks.value.any { it.id == taskId } }
 }

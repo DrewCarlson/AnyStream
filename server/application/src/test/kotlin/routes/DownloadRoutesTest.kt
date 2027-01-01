@@ -54,6 +54,7 @@ import anystream.models.TrackChoice
 import anystream.models.TrackPreferences
 import anystream.models.UserId
 import anystream.models.UserStreamLimits
+import anystream.models.VideoFormat
 import anystream.models.VideoQuality
 import anystream.models.api.DownloadCheck
 import anystream.models.api.DownloadChecksRequest
@@ -145,6 +146,8 @@ class DownloadRoutesTest :
         val sessions by bindForTest({ SqlSessionStorage(SessionsDao(db), CoroutineScope(EmptyCoroutineContext)) })
         val permissions = setOf(Permission.ViewCollection)
         val playsOriginal = ClientCapabilities(direct = listOf(PlayableFormat(setOf("mkv"), audio = listOf(AudioFormat("aac")))))
+        val playsHevc =
+            ClientCapabilities(direct = listOf(PlayableFormat(setOf("mkv"), listOf(VideoFormat("hevc")), listOf(AudioFormat("aac")))))
         val image = SubtitleTrack(id = "embedded:3", language = "eng", codec = "hdmv_pgs_subtitle", isImage = true)
 
         val english = AudioTrack(1, "aac", language = "eng")
@@ -374,6 +377,9 @@ class DownloadRoutesTest :
                 get(info.source.url).status shouldBe HttpStatusCode.NotFound
                 access = ContentAccess.All
 
+                val other = "http://127.0.0.1:$port/api/downloads/other/orders/order"
+                client.delete(other) { header(UserSession.KEY, session) }.status shouldBe HttpStatusCode.NotFound
+                orders.size shouldBe 1
                 val url = "http://127.0.0.1:$port/api/downloads/link/orders/order"
                 client.delete(url) { header(UserSession.KEY, session) }.status shouldBe HttpStatusCode.NoContent
                 client.delete(url) { header(UserSession.KEY, session) }.status shouldBe HttpStatusCode.NotFound
@@ -388,6 +394,19 @@ class DownloadRoutesTest :
                 limits = UserStreamLimits(allowsEncoding = false)
                 requestInfo(order = "forbidden").status shouldBe HttpStatusCode.UnprocessableEntity
                 orders.size shouldBe 2
+            }
+        }
+
+        test("an order with an id that is too long doesn't get the original instead") {
+            withServer {
+                video = MediaInfo.VideoTrack(index = 0, codec = "hevc", width = 1920, height = 1080, hasBFrames = false)
+                val small = VideoQuality(480, 1_500_000)
+                // Without an order.
+                requestInfo(playsHevc, quality = small).body<DownloadInfo>().convertedFrom shouldBe null
+                requestInfo(playsHevc, quality = small, order = "o".repeat(101)).status shouldBe HttpStatusCode.UnprocessableEntity
+                orders.size shouldBe 0
+                requestInfo(playsHevc, quality = small, order = "o".repeat(100)).body<DownloadInfo>().convertedFrom shouldNotBe null
+                orders.size shouldBe 1
             }
         }
 

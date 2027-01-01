@@ -27,6 +27,7 @@ import anystream.models.ContentAccess
 import anystream.models.MetadataId
 import anystream.models.UserId
 import anystream.models.api.AudiobookResponse
+import anystream.models.api.ImportPodcastsResponse
 import anystream.models.api.PODCAST_URL_LENGTH_MAX
 import anystream.models.api.PodcastProblem
 import anystream.models.api.SubscribeToPodcastResponse
@@ -128,18 +129,19 @@ class Podcasts(
         return SubscribeToPodcastResponse(dao.find(userId, id, access)?.podcast)
     }
 
-    /** The feeds are read later, as there can be many. Returns how many are new for the user. */
+    /** The feeds are read later, as there can be many. */
     internal suspend fun import(
         userId: UserId,
         access: ContentAccess,
         feeds: List<OpmlFeed>,
-    ): Int {
-        if (!access.allowsPodcasts) return 0
+    ): ImportPodcastsResponse {
+        if (!access.allowsPodcasts) return ImportPodcastsResponse(added = 0)
         val free = (MAX_SUBSCRIPTIONS - dao.countSubscriptions(userId)).coerceAtLeast(0)
         val known = dao.findFeeds(userId, ContentAccess.All).map { it.first }.toSet()
-        val added = feeds.filter { it.url !in known }.take(free).mapNotNull { dao.subscribe(userId, it.url, it.title) }
+        val new = feeds.filter { it.url !in known }
+        val added = new.take(free).mapNotNull { dao.subscribe(userId, it.url, it.title) }
         scope.launch { refresh(dao.findSources(added).filter { it.checkedAt == null }) }
-        return added.size
+        return ImportPodcastsResponse(added.size, omitted = (new.size - free).coerceAtLeast(0))
     }
 
     suspend fun unsubscribe(

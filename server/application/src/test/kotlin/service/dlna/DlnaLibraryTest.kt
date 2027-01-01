@@ -105,6 +105,12 @@ class DlnaLibraryTest :
             library.find("title-show", viewer())?.parentId shouldBe shows
             library.find("title-alien", viewer())?.parentId shouldBe movies
             library.find("0", viewer())?.parentId shouldBe "-1"
+
+            // Searches only work in these.
+            listOf("0", movies, shows, "title-show", "title-show-s1").map { id ->
+                val didl = createDidl(listOf(library.find(id, viewer()).shouldNotBeNull()), "http://10.0.0.2", UserStreamLimits())
+                "searchable=\"1\"" in didl
+            } shouldBe listOf(true, true, true, false, false)
         }
 
         test("seasons have their number and name") {
@@ -182,6 +188,19 @@ class DlnaLibraryTest :
                 listOf("title-alien", "title-Brazil")
         }
 
+        test("a search in a library only finds episodes with a file there") {
+            val show = titles.addShow("show", mapOf(1 to 4), hasFile = { _, _ -> false })
+            val other = titles.addDirectory(MediaKind.TV)
+            titles.addFile(MetadataId("show-s1e1"), show)
+            titles.addFile(MetadataId("show-s1e2"), show, directory = other)
+            titles.addFile(listOf(MetadataId("show-s1e3"), MetadataId("show-s1e4")), show)
+
+            fun found(vararg episodes: Int) = listOf("title-show") + episodes.map { "title-show-s1e$it" }
+            search("*", folderId = "library-${titles.libraryId(MediaKind.TV).value}") shouldBe found(1, 3, 4)
+            search("*", folderId = "library-${other.libraryId.value}") shouldBe found(2)
+            search("*") shouldBe found(1, 2, 3, 4)
+        }
+
         test("searches that can't be read are refused") {
             listOf(
                 "dc:title",
@@ -199,6 +218,10 @@ class DlnaLibraryTest :
             fileName: String,
             videoCodec: String,
             limits: UserStreamLimits = UserStreamLimits(),
+            width: Int = 1920,
+            height: Int = 800,
+            pixFmt: String = "yuv420p",
+            level: Int? = null,
         ): String {
             val id = MediaLinkId(checkNotNull(db.fetchValue("SELECT id FROM media_link WHERE metadata_id = 'alien'")).toString())
             db.execute("UPDATE media_link SET file_path = ?, size_bytes = 3600000 WHERE id = ?", fileName, id.value)
@@ -215,9 +238,10 @@ class DlnaLibraryTest :
                 mediaLinkId = id,
                 type = type,
                 default = true,
-                width = 1920,
-                height = 800,
-                pixFmt = "yuv420p",
+                width = width,
+                height = height,
+                pixFmt = pixFmt,
+                level = level,
             )
             MediaLinkDao(db).insertStreamDetails(
                 listOf(createStream(StreamEncodingType.VIDEO, videoCodec), createStream(StreamEncodingType.AUDIO, "ac3")),
@@ -244,6 +268,17 @@ class DlnaLibraryTest :
             val noEncoding = UserStreamLimits(allowsEncoding = false)
             describe("/movies/a.mkv", "h264", noEncoding) shouldContain "/converted/"
             describe("/movies/a.mkv", "hevc", noEncoding) shouldNotContain "/converted/"
+
+            // H.264 that can't be copied for TVs has to be encoded as well.
+            suspend fun checkLarge(limits: UserStreamLimits) =
+                listOf(
+                    describe("/movies/a.mkv", "h264", limits, width = 3840, height = 2160),
+                    describe("/movies/a.mkv", "h264", limits, pixFmt = "yuv420p10le"),
+                    describe("/movies/a.mkv", "h264", limits, level = 51),
+                ).map { didl -> ("/converted/" in didl) to ("/files/" in didl) }
+            checkLarge(noEncoding) shouldBe List(3) { false to true }
+            checkLarge(UserStreamLimits()) shouldBe List(3) { true to true }
+            describe("/movies/a.mkv", "h264", noEncoding, width = 1080, height = 1920, level = 41) shouldContain "/converted/"
 
             val file = MediaLinkDao(db).all().single().id
             prepared.order(listOf(file), VideoQuality(1080, 8_000_000))

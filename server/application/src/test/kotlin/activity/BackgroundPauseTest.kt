@@ -27,6 +27,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
+import java.io.IOException
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
@@ -41,9 +42,9 @@ class BackgroundPauseTest :
         }
         val start = Instant.fromEpochMilliseconds(0)
 
-        fun TestScope.createPause() =
+        fun TestScope.createPause(dao: SettingsDao = settings) =
             BackgroundPause(
-                settings,
+                dao,
                 backgroundScope,
                 object : Clock {
                     override fun now() = Instant.fromEpochMilliseconds(currentTime)
@@ -81,6 +82,17 @@ class BackgroundPauseTest :
                 pause.set(ActivityPauseRequest(isPaused = false))
                 pause.isPaused() shouldBe false
                 createPause().isPaused() shouldBe false
+            }
+        }
+
+        test("a pause is kept when it can't be read at first") {
+            runTest {
+                val broken = mockk<SettingsDao> {
+                    coEvery { getText(any()) } throws IOException("Locked") andThen "resumed"
+                }
+                val pause = createPause(broken)
+                pause.isPaused() shouldBe true
+                pause.state.value shouldBe PauseState(isPaused = true)
             }
         }
 

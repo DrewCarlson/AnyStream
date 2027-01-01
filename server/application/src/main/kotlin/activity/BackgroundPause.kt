@@ -36,6 +36,7 @@ import kotlinx.coroutines.sync.withLock
 import org.slf4j.LoggerFactory
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 /** The saved value of a pause that only ends when somebody resumes the work. */
@@ -43,6 +44,9 @@ private const val UNTIL_RESUMED = "resumed"
 
 /** The clock can be changed meanwhile. */
 private val MAX_WAIT = 1.minutes
+
+/** When the database couldn't be read. */
+private val RETRY_INTERVAL = 10.seconds
 
 data class PauseState(
     val isPaused: Boolean = false,
@@ -100,18 +104,38 @@ class BackgroundPause(
     }
 
     private suspend fun load(): PauseState =
-        try {
-            when (val saved = settings.getText(PAUSED_UNTIL_SETTING)) {
-                "" -> PauseState()
-                UNTIL_RESUMED -> createState(isPaused = true, until = null)
-                else -> createState(isPaused = true, until = Instant.parse(saved))
+        when (val saved = read()) {
+            "" -> {
+                PauseState()
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            logger.error("Failed to find out whether work in the background is paused", e)
-            PauseState()
+
+            UNTIL_RESUMED -> {
+                createState(isPaused = true, until = null)
+            }
+
+            else -> {
+                try {
+                    createState(isPaused = true, until = Instant.parse(saved))
+                } catch (e: IllegalArgumentException) {
+                    logger.error("The saved pause of the work in the background can't be read", e)
+                    PauseState()
+                }
+            }
         }
+
+    /** Tries it until it works, as the work must not start while it may be paused. */
+    private suspend fun read(): String {
+        while (true) {
+            try {
+                return settings.getText(PAUSED_UNTIL_SETTING)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.error("Failed to find out whether work in the background is paused, trying again", e)
+            }
+            delay(RETRY_INTERVAL)
+        }
+    }
 
     private fun createState(
         isPaused: Boolean,

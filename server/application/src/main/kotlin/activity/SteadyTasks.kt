@@ -71,6 +71,11 @@ internal class SteadyTasks {
         rows[id]?.cancel()
     }
 
+    /** It then disappears without being done, unless more of its work follows soon. */
+    fun stop(id: String) {
+        rows[id]?.stop()
+    }
+
     private fun checkAgainAt(time: Duration) {
         changesAt = minOf(changesAt ?: time, time)
     }
@@ -83,6 +88,7 @@ internal class SteadyTasks {
 
         /** Whether the source knows that it was cancelled. What can be cancelled after that is new. */
         private var isStopping = false
+        private var isStopped = false
         var isOver = false
             private set
         private var shownAt: Duration? = null
@@ -100,6 +106,10 @@ internal class SteadyTasks {
             isStopping = false
         }
 
+        fun stop() {
+            isStopped = true
+        }
+
         fun update(
             newTask: ActivityTask,
             time: Duration,
@@ -107,6 +117,7 @@ internal class SteadyTasks {
         ) {
             val endedAt = goneAt
             goneAt = null
+            isStopped = false
             // More of the same work later, a new list of it, or only its pictures.
             if (endedAt != null || newTask.done < task.done || (newTask.total == null) != (task.total == null)) {
                 furthest = 0f
@@ -197,7 +208,7 @@ internal class SteadyTasks {
         ): ActivityTask? {
             val previous = checkNotNull(last)
             val doneAt = gone + SHORT_GAP
-            val isDone = !isCancelled && previous.state != ActivityState.WAITING
+            val isDone = !isCancelled && !isStopped && previous.state != ActivityState.WAITING
             val end = when {
                 isCancelled -> gone
                 isDone -> doneAt + DONE_FOR

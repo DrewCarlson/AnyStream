@@ -24,7 +24,6 @@ import anystream.models.ContentAccess
 import anystream.models.MetadataId
 import anystream.models.Permission
 import anystream.models.UserId
-import anystream.models.api.ImportPodcastsResponse
 import anystream.models.api.PodcastsResponse
 import anystream.models.api.SubscribeToPodcastBody
 import anystream.service.podcast.OpmlFeed
@@ -117,7 +116,7 @@ class PodcastRoutes(
         val bytes = call.receiveChannel().readBuffer(MAX_OPML_BYTES + 1).readByteArray()
         if (bytes.size > MAX_OPML_BYTES) return call.respond(PayloadTooLarge)
         val feeds = readOpml(bytes) ?: return call.respond(UnprocessableEntity)
-        call.respond(ImportPodcastsResponse(podcasts.import(userId(), access(), feeds)))
+        call.respond(podcasts.import(userId(), access(), feeds))
     }
 
     suspend fun RoutingContext.getAudio() {

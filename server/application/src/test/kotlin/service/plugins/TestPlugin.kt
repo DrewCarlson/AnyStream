@@ -37,6 +37,7 @@ import anystream.plugin.api.TitleKind
 import anystream.plugin.api.TitleMatch
 import anystream.plugin.api.TitleQuery
 import anystream.plugin.api.UserMessageException
+import kotlinx.coroutines.delay
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption
@@ -63,7 +64,13 @@ class TestPlugin : AnyStreamPlugin() {
         notifier = object : Notifier {
             override val events = setOf(ServerEvent.TITLES_ADDED)
 
-            override suspend fun send(event: ServerEvent) = write("${event.type} ${event.titles.joinToString { it.name }}")
+            override suspend fun send(event: ServerEvent) {
+                write("${event.type} ${event.titles.joinToString { it.name }}")
+                // Until the test creates this file.
+                if (event.titles.any { it.name == "slow" }) {
+                    while (!Files.exists(context.dataPath.resolve("continue"))) delay(10)
+                }
+            }
         }
         tasks = listOf(
             object : ScheduledTask {

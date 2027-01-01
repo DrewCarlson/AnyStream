@@ -83,7 +83,9 @@ class SubtitleDownloader(
         // Reading the file is slow, and nothing has to be found anymore.
         if (hasSubtitles) return dao.saveSearch(video.id, language, Clock.System.now() + NEW_FOR)
         try {
-            val subtitle = service.search(video, language).firstOrNull { !it.isForced && !it.isMachineTranslated }
+            val subtitle = service
+                .search(video, language, onlyCertain = true)
+                .firstOrNull { !it.isForced && !it.isMachineTranslated }
             if (subtitle != null) {
                 service.download(video.id, subtitle)
                 onDownloaded()

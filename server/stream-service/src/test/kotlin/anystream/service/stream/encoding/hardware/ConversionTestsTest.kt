@@ -37,7 +37,7 @@ import io.kotest.matchers.string.shouldStartWith
 import kotlin.time.Duration.Companion.minutes
 
 /** Answers for files with 48 pictures. Commands that contain [broken] fail. */
-private fun fakeRunner(
+internal fun fakeRunner(
     broken: String? = null,
     luma: Double = 120.0,
 ) = FFmpegRunner { arguments ->

@@ -93,6 +93,9 @@ class MarkerScheduler(
         }
     }
 
+    /** Look again whether something can be done. */
+    fun wakeUp() = queue.wakeUp()
+
     /** Analyzes the files [ids] once more. */
     suspend fun retry(ids: Collection<MediaLinkId>) {
         dao.forget(ids)

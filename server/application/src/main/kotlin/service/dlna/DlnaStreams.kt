@@ -26,7 +26,6 @@ import anystream.models.PlayableFormat
 import anystream.models.PlaybackRequest
 import anystream.models.UserId
 import anystream.models.VideoFormat
-import anystream.models.VideoLimit
 import anystream.service.stream.PlayerSession
 import anystream.service.stream.StreamService
 import dev.zacsweers.metro.Inject
@@ -103,7 +102,7 @@ private val PLAYS_CONVERTED = PlaybackRequest(
         hls = listOf(
             PlayableFormat(
                 containers = setOf("ts"),
-                video = listOf(VideoFormat("h264", maxLevel = 41, maxBitDepth = 8, limits = listOf(VideoLimit(1920, 1080, 60)))),
+                video = listOf(VideoFormat("h264", maxLevel = CONVERTED_LEVEL, maxBitDepth = 8, limits = listOf(CONVERTED_LIMIT))),
                 audio = listOf(AudioFormat("aac", maxChannels = 2), AudioFormat("ac3")),
             ),
         ),

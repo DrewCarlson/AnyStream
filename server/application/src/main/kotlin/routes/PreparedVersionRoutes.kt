@@ -111,6 +111,8 @@ class PreparedVersionRoutes(
     }
 
     private suspend fun RoutingContext.deleteVersions() {
+        // It would delete those of all other titles as well.
+        if (call.parameters["metadataId"] != null) return call.respond(UnprocessableEntity)
         val state = call.parameters["state"]?.let(::findState) ?: return call.respond(UnprocessableEntity)
         scheduler.deleteAll(state)
         call.respond(NoContent)

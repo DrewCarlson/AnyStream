@@ -79,7 +79,7 @@ class SearchService(
         access: ContentAccess,
         userId: UserId?,
     ): SearchResponse {
-        fun find(type: MediaType) = async { searchableContentDao.search(query, type, limit, access) }
+        fun find(type: MediaType) = async { findPart("$type") { searchableContentDao.search(query, type, limit, access) } }
         val movieIds = find(MediaType.MOVIE)
         val tvShowIds = find(MediaType.TV_SHOW)
         val episodeIds = find(MediaType.TV_EPISODE)
@@ -88,33 +88,24 @@ class SearchService(
         val trackIds = find(MediaType.MUSIC_TRACK)
         val audiobookIds = find(MediaType.AUDIOBOOK)
         val bookIds = find(MediaType.BOOK)
-        val people = async { searchableContentDao.searchPeople(query, limit, access) }
+        val people = async { findPart("people") { searchableContentDao.searchPeople(query, limit, access) } }
         val collections = async {
-            userId?.let { collectionQueries.search(words.filter(String::isNotEmpty), it, access, limit) }.orEmpty()
+            findPart("collections") {
+                userId?.let { collectionQueries.search(words.filter(String::isNotEmpty), it, access, limit) }.orEmpty()
+            }
         }
-        val movies = findInOrder(movieIds.await(), MediaType.MOVIE)
-            .map(Metadata::toMovieModel)
-
-        val tvShows = findInOrder(tvShowIds.await(), MediaType.TV_SHOW)
-            .map { showRecord ->
+        val movies = findPart("movies") {
+            findInOrder(movieIds.await(), MediaType.MOVIE).map(Metadata::toMovieModel)
+        }
+        val tvShows = findPart("shows") {
+            findInOrder(tvShowIds.await(), MediaType.TV_SHOW).map { showRecord ->
                 SearchResponse.TvShowResult(
                     tvShow = showRecord.toTvShowModel(),
                     seasonCount = mediaDao.countSeasonsForTvShow(showRecord.id),
                 )
             }
-        val episodesDb = findInOrder(episodeIds.await(), MediaType.TV_EPISODE)
-            .map(Metadata::toTvEpisodeModel)
-        val episodeShowIds = episodesDb.map(Episode::showId).distinct()
-        val episodeShows = mediaDao
-            .findAllByIdsAndType(episodeShowIds, MediaType.TV_SHOW)
-            .map(Metadata::toTvShowModel)
-            .associateBy(TvShow::id)
-        val episodes = episodesDb.map { episode ->
-            SearchResponse.EpisodeResult(
-                episode = episode,
-                tvShow = episodeShows.getValue(episode.showId),
-            )
         }
+        val episodes = findPart("episodes") { findEpisodes(episodeIds.await()) }
 
         val searchIds = movies.map(Movie::id) + episodes.map { it.episode.id }
         val mediaLinks = mediaLinkDao
@@ -131,18 +122,42 @@ class SearchService(
                 userId = userId,
                 access = access,
                 titles = searchIds,
-                shows = (tvShowIds.await() + episodeShowIds).distinct(),
+                shows = (tvShowIds.await() + episodes.map { it.tvShow.id }).distinct(),
             ),
             people = people.await(),
             collections = collections.await(),
             music = MusicResults(
-                artists = musicDao.findArtistsById(artistIds.await(), access),
-                albums = musicDao.findAlbumsById(albumIds.await()),
-                tracks = musicDao.findTracksById(trackIds.await(), access),
+                artists = findPart("artists") { musicDao.findArtistsById(artistIds.await(), access) },
+                albums = findPart("albums") { musicDao.findAlbumsById(albumIds.await()) },
+                tracks = findPart("tracks") { musicDao.findTracksById(trackIds.await(), access) },
             ),
-            audiobooks = audiobookDao.findByIds(audiobookIds.await(), access, userId),
-            books = bookDao.findBooksById(bookIds.await(), userId),
+            audiobooks = findPart("audiobooks") { audiobookDao.findByIds(audiobookIds.await(), access, userId) },
+            books = findPart("books") { bookDao.findBooksById(bookIds.await(), userId) },
         )
+    }
+
+    /** A problem with one kind of title must not hide all others. */
+    private suspend fun <T> findPart(
+        name: String,
+        find: suspend () -> List<T>,
+    ): List<T> =
+        try {
+            find()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.error("Search for {} failed", name, e)
+            emptyList()
+        }
+
+    /** Those whose show is missing are left out. */
+    private suspend fun findEpisodes(ids: List<MetadataId>): List<SearchResponse.EpisodeResult> {
+        val episodes = findInOrder(ids, MediaType.TV_EPISODE).map(Metadata::toTvEpisodeModel)
+        val shows = mediaDao
+            .findAllByIdsAndType(episodes.map(Episode::showId).distinct(), MediaType.TV_SHOW)
+            .map(Metadata::toTvShowModel)
+            .associateBy(TvShow::id)
+        return episodes.mapNotNull { episode -> shows[episode.showId]?.let { SearchResponse.EpisodeResult(episode, it) } }
     }
 
     /** Keeps the best matches first. */

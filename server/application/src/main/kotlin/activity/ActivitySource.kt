@@ -27,6 +27,9 @@ interface ActivitySource {
     /** What has to be done right now, also while it waits. Empty when nothing is left. [ActivityCenter] keeps it steady. */
     val tasks: Flow<List<ActivityTask>>
 
+    /** Whether a task that has just left [tasks] ended without its work being done, for example as it failed or was paused. */
+    fun hasStopped(taskId: String): Boolean = false
+
     /** The files or titles of a task: all that it works on, and the last ones that are finished. Null when there is no such task. */
     suspend fun findItems(taskId: String): List<ActivityItem>? = null
 

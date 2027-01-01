@@ -159,7 +159,12 @@ internal fun belongsTo(
     fun matchLength(file: Path) =
         file.nameWithoutExtension.takeIf { subtitle.nameWithoutExtension.startsWith(it, ignoreCase = true) }?.length ?: 0
     val neighbors = otherVideos.filter { it != video && subtitle.startsWith(it.parent) }
-    return neighbors.none { matchLength(it) > matchLength(video) || it.parent.nameCount > video.parent.nameCount }
+    val length = matchLength(video)
+    // The name tells more than the folder, which only decides between equal names, so that two videos can't rule out each other.
+    return neighbors.none { other ->
+        val otherLength = matchLength(other)
+        otherLength > length || (otherLength == length && other.parent.nameCount > video.parent.nameCount)
+    }
 }
 
 private fun List<String>.areForced(): Boolean = any(FORCED_WORDS::contains) || (any(PARTIAL_WORDS::contains) && none(FULL_WORDS::contains))

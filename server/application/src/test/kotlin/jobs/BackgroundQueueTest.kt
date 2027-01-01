@@ -17,6 +17,7 @@
  */
 package anystream.jobs
 
+import anystream.models.MediaLinkId
 import anystream.models.api.ActivityWaitingReason
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.FunSpec
@@ -235,6 +236,24 @@ class BackgroundQueueTest :
             meter.state.value shouldBe BackgroundState(succeeded = 1, failed = 1)
             meter.update(left = 5, isTotalKnown = false)
             meter.state.value.run { done to total } shouldBe (0 to null)
+        }
+
+        test("many files that succeed don't push out those that failed") {
+            val meter = WorkMeter()
+
+            fun finish(
+                name: String,
+                isSuccessful: Boolean,
+            ) = meter.update(left = 1, result = isSuccessful, file = MediaLinkId(name))
+
+            fun names() =
+                meter.state.value.finished
+                    .map { it.id.value }
+            finish("broken", isSuccessful = false)
+            repeat(150) { finish("good $it", isSuccessful = true) }
+            names() shouldBe listOf("broken") + (50..149).map { "good $it" }
+            repeat(150) { finish("bad $it", isSuccessful = false) }
+            names() shouldBe (50..149).map { "good $it" } + (50..149).map { "bad $it" }
         }
 
         test("discs are named after their folder") {

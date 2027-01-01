@@ -118,6 +118,23 @@ class JellyfinServerTest :
             fake.requests.all { it.url.parameters["userId"] == "u1" } shouldBe true
         }
 
+        test("all pages are read when the server doesn't tell how many there are") {
+            fun movies(numbers: IntRange) =
+                numbers.joinToString(",", prefix = """{"Items":[""", postfix = "]}") { """{"Id":"m$it","Name":"$it","Type":"Movie"}""" }
+
+            suspend fun read(answer: (start: String?) -> String): Pair<List<String>, Int> {
+                val fake = FakeMediaServer { answer(it.url.parameters["startIndex"]) }
+                val titles = JellyfinServer(fake.connect()).findFavorites("u1")
+                return titles.map { it.id } to fake.requests.size
+            }
+            val (all, requests) = read { start -> if (start == "0") movies(1..500) else movies(501..503) }
+            all shouldBe (1..503).map { "m$it" }
+            requests shouldBe 2
+            read { movies(1..3) } shouldBe (listOf("m1", "m2", "m3") to 1)
+            // One that ignores where the page starts.
+            read { movies(1..500) } shouldBe ((1..500).map { "m$it" } to 2)
+        }
+
         test("favorites and the own playlists are found in their order") {
             val server = JellyfinServer(FakeMediaServer(::answer).connect())
             server.findFavorites("u1").map { it.name } shouldBe listOf("Dark", "Memento")

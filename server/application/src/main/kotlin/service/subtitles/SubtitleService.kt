@@ -71,16 +71,24 @@ class SubtitleService(
         )
     }
 
-    /** @throws SubtitleProviderException with a text for users. */
+    /**
+     * @param onlyCertain leaves out what could be for another episode, as the number of this one isn't known.
+     * @throws SubtitleProviderException with a text for users.
+     */
     suspend fun search(
         mediaLink: MediaLink,
         language: String,
-    ): List<OnlineSubtitle> = providers.search(createQuery(mediaLink, language))
+        onlyCertain: Boolean = false,
+    ): List<OnlineSubtitle> {
+        val (query, isKnown) = createQuery(mediaLink, language)
+        return providers.search(query).filter { isKnown || !onlyCertain || it.isExactMatch }
+    }
 
+    /** With whether it's a movie or the number of the episode is known. */
     private suspend fun createQuery(
         mediaLink: MediaLink,
         language: String,
-    ): SubtitleQuery {
+    ): Pair<SubtitleQuery, Boolean> {
         val metadata = mediaLink.metadataId?.let { metadataDao.find(it) }
             ?: throw SubtitleProviderException("Match this file to a title to search for subtitles.")
         val isEpisode = metadata.mediaType == MediaType.TV_EPISODE
@@ -89,7 +97,7 @@ class SubtitleService(
         val number = if (isEpisode) showOrderDao.findDefaultNumber(metadata) else null
         // The ids of a show say nothing without the number.
         val isKnown = !isEpisode || number != null
-        return SubtitleQuery(
+        val query = SubtitleQuery(
             language = language,
             fileName = mediaLink.filename,
             title = title.title.orEmpty(),
@@ -100,6 +108,7 @@ class SubtitleService(
             season = number?.season,
             episode = number?.episode,
         )
+        return query to isKnown
     }
 
     /**

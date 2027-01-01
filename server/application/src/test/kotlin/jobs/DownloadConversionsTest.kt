@@ -45,6 +45,7 @@ import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -179,6 +180,21 @@ class DownloadConversionsTest :
 
                 conversions.delete(user, "order") shouldBe true
                 eventually(5.seconds) { files.findAll() shouldBe emptyMap() }
+            }
+        }
+
+        test("an order in another quality replaces the one before") {
+            val video = addVideo("movie")
+            runConversions { conversions ->
+                val first = conversions.order(user, "order", video, versionOf(video), quality).shouldNotBeNull()
+                conversions.awaitState("order", State.READY)
+                val lower = quality.copy(height = 360)
+                val second = conversions.order(user, "order", video, versionOf(video), lower).shouldNotBeNull()
+                second.id shouldNotBe first.id
+                second.quality shouldBe lower
+                conversions.awaitState("order", State.READY)
+                conversions.order(user, "order", video, versionOf(video), lower)?.id shouldBe second.id
+                eventually(5.seconds) { files.findAll().keys shouldBe setOf(second.id) }
             }
         }
 

@@ -142,6 +142,27 @@ class SteadyTasksTest :
             steady.at(4).shouldBeEmpty()
         }
 
+        test("stopped work disappears without being done") {
+            val steady = SteadyTasks()
+            steady.at(0, createTask())
+            steady.at(2, createTask())
+            steady.at(8, createTask())
+            steady.stop("previews")
+            steady.at(9).single().state shouldBe ActivityState.RUNNING
+            steady.at(11).shouldBeEmpty()
+        }
+
+        test("work that goes on soon after it was stopped is done at the end") {
+            val steady = SteadyTasks()
+            steady.at(0, createTask())
+            steady.at(2, createTask())
+            steady.stop("previews")
+            steady.at(3).single().state shouldBe ActivityState.RUNNING
+            steady.at(4, createTask()).single().state shouldBe ActivityState.RUNNING
+            steady.at(5)
+            steady.at(7).single().state shouldBe ActivityState.DONE
+        }
+
         test("new work of a cancelled task can be cancelled too, and is done at the end") {
             val steady = SteadyTasks()
             steady.at(0, createTask())

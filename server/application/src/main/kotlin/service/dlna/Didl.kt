@@ -22,6 +22,7 @@ import anystream.models.MediaType
 import anystream.models.StreamEncoding
 import anystream.models.StreamEncodingType
 import anystream.models.UserStreamLimits
+import anystream.models.VideoLimit
 import anystream.models.fileExtension
 import anystream.models.isDisc
 import kotlinx.datetime.TimeZone
@@ -43,6 +44,11 @@ internal const val ORIGINAL_FEATURES = "DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FL
 internal const val CONVERTED_FEATURES = "DLNA.ORG_OP=10;DLNA.ORG_CI=1;DLNA.ORG_FLAGS=$DLNA_FLAGS"
 
 internal const val CONVERTED_TYPE = "video/mpeg"
+
+/** The most that TVs get converted. */
+internal const val CONVERTED_LEVEL = 41
+internal val CONVERTED_LIMIT = VideoLimit(1920, 1080, 60)
+
 internal const val SUBTITLE_TYPE = "text/srt"
 
 /** The files that are offered as they are. */
@@ -64,6 +70,9 @@ private val COMMON_VIDEO = setOf("h264", "mpeg4", "mpeg2video")
 private val COMMON_AUDIO = setOf("aac", "ac3", "eac3", "mp3")
 private val COMMON_PIXELS = setOf("yuv420p", "yuvj420p")
 private const val FULL_HD_WIDTH = 1920
+
+/** Of formats with more than 8 bits, like `yuv420p10le`. */
+private val DEEP_PIXELS = Regex("\\d+[lb]e$")
 
 /** Null for files that are only offered converted. */
 internal val MediaLink.originalType: String? get() = if (isDisc) null else ORIGINAL_TYPES[fileExtension?.lowercase()]
@@ -93,7 +102,9 @@ private fun StringBuilder.appendFolder(
     folder: DlnaFolder,
     baseUrl: String,
 ) {
-    append("<container id=\"${escapeXml(folder.id)}\" parentID=\"${escapeXml(folder.parentId)}\" restricted=\"1\" searchable=\"1\">")
+    val searchable = if (folder.isSearchable) 1 else 0
+    append("<container id=\"${escapeXml(folder.id)}\" parentID=\"${escapeXml(folder.parentId)}\" ")
+    append("restricted=\"1\" searchable=\"$searchable\">")
     appendDescription(folder, FOLDER_CLASS, baseUrl)
     append("</container>")
 }
@@ -160,8 +171,8 @@ private fun StringBuilder.appendConverted(
     baseUrl: String,
     limits: UserStreamLimits,
 ) {
-    // Everything else has to be encoded, H.264 may still be copied unless it is on a disc.
-    val canCopy = video.isPrepared || (video.picture?.codecName == "h264" && !video.file.isDisc)
+    // Everything else has to be encoded, H.264 that isn't too much for TVs may still be copied unless it is on a disc.
+    val canCopy = video.isPrepared || (video.picture?.fitsConverted == true && !video.file.isDisc)
     if (!limits.allowsEncoding && !canCopy) return
     appendElement(
         "res",
@@ -170,6 +181,15 @@ private fun StringBuilder.appendConverted(
         "duration" to video.duration?.toDidlTime(),
     )
 }
+
+/** What isn't known counts as fine. */
+private val StreamEncoding.fitsConverted: Boolean
+    get() {
+        val sides = listOfNotNull(width, height)
+        val isTooLarge = sides.size == 2 && (sides.max() > CONVERTED_LIMIT.width || sides.min() > CONVERTED_LIMIT.height)
+        val isDeep = pixFmt?.let(DEEP_PIXELS::containsMatchIn) == true
+        return codecName == "h264" && !isTooLarge && !isDeep && (level ?: 0) <= CONVERTED_LEVEL
+    }
 
 private val DlnaVideo.picture: StreamEncoding? get() = streams.firstOrNull { it.type == StreamEncodingType.VIDEO }
 

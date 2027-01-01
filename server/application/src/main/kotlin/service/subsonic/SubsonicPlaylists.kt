@@ -95,8 +95,12 @@ class SubsonicPlaylists(
         val existing = request.text("playlistId")?.let(::UserListId)
         if (existing != null) {
             findEditable(request, existing)
-            notifier.announce(existing) { playlistDao.replaceTracks(request.userId, existing, trackIds, request.access) }
-            request.findName()?.let { playlistDao.rename(request.userId, existing, it) }
+            // Nothing changes when the name is refused.
+            val name = request.findName()
+            notifier.announce(existing) {
+                if (name != null) playlistDao.rename(request.userId, existing, name)
+                playlistDao.replaceTracks(request.userId, existing, trackIds, request.access)
+            }
             return getPlaylist(request, existing)
         }
         request.requireText("name")
