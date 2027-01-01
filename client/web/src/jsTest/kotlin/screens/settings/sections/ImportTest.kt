@@ -97,14 +97,21 @@ class ImportTest {
 
     private fun text() = root.textContent.orEmpty()
 
+    private fun input(index: Int) = root.all("input")[index] as HTMLInputElement
+
+    private fun enter(
+        index: Int,
+        value: String,
+    ) {
+        val input = input(index)
+        input.value = value
+        input.dispatchEvent(Event("input", EventInit(bubbles = true)))
+    }
+
     @Test
     fun usersWithTheSameNameAreAssigned() =
         check(ImportStatus(isPreview = false, isRunning = false)) {
-            listOf("http://plex.test", "secret").forEachIndexed { index, value ->
-                val input = root.all("input")[index] as HTMLInputElement
-                input.value = value
-                input.dispatchEvent(Event("input", EventInit(bubbles = true)))
-            }
+            listOf("http://plex.test", "secret").forEachIndexed(::enter)
             waitUntil { !button("Connect").disabled }
             button("Connect").click()
             waitUntil { root.all("button").any { it.textContent == "Preview" } }
@@ -117,6 +124,29 @@ class ImportTest {
             assertContains(server.changes.last(), "\"1\":\"ann-id\"")
             assertContains(server.changes.last(), "\"isPreview\":true")
             assertEquals(false, "\"5\"" in server.changes.last())
+        }
+
+    @Test
+    fun anotherServerDoesNotGetTheToken() =
+        check(ImportStatus(isPreview = false, isRunning = false)) {
+            enter(0, "http://plex.tst")
+            enter(1, "secret")
+            // Nothing is connected yet, so this only corrects the address.
+            enter(0, "http://plex.test")
+            waitUntil { !button("Connect").disabled }
+            assertEquals("secret", input(1).value)
+            button("Connect").click()
+            waitUntil { root.all("button").any { it.textContent == "Preview" } }
+            waitUntil { !input(0).disabled }
+
+            enter(0, "http://other.test")
+            waitUntil { button("Connect").disabled }
+            assertEquals("", input(1).value)
+            // What is entered for the other one stays while its address is corrected.
+            enter(1, "other-secret")
+            enter(0, "http://other.test:8096")
+            waitUntil { !button("Connect").disabled }
+            assertEquals("other-secret", input(1).value)
         }
 
     @Test

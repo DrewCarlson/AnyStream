@@ -74,7 +74,7 @@ class ScrobbleDao(
                     .where(SCROBBLE.USER_ID.eq(SCROBBLE_ACCOUNT.USER_ID), SCROBBLE.SERVICE.eq(SCROBBLE_ACCOUNT.SERVICE)),
             ).awaitInto()
 
-    /** Keeps what is waiting when the user connects the service again. */
+    /** Keeps what is waiting when the user connects the same account again. Another one doesn't get it. */
     suspend fun connect(
         userId: UserId,
         service: ScrobbleService,
@@ -91,18 +91,33 @@ class ScrobbleDao(
             problem = null,
             retryAt = null,
         )
-        db
-            .insertInto(SCROBBLE_ACCOUNT)
-            .set(ScrobbleAccountRecord(account))
-            .onConflict(SCROBBLE_ACCOUNT.USER_ID, SCROBBLE_ACCOUNT.SERVICE)
-            .doUpdate()
-            .set(SCROBBLE_ACCOUNT.NAME, account.name)
-            .set(SCROBBLE_ACCOUNT.CREDENTIALS, account.credentials)
-            .set(SCROBBLE_ACCOUNT.IS_REJECTED, account.isRejected)
-            .set(SCROBBLE_ACCOUNT.FAILURES, account.failures)
-            .set(SCROBBLE_ACCOUNT.PROBLEM, account.problem)
-            .set(SCROBBLE_ACCOUNT.RETRY_AT, account.retryAt)
-            .awaitFirstOrNull()
+        db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            val otherAccount = selectOne()
+                .from(SCROBBLE_ACCOUNT)
+                .where(
+                    SCROBBLE_ACCOUNT.USER_ID.eq(userId),
+                    SCROBBLE_ACCOUNT.SERVICE.eq(service),
+                    SCROBBLE_ACCOUNT.NAME.notEqualIgnoreCase(name),
+                )
+            tx
+                .deleteFrom(SCROBBLE)
+                .where(SCROBBLE.USER_ID.eq(userId), SCROBBLE.SERVICE.eq(service))
+                .andExists(otherAccount)
+                .awaitFirstOrNull()
+            tx
+                .insertInto(SCROBBLE_ACCOUNT)
+                .set(ScrobbleAccountRecord(account))
+                .onConflict(SCROBBLE_ACCOUNT.USER_ID, SCROBBLE_ACCOUNT.SERVICE)
+                .doUpdate()
+                .set(SCROBBLE_ACCOUNT.NAME, account.name)
+                .set(SCROBBLE_ACCOUNT.CREDENTIALS, account.credentials)
+                .set(SCROBBLE_ACCOUNT.IS_REJECTED, account.isRejected)
+                .set(SCROBBLE_ACCOUNT.FAILURES, account.failures)
+                .set(SCROBBLE_ACCOUNT.PROBLEM, account.problem)
+                .set(SCROBBLE_ACCOUNT.RETRY_AT, account.retryAt)
+                .awaitFirstOrNull()
+        }
     }
 
     /** Also removes what is waiting. */
@@ -116,7 +131,7 @@ class ScrobbleDao(
             .awaitFirstOrNull()
     }
 
-    /** The oldest ones first. */
+    /** The oldest ones first. None when the user has changed the connection in the meantime. */
     suspend fun findWaiting(
         account: ScrobbleAccount,
         limit: Int,
@@ -125,6 +140,7 @@ class ScrobbleDao(
             .select(SCROBBLE.ID, SCROBBLE.TITLE, SCROBBLE.PLAYED_AT)
             .from(SCROBBLE)
             .where(SCROBBLE.USER_ID.eq(account.userId), SCROBBLE.SERVICE.eq(account.service))
+            .andExists(selectOne().from(SCROBBLE_ACCOUNT).where(isUnchanged(account)))
             .orderBy(SCROBBLE.ID)
             .limit(limit)
             .fetchAsync()

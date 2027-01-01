@@ -339,7 +339,7 @@ class UsersPresenter(
                     val inviteFields = options?.let { inviteFields(it, FormValues(emptyMap(), emptySet())) }.orEmpty()
                     val entered = FormValues(permissionFields + access + inviteFields, values, changes)
                     val permissions = entered.toPermissions()
-                    val limits = if (permissions.canSeeEverything) ContentAccess.All else entered.toAccess(libraries, ContentAccess.All)
+                    val limits = if (permissions.canSeeEverything) ContentAccess.All else entered.toAccess(ContentAccess.All)
                     val body = if (options == null) {
                         CreateInviteBody(permissions, limits)
                     } else {
@@ -757,11 +757,11 @@ class UsersPresenter(
             }
 
             ACCESS_LIBRARIES -> {
-                access.take(1)
+                access.take(2)
             }
 
             ACCESS_AGE -> {
-                access.drop(1)
+                access.drop(2)
             }
 
             STREAMS -> {
@@ -783,6 +783,7 @@ class UsersPresenter(
         val title = when (topic) {
             "all" -> name
             PERMISSIONS -> "Permissions"
+            ACCESS_LIBRARIES -> "Libraries"
             PASSWORD -> "Set password"
             else -> fields.first().field.title
         }
@@ -790,7 +791,7 @@ class UsersPresenter(
         val values = user.toValues(loaded.libraries)
         val form = forms
             .thingForm(props, state, topic, title, fields, values, permissionsHelp.takeIf { topic == PERMISSIONS }) { changes ->
-                state.save(user.user.id, FormValues(fields, values, changes), loaded.libraries)
+                state.save(user.user.id, FormValues(fields, values, changes))
             }.copy(sections = if (topic == "all") sections(user) else emptyList())
         val permissions = form.presentPermissions()
         return if (permissions?.canSeeEverything == true) form.without(ACCESS_FIELDS) else form.withoutUnrated()
@@ -814,20 +815,18 @@ class UsersPresenter(
     private suspend fun ThingsState<LoadedUsers>.save(
         id: UserId,
         values: FormValues,
-        libraries: List<Library>,
     ): SettingRejection? {
         val user = content?.users?.find { it.user.id == id } ?: return refused("", GONE)
-        return saveParts(GONE, findParts(user, values, libraries))
+        return saveParts(GONE, findParts(user, values))
     }
 
     private fun ThingsState<LoadedUsers>.findParts(
         user: ManagedUser,
         values: FormValues,
-        libraries: List<Library>,
     ): List<SavePart> {
         val id = user.user.id
         val permissions = if (PERMISSION_FIELDS.keys.any(values::isChanged)) values.toPermissions() else user.permissions
-        val access = values.toAccess(libraries, user.access)
+        val access = values.toAccess(user.access)
         val limits = values.toLimits(user.limits)
         val password = values.text(PASSWORD)
         val isOff = if (values.isChanged(DISABLED)) values.isOn(DISABLED) else user.isDisabled

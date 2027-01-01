@@ -125,5 +125,9 @@ AnyStream. You can still disable these accounts in **Settings > Users**, which s
 For linked accounts, **Settings > Users** shows the permissions used for password logins, and notes if groups determine the
 permissions for provider logins. To use the same permissions for both, save them, even without changes.
 
-If you remove a user from a group at the provider, the change takes effect the next time they log in. Former administrators
-also lose their invites then. To end a user's sessions right away, disable the account in AnyStream.
+If you remove a user from a group at the provider, the change takes effect the next time they log in there. Former
+administrators also lose their invites then. To end a user's sessions right away, disable the account in AnyStream.
+
+Linked accounts keep the permissions they have in AnyStream, even without a group at the provider. They can still log in with
+their password, and administrators in AnyStream keep their sessions and invites. To remove their access, disable the account
+or change its permissions in **Settings > Users**.

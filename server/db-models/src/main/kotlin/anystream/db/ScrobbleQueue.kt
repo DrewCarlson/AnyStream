@@ -217,4 +217,11 @@ internal suspend fun DSLContext.removeQueued(
         .awaitFirstOrNull()
 }
 
+/** For a user who has cleared what was listened to. */
+internal suspend fun DSLContext.removeQueuedListens(userId: UserId) {
+    deleteFrom(SCROBBLE)
+        .where(SCROBBLE.USER_ID.eq(userId), SCROBBLE.SERVICE.`in`(ScrobbleService.entries.filter { it.isForMusic }))
+        .awaitFirstOrNull()
+}
+
 private val Instant.year: Int get() = toLocalDateTime(TimeZone.UTC).year

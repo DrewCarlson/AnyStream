@@ -122,7 +122,10 @@ internal fun ImportContent() {
         source = source,
         isEnabled = !isBusy && !isRunning,
         onChange = { change ->
-            source = change(source)
+            val changed = change(source)
+            val isOther = changed.type != source.type || changed.address != source.address
+            // The token gives full access to the connected server, so another one must not get it by accident.
+            source = if (server != null && isOther) ImportSource(changed.type, changed.address, "") else changed
             server = null
         },
         onConnect = ::connect,

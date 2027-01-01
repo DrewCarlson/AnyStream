@@ -157,6 +157,46 @@ class ScrobbleDaoTest :
             dao.findDue(now) shouldHaveSize 1
         }
 
+        test("what waits is only kept for the same account") {
+            val user = library.addUser("user")
+            library.addAlbum("album", artist = "artist")
+            val file = MediaLinkDao(db).findByMetadataId(MetadataId("album-1"), ContentAccess.All).single().id
+            dao.connect(user, LISTENBRAINZ, "Lea", "secret")
+            listens.insert(user, file, now, 2.minutes)
+            dao.connect(user, TRAKT, "Lea", "secret")
+            watched.markWatched(user, library.addMovie("first"), now)
+            val former = account(user, TRAKT)
+            dao.saveResult(former, "rejected", isRejected = true)
+            watched.markWatched(user, library.addMovie("second"), now + 1.hours)
+
+            dao.connect(user, TRAKT, "lea", "new")
+            waiting(user, TRAKT) shouldHaveSize 2
+            // It would be sent with the credentials from before.
+            dao.findWaiting(former, 100).shouldBeEmpty()
+
+            dao.connect(user, TRAKT, "Tom", "other")
+            waiting(user, TRAKT).shouldBeEmpty()
+            watched.markWatched(user, library.addMovie("third"), now + 2.hours)
+            waiting(user, TRAKT) shouldHaveSize 1
+            waiting(user, LISTENBRAINZ) shouldHaveSize 1
+        }
+
+        test("clearing the listening history also removes the listens that wait") {
+            val user = library.addUser("user")
+            val other = library.addUser("other")
+            library.addAlbum("album", artist = "artist")
+            val file = MediaLinkDao(db).findByMetadataId(MetadataId("album-1"), ContentAccess.All).single().id
+            dao.connect(user, LASTFM, "Lea", "secret")
+            dao.connect(user, TRAKT, "Lea", "secret")
+            dao.connect(other, LASTFM, "Tom", "secret")
+            listOf(user, other).forEach { listens.insert(it, file, now, 2.minutes) }
+            watched.markWatched(user, library.addMovie("movie"), now)
+
+            listens.deleteAll(user)
+            dao.countWaiting(user) shouldBe mapOf(TRAKT to 1)
+            dao.countWaiting(other) shouldBe mapOf(LASTFM to 1)
+        }
+
         test("nothing stays of accounts and users that are gone") {
             val user = library.addUser("user")
             val movie = library.addMovie("movie")

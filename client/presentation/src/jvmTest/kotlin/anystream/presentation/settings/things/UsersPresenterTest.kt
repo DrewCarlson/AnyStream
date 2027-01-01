@@ -19,7 +19,9 @@ package anystream.presentation.settings.things
 
 import anystream.models.AuthSource
 import anystream.models.ContentAccess
+import anystream.models.Library
 import anystream.models.LibraryId
+import anystream.models.MediaKind
 import anystream.models.Permission
 import anystream.models.UserId
 import anystream.models.UserPublic
@@ -140,6 +142,27 @@ class UsersPresenterTest :
             server.requests.count { it.method != HttpMethod.Get } shouldBe 1
         }
 
+        test("choosing each library doesn't include those that are added later") {
+            val movies = Library(LibraryId("movies"), MediaKind.MOVIE, "Movies")
+            val shows = Library(LibraryId("shows"), MediaKind.TV, "Shows")
+            val server = server(own, user("kim", access = ContentAccess(setOf(movies.id))))
+            server.libraries = listOf(movies, shows)
+            server.bodies["$KIM/access"] = { "" }
+            showThings(server.presenter(), openId = "kim") {
+                awaitPage().topic("libraries").onOpen()
+                awaitForm().title shouldBe "Libraries"
+                enter("libraries", "movies", "shows")
+                awaitForm().onSave()
+                awaitPage { it.form == null }.topic("libraries").onOpen()
+                enter("all-libraries", "true")
+                awaitForm().rows.map { it.id } shouldBe listOf("all-libraries")
+                awaitForm().onSave()
+                awaitPage { it.form == null }
+            }
+            server.sent<ContentAccess>(HttpMethod.Put, "$KIM/access") shouldBe
+                listOf(ContentAccess(setOf(movies.id, shows.id)), ContentAccess.All)
+        }
+
         test("who can see everything has no limits to what they see") {
             showThings(server(own, user("kim", Permission.ManageCollection)).presenter(), openId = "kim") {
                 val page = awaitPage()
@@ -249,6 +272,7 @@ class UsersPresenterTest :
                 awaitSteps { it.count == 1 }.mainText shouldBe "Create invite"
                 fill("admin", "false")
                 awaitSteps { it.count == 2 }.form.onSave()
+                fill("all-libraries", "false")
                 fill("libraries", "movies")
                 answer("age", "12")
                 val end = awaitSteps { it.end != null }.end.shouldNotBeNull()
@@ -259,9 +283,8 @@ class UsersPresenterTest :
             }
             val body = server.sent<CreateInviteBody>(HttpMethod.Post, INVITES).single()
             body.permissions shouldBe setOf(Permission.ViewCollection)
-            // All of them, also those that are added later.
-            body.access shouldBe ContentAccess(libraryIds = null, maxAge = 12)
-            body.access.allowsLibrary(LibraryId("new")) shouldBe true
+            body.access shouldBe ContentAccess(libraryIds = setOf(LibraryId("movies")), maxAge = 12)
+            body.access.allowsLibrary(LibraryId("new")) shouldBe false
         }
 
         val options = InviteOptions(

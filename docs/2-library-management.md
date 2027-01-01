@@ -807,8 +807,9 @@ title or file is removed.
 ## Limiting Users
 
 Administrators can choose what a user has access to in **Settings > Users**, or when they create an
-invite: all or some of the libraries, and titles up to a certain age rating. The age is based on the title's rating in
-its country. Titles without a recognized rating are hidden from users with an age limit, unless you turn on **Show
+invite: all or some of the libraries, and titles up to a certain age rating. **All libraries, including new ones** also
+gives access to libraries you add later. Turn it off to choose libraries yourself. The age is based on the title's rating
+in its country. Titles without a recognized rating are hidden from users with an age limit, unless you turn on **Show
 unrated titles**. Music, audiobooks, and books never have a rating, so this applies to all of them.
 
 Changes apply immediately, and stop anything playing that's no longer allowed. Users who can manage libraries or the

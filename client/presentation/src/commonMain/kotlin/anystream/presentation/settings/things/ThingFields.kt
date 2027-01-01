@@ -25,7 +25,6 @@ import anystream.client.api.SettingsAnswer
 import anystream.models.ContentAccess
 import anystream.models.Library
 import anystream.models.LibraryId
-import anystream.models.api.ALL_OPTIONS
 import anystream.models.api.SettingActionResult
 import anystream.models.api.SettingChange
 import anystream.models.api.SettingCondition
@@ -344,26 +343,29 @@ internal fun addAction(
 
 internal fun dangerGroup(vararg actions: ThingAction) = ThingGroup(title = null, help = null, rows = actions.map { ThingRow.Run(it) })
 
+internal const val ACCESS_ALL_LIBRARIES = "all-libraries"
 internal const val ACCESS_LIBRARIES = "libraries"
 internal const val ACCESS_AGE = "age"
 internal const val ACCESS_UNRATED = "unrated"
-internal val ACCESS_FIELDS = listOf(ACCESS_LIBRARIES, ACCESS_AGE, ACCESS_UNRATED)
+internal val ACCESS_FIELDS = listOf(ACCESS_ALL_LIBRARIES, ACCESS_LIBRARIES, ACCESS_AGE, ACCESS_UNRATED)
 
 internal const val UNRATED_HELP = "Music, audiobooks and books have no ratings, so they're hidden unless you turn this on."
 
-/** What somebody can see. The last one only makes sense with an age limit, see [withoutUnrated]. */
+/** What somebody can see. The first two are about libraries, and the last one only makes sense with an age limit, see [withoutUnrated]. */
 internal fun accessFields(
     libraries: List<Library>,
     access: ContentAccess,
 ): List<FormField> =
     listOf(
+        switchField(ACCESS_ALL_LIBRARIES, "All libraries, including new ones"),
         FormField(
             SettingField(
                 id = ACCESS_LIBRARIES,
                 type = SettingFieldType.CHOICES,
                 title = "Libraries",
-                named = listOf(SettingOption("", "No libraries"), SettingOption(ALL_OPTIONS, "All libraries")),
+                named = listOf(SettingOption("", "No libraries")),
                 options = libraries.map { SettingOption(it.id.value, it.name) },
+                shownIf = SettingCondition(ACCESS_ALL_LIBRARIES, "false"),
             ),
         ),
         choiceField(
@@ -376,24 +378,21 @@ internal fun accessFields(
 
 internal fun ContentAccess.toValues(libraries: List<Library>): Map<String, SettingValue> =
     mapOf(
+        ACCESS_ALL_LIBRARIES to valueOf(libraryIds == null),
         ACCESS_LIBRARIES to valueOf(libraries.filter { allowsLibrary(it.id) }.map { it.id.value }),
         ACCESS_AGE to valueOf(maxAge?.toString().orEmpty()),
         ACCESS_UNRATED to valueOf(allowsUnrated),
     )
 
-/** All libraries also stand for those that are added later. */
-internal fun FormValues.toAccess(
-    libraries: List<Library>,
-    saved: ContentAccess,
-): ContentAccess {
+/** Choosing each library isn't the same as all of them, which also includes those that are added later. */
+internal fun FormValues.toAccess(saved: ContentAccess): ContentAccess {
     if (ACCESS_FIELDS.none { isChanged(it) }) return saved
-    val chosen = list(ACCESS_LIBRARIES)
     val age = text(ACCESS_AGE).toIntOrNull()
     return ContentAccess(
         libraryIds = when {
-            !isChanged(ACCESS_LIBRARIES) -> saved.libraryIds
-            chosen.size == libraries.size -> null
-            else -> chosen.mapTo(mutableSetOf(), ::LibraryId)
+            !isAnyChanged(ACCESS_ALL_LIBRARIES, ACCESS_LIBRARIES) -> saved.libraryIds
+            isOn(ACCESS_ALL_LIBRARIES) -> null
+            else -> list(ACCESS_LIBRARIES).mapTo(mutableSetOf(), ::LibraryId)
         },
         maxAge = age,
         allowsUnrated = age != null && isOn(ACCESS_UNRATED),

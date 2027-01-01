@@ -169,6 +169,8 @@ connection. Trakt also asks for the code.
 - Each household profile connects its own accounts. Its activity isn't sent to the accounts of other profiles.
 - **Disconnect** also discards anything that hasn't been sent yet. You can also revoke AnyStream's access in the settings of the
   service.
+- If you reconnect with another account, anything that hasn't been sent yet is discarded. The same goes for music when you
+  clear your listening history.
 
 Last.fm and Trakt are only available after an administrator enters their keys in **Settings > Integrations**:
 

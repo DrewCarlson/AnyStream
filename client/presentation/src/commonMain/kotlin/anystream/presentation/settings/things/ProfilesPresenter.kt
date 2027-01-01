@@ -651,12 +651,12 @@ class ProfilesPresenter(
 
             topic == ACCESS_LIBRARIES -> {
                 title = "Libraries"
-                fields = access.take(1)
+                fields = access.take(2)
             }
 
             topic == ACCESS_AGE -> {
                 title = "Age limit"
-                fields = access.drop(1)
+                fields = access.drop(2)
             }
 
             days == null -> {
@@ -729,7 +729,7 @@ class ProfilesPresenter(
             name = values.text(NAME).trim(),
             // One that only newer versions know stays as long as nobody chooses another one.
             avatarColor = if (values.isChanged(COLOR)) AvatarColor.entries.find { it.hex == values.text(COLOR) } else present.avatarColor,
-            limits = if (profile.user.isManaged) values.toAccess(open.loaded.libraries, present.limits) else present.limits,
+            limits = if (profile.user.isManaged) values.toAccess(present.limits) else present.limits,
         ).let { if (values.isChanged(NAME)) it else it.copy(name = present.name) }
         val limits = open.viewingLimits
         val days = limits?.days?.toMutableList()
@@ -856,7 +856,7 @@ class ProfilesPresenter(
                     val result = when (entered.text(WHO)) {
                         WITH_ACCOUNT -> addAccount(entered, needed) { needed = it }
                         ASK -> ask(changes, entered, found) { found = it }
-                        else -> addProfile(entered, loaded.libraries)
+                        else -> addProfile(entered)
                     }
                     if (result is StepsResult.Done) state.reload()
                     result
@@ -908,14 +908,11 @@ class ProfilesPresenter(
                 .takeIf { needed?.needsPin == true },
         )
 
-    private suspend fun addProfile(
-        entered: FormValues,
-        libraries: List<Library>,
-    ): StepsResult {
+    private suspend fun addProfile(entered: FormValues): StepsResult {
         val draft = ProfileDraft(
             name = entered.text(NAME).trim(),
             avatarColor = AvatarColor.entries.find { it.hex == entered.text(COLOR) },
-            limits = entered.toAccess(libraries, ContentAccess.All),
+            limits = entered.toAccess(ContentAccess.All),
         )
         val refusal = client.household.saveProfile(profile = null, draft, entered.text(OWN_PIN).ifEmpty { null })
         return if (refusal == null) StepsResult.Done() else StepsResult.Failed(StepProblem(refusal))
@@ -967,7 +964,7 @@ private const val REQUEST_PREFIX = "request-"
 private val JoinRequest.joinedText: String get() = "You joined ${user.displayName}'s household"
 
 /** On the web, where the libraries are the longest. */
-private val ORDER = listOf(ACCESS_AGE, ACCESS_UNRATED, ACCESS_LIBRARIES)
+private val ORDER = listOf(ACCESS_AGE, ACCESS_UNRATED, ACCESS_ALL_LIBRARIES, ACCESS_LIBRARIES)
 
 private fun Profile.with(draft: ProfileDraft) =
     Profile(

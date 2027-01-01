@@ -116,8 +116,13 @@ class MusicListenDao(
             .awaitFirstOrNull()
     }
 
+    /** Also what still has to be sent to other services. */
     suspend fun deleteAll(userId: UserId) {
-        db.deleteFrom(MUSIC_LISTEN).where(MUSIC_LISTEN.USER_ID.eq(userId)).awaitFirstOrNull()
+        db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            tx.deleteFrom(MUSIC_LISTEN).where(MUSIC_LISTEN.USER_ID.eq(userId)).awaitFirstOrNull()
+            tx.removeQueuedListens(userId)
+        }
     }
 
     /** @param libraryId null for all libraries. */
