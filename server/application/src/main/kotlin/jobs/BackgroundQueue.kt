@@ -110,8 +110,8 @@ internal class BackgroundQueue<T : Any>(
     /** How many items in a row failed. */
     private val failures = AtomicInteger()
 
-    /** Those of the [failures] that are items, by their id. */
-    private val failedIds: MutableSet<Any> = ConcurrentHashMap.newKeySet()
+    /** The items whose last attempt failed, by their id and the latest at the end. Only used with the [stateLock]. */
+    private val failedIds = LinkedHashSet<Any>()
 
     private val meter = WorkMeter()
     private val stateLock = Any()
@@ -161,10 +161,7 @@ internal class BackgroundQueue<T : Any>(
                 while (true) {
                     val seen = changes.value
                     val canContinue = try {
-                        processNext().also {
-                            failures.set(0)
-                            failedIds.clear()
-                        }
+                        processNext().also { failures.set(0) }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -177,17 +174,20 @@ internal class BackgroundQueue<T : Any>(
         }
     }
 
-    /** The remaining items would fail as well then, and are tried again later. */
+    /** The remaining items would probably fail as well then. They are tried later, before those that failed. */
     private suspend fun hasTooManyFailures(): Boolean {
         if (failures.incrementAndGet() < MAX_FAILURES) return false
         failures.set(0)
         choosing.withLock {
             remaining = emptyList<Entry<T>>().iterator()
             change {
-                failedIds.forEach { entries[it]?.check = Check.PENDING }
+                failedIds
+                    .filterNot(::isActive)
+                    .mapNotNull { entries[it] }
+                    .filter { it.check == Check.GONE }
+                    .forEach { it.check = Check.PENDING }
                 retryAt = Clock.System.now() + CHECK_INTERVAL
             }
-            failedIds.clear()
         }
         return true
     }
@@ -205,10 +205,11 @@ internal class BackgroundQueue<T : Any>(
         val id = idOf(item)
         try {
             process(item)
+            synchronized(stateLock) { failedIds.remove(id) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            failedIds += id
+            addFailed(id)
             throw e
         } finally {
             change { active -= id }
@@ -239,6 +240,12 @@ internal class BackgroundQueue<T : Any>(
         file: MediaLinkId? = null,
     ) = change(isSuccessful, file) { active[id]?.run { counted = minOf(counted + 1, amount) } }
 
+    private fun addFailed(id: Any) =
+        synchronized(stateLock) {
+            failedIds.remove(id)
+            failedIds.add(id)
+        }
+
     private fun activate(item: T) {
         val id = idOf(item)
         change {
@@ -257,16 +264,23 @@ internal class BackgroundQueue<T : Any>(
                     isPending(entry.item)
                 } catch (e: Exception) {
                     synchronized(stateLock) { entry.check = Check.GONE }
+                    addFailed(idOf(entry.item))
                     throw e
                 }
                 if (isPending) return entry.item
-                synchronized(stateLock) { entry.check = Check.GONE }
+                synchronized(stateLock) { markDone(entry) }
             }
             if (listedChange == changes.value) {
                 change()
                 return null
             }
         }
+    }
+
+    /** There is nothing to do for it anymore. Only used with the [stateLock]. */
+    private fun markDone(entry: Entry<T>) {
+        entry.check = Check.GONE
+        failedIds.remove(idOf(entry.item))
     }
 
     private suspend fun refresh() {
@@ -289,7 +303,9 @@ internal class BackgroundQueue<T : Any>(
         val latest = changes.value
         if (listedChange != latest && (!remaining.hasNext() || listedAt.elapsedNow() >= minListInterval)) {
             val known = entries
-            val found = findAll().filterNot { isSkipped(idOf(it)) }.associateBy(idOf)
+            val found = findAll().filterNot { isSkipped(idOf(it)) }.associateByTo(LinkedHashMap<Any, T>(), idOf)
+            // Those that failed come last, so that they don't keep the others from their turn when they fail again.
+            synchronized(stateLock) { failedIds.toList() }.forEach { id -> found.remove(id)?.let { found[id] = it } }
             setEntries(
                 found.mapValues { (id, item) ->
                     val old = known[id]
@@ -329,7 +345,13 @@ internal class BackgroundQueue<T : Any>(
             // The worker that comes to it logs the reason.
             val isPending = runCatching { isPending(entry.item) }.getOrDefault(true)
             synchronized(stateLock) {
-                if (entry.check == Check.UNKNOWN) entry.check = if (isPending) Check.PENDING else Check.GONE
+                if (entry.check == Check.UNKNOWN) {
+                    if (isPending) {
+                        entry.check = Check.PENDING
+                    } else {
+                        markDone(entry)
+                    }
+                }
             }
             if (index % CHECKS_PER_UPDATE == CHECKS_PER_UPDATE - 1) change()
         }

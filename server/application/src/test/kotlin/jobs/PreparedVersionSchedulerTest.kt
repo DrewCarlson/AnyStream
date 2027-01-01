@@ -97,6 +97,9 @@ class PreparedVersionSchedulerTest :
         val playing = CopyOnWriteArrayList<Path>()
         var directory = DirectoryId("")
         var neededBytes = 0L
+
+        /** Of those that need another size than the others. */
+        val sizes = mutableMapOf<String, Long>()
         var isEncoding = false
         var hour = 12
 
@@ -106,7 +109,7 @@ class PreparedVersionSchedulerTest :
 
         fun createConversion(name: String): Conversion? {
             if (name.startsWith("unneeded")) return null
-            val conversion = mockk<Conversion> { every { maxBytes } returns neededBytes }
+            val conversion = mockk<Conversion> { every { maxBytes } returns (sizes[name] ?: neededBytes) }
             names[conversion] = name
             return conversion
         }
@@ -127,6 +130,7 @@ class PreparedVersionSchedulerTest :
             converted.clear()
             playing.clear()
             names.clear()
+            sizes.clear()
             isEncoding = false
             hour = 12
             neededBytes = GB
@@ -301,6 +305,33 @@ class PreparedVersionSchedulerTest :
                 eventually(5.seconds) { scheduler.waitingFor.shouldNotBeNull() shouldContain "storage limit" }
                 scheduler.delete(idOf("first.mkv")) shouldBe true
                 eventually(5.seconds) { isReady("second.mkv") shouldBe true }
+            }
+        }
+
+        test("a version that lacks space doesn't keep smaller ones from their turn") {
+            setSetting("max_gb", 3)
+            sizes["large.mkv"] = 3 * GB
+            val (first, large, small) = listOf("first.mkv", "large.mkv", "small.mkv").map { addVideo(it) }
+            runScheduler { scheduler ->
+                scheduler.order(listOf(first), quality)
+                eventually(5.seconds) { isReady("first.mkv") shouldBe true }
+                scheduler.order(listOf(large, small), quality)
+                eventually(5.seconds) { isReady("small.mkv") shouldBe true }
+                eventually(5.seconds) {
+                    scheduler.waitingFor.shouldNotBeNull() shouldContain "storage limit"
+                    scheduler.state.value.waiting shouldBe ActivityWaitingReason.DISK_FULL
+                    scheduler.state.value.run { checkNotNull(total) - done } shouldBe 1
+                }
+                states()["large.mkv"] shouldBe PreparedVersionState.QUEUED
+
+                setSetting("max_gb", 2)
+                scheduler.wakeUp()
+                eventually(5.seconds) {
+                    states()["large.mkv"] shouldBe PreparedVersionState.FAILED
+                    scheduler.waitingFor shouldBe null
+                }
+                // Its size is known since the first attempt.
+                names.values.count { it == "large.mkv" } shouldBe 1
             }
         }
 

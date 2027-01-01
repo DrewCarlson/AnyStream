@@ -56,12 +56,14 @@ class BackgroundSourceTest :
         val isProcessorBusy = MutableStateFlow(false)
         val pauseState = MutableStateFlow(PauseState())
         val previews = mockk<PreviewScheduler>(relaxUnitFun = true) { every { state } returns previewState }
+        val preparedVersions = mockk<PreparedVersionScheduler>(relaxUnitFun = true) { every { state } returns versionState }
+        val downloads = mockk<DownloadConversions>(relaxUnitFun = true) { every { state } returns downloadState }
         val source = BackgroundSource(
             previews = previews,
             markers = mockk<MarkerScheduler> { every { state } returns MutableStateFlow(BackgroundState()) },
             loudness = mockk<LoudnessScheduler> { every { state } returns MutableStateFlow(BackgroundState()) },
-            preparedVersions = mockk<PreparedVersionScheduler> { every { state } returns versionState },
-            downloads = mockk<DownloadConversions> { every { state } returns downloadState },
+            preparedVersions = preparedVersions,
+            downloads = downloads,
             work = mockk<BackgroundWork> { every { isWaitingForProcessor } returns isProcessorBusy },
             pause = mockk<BackgroundPause> { every { state } returns pauseState },
             targets = mockk<WorkTargetDao> {
@@ -133,6 +135,12 @@ class BackgroundSourceTest :
             source.retry("previews") shouldBe true
             verify(exactly = 1) { previews.wakeUp() }
             source.retry("optimize") shouldBe false
+            versionState.value = BackgroundState(total = 1, waiting = ActivityWaitingReason.DISK_FULL, startedAt = time)
+            source.retry("optimize") shouldBe true
+            verify(exactly = 1) {
+                preparedVersions.wakeUp()
+                downloads.wakeUp()
+            }
         }
 
         test("optimized versions and conversions for downloads are one task") {

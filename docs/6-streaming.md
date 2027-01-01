@@ -403,8 +403,8 @@ original. Users who can manage libraries can create them:
 The server creates the versions one at a time in the background, and pauses while it transcodes a stream or a [file for
 a device](#transcoding-for-saved-titles). In **Settings > Overview > Optimized versions**, you can see the progress and
 cancel, delete, or retry versions. In **Settings > Transcoding**, you can choose the hours when the server works on them
-and how much space they can use. The default is 100 GB. If the limit is reached or the disk is almost full, the server
-stops creating versions until you delete some. While background work is
+and how much space they can use. The default is 100 GB. If the limit is reached or the disk is almost full, versions that
+don't fit wait until you delete some. Smaller ones are still created. While background work is
 [paused](7-maintenance.md#pause-background-work), the server finishes the current version but doesn't start another one.
 
 The player uses an optimized version automatically if the original would have to be transcoded and the version works

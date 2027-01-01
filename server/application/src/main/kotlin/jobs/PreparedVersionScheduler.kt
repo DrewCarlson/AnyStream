@@ -57,6 +57,7 @@ import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.time.LocalTime
 import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.io.path.deleteIfExists
 import kotlin.io.path.fileSize
 import kotlin.io.path.moveTo
@@ -69,7 +70,7 @@ private const val BYTES_PER_GB = 1_000_000_000L
 /** What is left on the disk for everything else. */
 private const val MIN_FREE_SPACE = 2 * BYTES_PER_GB
 
-/** How often files that can't be read at the moment are tried again, and outdated ones are searched. */
+/** How often files that can't be read or lack space at the moment are tried again, and outdated ones are searched. */
 private val CHECK_INTERVAL = 5.minutes
 
 /**
@@ -122,10 +123,26 @@ class PreparedVersionScheduler(
     @Volatile
     private var obstacle: Obstacle? = null
 
+    /** How much space the versions need that don't fit at the moment, by their id. */
+    private val lackingSpace: MutableMap<Int, Long> = ConcurrentHashMap()
+
+    /** What the last one of them waits for. */
+    @Volatile
+    private var missingSpace: Obstacle? = null
+
+    /** Also between two attempts of those that lack space, but not while another one is converted. */
+    private val currentObstacle: Obstacle?
+        get() {
+            val running = current
+            return obstacle ?: missingSpace?.takeIf { running == null || running.id in lackingSpace }
+        }
+
     /** The file that is read at the moment, null while it waits. */
-    val convertedFile: MediaLinkId? get() = current?.takeIf { obstacle == null }?.mediaLinkId
+    val convertedFile: MediaLinkId? get() = current?.takeIf { currentObstacle == null }?.mediaLinkId
 
     private val meter = WorkMeter()
+
+    /** Also for adding to [lackingSpace], so that [updateState] doesn't remove what was just added. */
     private val meterLock = Mutex()
 
     /** The versions up to this one had their turn, null when nothing can be converted. */
@@ -135,7 +152,7 @@ class PreparedVersionScheduler(
     val state: StateFlow<BackgroundState> get() = meter.state
 
     /** Why nothing is converted at the moment although there is a queue. */
-    val waitingFor: String? get() = obstacle?.message
+    val waitingFor: String? get() = currentObstacle?.message
 
     val progress: PreparedVersionProgress? get() = current?.run { PreparedVersionProgress(id, progress) }
 
@@ -160,6 +177,11 @@ class PreparedVersionScheduler(
         onVersionsDeleted()
     }
 
+    /** Look again whether there is enough space. */
+    fun wakeUp() {
+        wakeUps.trySend(Unit)
+    }
+
     private suspend fun onQueueChanged() {
         wakeUps.trySend(Unit)
         updateState()
@@ -174,11 +196,14 @@ class PreparedVersionScheduler(
         result: Boolean? = null,
         file: MediaLinkId? = null,
     ) = meterLock.withLock {
-        val left = lastId?.let { dao.countQueued(it) } ?: 0
-        val obstacle = obstacle
+        val queued = dao.findQueuedIds()
+        lackingSpace.keys.retainAll(queued)
+        if (lackingSpace.isEmpty()) missingSpace = null
+        val last = lastId
+        val obstacle = currentObstacle
         val shown = current?.takeIf { obstacle == null }
         meter.update(
-            left = left,
+            left = queued.count { it in lackingSpace || (last != null && it > last) },
             current = listOfNotNull(shown?.fileName),
             currentFiles = listOfNotNull(shown?.mediaLinkId),
             waiting = obstacle?.reason,
@@ -206,15 +231,26 @@ class PreparedVersionScheduler(
                 var version: QueuedVersion? = null
                 logFailures("Failed to prepare versions") {
                     version = dao.findNext(position)?.takeIf { encoder.isAvailable() }
+                    if (version?.let { isStillLackingSpace(it.id) } == true) return@logFailures
                     lastId = position.takeIf { version != null }
                     updateState()
                     version?.let { convert(it) }
                 }
-                // Those that can't be read at the moment stay in the queue and don't keep the others from their turn.
+                // Those that can't be read or lack space at the moment stay in the queue and don't keep the others from their turn.
                 position = version?.id ?: 0
                 if (version == null) withTimeoutOrNull(CHECK_INTERVAL) { wakeUps.receive() }
             }
         }
+    }
+
+    /** Much cheaper than another turn, as there can be thousands of them. */
+    private suspend fun isStillLackingSpace(id: Int): Boolean {
+        val neededBytes = lackingSpace[id] ?: return false
+        val maxBytes = fetchMaxBytes()
+        // It fails when it is its turn.
+        if (maxBytes != null && neededBytes > maxBytes) return false
+        missingSpace = findMissingSpace(neededBytes) ?: return false
+        return true
     }
 
     private suspend fun logFailures(
@@ -255,8 +291,10 @@ class PreparedVersionScheduler(
         // A disconnected disk can come back.
         val fileVersion = file.readVersion() ?: return
         try {
+            // The file isn't read again until there is enough space.
+            lackingSpace[version.id]?.let { neededBytes -> if (!awaitTurn(version.id, neededBytes)) return }
             val conversion = encoder.plan(file, version.quality) ?: return dao.markUnneeded(version.id)
-            awaitTurn(conversion.maxBytes)
+            if (!awaitTurn(version.id, conversion.maxBytes)) return
             logger.info("Preparing {} in {}", file, version.quality.label)
             val target = files.prepareWork().resolve("${version.id}.mp4")
             coroutineScope {
@@ -307,18 +345,32 @@ class PreparedVersionScheduler(
         if (isChanged) updateState()
     }
 
-    private suspend fun awaitTurn(neededBytes: Long) {
-        val maxBytes = fetchMaxBytes()
-        if (maxBytes != null && neededBytes > maxBytes) {
-            throw PreparedVersionException("This version needs up to ${neededBytes.toGb()} GB, over the storage limit")
-        }
+    /** Waits until something may be converted. False when there isn't enough space at the moment. */
+    private suspend fun awaitTurn(
+        id: Int,
+        neededBytes: Long,
+    ): Boolean {
         while (true) {
+            val maxBytes = fetchMaxBytes()
+            if (maxBytes != null && neededBytes > maxBytes) {
+                throw PreparedVersionException("This version needs up to ${neededBytes.toGb()} GB, over the storage limit")
+            }
             // One that is converted already is finished first.
-            val newObstacle = findPause() ?: findObstacle() ?: findMissingSpace(neededBytes)
+            val newObstacle = findPause() ?: findObstacle()
             setObstacle(newObstacle)
-            if (newObstacle == null) return
+            if (newObstacle == null) break
             delay(pollInterval)
         }
+        val missing = findMissingSpace(neededBytes)
+        if (missing != null) {
+            meterLock.withLock {
+                missingSpace = missing
+                lackingSpace[id] = neededBytes
+            }
+        } else if (lackingSpace.remove(id) != null) {
+            updateState()
+        }
+        return missing == null
     }
 
     private suspend fun findPause(): Obstacle? {
@@ -384,6 +436,7 @@ class PreparedVersionScheduler(
                 .forEach { file ->
                     runCatching { file.deleteIfExists() }.onFailure { logger.warn("Failed to delete {}", file, it) }
                 }
+            if (lackingSpace.isNotEmpty()) wakeUps.trySend(Unit)
         }
 
     /** The last scan of the library is faster to check, but can be older than the file. */

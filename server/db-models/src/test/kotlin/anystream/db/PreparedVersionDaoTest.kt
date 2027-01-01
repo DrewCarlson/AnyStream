@@ -88,9 +88,12 @@ class PreparedVersionDaoTest :
             val (missing, removed) = addFiles("missing", "removed")
             dao.order(listOf(missing, removed), hd)
             db.execute("UPDATE media_link SET missing_since = 1 WHERE id = ?", missing.value)
-            dao.findNext(0)?.mediaLinkId shouldBe removed
+            val next = dao.findNext(0).shouldNotBeNull()
+            next.mediaLinkId shouldBe removed
+            dao.findQueuedIds() shouldBe setOf(next.id)
             db.execute("DELETE FROM media_link WHERE id = ?", removed.value)
             dao.findNext(0) shouldBe null
+            dao.findQueuedIds().shouldBeEmpty()
             dao.countAll(null, null) shouldBe 1
         }
 

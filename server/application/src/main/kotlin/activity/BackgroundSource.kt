@@ -52,7 +52,7 @@ class BackgroundSource(
     private val previews: PreviewScheduler,
     markers: MarkerScheduler,
     loudness: LoudnessScheduler,
-    preparedVersions: PreparedVersionScheduler,
+    private val preparedVersions: PreparedVersionScheduler,
     private val downloads: DownloadConversions,
     work: BackgroundWork,
     pause: BackgroundPause,
@@ -119,7 +119,12 @@ class BackgroundSource(
     /** Only what waits for space can be tried right away, everything else goes on by itself. */
     override suspend fun retry(taskId: String): Boolean {
         val task = tasks.first().find { it.id == taskId && it.canRetry } ?: return false
-        if (task.kind == ActivityKind.PREVIEWS) previews.wakeUp() else downloads.wakeUp()
+        if (task.kind == ActivityKind.PREVIEWS) {
+            previews.wakeUp()
+        } else {
+            preparedVersions.wakeUp()
+            downloads.wakeUp()
+        }
         return true
     }
 }

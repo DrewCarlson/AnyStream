@@ -180,12 +180,47 @@ class BackgroundQueueTest :
                     advanceTimeBy(15.minutes)
                     runCurrent()
                 }
-                attempts shouldBe List(3) { listOf(1, 2, 3) }.flatten()
+                attempts shouldBe listOf(1, 2, 3, 4, 5, 1, 2, 3, 4)
 
                 isBroken = false
                 advanceTimeBy(15.minutes)
                 runCurrent()
                 queue.state.value shouldBe BackgroundState(succeeded = 5)
+            }
+        }
+
+        test("items that always fail don't keep the others from their turn") {
+            runTest {
+                val pending = (1..5).toMutableList()
+                val attempts = mutableListOf<Int>()
+                val queue = BackgroundQueue(
+                    name = "test",
+                    idOf = { item: Int -> item },
+                    findAll = { pending.toList() },
+                    isEnabled = { true },
+                ).apply { minListInterval = 0.seconds }
+                backgroundScope.launch {
+                    queue.run(workers = 1) {
+                        queue.processNext { item ->
+                            attempts += item
+                            if (item <= 3) throw IOException("Broken")
+                            pending -= item
+                            queue.count(item, isSuccessful = true)
+                        }
+                    }
+                }
+                runCurrent()
+                attempts shouldBe listOf(1, 2, 3)
+
+                advanceTimeBy(15.minutes)
+                runCurrent()
+                attempts shouldBe listOf(1, 2, 3, 4, 5, 1, 2, 3)
+                queue.state.value.run { succeeded to waiting } shouldBe (2 to ActivityWaitingReason.SCHEDULE)
+
+                pending += 6
+                advanceTimeBy(15.minutes)
+                runCurrent()
+                attempts.takeLast(4) shouldBe listOf(6, 1, 2, 3)
             }
         }
 
