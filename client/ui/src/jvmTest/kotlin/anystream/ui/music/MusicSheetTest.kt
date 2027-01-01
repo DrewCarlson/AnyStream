@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
 import anystream.client.AnyStreamClient
@@ -50,6 +51,7 @@ import anystream.presentation.music.AddToMusicPlaylistModel
 import anystream.presentation.music.LyricsState
 import anystream.presentation.music.RelatedTracks
 import anystream.ui.ScreenFixture
+import anystream.ui.music.visualizer.DANCE_SCENE
 import anystream.ui.video.StubPlayerHandle
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContain
@@ -134,6 +136,126 @@ private class SheetFixture(
 
 class MusicSheetTest :
     FunSpec({
+        test("tapping the expanded art toggles visuals and holding the scene opens its settings") {
+            SheetFixture().use {
+                it.player.play(tracks)
+                val screen = it.screen
+                screen.click("First")
+                screen.swipe(it.inCover, it.inCover, 40.milliseconds)
+                screen.names shouldContain "Visualizer"
+                screen.swipe(it.inCover, it.inCover, 750.milliseconds)
+                screen.advance(500.milliseconds)
+                screen.names shouldContain "Visualizer settings"
+                screen.click("Next scene")
+                screen.names shouldContain "Silk in Motion"
+                screen.click("Next scene")
+                screen.names shouldContain "Moon jellies"
+                screen.click("Next color")
+                screen.names shouldContain "Ember"
+                screen.goBack()
+                screen.swipe(it.inCover, it.inCover, 40.milliseconds)
+                screen.names shouldContain "Album art"
+                screen.swipe(it.inCover, it.inCover, 750.milliseconds)
+                screen.names shouldNotContain "Visualizer settings"
+                it.title shouldBe "First"
+            }
+        }
+
+        test("mobile visualizers fill the window and return to the expanded player on back or tap") {
+            SheetFixture().use {
+                it.player.play(tracks)
+                val screen = it.screen
+                screen.click("First")
+                screen.names shouldNotContain "Full screen"
+                screen.swipe(it.inCover, it.inCover, 40.milliseconds)
+                screen.click("Full screen")
+                screen.advance(500.milliseconds)
+                screen.boundsOf("Visualizer") shouldBe Rect(0f, 0f, it.width.toFloat(), it.height.toFloat())
+                screen.names shouldContain "Exit full screen"
+                screen.swipe(it.inCover, it.inCover, 750.milliseconds)
+                screen.advance(500.milliseconds)
+                screen.names shouldContain "Visualizer settings"
+                screen.goBack()
+                screen.advance(3.seconds)
+                screen.names shouldNotContain "Exit full screen"
+                screen.goBack()
+                screen.advance(500.milliseconds)
+                screen.names shouldContain "Full screen"
+                screen.click("Full screen")
+                screen.advance(500.milliseconds)
+                screen.swipe(it.inBar, it.inBar, 40.milliseconds)
+                screen.advance(500.milliseconds)
+                screen.names shouldContain "Full screen"
+                it.sheet.player.isOpen shouldBe true
+                it.player.state.value
+                    ?.isPlaying shouldBe true
+            }
+        }
+
+        test("landscape visualizers expand beyond the square cover and restore it on exit") {
+            SheetFixture(width = 800, height = 400).use {
+                it.player.play(tracks)
+                val screen = it.screen
+                screen.click("First")
+                val cover = screen.boundsOf("Album art")
+                screen.click("Album art")
+                screen.click("Full screen")
+                screen.boundsOf("Visualizer") shouldBe Rect(0f, 0f, 800f, 400f)
+                screen.click("Exit full screen")
+                screen.boundsOf("Visualizer") shouldBe cover
+            }
+        }
+
+        test("the full-screen controls fade, wake on a remote key and close without stopping playback") {
+            SheetFixture().use { fixture ->
+                val player = fixture.player
+                player.play(tracks)
+                ScreenFixture(hasTabs = false) {
+                    val state by player.state.collectAsState()
+                    TelevisionPlayer(player, state!!, AddToMusicPlaylistModel(), {}, {}, {})
+                }.use { screen ->
+                    screen.names shouldContainAll listOf("Visualizer", "Visualizer settings", "Up next", "Lyrics", "Related")
+                    screen.names shouldNotContain "Full screen"
+                    screen.click("Visualizer")
+                    screen.click("Full screen")
+                    screen.names shouldNotContain "Visualizer settings"
+                    screen.names shouldContain "First"
+                    screen.names shouldContain "Close visualizer"
+                    screen.names shouldNotContain "Stop music"
+                    screen.focused shouldBe "Pause"
+                    screen.advance(2.seconds)
+                    screen.press(Key.DirectionRight)
+                    screen.focused shouldBe "Next track"
+                    screen.press(Key.DirectionCenter)
+                    screen.advance(1500.milliseconds)
+                    screen.names shouldContain "Second"
+                    screen.names shouldNotContain "First"
+                    screen.names shouldContain "Close visualizer"
+                    screen.advance(3.seconds)
+                    screen.names shouldContain "Second"
+                    screen.names shouldNotContain "Close visualizer"
+                    screen.press(Key.DirectionCenter)
+                    screen.focused shouldBe "Pause"
+                    player.state.value?.isPlaying shouldBe true
+                    screen.press(Key.DirectionRight, times = 3)
+                    screen.focused shouldBe "Close visualizer"
+                    screen.press(Key.DirectionCenter)
+                    screen.names shouldContain "Visualizer"
+                    screen.names shouldNotContain "Full screen"
+                    player.state.value?.isPlaying shouldBe true
+                    screen.click("Visualizer settings")
+                    screen.press(Key.DirectionRight)
+                    player.visuals.scene shouldBe DANCE_SCENE
+                    screen.press(Key.DirectionRight)
+                    player.visuals.scene shouldBe 0
+                    screen.press(Key.DirectionDown, times = 3)
+                    player.visuals.keepsScreenOn shouldBe true
+                    screen.press(Key.DirectionCenter)
+                    player.visuals.keepsScreenOn shouldBe false
+                }
+            }
+        }
+
         test("the bar has its place above the navigation and opens the player") {
             SheetFixture().use {
                 it.player.play(tracks)

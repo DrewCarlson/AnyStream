@@ -26,6 +26,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 actual fun EnableFullscreen(
     isUserRequested: Boolean,
     areControlsVisible: Boolean,
+    landscape: Boolean,
 ) {
     val systemBarController = LocalSystemBarController.current
     LaunchedEffect(areControlsVisible) {

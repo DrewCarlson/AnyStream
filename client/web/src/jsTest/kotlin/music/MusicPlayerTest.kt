@@ -413,6 +413,37 @@ class MusicPlayerTest {
         }
 
     @Test
+    fun theExpandedPlayerKeepsTheSamePlaybackSession() =
+        runTest {
+            ignoreSources()
+            show {}
+            player.play(tracks)
+            awaitPlay(1)
+            waitUntil { root.all(".as-music-bar").isNotEmpty() }
+            button("Expand player").click()
+            waitUntil { root.all(".as-stage").isNotEmpty() }
+            assertEquals(tracks.first().title, root.all(".as-stage h2").single().textContent)
+            root.all(".as-stage [aria-label='Queue']").single().click()
+            waitUntil { root.all(".as-music-queue").isNotEmpty() }
+            button("Close").click()
+            waitUntil { root.all(".as-music-panel").isEmpty() }
+            button("Visualizer settings").click()
+            waitUntil { root.all(".as-stage-settings select").size >= 3 }
+            button("Close").click()
+            waitUntil { root.all(".as-music-panel").isEmpty() }
+            if (document.createElement("canvas").asDynamic().getContext("webgl") != null) {
+                button("Fullscreen visualizer").click()
+                waitUntil { root.all(".as-stage.is-full").isNotEmpty() }
+                button("Close visualizer").click()
+            }
+            waitUntil { root.all(".as-stage.is-visual").isEmpty() }
+            button("Collapse player").click()
+            waitUntil { root.all(".as-stage").isEmpty() }
+            assertTrue(player.isPlaying)
+            assertEquals(1, plays)
+        }
+
+    @Test
     fun onePanelIsShownUntilEscape() =
         runTest {
             show {}

@@ -20,6 +20,7 @@ kotlin {
         ),
     ) {
         compilations.getByName("main").cinterops.create("observer")
+        compilations.getByName("main").cinterops.create("musicTap")
     }
     if (hasAndroidSdk) {
         configure<com.android.build.api.dsl.KotlinMultiplatformAndroidLibraryTarget> {
@@ -112,4 +113,53 @@ configurations.named("jvmTestCompileClasspath").configure {
 
 tasks.named<Test>("jvmTest") {
     useJUnitPlatform()
+}
+
+// Host tools only. Neither the compiler nor its native libraries ship with the app.
+val shaderCompiler = configurations.create("shaderCompiler") {
+    isCanBeConsumed = false
+}
+val shaderHost = run {
+    val os = System.getProperty("os.name").lowercase()
+    val platform = when {
+        os.startsWith("mac") -> "macos"
+        os.startsWith("windows") -> "windows"
+        else -> "linux"
+    }
+    val arch = when (System.getProperty("os.arch").lowercase()) {
+        "aarch64", "arm64" -> "-arm64"
+        "amd64", "x86_64" -> ""
+        else -> "-" + System.getProperty("os.arch")
+    }
+    "natives-$platform$arch"
+}
+dependencies {
+    for (module in listOf("lwjgl", "lwjgl-shaderc", "lwjgl-spvc")) {
+        val tool = "org.lwjgl:$module:3.3.6"
+        shaderCompiler(tool)
+        shaderCompiler("$tool:$shaderHost")
+    }
+}
+
+val generatedShaders = layout.buildDirectory.dir("generated/visualizers")
+val generateVisualizerShaders = tasks.register<JavaExec>("generateVisualizerShaders") {
+    val compiler = layout.projectDirectory.file("shader-tools/CompileShaders.java")
+    val sources = layout.projectDirectory.dir("src/shaders")
+    inputs.file(compiler).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir(sources).withPathSensitivity(PathSensitivity.RELATIVE)
+    // Android also looks for baselineProfiles alongside the source roots.
+    // Only the two Kotlin directories belong to the shader generator.
+    outputs.dir(generatedShaders.map { it.dir("common") })
+    outputs.dir(generatedShaders.map { it.dir("ios") })
+    classpath = shaderCompiler
+    mainClass.set(compiler.asFile.absolutePath)
+    args(sources.asFile.absolutePath, generatedShaders.get().asFile.absolutePath)
+}
+
+kotlin.sourceSets {
+    commonMain {
+        kotlin.srcDir("src/visualizer/kotlin")
+        kotlin.srcDir(generateVisualizerShaders.map { generatedShaders.get().dir("common") })
+    }
+    iosMain { kotlin.srcDir(generateVisualizerShaders.map { generatedShaders.get().dir("ios") }) }
 }

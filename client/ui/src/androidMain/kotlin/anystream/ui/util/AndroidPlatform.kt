@@ -18,3 +18,5 @@
 package anystream.ui.util
 
 internal actual val composePlatform = ComposePlatform.ANDROID
+
+internal actual val supportsVertices = android.os.Build.VERSION.SDK_INT >= 29

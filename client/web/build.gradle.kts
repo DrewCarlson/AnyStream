@@ -48,6 +48,9 @@ kotlin {
 
     sourceSets {
         named("jsMain") {
+            kotlin.srcDir("../ui/src/visualizer/kotlin")
+            kotlin.srcDir(files(project(":client:ui").layout.buildDirectory.dir("generated/visualizers/common"))
+                .builtBy(":client:ui:generateVisualizerShaders"))
             dependencies {
                 implementation(projects.client.core)
                 implementation(projects.client.presentation)

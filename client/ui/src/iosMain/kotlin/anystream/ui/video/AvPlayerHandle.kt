@@ -77,6 +77,8 @@ class AvPlayerHandle(
     var player: AVPlayer = createPlayer()
         private set
 
+    internal override val audioFeed by lazy { if (isMusic) MusicTap { player.currentItem } else null }
+
     /** Only a queue can play tracks without a gap. */
     private fun createPlayer(): AVPlayer =
         (if (isMusic && !isBook) AVQueuePlayer(items = emptyList<AVPlayerItem>()) else AVPlayer()).apply {

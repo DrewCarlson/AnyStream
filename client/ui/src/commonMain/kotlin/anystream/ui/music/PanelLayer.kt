@@ -96,7 +96,7 @@ import kotlinx.coroutines.launch
 private val LINE_WIDTH = 24.dp
 
 /** The tabs that there are for what is playing. */
-private val MusicPlayerState.tabs: List<PlayerTab>
+internal val MusicPlayerState.tabs: List<PlayerTab>
     get() = when {
         book == null -> listOf(PlayerTab.UP_NEXT, PlayerTab.LYRICS, PlayerTab.RELATED)
         book.chapters.isEmpty() -> listOf(PlayerTab.SLEEP_TIMER)
@@ -275,7 +275,7 @@ private fun PlayerTabs(
 }
 
 @Composable
-private fun TabContent(
+internal fun TabContent(
     tab: PlayerTab,
     player: MusicPlayer,
     state: MusicPlayerState,

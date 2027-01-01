@@ -18,3 +18,5 @@
 package anystream.ui.util
 
 internal actual val composePlatform = ComposePlatform.DESKTOP
+
+internal actual val supportsVertices = true

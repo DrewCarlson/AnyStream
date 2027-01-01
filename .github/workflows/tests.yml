@@ -103,6 +103,10 @@ jobs:
             gradle/libsClient.versions.toml
             gradle/kotlin-js-store/**
             **/client/web/**
+            **/client/ui/src/visualizer/**
+            **/client/ui/src/shaders/**
+            **/client/ui/shader-tools/**
+            **/client/ui/build.gradle.kts
             **/client/core/src/commonMain/**
             **/client/presentation/src/commonMain/**
             **/client/data-models/**
@@ -170,6 +174,29 @@ jobs:
         if: ${{ always() }}
         with:
           report_paths: '**/TEST-*.xml'
+
+  client-ui-windows-shaders:
+    needs: [ file-changes ]
+    if: needs.file-changes.outputs.client-ui == 'true' || github.ref_name == 'main'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: 'recursive'
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: 'zulu'
+          java-version: 21
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          # Compiled build scripts from the cache don't always fit the present ones.
+          gradle-home-cache-excludes: caches/*/kotlin-dsl
+
+      - name: Compile visualizers
+        run: .\gradlew.bat :client:ui:generateVisualizerShaders
 
   client-ui-tests:
     needs: [ file-changes ]

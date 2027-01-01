@@ -76,11 +76,13 @@ internal fun MusicBar(player: MusicPlayer) {
     var chosenPanel by remember { mutableStateOf<BarPanel?>(null) }
     val book = player.book
     val panel = chosenPanel.takeUnless { book != null && (it == BarPanel.LYRICS || book.chapters.isEmpty()) }
+    var expanded by remember { mutableStateOf(false) }
     val path by Router.current.getPath("/")
     LaunchedEffect(path) {
         // It covers the whole page there.
         if (window.innerWidth < 768) chosenPanel = null
     }
+    if (expanded) MusicStage(player, queue) { expanded = false }
     Div({
         classes("as-music-bar")
         attr("role", "region")
@@ -97,7 +99,10 @@ internal fun MusicBar(player: MusicPlayer) {
             classes("as-music-controls")
             if (book != null) classes("is-book")
         }) {
-            NowPlaying(player, queue.current)
+            NowPlaying(player, queue.current) {
+                chosenPanel = null
+                expanded = true
+            }
             Div({ classes("as-music-buttons") }) { if (book == null) TrackControls(player, queue) else BookControls(player, book) }
             Div({ classes("as-music-extras") }) {
                 Span({ classes("as-music-time") }) { Text("${player.shownPosition.formatted()} / ${player.shownDuration.formatted()}") }
@@ -119,10 +124,19 @@ internal fun MusicBar(player: MusicPlayer) {
 private fun NowPlaying(
     player: MusicPlayer,
     track: MusicTrack,
+    expand: () -> Unit,
 ) {
     val book = player.book
     Div({ classes("as-music-track") }) {
-        Cover(track.coverId, 100)
+        Button({
+            classes("as-music-expand")
+            attr("aria-label", "Expand player")
+            attr("title", "Expand player")
+            onClick { expand() }
+        }) {
+            Cover(track.coverId, 100)
+            I({ classes("bi", "bi-chevron-up") })
+        }
         Div({ classes("as-music-names") }) {
             val url = if (book == null) "/album/${track.albumId}" else "/audiobook/${book.book.id}"
             CardLink(url, { classes("as-music-title") }) { Text(track.title) }
@@ -140,7 +154,7 @@ private fun NowPlaying(
 }
 
 @Composable
-private fun PanelFrame(
+internal fun PanelFrame(
     title: String,
     onClose: () -> Unit,
     content: @Composable () -> Unit,
@@ -176,7 +190,7 @@ private fun PanelButton(
 }
 
 @Composable
-private fun Volume(player: MusicPlayer) {
+internal fun Volume(player: MusicPlayer) {
     val volume = player.volume
     Div({ classes("as-music-volume") }) {
         IconButton(volumeIcon(volume.volume, volume.isMuted), if (volume.isMuted) "Unmute" else "Mute") {
@@ -199,7 +213,7 @@ private fun PlayPauseButton(player: MusicPlayer) {
 }
 
 @Composable
-private fun TrackControls(
+internal fun TrackControls(
     player: MusicPlayer,
     queue: MusicQueue,
 ) {
@@ -218,7 +232,7 @@ private fun TrackControls(
 }
 
 @Composable
-private fun BookControls(
+internal fun BookControls(
     player: MusicPlayer,
     book: AudiobookResponse,
 ) {
@@ -233,7 +247,7 @@ private fun BookControls(
 }
 
 @Composable
-private fun BookOptions(
+internal fun BookOptions(
     player: MusicPlayer,
     book: AudiobookResponse,
 ) {
@@ -246,7 +260,7 @@ private fun BookOptions(
 
 /** The authors of a book without chapters. */
 @Composable
-private fun ChapterName(
+internal fun ChapterName(
     player: MusicPlayer,
     book: AudiobookResponse,
 ) {
@@ -266,7 +280,7 @@ internal fun Cover(
 }
 
 @Composable
-private fun SeekInput(player: MusicPlayer) {
+internal fun SeekInput(player: MusicPlayer) {
     // The music only follows once the user lets go.
     var dragged by remember { mutableStateOf<Double?>(null) }
     val position = dragged ?: player.shownPosition.toDouble(SECONDS)

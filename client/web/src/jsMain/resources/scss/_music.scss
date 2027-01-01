@@ -279,3 +279,192 @@
 @media (max-width: 380px) {
   .as-music-controls .as-iconbtn { width: 40px; min-width: 40px; }
 }
+
+.as-music-expand {
+  position: relative;
+  flex: none;
+  padding: 0;
+  background: none;
+  color: white;
+  border: 0;
+  border-radius: var(--as-radius-small);
+  i {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    border-radius: inherit;
+    background: #0008;
+    opacity: 0;
+    transition: opacity .18s;
+  }
+  &:hover i, &:focus-visible i { opacity: 1; }
+  @media (hover: none) { i { opacity: 1; inset: auto 0 0 auto; width: 18px; font-size: 12px; } }
+}
+
+.as-dialog.as-music-stage {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  border: none;
+  border-radius: 0;
+  background: #101017;
+  animation: as-music-panel-in .28s ease-out;
+}
+
+.as-stage {
+  --art: min(41vw, 69dvh, 740px);
+  --gap: clamp(32px, 7vw, 132px);
+  --info: min(39vw, 600px);
+  --left: calc((100% - var(--art) - var(--gap) - var(--info)) / 2);
+  --top: calc(53% - var(--art) / 2);
+  position: relative;
+  width: 100%;
+  height: 100%;
+  isolation: isolate;
+  outline: none;
+  overflow: auto;
+  color: white;
+  background: radial-gradient(ellipse at 15% 20%, #35324b, #111118 74%);
+  .as-iconbtn.active { color: var(--as-color-accent); }
+  .as-music-panel { position: fixed; bottom: 50%; transform: translateY(50%); max-height: 90%; animation: none; }
+  .as-music-cover { width: 100%; height: 100%; animation: as-stage-arrive .45s; }
+  .as-music-queue .as-music-cover { width: 48px; height: 48px; }
+  .as-music-buttons { justify-content: space-evenly; }
+  .as-music-extras { justify-content: center; flex-wrap: wrap; margin-top: 20px; }
+  .as-music-volume { margin-left: auto; }
+  &:not(.is-full) .as-music-play { width: 64px; height: 64px; i { font-size: 34px; } }
+  &:not(.is-full) .as-music-buttons .bi-skip-start-fill,
+  &:not(.is-full) .as-music-buttons .bi-skip-end-fill { font-size: 28px; }
+}
+
+.as-stage-backdrop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  z-index: -1;
+  .as-music-cover { filter: blur(90px); opacity: .35; transform: scale(1.3); }
+  &::after { content: ""; position: absolute; inset: 0; background: linear-gradient(120deg, transparent, #080810a6); }
+}
+
+.as-stage-header {
+  position: absolute;
+  inset: max(12px, env(safe-area-inset-top)) 3vw auto;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  span { margin-right: auto; text-transform: uppercase; font-size: 12px; font-weight: 600; letter-spacing: .15em; }
+}
+
+.as-stage-art {
+  position: absolute;
+  top: var(--top);
+  left: var(--left);
+  width: var(--art);
+  height: var(--art);
+  overflow: hidden;
+  border-radius: 3%;
+  box-shadow: 0 22px 68px #0006;
+  transition: top .4s, left .4s, width .4s, height .4s, border-radius .4s;
+  canvas, button { position: absolute; inset: 0; width: 100%; height: 100%; }
+  button { border: 0; background: transparent; &:focus-visible { outline: 3px solid white; outline-offset: -3px; } }
+  canvas { object-fit: cover; opacity: 0; transition: opacity .32s; }
+  .is-visual & canvas { opacity: 1; animation: as-stage-arrive .32s; }
+}
+
+.as-stage-info {
+  position: absolute;
+  left: calc(var(--left) + var(--art) + var(--gap));
+  top: 53%;
+  transform: translateY(-50%);
+  width: var(--info);
+  animation: as-stage-arrive .35s;
+}
+
+.as-stage-track {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  animation: as-stage-arrive .4s;
+  h2 { font-size: clamp(26px, 3.4vw, 64px); font-weight: 700; letter-spacing: -.035em; margin: 0 0 6px; }
+  h2, .as-stage-artist { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+
+.as-stage-artist { font-size: clamp(17px, 1.55vw, 26px); color: #fffd; }
+.as-stage-controls { margin-top: clamp(18px, 5dvh, 56px); }
+.as-stage-time { display: flex; justify-content: space-between; margin: 4px 0 14px; font-size: 13px; font-variant-numeric: tabular-nums; color: #fffb; }
+.as-stage-scrim { position: absolute; inset: 0; background: #0005; z-index: 20; }
+.as-stage-settings {
+  display: grid;
+  gap: 12px;
+  padding: 8px 24px 24px;
+  overflow: auto;
+  .as-library-select { width: 100%; justify-content: space-between; select { min-width: 0; max-width: 75%; } }
+}
+
+.as-stage.is-full {
+  overflow: hidden;
+  .as-stage-art { inset: 0; width: 100%; height: 100%; border-radius: 0; }
+  .as-stage-info {
+    inset: auto auto max(16px, env(safe-area-inset-bottom)) 2vw;
+    width: min(440px, 96vw);
+    padding: 14px;
+    transform: none;
+    border-radius: 18px;
+    background: #090910bf;
+    transition: background .5s, transform .5s;
+  }
+  .as-stage-track {
+    text-shadow: 0 1px 5px black;
+    transition: opacity .5s;
+    .as-music-cover { width: 54px; height: 54px; }
+    h2 { font-size: 18px; margin: 0; }
+    .as-stage-artist { font-size: 14px; }
+  }
+  .as-stage-controls { margin-top: 10px; transition: opacity .4s; }
+  .as-stage-time { margin: 0; }
+  .as-music-buttons { gap: 0; .as-iconbtn { width: min(10.5vw, 44px); min-width: 0; } }
+  &.is-idle {
+    cursor: none;
+    .as-stage-info { background: transparent; transform: translateY(calc(100% - 82px)); }
+    .as-stage-track { opacity: .68; }
+    .as-stage-controls { opacity: 0; pointer-events: none; }
+  }
+}
+
+@keyframes as-stage-arrive { from { opacity: 0; } }
+
+@media (max-width: 760px), (orientation: portrait) {
+  .as-stage:not(.is-full) {
+    --art: min(78vw, max(155px, 100dvh - 440px), 540px);
+    --top: max(76px, env(safe-area-inset-top) + 56px);
+    --left: calc((100% - var(--art)) / 2);
+    .as-stage-info {
+      left: 50%;
+      transform: translateX(-50%);
+      top: calc(var(--top) + var(--art) + 26px);
+      width: min(90vw, 540px);
+      padding-bottom: 18px;
+    }
+    .as-stage-controls { margin-top: 16px; }
+    .as-music-extras { margin-top: 12px; }
+  }
+}
+
+@media (max-height: 540px) and (orientation: landscape) {
+  .as-stage:not(.is-full) {
+    --art: min(38vw, 64dvh);
+    --info: 48vw;
+    --gap: 5vw;
+    --top: max(66px, 56% - var(--art) / 2);
+    .as-stage-info { top: max(64px, 55% - 130px); transform: none; }
+    .as-stage-track h2 { font-size: 22px; }
+    .as-stage-controls, .as-music-extras { margin-top: 8px; }
+    .as-stage-time { margin-bottom: 0; }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .as-music-stage, .as-stage * { animation: none !important; transition: none !important; }
+}

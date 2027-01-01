@@ -45,6 +45,8 @@ import anystream.presentation.music.loadLyrics
 import anystream.presentation.music.loadRelatedTracks
 import anystream.presentation.player.SleepTime
 import anystream.presentation.player.SleepTimer
+import anystream.ui.music.visualizer.VisualPreferences
+import anystream.ui.video.BasePlayerHandle
 import anystream.ui.video.PlayerHandle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -142,6 +144,9 @@ class MusicPlayer(
     private val downloads: Downloads? = null,
     private val createPlayer: (isBook: Boolean) -> PlayerHandle,
 ) {
+    internal val visuals by lazy { VisualPreferences(client.playbackPreferences) }
+    internal val audioFeed get() = (player as? BasePlayerHandle)?.audioFeed
+
     private val scope = CoroutineScope(dispatcher + SupervisorJob())
     private val keeper = MusicQueueKeeper(client.musicQueue)
 

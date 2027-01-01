@@ -55,6 +55,7 @@ import anystream.screens.ERROR_NOT_SUPPORTED
 import anystream.screens.StoredVolume
 import anystream.screens.restoreVolume
 import anystream.screens.setSpeed
+import anystream.ui.music.visualizer.Timeline
 import anystream.util.BrowserMediaSession
 import anystream.util.BrowserTitle
 import anystream.util.videoJsCapabilities
@@ -191,6 +192,10 @@ internal class MusicPlayer(
         private set
 
     private var deck: Deck? = null
+    internal val spectrum = MusicSpectrum()
+
+    internal fun sample(timeline: Timeline) = spectrum.sample(timeline, deck?.element, next?.deck?.element)
+
     private val player: VjsPlayer? get() = deck?.player
 
     /** Until then [deck] still has the track before. */
@@ -690,6 +695,7 @@ internal class MusicPlayer(
             true
         }
         element.onplay = {
+            spectrum.resume()
             isPlaying = true
             tellProgress()
             true
@@ -833,6 +839,7 @@ internal class MusicPlayer(
 
     /** What is still loading starts by itself. */
     private fun resume() {
+        spectrum.resume()
         isPlaying = true
         if (hasSource) player?.play()
     }
@@ -931,6 +938,7 @@ internal class MusicPlayer(
         endSession()
         oldDeck.dispose()
         spareDeck?.dispose()
+        spectrum.close()
         deck = null
         spareDeck = null
         failedNext = null

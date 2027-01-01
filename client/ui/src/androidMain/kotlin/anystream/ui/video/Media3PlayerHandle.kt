@@ -185,14 +185,20 @@ class Media3PlayerHandle(
     private val refreshRateMode = client.playbackPreferences.refreshRateMode
     internal val refreshRate = RefreshRateMatcher(context, refreshRateMode)
 
+    internal override var audioFeed = if (isMusic) MusicRenderers(context) else null
+        private set
+    private var nextFeed: MusicRenderers? = null
+
     /** Another one after two tracks were heard together. */
     var player: ExoPlayer = createPlayer(pausesOthers = true)
         private set
 
     private fun createPlayer(pausesOthers: Boolean): ExoPlayer =
         ExoPlayer
-            .Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
-            .setTrackSelector(DefaultTrackSelector(context, trackSelectionParameters))
+            .Builder(
+                context,
+                ((if (pausesOthers) audioFeed else nextFeed) ?: DefaultRenderersFactory(context)).setEnableDecoderFallback(true),
+            ).setTrackSelector(DefaultTrackSelector(context, trackSelectionParameters))
             .setAudioAttributes(audioAttributes(isMusic, isBook), pausesOthers)
             .setHandleAudioBecomingNoisy(true)
             // Only the sound plays while the screen is off.
@@ -541,6 +547,7 @@ class Media3PlayerHandle(
         val offlineSource = transfers?.createMediaSource(source.url, mediaItem)
         isNextOffline = offlineSource != null
         if (crossfade > ZERO) {
+            nextFeed = MusicRenderers(context)
             nextPlayer = createPlayer(pausesOthers = false).apply {
                 setPlaybackSpeed(appliedSpeed)
                 if (offlineSource == null) setMediaItem(mediaItem) else setMediaSource(offlineSource)
@@ -572,7 +579,9 @@ class Media3PlayerHandle(
         if (newPlayer.playerError != null) return prepareNext(null)
         endFade()
         nextSource = null
+        audioFeed = nextFeed
         nextPlayer = null
+        nextFeed = null
         val oldPlayer = player
         val oldLoudness = loudness
         oldPlayer.removeListener(listener)
@@ -620,6 +629,7 @@ class Media3PlayerHandle(
         nextSource = null
         nextPlayer?.release()
         nextPlayer = null
+        nextFeed = null
     }
 
     override fun stopMedia() {

@@ -40,6 +40,7 @@ import anystream.models.TrackChoice
 import anystream.models.VideoQuality
 import anystream.models.rewindAfterBreak
 import anystream.presentation.music.NEXT_TRACK_LEAD
+import anystream.ui.music.visualizer.AudioFeed
 import anystream.ui.util.MobileData
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.BufferOverflow
@@ -71,6 +72,8 @@ abstract class BasePlayerHandle(
     /** Null when this device has none. */
     private val mobileData: MobileData? = null,
 ) : PlayerHandle {
+    internal open val audioFeed: AudioFeed? get() = null
+
     private val skipInterval = 10.seconds
 
     protected val scope = CoroutineScope(dispatcher + SupervisorJob() + CoroutineName("PlayerHandle"))

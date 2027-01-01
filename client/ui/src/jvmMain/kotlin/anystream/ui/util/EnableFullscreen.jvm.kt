@@ -26,6 +26,7 @@ import anystream.ui.video.LocalAppWindow
 actual fun EnableFullscreen(
     isUserRequested: Boolean,
     areControlsVisible: Boolean,
+    landscape: Boolean,
 ) {
     if (!isUserRequested) return
     val window = LocalAppWindow.current

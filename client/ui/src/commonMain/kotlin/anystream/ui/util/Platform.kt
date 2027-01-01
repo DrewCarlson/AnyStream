@@ -24,3 +24,5 @@ internal enum class ComposePlatform {
 }
 
 internal expect val composePlatform: ComposePlatform
+
+internal expect val supportsVertices: Boolean

@@ -29,11 +29,12 @@ import androidx.core.view.WindowInsetsControllerCompat
 actual fun EnableFullscreen(
     isUserRequested: Boolean,
     areControlsVisible: Boolean,
+    landscape: Boolean,
 ) {
     val activity = LocalActivity.current ?: return
-    DisposableEffect("enable-fullscreen") {
+    DisposableEffect(activity, landscape) {
         val originalOrientation = activity.requestedOrientation
-        activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE
+        if (landscape) activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE
         val insetsController = WindowCompat
             .getInsetsController(
                 activity.window,
@@ -47,7 +48,7 @@ actual fun EnableFullscreen(
                 show(WindowInsetsCompat.Type.systemBars())
                 systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
             }
-            activity.requestedOrientation = originalOrientation
+            if (landscape) activity.requestedOrientation = originalOrientation
         }
     }
 }

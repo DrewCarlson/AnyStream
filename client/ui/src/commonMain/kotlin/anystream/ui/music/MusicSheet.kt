@@ -17,12 +17,19 @@
  */
 package anystream.ui.music
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -38,10 +45,18 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -52,8 +67,10 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -71,6 +88,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
@@ -81,6 +99,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -100,14 +119,19 @@ import anystream.models.MetadataId
 import anystream.models.api.MusicTrack
 import anystream.presentation.music.AddToMusicPlaylistModel
 import anystream.ui.components.SecondaryLabelColor
+import anystream.ui.music.visualizer.VisualSettings
+import anystream.ui.music.visualizer.Visualizer
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.theme.colors
+import anystream.ui.util.BackHandler
 import anystream.ui.util.ComposePlatform
+import anystream.ui.util.EnableFullscreen
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.composePlatform
 import anystream.ui.util.isTelevision
 import anystream.ui.util.prefersReducedMotion
+import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -129,7 +153,7 @@ private val TOOLBAR_COVER_START = 56.dp
 /** How long the colors of the next cover take to appear, in milliseconds. */
 private const val COLOR_DURATION = 600
 
-/** Phones and tablets open the player by pulling up the bar. TVs and desktops have a sheet with everything in one list. */
+/** Phones and tablets open the player by pulling up the bar. TVs and desktops open a separate player. */
 internal val hasMusicSheet: Boolean
     @Composable get() = composePlatform != ComposePlatform.DESKTOP && !isTelevision()
 
@@ -312,12 +336,25 @@ private fun Sheet(
     // The files of a book aren't tracks.
     val shownTracks = if (state.book == null) tracks.all else listOf(tracks.current)
     val content = remember { PanelContent() }
+    var visual by rememberSaveable { mutableStateOf(false) }
+    var settings by remember { mutableStateOf(false) }
     var barWidth by remember { mutableFloatStateOf(1f) }
     val hasBar by remember(sheet) { derivedStateOf { sheet.player.progress < 0.999f } }
     val hasPlayer by remember(sheet) { derivedStateOf { sheet.player.progress > 0.001f } }
+    val centered by remember(swipe) { derivedStateOf { swipe.offset == 0f } }
     val isStill by remember(sheet) { derivedStateOf { sheet.player.progress > 0.999f && sheet.panel.progress < 0.001f } }
     val hasControls by remember(sheet) { derivedStateOf { sheet.panel.progress < 0.999f } }
     val isReduced = prefersReducedMotion()
+    var full by remember(isStill) { mutableStateOf(false) }
+    val expansion by animateFloatAsState(
+        if (full) 1f else 0f,
+        animationSpec = if (isReduced) snap() else tween(280),
+        label = "Visualizer expansion",
+    )
+    if (full) {
+        BackHandler { full = false }
+        if (hasMusicSheet) EnableFullscreen(isUserRequested = true, areControlsVisible = false, landscape = false)
+    }
 
     @Composable
     fun Modifier.swipesTracks(distance: () -> Float): Modifier =
@@ -353,7 +390,7 @@ private fun Sheet(
             }.semantics { isTraversalGroup = true }
             // Nothing below it can be touched.
             .pointerInput(Unit) {}
-            .slides(sheet.player, places.sheetDistance, fling, isEnabled = !sheet.panel.isOpen),
+            .slides(sheet.player, places.sheetDistance, fling, isEnabled = !sheet.panel.isOpen && !full),
     ) {
         if (hasBar) {
             BarLayer(
@@ -367,7 +404,7 @@ private fun Sheet(
                 modifier = Modifier.graphicsLayer { alpha = 1 - ((sheet.player.progress - 0.1f) / 0.2f).coerceIn(0f, 1f) },
             )
         }
-        if (hasPlayer && hasControls) {
+        if (hasPlayer && hasControls && expansion < 1f) {
             PlayerLayer(
                 player = player,
                 state = state,
@@ -386,7 +423,7 @@ private fun Sheet(
                 },
             )
         }
-        if (hasPlayer) {
+        if (hasPlayer && expansion < 1f) {
             PanelLayer(
                 sheet = sheet,
                 player = player,
@@ -400,17 +437,107 @@ private fun Sheet(
         }
         shownTracks.forEach { track ->
             key(track.keyIn(state)) {
-                Cover(
-                    coverId = track.coverId,
-                    imageWidth = PLAYER_COVER_WIDTH,
-                    modifier = Modifier.placesCover(
+                Box(
+                    Modifier.placesCover(
                         sheet = sheet,
                         places = places,
                         barWidth = { barWidth },
                         place = { tracks.placeOf(track, swipe.offset) },
                     ),
-                )
+                ) {
+                    Cover(track.coverId, Modifier.fillMaxSize(), PLAYER_COVER_WIDTH)
+                }
             }
+        }
+        // Keep one audio timeline across track changes and both display sizes.
+        if (hasPlayer && hasControls) {
+            Box(
+                Modifier.placesCover(sheet, places, { barWidth }, { swipe.offset }, expansion),
+            ) {
+                AnimatedVisibility(
+                    visible = visual,
+                    enter = fadeIn(tween(if (isReduced) 0 else 320)),
+                    exit = fadeOut(tween(if (isReduced) 0 else 240)),
+                    modifier = Modifier.graphicsLayer {
+                        alpha = (sheet.player.progress * (1 - sheet.panel.progress)).coerceIn(0f, 1f)
+                    },
+                ) {
+                    Visualizer(
+                        player,
+                        state.isPlaying && !state.isLoading,
+                        mobileCover = isStill && centered && (expansion == 0f || expansion == 1f) &&
+                            transition.currentState == EnterExitState.Visible && transition.targetState == EnterExitState.Visible,
+                    )
+                }
+            }
+        }
+        if (isStill) {
+            val cover = places.cover
+            val target = if (full) {
+                Modifier.fillMaxSize().keepScreenOn()
+            } else {
+                Modifier.offset(cover.left, cover.top).size(cover.size).swipesTracks { places.swipeDistance }
+            }
+            val label = when {
+                full -> "Exit full screen"
+                visual -> "Show album art"
+                else -> "Show visualizer"
+            }
+            Box(
+                target
+                    .semantics { contentDescription = if (visual) "Visualizer" else "Album art" }
+                    .combinedClickable(
+                        interactionSource = null,
+                        indication = null,
+                        role = Role.Button,
+                        onClickLabel = label,
+                        onLongClickLabel = "Visualizer settings",
+                        onLongClick = if (visual) ({ settings = true }) else null,
+                        onClick = { if (full) full = false else visual = !visual },
+                    ),
+            ) {
+                if (visual && centered) {
+                    FullscreenButton(full, insets, onClick = { full = !full }, modifier = Modifier.align(Alignment.BottomEnd))
+                }
+            }
+            if (settings) VisualSettings(player.visuals) { settings = false }
+        }
+    }
+}
+
+@Composable
+private fun FullscreenButton(
+    full: Boolean,
+    insets: PlayerInsets,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val duration = if (prefersReducedMotion()) 0 else 180
+    var showButton by remember(full) { mutableStateOf(true) }
+    if (full) {
+        LaunchedEffect(Unit) {
+            delay(3000)
+            showButton = false
+        }
+    }
+    AnimatedVisibility(
+        visible = showButton,
+        modifier = modifier.padding(
+            end = 8.dp + if (full) insets.right else 0.dp,
+            bottom = 8.dp + if (full) insets.bottom else 0.dp,
+        ),
+        enter = fadeIn(tween(duration)),
+        exit = fadeOut(tween(duration)),
+    ) {
+        IconButton(
+            onClick = onClick,
+            modifier = Modifier.size(48.dp).background(Color.Black.copy(alpha = .55f), CircleShape),
+        ) {
+            Icon(
+                if (full) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                if (full) "Exit full screen" else "Full screen",
+                tint = Color.White,
+            )
         }
     }
 }
@@ -424,10 +551,12 @@ private fun Modifier.placesCover(
     places: SheetPlaces,
     barWidth: () -> Float,
     place: () -> Float,
+    expansion: Float = 0f,
 ): Modifier =
     // It takes no space and no touches.
     layout { measurable, _ ->
-        val placeable = measurable.measure(Constraints.fixed(places.coverSize, places.coverSize))
+        fun extent(target: Float) = lerp(places.coverSize.toFloat(), target, expansion).roundToInt()
+        val placeable = measurable.measure(Constraints.fixed(extent(places.window.width), extent(places.window.height)))
         layout(0, 0) { placeable.place(0, 0) }
     }.graphicsLayer {
         val progress = sheet.player.progress
@@ -435,13 +564,13 @@ private fun Modifier.placesCover(
         val aside = place()
         val scale = bounds.width / places.coverSize
         transformOrigin = TransformOrigin(0f, 0f)
-        translationX = bounds.left + aside * lerp(barWidth(), places.swipeDistance, progress)
-        translationY = bounds.top
+        translationX = (bounds.left + aside * lerp(barWidth(), places.swipeDistance, progress)) * (1 - expansion)
+        translationY = bounds.top * (1 - expansion)
         scaleX = scale
         scaleY = scale
         alpha = if (abs(aside) >= 1) 0f else 1 - abs(aside) * (1 - 0.5f * progress)
         val corner = lerp(lerp(8f, 12f, progress), 6f, sheet.panel.progress)
-        shape = RoundedCornerShape((corner / scale).dp)
+        shape = RoundedCornerShape((corner * (1 - expansion) / scale).dp)
         clip = true
     }
 

@@ -165,7 +165,7 @@ internal fun CloseButton(
 }
 
 /** Of the buttons below the seek bar. */
-private enum class ControlSizes(
+internal enum class ControlSizes(
     val play: Dp,
     val playIcon: Dp,
     val skip: Dp,
@@ -220,7 +220,7 @@ private fun PlayerMenu(
 }
 
 @Composable
-private fun ColumnScope.MusicControls(
+internal fun ColumnScope.MusicControls(
     player: MusicPlayer,
     state: MusicPlayerState,
     sizes: ControlSizes,
@@ -255,7 +255,7 @@ private fun ColumnScope.MusicControls(
 }
 
 @Composable
-private fun ColumnScope.BookControls(
+internal fun ColumnScope.BookControls(
     player: MusicPlayer,
     state: MusicPlayerState,
     content: AudiobookResponse,

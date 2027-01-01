@@ -1,0 +1,134 @@
+language = Objective-C
+package = anystream.audio
+linkerOpts = -framework MediaToolbox -framework AVFoundation -framework CoreMedia
+---
+#import <AVFoundation/AVFoundation.h>
+#import <MediaToolbox/MediaToolbox.h>
+#import <stdatomic.h>
+
+// A single producer on the render thread and a single reader on the UI thread.
+// Never block, allocate, or call into Kotlin from the render callback.
+enum { MusicCapacity = 512, MusicBlockSize = 256 };
+typedef struct {
+    double time;
+    unsigned count;
+    float samples[MusicBlockSize];
+} MusicBlock;
+
+typedef struct {
+    MusicBlock blocks[MusicCapacity];
+    _Atomic(unsigned) head, tail, rate;
+    unsigned stride, bytes;
+    bool floating;
+} MusicBuffer;
+
+static void musicInit(MTAudioProcessingTapRef tap, void *data, void **storage) {
+    *storage = data;
+}
+
+static void musicFree(MTAudioProcessingTapRef tap) {
+    free(MTAudioProcessingTapGetStorage(tap));
+}
+
+static void musicPrepare(MTAudioProcessingTapRef tap, CMItemCount maxFrames, const AudioStreamBasicDescription *format) {
+    MusicBuffer *buffer = MTAudioProcessingTapGetStorage(tap);
+    buffer->stride = format->mBytesPerFrame;
+    buffer->bytes = format->mBitsPerChannel / 8;
+    buffer->floating = (format->mFormatFlags & kAudioFormatFlagIsFloat) != 0;
+    atomic_store(&buffer->rate, (unsigned)format->mSampleRate);
+}
+
+static void musicProcess(MTAudioProcessingTapRef tap, CMItemCount requested, MTAudioProcessingTapFlags flags,
+                         AudioBufferList *list, CMItemCount *count, MTAudioProcessingTapFlags *outFlags) {
+    CMTimeRange range;
+    if (MTAudioProcessingTapGetSourceAudio(tap, requested, list, outFlags, &range, count) != noErr) {
+        *count = 0;
+        return;
+    }
+    MusicBuffer *buffer = MTAudioProcessingTapGetStorage(tap);
+    if (!buffer->stride || (buffer->bytes != 4 && buffer->bytes != 2)) return;
+    // AVPlayer may decode hundreds of milliseconds early. Keep the original media timestamps.
+    double start = CMTimeGetSeconds(range.start);
+    unsigned rate = atomic_load(&buffer->rate);
+    if (!rate || !*count) return;
+    unsigned head = atomic_load(&buffer->head);
+    unsigned tail = atomic_load(&buffer->tail);
+    MusicBlock *block = NULL;
+    for (CMItemCount i = 0; i < *count; ++i) {
+        if (i % MusicBlockSize == 0) {
+            if (head - tail >= MusicCapacity) break;
+            block = &buffer->blocks[head++ % MusicCapacity];
+            block->time = start + (double)i / rate;
+            block->count = 0;
+        }
+        float sum = 0;
+        unsigned channels = 0;
+        for (unsigned j = 0; j < list->mNumberBuffers; ++j) {
+            AudioBuffer *audio = &list->mBuffers[j];
+            if (!audio->mData || (i + 1) * buffer->stride > audio->mDataByteSize) continue;
+            const char *frame = (const char *)audio->mData + i * buffer->stride;
+            for (unsigned c = 0; c < audio->mNumberChannels; ++c) {
+                sum += buffer->bytes == 2 ? ((const int16_t *)frame)[c] / 32768.f :
+                    buffer->floating ? ((const float *)frame)[c] : ((const int32_t *)frame)[c] / 2147483648.f;
+                channels++;
+            }
+        }
+        block->samples[block->count++] = channels ? sum / channels : 0;
+    }
+    atomic_store(&buffer->head, head);
+}
+
+static void *startMusicTap(id target) {
+    AVPlayerItem *item = target;
+    for (AVPlayerItemTrack *track in item.tracks) {
+        if (!track.enabled || ![track.assetTrack.mediaType isEqualToString:AVMediaTypeAudio]) continue;
+        MusicBuffer *buffer = calloc(1, sizeof(MusicBuffer));
+        if (!buffer) return NULL;
+        MTAudioProcessingTapCallbacks callbacks = { kMTAudioProcessingTapCallbacksVersion_0, buffer,
+            musicInit, musicFree, musicPrepare, NULL, musicProcess };
+        MTAudioProcessingTapRef tap = NULL;
+        if (MTAudioProcessingTapCreate(NULL, &callbacks, kMTAudioProcessingTapCreationFlag_PostEffects, &tap) != noErr) {
+            free(buffer);
+            return NULL;
+        }
+        AVMutableAudioMixInputParameters *input = [AVMutableAudioMixInputParameters audioMixInputParametersWithTrack:track.assetTrack];
+        input.audioTapProcessor = tap;
+        AVMutableAudioMix *mix = [AVMutableAudioMix audioMix];
+        mix.inputParameters = @[input];
+        item.audioMix = mix;
+        return (void *)tap;
+    }
+    return NULL;
+}
+
+static int musicSampleRate(void *tap) {
+    MusicBuffer *buffer = MTAudioProcessingTapGetStorage(tap);
+    return atomic_load(&buffer->rate);
+}
+
+static int readMusicSamples(void *tap, id target, float *out, int capacity) {
+    MusicBuffer *buffer = MTAudioProcessingTapGetStorage(tap);
+    double now = CMTimeGetSeconds(((AVPlayerItem *)target).currentTime);
+    unsigned tail = atomic_load(&buffer->tail);
+    unsigned head = atomic_load(&buffer->head);
+    int count = 0;
+    while (tail != head) {
+        MusicBlock *block = &buffer->blocks[tail % MusicCapacity];
+        double lead = block->time - now;
+        // Discard stale samples after a seek. Allow one display frame for rendering.
+        if (lead > .017 && lead < 1.5) break;
+        if (!(lead < -.15 || lead >= 1.5)) {
+            if (count + block->count > capacity) break;
+            memcpy(out + count, block->samples, block->count * sizeof(float));
+            count += block->count;
+        }
+        tail++;
+    }
+    atomic_store(&buffer->tail, tail);
+    return count;
+}
+
+static void stopMusicTap(id target, void *tap) {
+    ((AVPlayerItem *)target).audioMix = nil;
+    CFRelease(tap);
+}

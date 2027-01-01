@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -59,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -72,6 +74,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import anystream.models.MetadataId
 import anystream.presentation.music.RepeatMode
+import anystream.presentation.music.produceAddToMusicPlaylist
 import anystream.presentation.music.rememberLyrics
 import anystream.ui.LocalAppGraph
 import anystream.ui.audiobook.BookPlayer
@@ -109,9 +112,11 @@ internal fun MusicBar(
     val track = state.queue.current
     val book = state.book
     var isSheetOpen by rememberSaveable { mutableStateOf(false) }
-    Surface(color = BarColor, contentColor = Color.White, modifier = modifier.fillMaxWidth()) {
+    val awake = LocalKeyFocus.current.isTelevision && state.isPlaying && player.visuals.keepsScreenOn
+    Surface(color = BarColor, contentColor = Color.White, modifier = (if (awake) modifier.keepScreenOn() else modifier).fillMaxWidth()) {
         Column {
-            BarProgress(player)
+            // The opaque TV player covers this window. Keep the bar's footprint without ticking behind it.
+            if (isSheetOpen && LocalKeyFocus.current.isTelevision) Spacer(Modifier.height(2.dp)) else BarProgress(player)
             Row(
                 modifier = Modifier.height(64.dp).padding(start = Space.xs, end = Space.xxs),
                 verticalAlignment = Alignment.CenterVertically,
@@ -151,7 +156,22 @@ internal fun MusicBar(
             }
         }
     }
-    if (isSheetOpen) {
+    if (isSheetOpen && LocalKeyFocus.current.isTelevision) {
+        TelevisionPlayer(
+            adding = produceAddToMusicPlaylist(LocalAppGraph.current.client),
+            player = player,
+            state = state,
+            onAlbumClick = {
+                isSheetOpen = false
+                onAlbumClick(it)
+            },
+            onBookClick = {
+                isSheetOpen = false
+                onBookClick(it)
+            },
+            onClose = { isSheetOpen = false },
+        )
+    } else if (isSheetOpen) {
         BottomSheet(onDismiss = { isSheetOpen = false }) {
             if (book == null) {
                 NowPlaying(
@@ -181,24 +201,30 @@ internal fun MusicBar(
 internal fun RowScope.BarButtons(
     player: MusicPlayer,
     state: MusicPlayerState,
+    modifier: Modifier = Modifier,
+    onCloseVisualizer: (() -> Unit)? = null,
 ) {
     val isMusic = state.book == null
-    val isWide = windowSize >= WindowSize.MEDIUM
+    val isWide = onCloseVisualizer != null || windowSize >= WindowSize.MEDIUM
     if (isMusic) {
         // Phones have room for the title instead, the player has every button.
         if (isWide) {
             ShuffleButton(player, state)
             ControlButton(Icons.Rounded.SkipPrevious, "Previous track", onClick = player::previous)
         }
-        PlayPauseButton(player, state)
+        PlayPauseButton(player, state, modifier)
         ControlButton(Icons.Rounded.SkipNext, "Next track", isEnabled = state.queue.next != null, onClick = player::next)
         if (isWide) RepeatButton(player, state)
     } else {
         SkipButton(player, isForward = false)
-        PlayPauseButton(player, state)
+        PlayPauseButton(player, state, modifier)
         if (isWide) SkipButton(player, isForward = true)
     }
-    StopButton(player, state)
+    if (onCloseVisualizer == null) {
+        StopButton(player, state)
+    } else {
+        ControlButton(Icons.Rounded.Close, "Close visualizer", onClick = onCloseVisualizer)
+    }
 }
 
 @Composable

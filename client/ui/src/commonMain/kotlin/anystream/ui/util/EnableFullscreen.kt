@@ -24,4 +24,5 @@ import androidx.compose.runtime.Composable
 expect fun EnableFullscreen(
     isUserRequested: Boolean,
     areControlsVisible: Boolean,
+    landscape: Boolean = true,
 )

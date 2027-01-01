@@ -18,3 +18,5 @@
 package anystream.ui.util
 
 internal actual val composePlatform = ComposePlatform.IOS
+
+internal actual val supportsVertices = true

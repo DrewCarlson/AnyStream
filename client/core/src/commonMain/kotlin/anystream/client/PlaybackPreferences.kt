@@ -71,6 +71,14 @@ data class MobileQuality(
     val quality: VideoQuality?,
 )
 
+@Serializable
+data class MusicVisualizer(
+    val scene: String = "",
+    val colors: Map<String, String> = emptyMap(),
+    val detail: String = "Auto",
+    val keepsScreenOn: Boolean = true,
+)
+
 /** What the user prefers on this device, as networks, screens and rooms differ. */
 class PlaybackPreferences(
     private val dataStore: SessionDataStore,
@@ -147,6 +155,10 @@ class PlaybackPreferences(
             RefreshRateMode.entries.find { it.name == value } ?: RefreshRateMode.SEAMLESS
         }
         set(value) = dataStore.write(REFRESH_RATE_MODE_KEY, value.name)
+
+    var musicVisualizer: MusicVisualizer
+        get() = dataStore.readJson<MusicVisualizer>("MUSIC_VISUALIZER") ?: MusicVisualizer()
+        set(value) = dataStore.write("MUSIC_VISUALIZER", json.encodeToString(value))
 
     val subtitles = SubtitlePreferences(dataStore)
 
