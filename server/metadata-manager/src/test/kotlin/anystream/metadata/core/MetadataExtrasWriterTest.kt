@@ -27,6 +27,7 @@ import anystream.db.bindTestDatabase
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.METADATA_COLLECTION
 import anystream.db.tables.references.METADATA_COLLECTION_ITEM
+import anystream.db.tables.references.METADATA_COUNTRY
 import anystream.db.tables.references.METADATA_FIELD_SOURCE
 import anystream.db.tables.references.METADATA_NETWORK
 import anystream.db.tables.references.METADATA_RATING
@@ -101,6 +102,21 @@ class MetadataExtrasWriterTest :
                 .fetch { it.value1() } shouldBe listOf("wire:movie:9", "wire:movie:8")
             db.select(METADATA_FIELD_SOURCE.FIELD_NAME).from(METADATA_FIELD_SOURCE).fetch { it.value1() } shouldContainAll
                 listOf("original_title", "tagline", "trailer_id")
+        }
+
+        test("channel keywords are normalized and stale provider matches disappear") {
+            val id = write(movie().copy(keywords = listOf("Adult Animation", "adult animation ", "")))
+            val keywords = anystream.db.tables.references.METADATA_KEYWORD
+
+            fun names() =
+                db
+                    .select(keywords.NAME)
+                    .from(keywords)
+                    .where(keywords.METADATA_ID.eq(id))
+                    .fetch(keywords.NAME)
+            names() shouldBe listOf("adult animation")
+            write(movie().copy(keywords = emptyList()))
+            names().isEmpty() shouldBe true
         }
 
         test("a refresh replaces the extras and shares genres between titles") {
@@ -203,6 +219,19 @@ class MetadataExtrasWriterTest :
             items() shouldContainExactlyInAnyOrder listOf("wire:movie:1", "wire:movie:2", "wire:movie:3")
             write(movie())
             items() shouldContainExactlyInAnyOrder listOf("wire:movie:2", "wire:movie:3")
+        }
+
+        test("the countries of a title are replaced, and kept while the provider doesn't know them") {
+            val id = write(movie().copy(countries = listOf("gb", "US", "GB", "")))
+
+            fun countries() = db.selectFrom(METADATA_COUNTRY).where(METADATA_COUNTRY.METADATA_ID.eq(id)).fetch { it.code }
+            countries() shouldContainExactlyInAnyOrder listOf("GB", "US")
+            write(movie().copy(countries = null))
+            countries() shouldContainExactlyInAnyOrder listOf("GB", "US")
+            write(movie().copy(countries = listOf("FR")))
+            countries() shouldBe listOf("FR")
+            write(movie())
+            countries() shouldBe emptyList()
         }
 
         test("a show is saved with its status and network") {

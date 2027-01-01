@@ -45,6 +45,7 @@ import anystream.models.api.EpisodeOrderSource
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.comparables.shouldBeGreaterThanOrEqualTo
+import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
@@ -520,6 +521,7 @@ class WireMetadataProviderTest :
                 .shouldBeInstanceOf<ProviderRecord.TvShow>()
             show.status shouldBe "ReturningSeries"
             show.networks shouldBe listOf(TvNetwork("Max"))
+            show.countries.shouldBeNull()
             show.trailerId shouldBe "ufR_08V38sQ"
             show.recommendations.first() shouldBe RemoteId.parseOrThrow("wire:tv:4588")
         }
@@ -551,12 +553,13 @@ class WireMetadataProviderTest :
                     "networks" to Json.parseToJsonElement(
                         """[{"name":"Max","tmdbId":1,"originCountry":"US"},{"name":"Other","tmdbId":2}]""",
                     )
-                )
+                ) + ("originCountries" to Json.parseToJsonElement("""["GB","US"]"""))
             }.fetch(RemoteId.parseOrThrow("wire:tv:250307"))
                 .shouldBeInstanceOf<WorkerOutcome.Success<ProviderRecord>>()
                 .value
                 .shouldBeInstanceOf<ProviderRecord.TvShow>()
             show.networks shouldBe listOf(TvNetwork("Max", 1, "US"), TvNetwork("Other", 2))
+            show.countries shouldBe listOf("GB", "US")
         }
 
         test("fetch show contains the specials") {

@@ -255,7 +255,7 @@ class PlaybackSessionRoutesTest :
                                 service,
                                 mockk<UserDao> { coEvery { fetchUser(any()) } returns null },
                             ).init(this)
-                            StreamRoutes(service, previews, mockk(relaxed = true), mockk(relaxed = true)).init(this)
+                            StreamRoutes(service, previews, mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true)).init(this)
                         }
                     }
                     withTimeout(20.seconds) { Setup(service, hub, this@testApplication).block() }

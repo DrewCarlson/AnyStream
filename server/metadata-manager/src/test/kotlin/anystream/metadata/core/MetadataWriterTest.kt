@@ -31,6 +31,7 @@ import anystream.metadata.core.api.ProviderRecord
 import anystream.models.ImageType
 import anystream.models.MetadataId
 import anystream.models.RemoteId
+import anystream.models.TvNetwork
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldHaveSize
@@ -42,6 +43,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.future.await
 import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
@@ -244,6 +246,72 @@ class MetadataWriterTest :
             isRefreshedSoon(movie.copy(images = images)) shouldBe false
             isRefreshedSoon(show) shouldBe true
             isRefreshedSoon(show.copy(seasons = listOf(season))) shouldBe false
+        }
+
+        test("a show whose network came without an id is asked for again a few times") {
+            val showId = RemoteId.parseOrThrow("wire:tv:1")
+            val season = ProviderRecord.TvSeason(
+                RemoteId.parseOrThrow("wire:tv:1-1"),
+                showRemoteId = showId,
+                seasonNumber = 1,
+                episodes = listOf(
+                    ProviderRecord.TvEpisode(
+                        remoteId = RemoteId.parseOrThrow("wire:tv:1-1-1"),
+                        showRemoteId = showId,
+                        seasonNumber = 1,
+                        episodeNumber = 1,
+                        title = "Pilot",
+                    ),
+                ),
+            )
+            val named = ProviderRecord.TvShow(
+                showId,
+                title = "Show",
+                status = "Ended",
+                networks = listOf(TvNetwork("HBO")),
+                images = listOf(ProviderImageSource("https://image.test/1.jpg", ImageType.POSTER)),
+                seasons = listOf(season),
+            )
+
+            suspend fun waitAfter(record: ProviderRecord): Duration {
+                val now = Clock.System.now()
+                writer.write(record, wireProvider).shouldBeInstanceOf<WorkerOutcome.Success<MetadataMutation>>()
+                val next = db
+                    .select(METADATA.NEXT_REFRESH_AT)
+                    .from(METADATA)
+                    .where(METADATA.REMOTE_ID.eq(showId.canonical))
+                    .fetchAsync()
+                    .await()
+                    .single()
+                    .value1()
+                return Instant.fromEpochMilliseconds(next!!) - now
+            }
+            val waits = List(5) { waitAfter(named) }
+            waits.take(4).map { (it + 1.minutes).inWholeHours } shouldBe listOf(6L, 12L, 24L, 72L)
+            (waits.last() > 30.days) shouldBe true
+            (waitAfter(named.copy(networks = listOf(TvNetwork("HBO", 49, "US")))) > 30.days) shouldBe true
+        }
+
+        test("a movie without countries is refreshed again after some hours") {
+            suspend fun waitAfter(countries: List<String>?): Duration {
+                val now = Clock.System.now()
+                val record = movieRecord().copy(
+                    countries = countries,
+                    releaseDate = Instant.parse("1999-01-01T00:00:00Z"),
+                    images = listOf(ProviderImageSource("https://image.test/1.jpg", ImageType.POSTER)),
+                )
+                writer.write(record, wireProvider).shouldBeInstanceOf<WorkerOutcome.Success<MetadataMutation>>()
+                val next = db
+                    .select(METADATA.NEXT_REFRESH_AT)
+                    .from(METADATA)
+                    .fetchAsync()
+                    .await()
+                    .single()
+                    .value1()
+                return Instant.fromEpochMilliseconds(next!!) - now
+            }
+            (waitAfter(null) + 1.minutes).inWholeHours shouldBe 6L
+            (waitAfter(listOf("GB")) > 30.days) shouldBe true
         }
 
         test("a refresh corrects the release date") {

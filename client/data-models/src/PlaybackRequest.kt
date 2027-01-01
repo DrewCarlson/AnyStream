@@ -66,4 +66,6 @@ data class PlaybackRequest(
      * older servers ignore it.
      */
     val startPosition: Duration? = null,
+    val channelId: String? = null,
+    val airingStart: Long? = null,
 )

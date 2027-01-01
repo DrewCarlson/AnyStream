@@ -184,7 +184,7 @@ class OriginalFileRouteTest :
                 global(Permission.Global)
                 extract { (it as UserSession).permissions }
             }
-            val routes = StreamRoutes(service, mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true))
+            val routes = StreamRoutes(service, mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true))
             routing { route("/api") { routes.init(this) } }
         }
 

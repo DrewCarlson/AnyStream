@@ -290,11 +290,11 @@ internal suspend fun DSLContext.moveWatchedMarks(
     }
 }
 
-/** When each user watched something to the end the last time. */
+/** When each user watched something to the end the last time. Channels mark nothing as watched. */
 private suspend fun DSLContext.findLastPlays(condition: Condition): Map<UserId, ClosedRange<Instant>> =
     select(PLAYBACK_HISTORY.USER_ID, PLAYBACK_HISTORY.STARTED_AT, PLAYBACK_HISTORY.WATCHED_MS)
         .from(PLAYBACK_HISTORY)
-        .where(condition, PLAYBACK_HISTORY.IS_COMPLETE.isTrue)
+        .where(condition, PLAYBACK_HISTORY.IS_COMPLETE.isTrue, PLAYBACK_HISTORY.IS_LIVE.isFalse)
         .orderBy(PLAYBACK_HISTORY.STARTED_AT)
         .fetchAsync()
         .await()

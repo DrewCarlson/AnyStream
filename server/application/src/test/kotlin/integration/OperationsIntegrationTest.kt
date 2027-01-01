@@ -241,7 +241,7 @@ class OperationsIntegrationTest :
                 suspend fun tasks() = client.get("/api/admin/tasks") { withSession(admin) }.body<List<ServerTask>>().associateBy { it.id }
                 tasks().keys shouldBe
                     setOf("backup", "libraries", "metadata", "subtitles", "markers", "previews", "loudness", "podcasts") +
-                    setOf("unused-files", "recycle-bin", "releases", "wanted")
+                    setOf("unused-files", "recycle-bin", "releases", "wanted", "library-channels")
                 tasks().getValue("backup").run {
                     lastStartedAt.shouldBeNull()
                     nextStartAt.shouldNotBeNull()

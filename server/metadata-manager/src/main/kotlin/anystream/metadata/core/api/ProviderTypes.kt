@@ -138,6 +138,9 @@ sealed interface ProviderRecord {
         val aliases: List<ProviderAlias> = emptyList(),
         /** Null when the provider doesn't say it. The server then decides it by the language and the genres. */
         val isAnime: Boolean? = null,
+        val keywords: List<String> = emptyList(),
+        /** Codes of the countries that made it, not of those where it was released. Null when the provider only knows them later. */
+        val countries: List<String>? = emptyList(),
     ) : ProviderRecord
 
     @Serializable
@@ -178,6 +181,9 @@ sealed interface ProviderRecord {
         val aliases: List<ProviderAlias> = emptyList(),
         /** Null when the provider doesn't say it. The server then decides it by the language and the genres. */
         val isAnime: Boolean? = null,
+        val keywords: List<String> = emptyList(),
+        /** Codes of the countries that made it, not of those where it was released. Null when the provider only knows them later. */
+        val countries: List<String>? = emptyList(),
     ) : ProviderRecord
 
     @Serializable

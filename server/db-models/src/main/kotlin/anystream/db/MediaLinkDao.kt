@@ -434,7 +434,8 @@ class MediaLinkDao(
         val lastEntries = db
             .select(PLAYBACK_HISTORY.MEDIA_LINK_ID, lastEntry)
             .from(PLAYBACK_HISTORY)
-            .where(PLAYBACK_HISTORY.USER_ID.eq(userId), PLAYBACK_HISTORY.MEDIA_LINK_ID.`in`(ids))
+            // Nobody chooses the file that a channel plays.
+            .where(PLAYBACK_HISTORY.USER_ID.eq(userId), PLAYBACK_HISTORY.MEDIA_LINK_ID.`in`(ids), PLAYBACK_HISTORY.IS_LIVE.isFalse)
             .groupBy(PLAYBACK_HISTORY.MEDIA_LINK_ID)
             .fetchAsync()
             .await()

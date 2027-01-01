@@ -140,7 +140,8 @@ class StreamService(
                 isPaused = session.isPaused,
                 device = session.device,
                 client = session.client,
-                audioTitle = if (session.isRemembered) null else queries.fetchAudioTitle(session.state.metadataId),
+                channelId = session.channelId,
+                audioTitle = if (session.isVideo) null else queries.fetchAudioTitle(session.state.metadataId),
                 source = session.mediaFile.info.describe(),
                 output = transcodeSessionManager.getPlan(session.id)?.describeOutput() ?: session.preparedInfo?.describe(),
                 isOptimized = session.preparedFile != null,
@@ -152,7 +153,7 @@ class StreamService(
         }
         val users = queries.fetchUsersByIds(activeSessions.map { it.state.userId }.distinct())
         // Older clients don't know the models for music and audiobooks.
-        val mediaIds = players.filter(PlayerSession::isRemembered).map { it.state.metadataId }.distinct()
+        val mediaIds = players.filter(PlayerSession::isVideo).map { it.state.metadataId }.distinct()
         val mediaLookups = mediaIds.mapNotNull { id ->
             val media: MediaLookupResponse? = queries.fetchMovieById(id)?.run(::MovieResponse)
                 ?: queries.fetchEpisodeById(id)?.let { (episode, show) ->
@@ -186,14 +187,14 @@ class StreamService(
     /** Null when it has ended. */
     fun findSession(id: PlaybackSessionId): PlayerSession? = activeSessions().find { it.id == id }
 
-    /** The movies and episodes that all users watch, without extras, music and audiobooks. */
-    fun findTitleSessions(): List<PlayerSession> = activeSessions().filter { it.isRemembered && !it.mediaFile.isExtra }
+    /** The movies and episodes that all users watch, also on channels, without extras, music and audiobooks. */
+    fun findTitleSessions(): List<PlayerSession> = activeSessions().filter { it.isVideo && !it.mediaFile.isExtra }
 
-    /** What the user watches. Not music and audiobooks, whose players don't tell other devices about it. */
+    /** What the user watches on demand. Not music and audiobooks, whose players don't tell other devices about it. */
     fun findSessions(userId: UserId): List<PlayerSession> = activeSessions().filter { it.state.userId == userId && it.isRemembered }
 
     /** The movies, episodes and extras that all users watch. */
-    internal fun findVideoSessions(): List<PlayerSession> = activeSessions().filter { it.isRemembered }
+    internal fun findVideoSessions(): List<PlayerSession> = activeSessions().filter { it.isVideo }
 
     /** Null when there is none, or when the user can't see the file. */
     suspend fun getPlaybackState(
@@ -264,7 +265,8 @@ class StreamService(
         val titleId = mediaLink.rootMetadataId ?: metadataId
         val isAudiobook = mediaLink.mediaKind == MediaKind.AUDIOBOOK
         val isMusic = mediaLink.mediaKind == MediaKind.MUSIC
-        val isRemembered = mediaLink.mediaKind !in AUDIO_KINDS
+        val isVideo = mediaLink.mediaKind !in AUDIO_KINDS
+        val isRemembered = isVideo && request.channelId == null
         val preferences = queries.fetchTrackPreferences(userId)
         val wishes = TrackWishes(
             mediaLinkId = mediaLinkId,
@@ -280,7 +282,7 @@ class StreamService(
         } ?: throw StreamStartException("The file is missing or can't be read")
         val analysisTime = startedAt.elapsedNow()
         val limits = queries.fetchLimits(userId, isAtHome)
-        if (isRemembered) limits.viewingMessage?.let { throw StreamStartException(it, isRefused = true) }
+        if (isVideo) limits.viewingMessage?.let { throw StreamStartException(it, isRefused = true) }
         val qualities = SessionQualities(info, request.quality, limits.maxBitrate, limits.allowsEncoding)
         val canBurnSubtitles = request.burnsSubtitles && info.canBurnSubtitles && limits.allowsEncoding
         val subtitleFiles = findSubtitleFiles(mediaLink, file, access)
@@ -355,8 +357,9 @@ class StreamService(
             val followed = if (isMusic) findFollowedSession(userId, request) else null
             if (!hasFreeStream(limits, previousSessions, followed)) throw StreamStartException(limits.streamsMessage, isRefused = true)
             // Every session of a user and file has the same state id, so only one row is stored.
-            val replaced = previousSessions.firstOrNull { it.state.mediaLinkId == mediaLinkId }
+            val replaced = previousSessions.firstOrNull { it.state.mediaLinkId == mediaLinkId && it.channelId == request.channelId }
             val stored = when {
+                request.channelId != null -> null
                 replaced != null -> replaced.state
                 isRemembered -> queries.fetchPlaybackState(mediaLinkId, userId) ?: findActiveState(mediaLinkId, userId)
                 else -> null
@@ -385,6 +388,8 @@ class StreamService(
                 own
             }
             val initialState = when {
+                request.channelId != null -> state.copy(position = (request.startPosition ?: ZERO).coerceIn(ZERO, info.runtime))
+
                 startAt != null -> state.copy(position = ZERO)
 
                 // The player goes on where it is, also at the end.
@@ -427,13 +432,15 @@ class StreamService(
                 follows = followed?.token,
                 startNumber = startNumber,
                 mediaFile = MediaFile(file, info, titleId, detectedMarkers, isExtra),
+                channelId = request.channelId,
                 recording = recorder.start(
                     state = initialState,
                     replaced = replaced?.recording,
                     inUse = (activeSessions() - previousSessions.toSet()).map(PlayerSession::recording),
+                    isLive = request.channelId != null,
                 ),
                 original = original,
-                isRemembered = isRemembered,
+                isVideo = isVideo,
                 preparedFile = prepared?.file,
                 preparedInfo = prepared?.info,
                 isAudiobook = isAudiobook,
@@ -882,17 +889,24 @@ class StreamService(
         mediaLinkId: MediaLinkId,
         userId: UserId,
     ): PlaybackState? =
-        findSession(mediaLinkId, userId)
+        activeSessions()
+            .filter { it.channelId == null && it.plays(mediaLinkId, userId) }
+            .maxByOrNull { it.state.updatedAt }
             // A forgotten position is not continued.
             ?.run { if (watchedChange == null) state else state.copy(position = ZERO) }
 
-    /** The player of [userId] that last played the file. */
+    private fun PlayerSession.plays(
+        mediaLinkId: MediaLinkId,
+        userId: UserId,
+    ): Boolean = state.mediaLinkId == mediaLinkId && state.userId == userId
+
+    /** The player of [userId] that last played the file, also on a channel. */
     fun findSession(
         mediaLinkId: MediaLinkId,
         userId: UserId,
     ): PlayerSession? =
         activeSessions()
-            .filter { it.state.mediaLinkId == mediaLinkId && it.state.userId == userId }
+            .filter { it.plays(mediaLinkId, userId) }
             .maxByOrNull { it.state.updatedAt }
 
     /**
@@ -972,8 +986,8 @@ class StreamService(
             }
             session.bookListening?.let { bookRecorder.update(it, session.state, session.device, session.client) }
             session.listening?.let { listenRecorder.update(it, session.state, session.device, session.client) }
-            if (!session.isRemembered || session.mediaFile.isExtra) return
-            if (!isForgotten(session)) storePosition(session.state, position)
+            if (!session.isVideo || session.mediaFile.isExtra) return
+            if (session.isRemembered && !isForgotten(session)) storePosition(session.state, position)
             recorder.update(session.recording, session.state, describe(session))
         }
     }

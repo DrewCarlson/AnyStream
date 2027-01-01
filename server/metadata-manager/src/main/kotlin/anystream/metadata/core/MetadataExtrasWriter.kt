@@ -20,6 +20,7 @@ package anystream.metadata.core
 import anystream.db.replaceReleaseDates
 import anystream.db.replaceTitleSearch
 import anystream.db.tables.records.MetadataCompanyRecord
+import anystream.db.tables.records.MetadataCountryRecord
 import anystream.db.tables.records.MetadataGenreRecord
 import anystream.db.tables.records.MetadataNetworkRecord
 import anystream.db.tables.records.MetadataRatingRecord
@@ -28,7 +29,9 @@ import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.METADATA_COLLECTION
 import anystream.db.tables.references.METADATA_COLLECTION_ITEM
 import anystream.db.tables.references.METADATA_COMPANY
+import anystream.db.tables.references.METADATA_COUNTRY
 import anystream.db.tables.references.METADATA_GENRE
+import anystream.db.tables.references.METADATA_KEYWORD
 import anystream.db.tables.references.METADATA_NETWORK
 import anystream.db.tables.references.METADATA_RATING
 import anystream.db.tables.references.METADATA_RECOMMENDATION
@@ -39,6 +42,7 @@ import anystream.metadata.core.api.ProviderCollection
 import anystream.metadata.core.api.ProviderRating
 import anystream.metadata.core.api.ProviderRecord
 import anystream.metadata.nfo.NfoTitle
+import anystream.metadata.nfo.withNamesFirst
 import anystream.models.CollectionId
 import anystream.models.MetadataId
 import anystream.models.ReleaseDateType
@@ -133,6 +137,8 @@ internal class MetadataExtrasWriter(
                 ).where(METADATA.ID.eq(metadataId))
                 .execute()
             tx.replaceGenres(metadataId, record.genres)
+            tx.replaceKeywords(metadataId, record.keywords)
+            record.countries?.let { tx.replaceCountries(metadataId, it) }
             tx.replaceCompanies(metadataId, record.companies)
             tx.replaceRatings(metadataId, record.ratings)
             tx.replaceRecommendations(metadataId, record.recommendations)
@@ -174,6 +180,8 @@ internal class MetadataExtrasWriter(
                 ).where(METADATA.ID.eq(metadataId))
                 .execute()
             tx.replaceGenres(metadataId, record.genres)
+            tx.replaceKeywords(metadataId, record.keywords)
+            record.countries?.let { tx.replaceCountries(metadataId, it) }
             tx.replaceNetworks(metadataId, record.networks)
             tx.replaceRatings(metadataId, record.ratings)
             tx.replaceRecommendations(metadataId, record.recommendations)
@@ -196,7 +204,9 @@ internal class MetadataExtrasWriter(
     ) = transaction { tx ->
         if (nfo.genres.isNotEmpty()) tx.replaceGenres(metadataId, nfo.genres)
         if (nfo.companies.isNotEmpty() && isMovie) tx.replaceCompanies(metadataId, nfo.companies)
-        if (nfo.companies.isNotEmpty() && !isMovie) tx.replaceNetworks(metadataId, nfo.companies.map(::TvNetwork))
+        if (nfo.companies.isNotEmpty() && !isMovie) {
+            tx.replaceNetworks(metadataId, tx.findNetworks(metadataId).withNamesFirst(nfo.companies))
+        }
         if (nfo.ratings.isNotEmpty()) tx.replaceRatings(metadataId, nfo.ratings + tx.findRatings(metadataId))
     }
 
@@ -212,6 +222,33 @@ internal class MetadataExtrasWriter(
         deleteFrom(METADATA_GENRE).where(METADATA_GENRE.METADATA_ID.eq(metadataId)).execute()
         batchInsert(tagIds(names, TagType.GENRE).map { MetadataGenreRecord(metadataId, it) }).execute()
     }
+
+    private fun DSLContext.replaceKeywords(
+        metadataId: MetadataId,
+        keywords: List<String>,
+    ) {
+        deleteFrom(METADATA_KEYWORD).where(METADATA_KEYWORD.METADATA_ID.eq(metadataId)).execute()
+        val names = keywords.map { it.trim().lowercase() }.filter { it.length in 1..120 }.distinct()
+        if (names.isEmpty()) return
+        val insert = insertInto(METADATA_KEYWORD, METADATA_KEYWORD.METADATA_ID, METADATA_KEYWORD.NAME)
+        names.fold(insert) { statement, name -> statement.values(metadataId, name) }.execute()
+    }
+
+    private fun DSLContext.replaceCountries(
+        metadataId: MetadataId,
+        countries: List<String>,
+    ) {
+        deleteFrom(METADATA_COUNTRY).where(METADATA_COUNTRY.METADATA_ID.eq(metadataId)).execute()
+        val codes = countries.map { it.trim().uppercase() }.filter { it.length == 2 }.distinct()
+        batchInsert(codes.map { MetadataCountryRecord(metadataId, it) }).execute()
+    }
+
+    private fun DSLContext.findNetworks(metadataId: MetadataId): List<TvNetwork> =
+        selectFrom(METADATA_NETWORK)
+            .where(METADATA_NETWORK.METADATA_ID.eq(metadataId))
+            .orderBy(METADATA_NETWORK.POSITION)
+            .fetch()
+            .map { TvNetwork(it.name, it.tmdbId, it.originCountry) }
 
     private fun DSLContext.replaceNetworks(
         metadataId: MetadataId,
