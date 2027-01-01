@@ -99,4 +99,6 @@ data class SubscribeToPodcastResponse(
 data class ImportPodcastsResponse(
     /** How many podcasts are new for the user. */
     val added: Int,
+    /** How many other new ones were left out, as the user has too many podcasts. */
+    val omitted: Int = 0,
 )

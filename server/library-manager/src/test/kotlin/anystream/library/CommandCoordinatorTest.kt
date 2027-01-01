@@ -20,8 +20,14 @@ package anystream.library
 import anystream.commands.CommandAcceptance
 import anystream.commands.LibraryCommand
 import anystream.commands.RejectionReason
+import anystream.db.bindTestDatabase
+import anystream.library.jobs.JobPayload
+import anystream.library.jobs.SqliteJobDao
 import anystream.library.jobs.TargetKind
+import anystream.library.jobs.decodeJobPayload
 import anystream.library.jobs.stubJobScopeResolver
+import anystream.library.policy.PolicyResolver
+import anystream.library.policy.SqliteCommandPolicyDao
 import anystream.models.DirectoryId
 import anystream.models.LibraryId
 import anystream.models.LibraryTarget
@@ -37,6 +43,7 @@ import io.kotest.matchers.types.shouldBeInstanceOf
 
 class CommandCoordinatorTest :
     FunSpec({
+        val db by bindTestDatabase()
 
         val libId = LibraryId("lib-1")
         val dirId = DirectoryId("dir-1")
@@ -118,5 +125,24 @@ class CommandCoordinatorTest :
             acceptance.shouldBeInstanceOf<CommandAcceptance.Rejected>()
             acceptance.reason shouldBe RejectionReason.TargetNotFound
             dao.enqueued.size shouldBe 0
+        }
+
+        test("a refresh that needs the latest state only joins another one that loads it") {
+            val dao = SqliteJobDao(db)
+            val coordinator = CommandCoordinator(dao, PolicyResolver(dao, SqliteCommandPolicyDao(db)), stubJobScopeResolver())
+            val command = LibraryCommand.RefreshMetadata(MetadataTarget.Show(MetadataId("show-1")), RefreshDepth.SELF_AND_DESCENDANTS)
+            val scheduled = coordinator.submit(command).shouldBeInstanceOf<CommandAcceptance.Accepted>()
+            coordinator.submit(command).shouldBeInstanceOf<CommandAcceptance.Coalesced>().jobId shouldBe scheduled.jobId
+
+            val current = coordinator.submit(command, isCurrent = true).shouldBeInstanceOf<CommandAcceptance.Accepted>()
+            dao
+                .get(current.jobId)
+                ?.payload
+                .decodeJobPayload<JobPayload.RefreshMetadata>()
+                ?.isCurrent shouldBe true
+            coordinator
+                .submit(command, isCurrent = true)
+                .shouldBeInstanceOf<CommandAcceptance.Coalesced>()
+                .jobId shouldBe current.jobId
         }
     })

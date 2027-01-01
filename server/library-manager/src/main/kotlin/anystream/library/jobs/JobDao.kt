@@ -333,7 +333,7 @@ interface JobDao {
 
 /**
  * The user-visible kind of an operation, derived from the root job's
- * [Stage]. Drives icon/label selection and the Latest runs filter.
+ * [Stage] and payload. Drives icon/label selection and the Latest runs filter.
  */
 enum class OperationKind {
     /** DISCOVER root: a directory walk + downstream pipeline. */
@@ -342,7 +342,7 @@ enum class OperationKind {
     /** REFRESH_METADATA root: refresh a metadata record's text fields. */
     REFRESH_METADATA,
 
-    /** FETCH_IMAGE root: refetch images for a metadata record. */
+    /** FETCH_IMAGE root, or a REFRESH_METADATA root that fetches the images of a metadata record again. */
     REFETCH_IMAGES,
 
     /** IDENTIFY root: rematch / identify a single media link. */
@@ -360,6 +360,13 @@ fun Stage.toOperationKind(): OperationKind =
         Stage.IDENTIFY -> OperationKind.IDENTIFY
         else -> OperationKind.OTHER
     }
+
+/** Images are fetched again by a refresh, as the provider has to be asked for their addresses first. */
+internal fun NewJobRow.toOperationKind(): OperationKind {
+    val refetchesImages = stage == Stage.REFRESH_METADATA &&
+        payload.decodeJobPayload<JobPayload.RefreshMetadata>()?.refetchImages == true
+    return if (refetchesImages) OperationKind.REFETCH_IMAGES else stage.toOperationKind()
+}
 
 /**
  * Latest operation summary. One per root job (a top-level

@@ -325,8 +325,8 @@ class MusicDetailsUpdater(
         if (picture == null) return PictureResult.NONE
         val bytes = catalog.loadPicture(picture) ?: return PictureResult.FAILED
         val image = coverReader.convert(bytes) ?: return PictureResult.NOT_ADDED
-        images.save(id, type, ProviderImageBytes(image, "image/jpeg"), WIRE, picture.url)
-        return PictureResult.ADDED
+        val saved = images.save(id, type, ProviderImageBytes(image, "image/jpeg"), WIRE, picture.url)
+        return if (saved is WorkerOutcome.Success) PictureResult.ADDED else PictureResult.FAILED
     }
 
     private enum class PictureResult {
@@ -338,7 +338,7 @@ class MusicDetailsUpdater(
         /** The title has none, and none is known. */
         NONE,
 
-        /** It couldn't be loaded, but maybe later. */
+        /** It couldn't be loaded or stored, but maybe later. */
         FAILED,
     }
 

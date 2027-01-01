@@ -400,20 +400,31 @@ class AutomationStateDao(
         return db.fetchCountAsync(ACQUISITION, isAutomatic(), isFor(item), ACQUISITION.CREATED_AT.gt(since), isBad.or(isSkipped))
     }
 
-    /** Whether a person has removed a download of the title before it was finished, and there was no other one at that time. */
+    /**
+     * Whether a person has removed a download of the title before it was finished, and there was no other one at that time.
+     * One that turned out not to have the episode doesn't count.
+     */
     suspend fun hasCancelled(
         item: WantedItemRow,
         since: Instant?,
     ): Boolean {
         val downloads = db.selectFrom(ACQUISITION).where(isFor(item)).awaitInto<AcquisitionRow>()
-        return downloads.any { cancelled ->
-            val at = cancelled.finishedAt
-            cancelled.state == AcquisitionState.CANCELLED &&
-                cancelled.importedAt == null &&
+        val cancelled = downloads.filter { download ->
+            val at = download.finishedAt
+            download.state == AcquisitionState.CANCELLED &&
+                download.importedAt == null &&
                 at != null &&
                 (since == null || at > since) &&
-                downloads.none { it.id != cancelled.id && it.isOnItsWay(at) }
+                downloads.none { it.id != download.id && it.isOnItsWay(at) }
         }
+        if (cancelled.isEmpty()) return false
+        val included = db.fetchCountAsync(
+            ACQUISITION_ITEM,
+            ACQUISITION_ITEM.ACQUISITION_ID.`in`(cancelled.map { it.id }),
+            ACQUISITION_ITEM.METADATA_ID.eq(item.metadataId),
+            ACQUISITION_ITEM.STATE.ne(AcquisitionItemState.NOT_INCLUDED),
+        )
+        return included > 0
     }
 
     private fun AcquisitionRow.isOnItsWay(at: Instant): Boolean {

@@ -96,6 +96,21 @@ class BookReaderTest :
             }
         }
 
+        test("an EPUB without chapters or with too many isn't read, and the reason is told") {
+            suspend fun read(chapters: Int) =
+                shouldThrow<BookException> {
+                    val numbers = 1..chapters
+                    val manifest = numbers.joinToString("") { """<item id="c$it" href="$it.xhtml" media-type="application/xhtml+xml"/>""" }
+                    val spine = numbers.joinToString("") { """<itemref idref="c$it"/>""" }
+                    val content = """<package xmlns="http://www.idpf.org/2007/opf"><metadata/><manifest>$manifest</manifest>""" +
+                        "<spine>$spine</spine></package>"
+                    val files = numbers.associate { "OEBPS/$it.xhtml" to "<html/>" } + ("OEBPS/content.opf" to content)
+                    reader.read(epub("$chapters chapters", epubEntries(files = files)), emptyList())
+                }.message
+            read(chapters = 0) shouldBe "The EPUB has no chapters"
+            read(chapters = 5_001) shouldBe "The EPUB has too many chapters"
+        }
+
         test("the series of calibre is read") {
             val metadata = """<meta name="calibre:series" content="A Series"/><meta name="calibre:series_index" content="1.5"/>"""
             val info = reader.read(epub("Author - Name", epubEntries(metadata = metadata)), emptyList()).info

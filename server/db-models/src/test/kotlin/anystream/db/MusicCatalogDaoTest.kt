@@ -63,4 +63,12 @@ class MusicCatalogDaoTest :
             genres(ContentAccess.All) shouldBe listOf(Triple("Metal", 1, 1), Triple("Pop", 1, 2), Triple("Rock", 2, 3))
             genres(children) shouldBe listOf(Triple("Pop", 1, 2), Triple("Rock", 1, 2))
         }
+
+        test("genres don't count tracks without a file") {
+            library.addAlbum("album", tracks = 2)
+            MusicFileDao(db).addGenres(MetadataId("album"), listOf("Rock"))
+            db.execute("UPDATE media_link SET missing_since = '2026-01-01T00:00:00Z' WHERE metadata_id = 'album-1'")
+            catalog.findGenres(ContentAccess.All).map { Triple(it.name, it.albumCount, it.trackCount) } shouldBe
+                listOf(Triple("Rock", 1, 1))
+        }
     })

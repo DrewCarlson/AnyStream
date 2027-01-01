@@ -46,6 +46,8 @@ class SeasonResponse(
     val acquisitions: Map<MetadataId, TitleAcquisition> = emptyMap(),
     /** Null when its show isn't wanted, and for older servers. */
     val wanted: SeasonWanted? = null,
+    /** Where the files of its show are, null without any and for older servers. */
+    val libraryId: LibraryId? = null,
 ) : MediaLookupResponse {
     override val title: String = season.name
 

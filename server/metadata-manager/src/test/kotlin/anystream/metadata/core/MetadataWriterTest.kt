@@ -105,6 +105,19 @@ class MetadataWriterTest :
             titleProvenance.value2() shouldBe 1
         }
 
+        test("a show keeps its imdb id when it's written again") {
+            val show = ProviderRecord.TvShow(
+                remoteId = RemoteId.parseOrThrow("wire:tv:1920"),
+                title = "Twin Peaks",
+                imdbId = "tt0098936",
+                tvdbId = 70533,
+            )
+            repeat(2) {
+                writer.write(show, wireProvider).shouldBeInstanceOf<WorkerOutcome.Success<*>>()
+                MetadataDao(db).findByRemoteId("wire:tv:1920")?.imdbId shouldBe "tt0098936"
+            }
+        }
+
         test("write movie a second time bumps revision and updates provenance to latest provider") {
             writer
                 .write(movieRecord(title = "Memento"), wireProvider)

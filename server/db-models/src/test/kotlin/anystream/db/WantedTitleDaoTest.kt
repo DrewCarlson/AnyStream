@@ -485,6 +485,20 @@ class WantedTitleDaoTest :
             }
         }
 
+        test("a title with nothing but extras is new, one with a missing file isn't") {
+            val library = TestLibrary(db)
+            val dao = WantedTitleDao(db)
+            val trailer = library.addMovie("trailer", hasFile = false)
+            library.addExtra(trailer)
+            val present = library.addMovie("present")
+            val wanted = library.addMovie("wanted", hasFile = false)
+            dao.add(createWantedTitle(wanted), createWantedVersion(wanted, library.addDirectory(MediaKind.MOVIE).libraryId))
+            val ids = listOf(trailer, present, wanted)
+            dao.findNew(ids) shouldBe setOf(trailer)
+            db.execute("UPDATE media_link SET missing_since = 1")
+            dao.findNew(ids) shouldBe setOf(trailer)
+        }
+
         test("an episode without a length has the usual one of its show") {
             val library = TestLibrary(db)
             val movie = library.addMovie("movie", hasFile = false)

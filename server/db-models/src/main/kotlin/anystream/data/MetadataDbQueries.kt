@@ -357,6 +357,7 @@ class MetadataDbQueries(
                 seasons = listOf(seasonId),
             ),
             orderSources = showOrderDao.findSources(tvShowId),
+            libraryId = mediaLinkDao.findLibraryId(tvShowId, access),
         )
     }
 
@@ -426,6 +427,7 @@ class MetadataDbQueries(
                 shows = listOf(showRecord.id),
             ),
             filePositions = findFilePositions(mediaLinks, streamEncodings, includePlaybackStateForUser),
+            libraryId = mediaLinkDao.findLibraryId(showRecord.id, access),
         )
     }
 

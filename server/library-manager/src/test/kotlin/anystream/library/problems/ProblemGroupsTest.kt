@@ -302,6 +302,61 @@ class ProblemGroupsTest :
             queries.findFolder(DirectoryId("gone")).shouldBeNull()
         }
 
+        test("a folder only has its own files, also with the paths of Windows") {
+            val library = libraries.insertLibrary(MediaKind.MOVIE)
+            addTitle("Alien", "wire:movie:1", MediaKind.MOVIE)
+            addTitle("Aliens", "wire:movie:2", MediaKind.MOVIE)
+            listOf("/movies" to '/', "D:\\Movies" to '\\').forEach { (path, separator) ->
+                val root = libraries.insertDirectory(null, library.id, path)
+                val (folder, file) = listOf("Alien", "Aliens")
+                    .map { name ->
+                        val directory = libraries.insertDirectory(root.id, library.id, "$path$separator$name")
+                        val id = addFile(directory, "$name.mkv", ProblemCode.NO_MATCH, name)
+                        val filePath = "${directory.filePath}$separator$name.mkv"
+                        db.execute("UPDATE media_link SET file_path = ? WHERE id = ?", filePath, id.value)
+                        directory to id
+                    }.first()
+                jobDao.listItems(directoryId = folder.id).map { it.mediaLinkId } shouldBe listOf(file)
+                jobDao.problemCounts(library.id, folder.id) shouldBe mapOf(ProblemCode.NO_MATCH to 1)
+                queries
+                    .detail(queries.findFolder(folder.id).shouldNotBeNull())
+                    .group.title
+                    ?.title shouldBe "Alien"
+            }
+        }
+
+        test("the files of another library folder in a folder don't belong to it") {
+            val (_, tv) = addRoot(MediaKind.TV)
+            val show = tv.add("Show")
+            val first = addFile(show.add("Movies 2"), "S01E01.mkv", ProblemCode.NO_MATCH)
+            val second = addFile(show, "S01E02.mkv", ProblemCode.NO_MATCH)
+            val movies = libraries.insertDirectory(null, libraries.insertLibrary(MediaKind.MOVIE).id, "/tv/Show/Movies")
+            val movie = addFile(movies, "Alien.mkv", ProblemCode.NO_MATCH)
+            val folder = queries.findFolder(show.id).shouldNotBeNull()
+
+            suspend fun targets(root: Directory) =
+                jobDao
+                    .activeOperations()
+                    .filter { it.directoryId == root.id }
+                    .flatMap { jobDao.scanTasksPage(it.rootJobId, 10) }
+                    .map { it.targetId }
+                    .toSet()
+
+            queries.detail(folder).run {
+                group.files shouldBe 2
+                filesTotal shouldBe 2
+            }
+            queries.files(folder, section = null).map { it.mediaLinkId } shouldBe listOf(first, second)
+            actions.match(folder, section = null, RemoteId("wire:tv:7"), includesAllFiles = true, null)?.files shouldBe 2
+            actions.retry(folder, section = null, userId = null).skipped shouldBe 2
+            targets(tv) shouldBe setOf(first.value, second.value)
+            targets(movies) shouldBe emptySet()
+
+            actions.retryAll(ProblemCode.NO_MATCH, libraryId = null, rootId = null, userId = null).files shouldBe 1
+            targets(tv) shouldBe setOf(first.value, second.value)
+            targets(movies) shouldBe setOf(movie.value)
+        }
+
         test("a title is chosen for thousands of files with one run, which is safe to repeat") {
             val (_, root) = addRoot(MediaKind.TV)
             addShows(root, 1)

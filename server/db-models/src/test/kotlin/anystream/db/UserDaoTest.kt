@@ -28,7 +28,6 @@ import anystream.models.WantedVersionId
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
-import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.comparables.shouldBeGreaterThan
 import io.kotest.matchers.equals.shouldBeEqual
@@ -102,12 +101,13 @@ class UserDaoTest :
 
         test("fetch user permissions") {
             val user = createUserObject()
+            val viewer = createUserObject(index = 1)
 
             dao.insertUser(user, Permission.all).shouldNotBeNull()
+            dao.insertUser(viewer, setOf(Permission.ViewCollection)).shouldNotBeNull()
 
-            val permissions = dao.fetchPermissions(user.id)
-
-            permissions.shouldContainAll(permissions)
+            dao.fetchPermissions(user.id) shouldBe Permission.all
+            dao.fetchPermissions(viewer.id) shouldBe setOf(Permission.ViewCollection)
         }
 
         test("fetch user permissions - invalid user id") {

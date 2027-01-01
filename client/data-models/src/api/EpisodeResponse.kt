@@ -21,6 +21,7 @@ import anystream.models.CastCredit
 import anystream.models.CrewCredit
 import anystream.models.Episode
 import anystream.models.Genre
+import anystream.models.LibraryId
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
@@ -62,6 +63,8 @@ class EpisodeResponse(
     val acquisition: TitleAcquisition? = null,
     /** Null when its show isn't wanted, and for older servers. Only with its state and date for users who can't manage downloads. */
     val wanted: WantedStatus? = null,
+    /** Where the files of its show are, null without any and for older servers. */
+    val libraryId: LibraryId? = null,
 ) : MediaLookupResponse {
     override val title: String = episode.name
 

@@ -32,6 +32,8 @@ import org.jooq.DSLContext
 import org.jooq.Record1
 import org.jooq.Select
 import org.jooq.impl.DSL.coalesce
+import org.jooq.impl.DSL.greatest
+import org.jooq.impl.DSL.least
 import org.jooq.impl.DSL.noCondition
 import org.jooq.impl.DSL.not
 import org.jooq.impl.DSL.select
@@ -93,8 +95,11 @@ internal suspend fun DSLContext.hasHdr(
 
 private fun isInHdr(): Condition = STREAM_ENCODING.COLOR_TRANSFER.`in`(HDR_TRANSFERS)
 
+/** Like [VideoResolution.of]. */
 private fun isAtLeast(resolution: VideoResolution): Condition =
-    STREAM_ENCODING.WIDTH.ge(resolution.minWidth).or(STREAM_ENCODING.HEIGHT.ge(resolution.minHeight))
+    greatest(STREAM_ENCODING.WIDTH, STREAM_ENCODING.HEIGHT)
+        .ge(resolution.minWidth)
+        .or(least(STREAM_ENCODING.WIDTH, STREAM_ENCODING.HEIGHT).ge(resolution.minHeight))
 
 private fun isVideo(
     access: ContentAccess,

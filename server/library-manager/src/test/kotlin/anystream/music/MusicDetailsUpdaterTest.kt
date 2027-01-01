@@ -65,8 +65,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 import java.io.IOException
 import java.nio.file.Path
+import kotlin.io.path.deleteExisting
 import kotlin.io.path.readBytes
 import kotlin.io.path.readText
+import kotlin.io.path.writeText
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
@@ -225,6 +227,26 @@ class MusicDetailsUpdaterTest :
             coEvery { catalog.loadPicture(any()) } returns "cover".encodeToByteArray()
             update(ALBUM)
             images.get(ALBUM, ImageType.POSTER)?.path?.readText() shouldBe "cover"
+            nextLookup(ALBUM).shouldNotBeNull() shouldBeGreaterThan (Clock.System.now() + 2.days).toEpochMilliseconds()
+        }
+
+        test("a cover that can't be stored is tried again the next day, and has no credit until then") {
+            addAlbum(tags)
+            coEvery { catalog.findAlbum(any()) } returns foundAlbum.copy(cover = photo)
+            coEvery { catalog.getAlbum("album-id") } returns foundAlbum.copy(cover = photo)
+            val blocked = fs.getPath("/data").apply { writeText("") }
+            update(ALBUM).shouldBeNull()
+            details
+                .find(ALBUM)
+                .shouldNotBeNull()
+                .pictureCredit
+                .shouldBeNull()
+            nextLookup(ALBUM).shouldNotBeNull() shouldBeLessThan (Clock.System.now() + 2.days).toEpochMilliseconds()
+
+            blocked.deleteExisting()
+            update(ALBUM)
+            images.get(ALBUM, ImageType.POSTER)?.path?.readText() shouldBe photo.url
+            details.find(ALBUM)?.pictureCredit shouldBe photo.credit
             nextLookup(ALBUM).shouldNotBeNull() shouldBeGreaterThan (Clock.System.now() + 2.days).toEpochMilliseconds()
         }
 

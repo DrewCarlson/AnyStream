@@ -28,6 +28,7 @@ import anystream.metadata.core.DatabaseSettingsLookup
 import anystream.metadata.core.MetadataEditor
 import anystream.metadata.core.MetadataWriter
 import anystream.metadata.core.RefreshCadence
+import anystream.metadata.core.api.ExternalIds
 import anystream.metadata.core.api.ProviderCast
 import anystream.metadata.core.api.ProviderCredit
 import anystream.metadata.core.api.ProviderCreditType
@@ -215,6 +216,15 @@ class NfoMetadataTest :
                 .map { it.personName }
                 .toSet() shouldBe setOf("Known Actor", "Other Actor", "Director", "Author")
             entry.title.ratings.map { it.source } shouldBe listOf("imdb", "tmdb")
+        }
+
+        test("a show is described with all ids that are known") {
+            val ids = ExternalIds(tmdb = 1920, imdb = "tt0098936", tvdb = 70533)
+            val remoteId = RemoteId.parseOrThrow(SHOW)
+            write(ProviderRecord.TvShow(remoteId, "Show", tmdbId = ids.tmdb, imdbId = ids.imdb, tvdbId = ids.tvdb))
+            val entry = nfoMetadata.describe(find(SHOW).id).shouldNotBeNull()
+            entry.ids shouldBe ids
+            parseNfo(renderNfo(listOf(entry)))?.entries?.map { it.ids } shouldBe listOf(ids)
         }
 
         test("files are only written for the libraries where that was turned on") {

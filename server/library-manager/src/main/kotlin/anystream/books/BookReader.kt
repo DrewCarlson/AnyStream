@@ -157,7 +157,8 @@ class BookReader(
         BookArchive.open(file).use { archive ->
             val epub = EpubFile(archive)
             if (epub.isProtected) throw BookException("This book is copy-protected and can't be opened")
-            if (!epub.isReadable) throw BookException("The EPUB has no chapters")
+            if (epub.chapterCount == 0) throw BookException("The EPUB has no chapters")
+            if (!epub.isReadable) throw BookException("The EPUB has too many chapters")
             val tags = epub.readTags().complete(parseBookNames(folders, original.nameWithoutExtension))
             val cover = epub.readCover()?.takeIf { readPicture(it) != null }
             ReadBook(tags.toInfo(BookFormat.EPUB, original, epub.chapterCount), cover)

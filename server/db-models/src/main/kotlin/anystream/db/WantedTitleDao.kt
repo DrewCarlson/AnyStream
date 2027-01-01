@@ -231,14 +231,17 @@ class WantedTitleDao(
             db.selectFrom(WANTED_VERSION).where(WANTED_VERSION.FOLLOWS_ID.`in`(chunk)).awaitInto<WantedVersionRow>()
         }
 
-    /** Those that nobody has wanted yet and that have no file, so that they can get a second version. */
+    /**
+     * Those that nobody has wanted yet and that have no file, so that they can get a second version. Trailers and other
+     * extras don't count, but files that are missing at the moment do, as they can come back.
+     */
     suspend fun findNew(ids: Collection<MetadataId>): Set<MetadataId> {
         val present = ids.distinct().chunked(WANTED_QUERY_IDS).flatMap { some ->
             val isTitle = MEDIA_LINK.METADATA_ID.`in`(some).or(MEDIA_LINK.ROOT_METADATA_ID.`in`(some))
             val withFile = db
                 .select(MEDIA_LINK.METADATA_ID, MEDIA_LINK.ROOT_METADATA_ID)
                 .from(MEDIA_LINK)
-                .where(isTitle, MEDIA_LINK.DESCRIPTOR.eq(Descriptor.VIDEO))
+                .where(isTitle, MEDIA_LINK.DESCRIPTOR.eq(Descriptor.VIDEO), MEDIA_LINK.EXTRA_TYPE.isNull)
                 .fetchAsync()
                 .await()
                 .flatMap { listOfNotNull(it.value1(), it.value2()) }

@@ -132,6 +132,31 @@ class LibraryRunStorageTest :
             libraries.fetchDirectory(directory.id)!!.lastScannedAt shouldBe 2L
         }
 
+        test("only a scan of the whole library folder counts as its last scan") {
+            val libraries = LibraryDao(db)
+            libraries.insertDefaultLibraries()
+            val library = libraries.fetchLibraries().first()
+            val root = libraries.insertDirectory(null, library.id, "/movies")
+            val folder = libraries.insertDirectory(root.id, library.id, "/movies/Alien")
+            val dao = SqliteJobDao(db)
+
+            suspend fun scan(
+                directory: Directory,
+                completedAt: Long,
+            ) {
+                val path = "/${library.id.value}/${directory.id.value}"
+                val job = testNewJobRow(Stage.DISCOVER, TargetKind.DIRECTORY, directory.id.value, path, 0, library.id, directory.id)
+                dao.complete(dao.enqueue(job), completedAt)
+            }
+
+            scan(folder, completedAt = 2)
+            libraries.fetchDirectory(root.id)!!.lastScannedAt.shouldBeNull()
+            scan(root, completedAt = 3)
+            libraries.fetchDirectory(root.id)!!.lastScannedAt shouldBe 3L
+            scan(folder, completedAt = 4)
+            libraries.fetchDirectory(root.id)!!.lastScannedAt shouldBe 3L
+        }
+
         test("artwork keeps its live dependencies until it settles") {
             val dao = SqliteJobDao(db)
             val root = dao.enqueue(testNewJobRow(Stage.DISCOVER, TargetKind.DIRECTORY, "folder", "/movies", 0))

@@ -280,7 +280,7 @@ class ProblemGroupQueries(
             }
 
     /**
-     * All files that can be played or have a problem, by path.
+     * All files that can be played or have a problem, by path. Those of another library folder in this one are left out.
      *
      * @param problem Only finds the files with it, without their other problems.
      */
@@ -292,12 +292,20 @@ class ProblemGroupQueries(
     ): List<ProblemFile> {
         val base = folder.directory.filePath.trimEnd('/', '\\')
         val separator = separatorOf(base)
+        val nestedRoots = libraryDao
+            .fetchLibraryRootDirectories()
+            .filter { it.id != folder.directory.id }
+            .map { it.filePath.trimEnd('/', '\\') }
+            .filter { it.startsWith("$base$separator") }
         return db
             .resultQuery(filesQuery(problem), now, now, "$base$separator", "$base${separator + 1}")
             .coerce(FILE_ID, FOLDER_ID, PATH, TITLE_ID, CODE, STAGE, MESSAGE, RETRY_AT, PROCESSING)
             .fetchAsync()
             .await()
-            .groupBy { it.get(FILE_ID)!! }
+            .filter { row ->
+                val path = row.get(PATH).orEmpty()
+                nestedRoots.none { path == it || path.startsWith("$it$separator") }
+            }.groupBy { it.get(FILE_ID)!! }
             .map { (id, rows) ->
                 ProblemFile(
                     id = id,
@@ -556,11 +564,16 @@ class ProblemGroupQueries(
             ORDER BY file.file_path, problem.last_at DESC
         """
 
+        /** The end of each range is the character after the separator, see [separatorOf]. */
         fun titlesQuery(folders: Int) =
             """
             SELECT folder.id AS group_id, coalesce(file.root_metadata_id, file.metadata_id) AS title_id, count(*) AS files
-            FROM directory AS folder
-            JOIN media_link AS file ON file.file_path > folder.file_path || '/' AND file.file_path < folder.file_path || '0'
+            FROM (
+                SELECT id, file_path, instr(file_path, '\') > 0 AND instr(file_path, '/') = 0 AS has_backslashes FROM directory
+            ) AS folder
+            JOIN media_link AS file
+                ON file.file_path > folder.file_path || CASE WHEN folder.has_backslashes THEN '\' ELSE '/' END
+                AND file.file_path < folder.file_path || CASE WHEN folder.has_backslashes THEN ']' ELSE '0' END
             WHERE folder.id IN (${List(folders) { "?" }.joinToString()})
                 AND coalesce(file.root_metadata_id, file.metadata_id) IS NOT NULL AND file.missing_since IS NULL
             GROUP BY 1, 2

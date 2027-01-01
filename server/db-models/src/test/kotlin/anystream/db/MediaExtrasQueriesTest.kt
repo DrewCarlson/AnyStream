@@ -199,6 +199,29 @@ class MediaExtrasQueriesTest :
             relatedTo(id).shouldContainExactly("other")
         }
 
+        test("a movie in several collections shows the first one by name, like its folder") {
+            val id = add("movie")
+            listOf("Z", "A").forEach { name ->
+                db
+                    .insertInto(METADATA_COLLECTION)
+                    .set(METADATA_COLLECTION.ID, CollectionId("collection-$name"))
+                    .set(METADATA_COLLECTION.REMOTE_ID, "wire:collection:$name")
+                    .set(METADATA_COLLECTION.NAME, name)
+                    .execute()
+                db
+                    .insertInto(METADATA_COLLECTION_ITEM)
+                    .set(METADATA_COLLECTION_ITEM.COLLECTION_ID, CollectionId("collection-$name"))
+                    .set(METADATA_COLLECTION_ITEM.REMOTE_ID, "wire:movie:movie")
+                    .execute()
+            }
+            queries
+                .findMovieById(id, ContentAccess.All)
+                .shouldNotBeNull()
+                .extras.collection
+                ?.name shouldBe "A"
+            LibraryImportDao(db).findCollectionName(id) shouldBe "A"
+        }
+
         test("without recommendations titles with shared people and genres are related") {
             val id = add("movie")
             val director = tagsDao.insertTag("Director", TagType.PERSON, 1)

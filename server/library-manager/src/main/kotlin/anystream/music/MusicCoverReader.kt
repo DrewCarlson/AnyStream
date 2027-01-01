@@ -21,6 +21,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.runInterruptible
 import org.slf4j.LoggerFactory
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit.SECONDS
@@ -43,13 +44,20 @@ class MusicCoverReader(
     /** A small JPEG of an image or of the picture in an audio file, null when there is none that can be read. */
     suspend fun read(file: Path): ByteArray? =
         try {
-            runInterruptible(IO) { convert(file) }
+            readOrThrow(file)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             logger.warn("Failed to read the cover in {}", file, e)
             null
         }
+
+    /**
+     * Like [read], but tells when nothing is known about the [file].
+     *
+     * @throws IOException when ffmpeg can't be started, or there is no space for the picture.
+     */
+    suspend fun readOrThrow(file: Path): ByteArray? = runInterruptible(IO) { convert(file) }
 
     private fun convert(file: Path): ByteArray? {
         // The output of a pipe would have to be read by another thread while waiting for the end.

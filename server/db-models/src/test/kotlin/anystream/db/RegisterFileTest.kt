@@ -203,6 +203,34 @@ class RegisterFileTest :
             links.findById(copy)?.exchangedAt shouldBe exchangedAt
         }
 
+        test("a copy with the same title still has the episode that a person chose") {
+            val library = TestLibrary(db)
+            val links = MediaLinkDao(db)
+            val show = library.addShow("show", mapOf(1 to 1))
+            val episode = MetadataId("show-s1e1")
+            val old = links.findByMetadataId(episode, ContentAccess.All).single()
+            links.updateMetadataIds(MediaLinkMetadataUpdate(old.id, episode, show, isChosen = true))
+            val chosenAt = links.findById(old.id)?.chosenAt.shouldNotBeNull()
+
+            suspend fun addCopy(number: Int): MediaLinkId {
+                val id = MediaLinkId("copy$number")
+                links.insertLink(old.copy(id = id, filePath = "/media/copy$number", createdAt = old.createdAt + number.days))
+                return id
+            }
+            val copy = addCopy(1)
+            links.findFilesToRenumber(show).map { it.id } shouldContainExactly listOf(copy)
+            links.mergeInto(old.id, copy, RenamedTitle.KEEP) shouldBe true
+            val merged = links.findById(copy).shouldNotBeNull()
+            merged.chosenAt shouldBe chosenAt
+            merged.isEpisodeChosen shouldBe true
+            links.findFilesToRenumber(show).shouldBeEmpty()
+
+            val chosen = addCopy(2)
+            db.execute("UPDATE media_link SET chosen_at = 5 WHERE id = ?", chosen.value)
+            links.mergeInto(copy, chosen, RenamedTitle.KEEP) shouldBe true
+            links.findById(chosen)?.chosenAt shouldBe 5L
+        }
+
         test("the titles and paths of imports are known at the right steps") {
             val library = TestLibrary(db)
             val links = MediaLinkDao(db)

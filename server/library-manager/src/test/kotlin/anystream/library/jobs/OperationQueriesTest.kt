@@ -22,6 +22,7 @@ import anystream.commands.LibraryCommand
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
+import anystream.db.TestLibrary
 import anystream.db.WantedTitleDao
 import anystream.db.bindFileSystem
 import anystream.db.bindForTest
@@ -29,6 +30,8 @@ import anystream.db.bindTestDatabase
 import anystream.library.CommandCoordinator
 import anystream.library.NoOpPolicyResolver
 import anystream.models.MediaKind
+import anystream.models.MetadataTarget
+import anystream.models.RefreshDepth
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldContainExactly
@@ -145,6 +148,21 @@ class OperationQueriesTest :
 
                 val refreshes = SqliteJobDao(db).listOperations(kind = OperationKind.REFRESH_METADATA)
                 refreshes shouldHaveSize 0
+            }
+
+        test("a refresh that fetches the images again is listed as one of images")
+            .config(timeout = testTimeout) {
+                val titles = TestLibrary(db)
+                val images = coordinator().submit(LibraryCommand.RefetchImages(MetadataTarget.Movie(titles.addMovie("first"))))
+                val refresh = coordinator().submit(
+                    LibraryCommand.RefreshMetadata(MetadataTarget.Movie(titles.addMovie("second")), RefreshDepth.SELF_ONLY),
+                )
+                images.shouldBeInstanceOf<CommandAcceptance.Accepted>()
+                refresh.shouldBeInstanceOf<CommandAcceptance.Accepted>()
+
+                val dao = SqliteJobDao(db)
+                dao.listOperations(kind = OperationKind.REFETCH_IMAGES).map { it.rootJobId } shouldBe listOf(images.jobId)
+                dao.listOperations(kind = OperationKind.REFRESH_METADATA).map { it.rootJobId } shouldBe listOf(refresh.jobId)
             }
 
         test("listOperations filters by library and directory scope")

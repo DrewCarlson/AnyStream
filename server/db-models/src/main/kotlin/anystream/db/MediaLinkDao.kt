@@ -868,8 +868,13 @@ class MediaLinkDao(
     suspend fun hasMedia(
         basePath: String,
         titleId: MetadataId,
-    ): Boolean =
-        db
+    ): Boolean {
+        val children = DSL.select(METADATA.ID).from(METADATA).where(METADATA.PARENT_ID.eq(titleId))
+        val filesWithMore = DSL
+            .select(MEDIA_LINK_EPISODE.MEDIA_LINK_ID)
+            .from(MEDIA_LINK_EPISODE)
+            .where(MEDIA_LINK_EPISODE.METADATA_ID.eq(titleId).or(MEDIA_LINK_EPISODE.METADATA_ID.`in`(children)))
+        return db
             .selectOne()
             .from(MEDIA_LINK)
             .where(
@@ -878,10 +883,12 @@ class MediaLinkDao(
                 DSL.or(
                     MEDIA_LINK.METADATA_ID.eq(titleId),
                     MEDIA_LINK.ROOT_METADATA_ID.eq(titleId),
-                    MEDIA_LINK.METADATA_ID.`in`(DSL.select(METADATA.ID).from(METADATA).where(METADATA.PARENT_ID.eq(titleId))),
+                    MEDIA_LINK.METADATA_ID.`in`(children),
+                    MEDIA_LINK.ID.`in`(filesWithMore),
                 ),
             ).limit(1)
             .awaitFirstOrNull() != null
+    }
 
     /** The files at or below [basePath] with an open problem of the kind [code]. */
     suspend fun findIdsWithProblem(
@@ -1605,6 +1612,14 @@ class MediaLinkDao(
                     .set(MEDIA_LINK.IS_NUMBER_FROM_NAME, from.isNumberFromName)
                     .setNull(MEDIA_LINK.EXTRA_TYPE)
                     .set(MEDIA_LINK.LIFECYCLE_STATE, LifecycleState.NEW.name)
+                    .where(MEDIA_LINK.ID.eq(new))
+                    .awaitFirstOrNull()
+            } else if (title === from && from.chosenAt != null && to.chosenAt == null) {
+                // Both have the same title, but a person has only confirmed it for the old file.
+                tx
+                    .update(MEDIA_LINK)
+                    .set(MEDIA_LINK.CHOSEN_AT, from.chosenAt)
+                    .set(MEDIA_LINK.IS_NUMBER_FROM_NAME, from.isNumberFromName)
                     .where(MEDIA_LINK.ID.eq(new))
                     .awaitFirstOrNull()
             }

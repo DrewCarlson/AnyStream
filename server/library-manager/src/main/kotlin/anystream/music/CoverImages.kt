@@ -31,6 +31,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.slf4j.LoggerFactory
 import java.io.IOException
 import java.nio.file.Path
 import kotlin.io.path.extension
@@ -60,6 +61,7 @@ class CoverImages(
         val cover: Path?,
     )
 
+    private val logger = LoggerFactory.getLogger(this::class.java)
     private val lock = Mutex()
     private val folders = LinkedHashMap<Path, Folder>()
 
@@ -80,11 +82,13 @@ class CoverImages(
         if (version == current || !replace(current, version)) return
         var isDone = false
         try {
-            val image = reader.read(source)?.let { ProviderImageBytes(it, "image/jpeg") }
+            val image = reader.readOrThrow(source)?.let { ProviderImageBytes(it, "image/jpeg") }
             isDone = image == null ||
                 images.save(id, ImageType.POSTER, image, SOURCE, sourceUrl = null) is WorkerOutcome.Success
+        } catch (e: IOException) {
+            logger.warn("Failed to read the cover in {}", source, e)
         } finally {
-            // Such as when the server stops or the disk is full, the next scan reads it again.
+            // Such as when the server stops, the disk is full or ffmpeg is missing, the next scan reads it again.
             if (!isDone) withContext(NonCancellable) { replace(version, current) }
         }
     }

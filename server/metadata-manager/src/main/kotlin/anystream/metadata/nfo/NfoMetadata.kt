@@ -206,6 +206,11 @@ class NfoMetadata(
             } else {
                 null
             }
+            val searchInfo = db
+                .select(TITLE_SEARCH_INFO.ORIGINAL_LANGUAGE, TITLE_SEARCH_INFO.TVDB_ID)
+                .from(TITLE_SEARCH_INFO)
+                .where(TITLE_SEARCH_INFO.METADATA_ID.eq(id))
+                .fetchOne()
             NfoEntry(
                 kind = kind,
                 title = NfoTitle(
@@ -234,10 +239,10 @@ class NfoMetadata(
                     } else {
                         findTags(METADATA_COMPANY, METADATA_COMPANY.METADATA_ID, METADATA_COMPANY.COMPANY_ID, id)
                     },
-                    credits = findCredits(id).withoutDubs(findOriginalLanguage(id)),
+                    credits = findCredits(id).withoutDubs(searchInfo?.value1()),
                     ratings = ratings.sortedBy { it.source },
                 ),
-                ids = ExternalIds(tmdb = row.tmdbId, imdb = row.imdbId),
+                ids = ExternalIds(tmdb = row.tmdbId, imdb = row.imdbId, tvdb = searchInfo?.value2()),
                 seasonNumber = if (kind == NfoKind.SEASON) row.index else number?.season,
                 episodeNumber = number?.episode,
             )
@@ -259,14 +264,6 @@ class NfoMetadata(
             .fetch()
             .toList()
             .mapNotNull { it.value1() }
-
-    private fun findOriginalLanguage(id: MetadataId): String? =
-        db
-            .select(TITLE_SEARCH_INFO.ORIGINAL_LANGUAGE)
-            .from(TITLE_SEARCH_INFO)
-            .where(TITLE_SEARCH_INFO.METADATA_ID.eq(id))
-            .fetchOne()
-            ?.value1()
 
     private suspend fun findCredits(id: MetadataId): List<ProviderCredit> =
         withContext(Dispatchers.IO) {

@@ -28,10 +28,12 @@ import anystream.library.jobs.JobDao
 import anystream.library.jobs.JobPayload
 import anystream.library.jobs.JobScope
 import anystream.library.jobs.JobScopeResolver
+import anystream.library.jobs.JobState
 import anystream.library.jobs.JobTrigger
 import anystream.library.jobs.LOOKUP_JOB_PRIORITY
 import anystream.library.jobs.NewJobRow
 import anystream.library.jobs.TargetKind
+import anystream.library.jobs.decodeJobPayload
 import anystream.library.jobs.encode
 import anystream.library.policy.PolicyOutcome
 import anystream.library.policy.PolicyResolver
@@ -94,7 +96,9 @@ class CommandCoordinator(
             val scope = scopeOverride ?: scopeResolver.resolve(target)
                 ?: return@withLock CommandAcceptance.Rejected(RejectionReason.TargetNotFound)
 
-            val outcome = policyResolver.resolve(command, target, path, stage)
+            val outcome = policyResolver.resolve(command, target, path, stage).let {
+                if (isCurrent && it is PolicyOutcome.Coalesce) findCurrentRefresh(path) else it
+            }
             val now = System.currentTimeMillis()
             val file = (command as? LibraryCommand.IdentifyTarget)?.target as? LibraryTarget.MediaLink
             val payload = file?.let { jobDao.findRetryPayloads(listOf(it.id))[it.id] } ?: payloadFor(command, isCurrent)
@@ -188,6 +192,14 @@ class CommandCoordinator(
                 }
             }
         }
+
+    /** Another refresh can get an older copy from the provider, so only one that looks for changes as well is enough. */
+    private suspend fun findCurrentRefresh(path: String): PolicyOutcome =
+        jobDao
+            .listByPathPrefix(path, Stage.REFRESH_METADATA, setOf(JobState.PENDING, JobState.RUNNING))
+            .find { it.targetPath == path && it.payload.decodeJobPayload<JobPayload.RefreshMetadata>()?.isCurrent == true }
+            ?.let { PolicyOutcome.Coalesce(it.id) }
+            ?: PolicyOutcome.ProceedAsNew
 
     private fun buildRow(
         stage: Stage,

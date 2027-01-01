@@ -128,9 +128,10 @@ class StatisticsDaoTest :
         suspend fun allPlays(
             owner: StatsOwner,
             query: StatsQuery,
+            from: StatisticsDao = dao,
         ): List<StatsPlay> {
             val pages = mutableListOf<StatsPlays>()
-            do pages += dao.fetchPlays(owner, query, cursor = pages.lastOrNull()?.nextCursor) while (pages.last().nextCursor != null)
+            do pages += from.fetchPlays(owner, query, cursor = pages.lastOrNull()?.nextCursor) while (pages.last().nextCursor != null)
             return pages.flatMap { it.plays }
         }
 
@@ -728,10 +729,11 @@ class StatisticsDaoTest :
                 for (owner in listOf(own(user), own(late), StatsOwner.Server)) {
                     dao.fetchOptions(owner, TimeZone.UTC) shouldBe fresh.fetchOptions(owner, TimeZone.UTC)
                     dao.fetchOverview(owner, StatsQuery("UTC")) shouldBe fresh.fetchOverview(owner, StatsQuery("UTC"))
-                    allPlays(owner, StatsQuery("UTC")) shouldBe allPlays(owner, StatsQuery("UTC"))
+                    allPlays(owner, StatsQuery("UTC")) shouldBe allPlays(owner, StatsQuery("UTC"), fresh)
                     dao.fetchPlays(owner, StatsQuery("UTC")) shouldBe fresh.fetchPlays(owner, StatsQuery("UTC"))
                 }
             }
+            dao.fetchPlays(own(user), StatsQuery("UTC")).nextCursor.shouldNotBeNull()
             compare()
             play(user, "added", "2026-12-20T17:00:00Z", details = PlaybackDetails(device = "New TV", method = PlaybackMethod.DIRECT))
             play(late, "added show-s1e2", "2026-12-20T17:00:00Z")

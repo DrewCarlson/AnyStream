@@ -65,7 +65,7 @@ internal fun summarize(
     return PersonalStats(
         watched = current.watched(),
         movies = movies.finished().size,
-        episodes = episodes.finished().sumOf { it.entry.episodeCount },
+        episodes = episodes.countFinishedEpisodes(),
         shows = episodes.distinctBy { it.showId }.size,
         months = watchedByDay.entries
             .groupBy({ it.key.year to it.key.month.number }, { it.value })
@@ -93,11 +93,18 @@ internal fun summarize(
 
 private fun List<Play>.finished(): List<Play> = filter { it.entry.isComplete }.distinctBy { it.metadataId }
 
-private val HistoryEntry.episodeCount: Int
-    get() {
-        val first = episode ?: return 1
-        return ((lastEpisode ?: first) - first + 1).coerceAtLeast(1)
-    }
+/** An episode counts once, also when it was seen in a file with several ones and in its own. */
+private fun List<Play>.countFinishedEpisodes(): Int =
+    buildSet<Any> {
+        this@countFinishedEpisodes.filter { it.entry.isComplete }.forEach { play ->
+            val first = play.entry.episode
+            if (first == null) {
+                add(play.metadataId)
+            } else {
+                (first..maxOf(first, play.entry.lastEpisode ?: first)).forEach { add(Triple(play.showId, play.entry.season, it)) }
+            }
+        }
+    }.size
 
 private fun List<Play>.topTitles(id: (Play) -> MetadataId?): List<TitleStats> =
     groupBy(id)

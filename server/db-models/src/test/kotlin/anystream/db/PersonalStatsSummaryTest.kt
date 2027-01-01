@@ -131,6 +131,15 @@ class PersonalStatsSummaryTest :
             }
         }
 
+        test("an episode that was seen in a file with several ones and in its own counts once") {
+            val plays = listOf(
+                episode("show", 1, "2025-06-04T12:00:00Z", lastNumber = 2),
+                episode("show", 2, "2025-06-05T12:00:00Z"),
+            )
+            summarize(plays, utc).episodes shouldBe 2
+            summarize(plays + episode("other", 2, "2025-06-06T12:00:00Z"), utc).episodes shouldBe 3
+        }
+
         test("only the five genres with the most time are listed") {
             val plays = (1..6).map { play("$it", "2025-06-0${it}T12:00:00Z", it.hours, genres = listOf("All", "Genre $it")) }
             summarize(plays, utc).topGenres.map { it.name to it.watched } shouldBe

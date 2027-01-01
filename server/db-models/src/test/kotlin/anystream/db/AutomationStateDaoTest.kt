@@ -449,6 +449,17 @@ class AutomationStateDaoTest :
             }
         }
 
+        test("removing a download doesn't count for episodes that it didn't have") {
+            Fixture().run {
+                val rows = addShow(mapOf(1 to 3)).values.toList()
+                downloadEpisodes("pack", rows, AcquisitionState.CANCELLED) { it.copy(finishedAt = now) }
+                acquisitions.setItemState(AcquisitionId("pack"), listOf(rows[2].metadataId), AcquisitionItemState.NOT_INCLUDED)
+                rows.map { dao.hasCancelled(it, since = null) } shouldBe listOf(true, true, false)
+                downloadEpisodes("episode", rows.takeLast(1), AcquisitionState.CANCELLED) { it.copy(finishedAt = now) }
+                dao.hasCancelled(rows[2], since = null) shouldBe true
+            }
+        }
+
         test("only bad releases with several episodes are failed packs") {
             Fixture().run {
                 val rows = addShow(mapOf(1 to 3)).values.toList()

@@ -326,9 +326,13 @@ class NfoFilesTest :
                     "<episodedetails><title>Hour $it</title><season>1</season><episode>$it</episode></episodedetails>"
                 },
             )
-            scan(root)
-            listOf("Dark", "Dark-s1", "Dark-s1e1", "Dark-s1e2", "Dark-s1e3").map { title(it) } shouldBe
-                listOf("Twenty Four", "Day 1", "Hour 1", "Hour 2", "Dark-s1e3")
+            // The second scan must not forget any of them.
+            repeat(2) {
+                scan(root)
+                listOf("Dark", "Dark-s1", "Dark-s1e1", "Dark-s1e2", "Dark-s1e3").map { title(it) } shouldBe
+                    listOf("Twenty Four", "Day 1", "Hour 1", "Hour 2", "Dark-s1e3")
+            }
+            nfoMetadata.findAll(listOf(MetadataId("Dark-s1e2"))).keys shouldBe setOf(MetadataId("Dark-s1e2"))
         }
 
         test("files without a title, or with another one than their NFO file, are looked up") {

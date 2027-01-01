@@ -33,6 +33,7 @@ import kotlinx.coroutines.future.await
 import org.jooq.DSLContext
 import org.jooq.impl.DSL.countDistinct
 import org.jooq.impl.DSL.lower
+import org.jooq.impl.DSL.select
 
 data class MusicGenre(
     val id: TagId,
@@ -64,9 +65,10 @@ class MusicCatalogDao(
             .offset(offset)
             .awaitInto()
 
-    /** The genres of all albums by their names. */
+    /** The genres of all albums by their names, with the tracks that [findTrackIds] finds. */
     suspend fun findGenres(access: ContentAccess): List<MusicGenre> {
         val track = METADATA.`as`("track")
+        val playable = select(MEDIA_LINK.METADATA_ID).from(MEDIA_LINK).where(isPlayable(access, libraryId = null))
         return db
             .select(TAG.ID, TAG.NAME, countDistinct(METADATA.ID), countDistinct(track.ID))
             .from(METADATA)
@@ -74,8 +76,8 @@ class MusicCatalogDao(
             .on(METADATA_GENRE.METADATA_ID.eq(METADATA.ID))
             .join(TAG)
             .on(TAG.ID.eq(METADATA_GENRE.GENRE_ID))
-            .join(track)
-            .on(track.PARENT_ID.eq(METADATA.ID))
+            .leftJoin(track)
+            .on(track.PARENT_ID.eq(METADATA.ID), track.ID.`in`(playable))
             .where(METADATA.MEDIA_TYPE.eq(MediaType.MUSIC_ALBUM), METADATA.ID.`in`(playableTitleIds(access)))
             .groupBy(TAG.ID)
             .orderBy(lower(TAG.NAME))

@@ -31,7 +31,6 @@ import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.impl.DSL.coalesce
 import org.jooq.impl.DSL.lower
-import org.jooq.impl.DSL.noCondition
 
 /** @property total how many there are on all pages. */
 class MetadataPage(
@@ -59,14 +58,11 @@ class PlayableTitlesDao(
     ): MetadataPage {
         val isShow = METADATA.MEDIA_TYPE
             .eq(MediaType.TV_SHOW)
-            .and(METADATA.ID.`in`(playableTitleIds(access)))
+            .and(METADATA.ID.`in`(playableTitleIds(access, libraryId)))
         val isVideo = METADATA.MEDIA_TYPE
             .`in`(MediaType.MOVIE, MediaType.TV_EPISODE)
-            .and(METADATA.ID.`in`(playableIds(access)))
-        val isInLibrary = libraryId
-            ?.let { coalesce(METADATA.ROOT_ID, METADATA.ID).`in`(playableTitleIds(access, it)) }
-            ?: noCondition()
-        val matches = isShow.or(isVideo).and(isInLibrary).and(condition)
+            .and(METADATA.ID.`in`(playableIds(access, libraryId)))
+        val matches = isShow.or(isVideo).and(condition)
         val titles = db
             .selectFrom(METADATA)
             .where(matches)

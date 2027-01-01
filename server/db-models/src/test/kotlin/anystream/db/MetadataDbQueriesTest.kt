@@ -613,6 +613,18 @@ class MetadataDbQueriesTest :
             find(episode(0, 2)).nextPlayable.shouldBeNull()
         }
 
+        test("seasons and episodes know the library of their show") {
+            val library = TestLibrary(db)
+            val directories = List(2) { library.addDirectory(MediaKind.TV) }
+            listOf("first", "second").zip(directories).forEach { (name, directory) ->
+                val show = library.addShow(name, mapOf(1 to 2), hasFile = { _, _ -> false })
+                library.addFile(MetadataId("$name-s1e1"), show, directory = directory)
+                queries.findSeasonById(MetadataId("$name-s1"), ContentAccess.All)?.libraryId shouldBe directory.libraryId
+                // Also an episode without a file.
+                queries.findEpisodeById(MetadataId("$name-s1e2"), ContentAccess.All)?.libraryId shouldBe directory.libraryId
+            }
+        }
+
         test("findSeasonById returns null for nonexistent") {
             queries.findSeasonById(MetadataId("nonexistent"), ContentAccess.All).shouldBeNull()
         }

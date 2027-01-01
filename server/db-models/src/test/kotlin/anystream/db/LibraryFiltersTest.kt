@@ -122,6 +122,14 @@ class LibraryFiltersTest :
                 db.execute("UPDATE media_link SET first_ready_at = ? WHERE metadata_id = ?", readyAt, episode)
             }
             ids(LibraryQuery(LibrarySort.EPISODE_ADDED), type = MediaType.TV_SHOW).shouldContainExactly("b", "a", "c")
+            // Other versions of episodes that are there already.
+            val show = MetadataId("a")
+            val versions = listOf(
+                library.addFile(MetadataId("a-s1e1"), show),
+                library.addFile(listOf(MetadataId("a-s1e1"), MetadataId("a-s1e2")), show),
+            )
+            versions.forEach { db.execute("UPDATE media_link SET first_ready_at = 20 WHERE id = ?", it.value) }
+            ids(LibraryQuery(LibrarySort.EPISODE_ADDED), type = MediaType.TV_SHOW).shouldContainExactly("b", "a", "c")
             db.execute("UPDATE media_link SET missing_since = 1 WHERE metadata_id = 'b-s1e2'")
             ids(LibraryQuery(LibrarySort.EPISODE_ADDED), type = MediaType.TV_SHOW).shouldContainExactly("a", "b", "c")
         }
@@ -133,7 +141,13 @@ class LibraryFiltersTest :
                 movie: String,
                 height: Int,
                 transfer: String?,
-            ) = addStream(library.addFile(MetadataId(movie)), StreamEncodingType.VIDEO, width = 640, height = height, transfer = transfer)
+            ) = addStream(
+                file = library.addFile(MetadataId(movie)),
+                type = StreamEncodingType.VIDEO,
+                width = height * 16 / 9,
+                height = height,
+                transfer = transfer,
+            )
             addVideo("one", 2160, "smpte2084")
             addVideo("both", 2160, "bt709")
             addVideo("both", 1080, "arib-std-b67")
@@ -142,6 +156,26 @@ class LibraryFiltersTest :
             ids(LibraryQuery(isHdr = true)).shouldContainExactly("both", "one")
             ids(LibraryQuery(isHdr = false)).shouldContainExactly("both", "sdr")
             ids(LibraryQuery(isHdr = true, resolution = VideoResolution.UHD)).shouldContainExactly("one")
+        }
+
+        test("an upright video has the resolution of the same picture on its side") {
+            val videos = mapOf(
+                "upright" to (1080 to 1920),
+                "upright-4k" to (2160 to 3840),
+                "wide" to (1920 to 800),
+                "narrow" to (1440 to 1080),
+            )
+            videos.forEach { (movie, size) ->
+                library.addMovie(movie, hasFile = false)
+                addStream(library.addFile(MetadataId(movie)), StreamEncodingType.VIDEO, width = size.first, height = size.second)
+            }
+            ids(LibraryQuery(resolution = VideoResolution.UHD)).shouldContainExactly("upright-4k")
+            ids(LibraryQuery(resolution = VideoResolution.FULL_HD)).shouldContainExactly("narrow", "upright", "wide")
+            videos.filterValues { (width, height) -> VideoResolution.of(width, height) == VideoResolution.UHD }.keys shouldBe
+                setOf("upright-4k")
+            metadataDao
+                .findLibraryFilters(MediaType.MOVIE, library.libraryId(MediaKind.MOVIE), ContentAccess.All)
+                .resolutions shouldBe listOf(VideoResolution.UHD, VideoResolution.FULL_HD)
         }
 
         test("an audio language is found by all of its codes in any file") {

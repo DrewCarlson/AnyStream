@@ -104,7 +104,7 @@ internal class LibraryRunStore(
             .set(LIBRARY_RUN.LIBRARY_ID, row.libraryId)
             .set(LIBRARY_RUN.DIRECTORY_ID, topFolder.takeUnless { wholeLibrary })
             .set(LIBRARY_RUN.TARGET_PATH, path)
-            .set(LIBRARY_RUN.KIND, row.stage.toOperationKind().name)
+            .set(LIBRARY_RUN.KIND, row.toOperationKind().name)
             .set(LIBRARY_RUN.CAUSE, row.cause.name)
             .set(LIBRARY_RUN.REQUESTED_BY, row.requestedBy?.value)
             .set(LIBRARY_RUN.STARTED_AT, row.nextAttemptAt)
@@ -498,7 +498,8 @@ internal class LibraryRunStore(
                 .set(DIRECTORY.LAST_SCANNED_AT, DSL.greatest(DSL.coalesce(DIRECTORY.LAST_SCANNED_AT, 0L), DSL.`val`(completedAt)))
                 .where(DIRECTORY.LIBRARY_ID.eq(run.libraryId))
                 .and(DIRECTORY.PARENT_ID.isNull)
-            run.directoryId?.let { directories = directories.and(DIRECTORY.ID.eq(it)) }
+            // The target is a folder in the library folder when only that one was scanned.
+            run.directoryId?.let { directories = directories.and(DIRECTORY.ID.eq(it)).and(DIRECTORY.FILE_PATH.eq(run.targetPath)) }
             directories.awaitFirstOrNull()
         }
     }

@@ -62,6 +62,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
+import java.io.IOException
 import java.nio.file.Path
 import java.nio.file.attribute.FileTime
 import kotlin.io.path.createDirectories
@@ -85,6 +86,7 @@ class MusicLibraryTest :
         val withPicture = mutableSetOf<String>()
         val readCovers = mutableListOf<String>()
         var coverFailure: Exception? = null
+        var isCoverReadable = true
         val library by bindForTest({
             val reader = mockk<MusicTagReader> {
                 coEvery { read(any(), any()) } answers {
@@ -94,9 +96,13 @@ class MusicLibraryTest :
                 }
             }
             val coverReader = mockk<MusicCoverReader> {
-                coEvery { read(any()) } answers {
+                coEvery { readOrThrow(any()) } answers {
                     coverFailure?.let { throw it }
-                    firstArg<Path>().toString().also(readCovers::add).encodeToByteArray()
+                    firstArg<Path>()
+                        .toString()
+                        .also(readCovers::add)
+                        .takeIf { isCoverReadable }
+                        ?.encodeToByteArray()
                 }
             }
             val dao = MusicFileDao(db)
@@ -109,6 +115,7 @@ class MusicLibraryTest :
             withPicture.clear()
             readCovers.clear()
             coverFailure = null
+            isCoverReadable = true
             libraryDao.insertDefaultLibraries()
             libraryId = libraryDao.fetchLibraries().first { it.mediaKind == MediaKind.MUSIC }.id
             fs.getPath("/music").createDirectories()
@@ -316,6 +323,26 @@ class MusicLibraryTest :
             blocked.deleteExisting()
             library.refreshCovers(root)
             albums().single().coverId.shouldNotBeNull()
+        }
+
+        test("a cover is read again when ffmpeg didn't start, but not when it can't be read") {
+            withPicture += listOf("/music/a/1.mp3", "/music/b/1.mp3")
+            coverFailure = IOException("Cannot run program")
+            add("a/1.mp3", ReadTags("One", "Artist", "First"))
+            val first = albums().single().id
+            MusicFileDao(db).findCover(first).shouldBeNull()
+            albums().single().coverId.shouldBeNull()
+
+            coverFailure = null
+            val root = libraryDao.fetchDirectoryByPath("/music").shouldNotBeNull()
+            library.refreshCovers(root)
+            albums().single().coverId shouldBe first
+
+            isCoverReadable = false
+            add("b/1.mp3", ReadTags("One", "Artist", "Second"))
+            library.refreshCovers(root)
+            albums().single { it.title == "Second" }.coverId.shouldBeNull()
+            readCovers shouldBe listOf("/music/a/1.mp3", "/music/b/1.mp3")
         }
 
         val editor by bindForTest({ MetadataEditor(db, MetadataWriter(db, RefreshCadence(DatabaseSettingsLookup(db)))) })

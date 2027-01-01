@@ -82,17 +82,20 @@ val Metadata.isFromFile: Boolean get() = providerId == FILE_PROVIDER
 
 internal val PLAYABLE_DESCRIPTORS = Descriptor.entries.filter { it.isMediaFileLink() }
 
-/** Movies, episodes, tracks and books with a file to play that the user can see. */
-internal fun playableIds(access: ContentAccess): Select<Record1<MetadataId?>> =
+/** Movies, episodes, tracks and books with a file to play that the user can see, in [libraryId] or in any library. */
+internal fun playableIds(
+    access: ContentAccess,
+    libraryId: LibraryId? = null,
+): Select<Record1<MetadataId?>> =
     select(MEDIA_LINK.METADATA_ID)
         .from(MEDIA_LINK)
-        .where(MEDIA_LINK.DESCRIPTOR.`in`(PLAYABLE_DESCRIPTORS), isPresent(), access.allowsFile())
+        .where(MEDIA_LINK.DESCRIPTOR.`in`(PLAYABLE_DESCRIPTORS), isPresent(), access.allowsFile(), isFileIn(libraryId))
         .unionAll(
             select(MEDIA_LINK_EPISODE.METADATA_ID)
                 .from(MEDIA_LINK_EPISODE)
                 .join(MEDIA_LINK)
                 .on(MEDIA_LINK.ID.eq(MEDIA_LINK_EPISODE.MEDIA_LINK_ID))
-                .where(isPresent(), access.allowsFile()),
+                .where(isPresent(), access.allowsFile(), isFileIn(libraryId)),
         )
 
 /** Movies, shows, albums and books with a file to play that the user can see, in [libraryId] or in any library. */
@@ -126,14 +129,18 @@ internal fun hasTitleFile(
 internal fun isPlayable(
     access: ContentAccess,
     libraryId: LibraryId?,
-): Condition {
-    val directories = select(DIRECTORY.ID).from(DIRECTORY).where(DIRECTORY.LIBRARY_ID.eq(libraryId))
-    return MEDIA_LINK.DESCRIPTOR
+): Condition =
+    MEDIA_LINK.DESCRIPTOR
         .`in`(PLAYABLE_DESCRIPTORS)
         .and(MEDIA_LINK.EXTRA_TYPE.isNull)
         .and(isPresent())
         .and(access.allowsFile())
-        .and(if (libraryId == null) noCondition() else MEDIA_LINK.DIRECTORY_ID.`in`(directories))
+        .and(isFileIn(libraryId))
+
+/** Restricts a query of [MEDIA_LINK] to the files in [libraryId], or not at all if it is null. */
+private fun isFileIn(libraryId: LibraryId?): Condition {
+    if (libraryId == null) return noCondition()
+    return MEDIA_LINK.DIRECTORY_ID.`in`(select(DIRECTORY.ID).from(DIRECTORY).where(DIRECTORY.LIBRARY_ID.eq(libraryId)))
 }
 
 /** Restricts a query of [METADATA] to movies and episodes that the user can play. Files with several episodes count for each of them. */

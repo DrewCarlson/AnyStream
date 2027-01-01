@@ -84,7 +84,7 @@ class AudiobookLibraryTest :
                 }
             }
             val coverReader = mockk<MusicCoverReader> {
-                coEvery { read(any()) } answers { firstArg<Path>().toString().encodeToByteArray() }
+                coEvery { readOrThrow(any()) } answers { firstArg<Path>().toString().encodeToByteArray() }
             }
             val dao = AudiobookFileDao(db)
             AudiobookLibrary(dao, mediaLinkDao, libraryDao, reader, CoverImages(images, coverReader), fs)

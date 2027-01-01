@@ -23,6 +23,7 @@ import anystream.data.isRegularEpisode
 import anystream.data.isWatched
 import anystream.data.latestByTitle
 import anystream.db.tables.references.MEDIA_LINK
+import anystream.db.tables.references.MEDIA_LINK_EPISODE
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.PLAYBACK_STATE
 import anystream.db.tables.references.READING_STATE
@@ -36,9 +37,11 @@ import anystream.models.isComplete
 import kotlinx.coroutines.future.await
 import org.jooq.Condition
 import org.jooq.DSLContext
+import org.jooq.impl.DSL
 import org.jooq.impl.DSL.coalesce
 import org.jooq.impl.DSL.exists
 import org.jooq.impl.DSL.max
+import org.jooq.impl.DSL.min
 import org.jooq.impl.DSL.noCondition
 import kotlin.time.Instant
 
@@ -75,18 +78,37 @@ internal suspend fun DSLContext.findLastRead(userId: UserId): Map<MetadataId, In
         .await()
         .associate { (id, time) -> id!! to time!! }
 
-/** When the newest episode of each show arrived in [libraryId], or in any library. */
+/** When the newest episode of each show arrived in [libraryId], or in any library. Another version of an episode isn't newer. */
 internal suspend fun DSLContext.findNewestEpisodes(
     libraryId: LibraryId?,
     access: ContentAccess,
-): Map<MetadataId, Instant> =
-    select(MEDIA_LINK.ROOT_METADATA_ID, max(MEDIA_LINK.FIRST_READY_AT))
+): Map<MetadataId, Instant> {
+    val isReady = isPlayable(access, libraryId).and(MEDIA_LINK.ROOT_METADATA_ID.isNotNull).and(MEDIA_LINK.FIRST_READY_AT.isNotNull)
+    val files = select(MEDIA_LINK.ROOT_METADATA_ID, MEDIA_LINK.METADATA_ID, min(MEDIA_LINK.FIRST_READY_AT))
         .from(MEDIA_LINK)
-        .where(isPlayable(access, libraryId), MEDIA_LINK.ROOT_METADATA_ID.isNotNull, MEDIA_LINK.FIRST_READY_AT.isNotNull)
-        .groupBy(MEDIA_LINK.ROOT_METADATA_ID)
+        .where(isReady)
+        // Files whose episode isn't known count on their own.
+        .groupBy(MEDIA_LINK.ROOT_METADATA_ID, MEDIA_LINK.METADATA_ID, DSL.`when`(MEDIA_LINK.METADATA_ID.isNull, MEDIA_LINK.ID))
         .fetchAsync()
         .await()
-        .associate { (id, time) -> id!! to Instant.fromEpochMilliseconds(time!!) }
+        .map { (showId, episodeId, time) -> Triple(showId!!, episodeId, time!!) }
+    val filesWithMore = select(MEDIA_LINK.ROOT_METADATA_ID, MEDIA_LINK_EPISODE.METADATA_ID, min(MEDIA_LINK.FIRST_READY_AT))
+        .from(MEDIA_LINK_EPISODE)
+        .join(MEDIA_LINK)
+        .on(MEDIA_LINK.ID.eq(MEDIA_LINK_EPISODE.MEDIA_LINK_ID))
+        .where(isReady)
+        .groupBy(MEDIA_LINK.ROOT_METADATA_ID, MEDIA_LINK_EPISODE.METADATA_ID)
+        .fetchAsync()
+        .await()
+        .map { (showId, episodeId, time) -> Triple(showId!!, episodeId, time!!) }
+    val (known, unknown) = (files + filesWithMore).partition { (_, episodeId) -> episodeId != null }
+    val arrived = known
+        .groupBy { (showId, episodeId) -> showId to episodeId }
+        .map { (_, versions) -> versions.minBy { (_, _, time) -> time } }
+    return (arrived + unknown)
+        .groupBy({ (showId) -> showId }) { (_, _, time) -> time }
+        .mapValues { (_, times) -> Instant.fromEpochMilliseconds(times.max()) }
+}
 
 /** Restricts a query of [METADATA] to movies with a position before their end, books that are being read, and shows of which a part was watched. */
 internal suspend fun DSLContext.isStarted(

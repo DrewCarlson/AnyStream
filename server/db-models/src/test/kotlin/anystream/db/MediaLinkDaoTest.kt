@@ -658,4 +658,15 @@ class MediaLinkDaoTest :
             mediaLinkDao.deleteByBasePath("/media/Movies").shouldHaveSize(1)
             mediaLinkDao.findAllFilePaths().shouldContainExactlyInAnyOrder(paths - "/media/Movies/a.mp4")
         }
+
+        test("a folder has the media of all episodes in a file") {
+            val library = TestLibrary(db)
+            val show = library.addShow("show", mapOf(1 to 3, 2 to 1), hasFile = { _, _ -> false })
+            val file = library.addFile(listOf(MetadataId("show-s1e1"), MetadataId("show-s1e2"), MetadataId("show-s2e1")), show)
+            db.execute("UPDATE media_link SET file_path = '/tv/show/a.mkv' WHERE id = ?", file.value)
+            listOf("show", "show-s1", "show-s2", "show-s1e1", "show-s1e2", "show-s1e3").filter {
+                mediaLinkDao.hasMedia("/tv/show", MetadataId(it))
+            } shouldBe listOf("show", "show-s1", "show-s2", "show-s1e1", "show-s1e2")
+            mediaLinkDao.hasMedia("/tv/other", MetadataId("show-s1e2")).shouldBeFalse()
+        }
     })

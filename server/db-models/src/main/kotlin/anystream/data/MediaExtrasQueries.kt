@@ -110,6 +110,8 @@ internal class MediaExtrasQueries(
             .join(METADATA_COLLECTION_ITEM)
             .on(METADATA_COLLECTION_ITEM.COLLECTION_ID.eq(METADATA_COLLECTION.ID))
             .where(METADATA_COLLECTION_ITEM.REMOTE_ID.eq(remoteId))
+            // The same one that its folder is named after.
+            .orderBy(METADATA_COLLECTION.NAME)
             .limit(1)
             .awaitFirstOrNull() ?: return null
         val movies = db

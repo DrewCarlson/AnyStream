@@ -45,6 +45,7 @@ import anystream.db.util.awaitRows
 import anystream.db.util.awaitSingle
 import anystream.db.util.fetchCountAsync
 import anystream.db.util.intoType
+import anystream.db.util.isWithinPath
 import anystream.di.ServerScope
 import anystream.models.Descriptor
 import anystream.models.DirectoryId
@@ -1239,7 +1240,7 @@ class SqliteJobDao(
         val directory = libraryDao.fetchDirectory(directoryId) ?: return null
         return DIRECTORY.LIBRARY_ID
             .eq(directory.libraryId)
-            .and(MEDIA_LINK.FILE_PATH.startsWith(directory.filePath.trimEnd('/') + "/"))
+            .and(MEDIA_LINK.FILE_PATH.isWithinPath(directory.filePath))
     }
 
     private suspend fun itemSummaries(

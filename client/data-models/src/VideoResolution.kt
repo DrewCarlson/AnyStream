@@ -17,7 +17,10 @@
  */
 package anystream.models
 
-/** The bars of wide movies are often cut off, so either the width or the height is enough. */
+/**
+ * The bars of wide movies are often cut off, so either the width or the height is enough. An upright video counts like the
+ * same picture on its side.
+ */
 enum class VideoResolution(
     val label: String,
     val minWidth: Int,
@@ -33,6 +36,6 @@ enum class VideoResolution(
         fun of(
             width: Int,
             height: Int,
-        ): VideoResolution = entries.first { width >= it.minWidth || height >= it.minHeight }
+        ): VideoResolution = entries.first { maxOf(width, height) >= it.minWidth || minOf(width, height) >= it.minHeight }
     }
 }
