@@ -82,6 +82,9 @@ class DownloadHealthTest :
             val failed = unclear.copy(state = AcquisitionState.FAILED)
             check(failed).shouldBeEmpty()
             check(failed.copy(gaveUpAt = ACQUISITION_TIME - 2.days)) shouldHaveSize 1
+            // Also when it took days until it failed.
+            check(failed.copy(gaveUpAt = ACQUISITION_TIME - 1.hours)).shouldBeEmpty()
+            check(failed.copy(gaveUpAt = ACQUISITION_TIME - 1.hours, completedAt = null)).shouldBeEmpty()
             check(failed.copy(keptReason = AcquisitionKeptReason.PRIVATE_TRACKER)) shouldHaveSize 1
             // Several of the same library are one problem.
             val withoutNames = List(2) { waiting("$it", AcquisitionReason.IMPORT_NOT_SET_UP, since = 1.hours, library = shows) }

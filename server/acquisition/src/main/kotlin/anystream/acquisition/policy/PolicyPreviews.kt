@@ -45,6 +45,11 @@ import anystream.models.api.ReleasePolicy
 import anystream.models.api.ScoredRelease
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.flow.asFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import java.util.Locale
 import kotlin.time.Clock
 import kotlin.time.Duration
@@ -126,12 +131,12 @@ class PolicyPreviews(
             .filter { kind in ALL_KINDS || (it.metadataId in anime) == (kind == PreviewKind.ANIME) }
             // One of each show, so that there is more to choose from.
             .distinctBy { it.metadataId }
-            .asSequence()
             .mapNotNull { it.itemIds.firstOrNull() }
-            .toList()
-            .take(TITLES_SHOWN)
+            .asFlow()
             .mapNotNull { metadataDao.find(it, access) }
+            .take(TITLES_SHOWN)
             .map { describe(it) }
+            .toList()
     }
 
     /** Like "Winter Bakery · Season 2, episode 5". */

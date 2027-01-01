@@ -127,6 +127,16 @@ class ImportNamesTest :
                     (FileNamePatternField.FILE to FileNameIssueKind.TOO_LONG)
             }
 
+            test("shows the name that can't be read first") {
+                // Without a quality behind it, the year could belong to the title.
+                val patterns = FileNamePatterns("{Movie Title} ({Release Year})", "{Movie Title} {Release Year} {Quality Resolution}")
+                val preview = previewFileNames(patterns, MediaKind.MOVIE)
+                preview.issues.map { it.field to it.kind } shouldBe
+                    listOf(FileNamePatternField.FILE to FileNameIssueKind.NOT_READABLE)
+                preview.examples.filter { it.field == FileNamePatternField.FILE }.map { it.path to it.isReadable } shouldBe
+                    listOf("Alien (1979)/Alien 1979.mkv" to false, "Alien (1979)/Alien 1979 1080p.mkv" to true)
+            }
+
             test("refuses names that a scan would read as something else") {
                 check(FileNamePatterns("{Series Title}", simple.file, specialsFolder = "Bonus")) shouldContain
                     (FileNamePatternField.SPECIALS_FOLDER to FileNameIssueKind.NOT_READABLE)

@@ -22,6 +22,7 @@ import anystream.acquisition.decision.SizeLimit
 import anystream.acquisition.importing.TitleLocks
 import anystream.acquisition.policy.PolicyEffects
 import anystream.acquisition.policy.PolicyPreviews
+import anystream.acquisition.policy.PreviewKind
 import anystream.acquisition.provider.ReleaseProvider
 import anystream.acquisition.provider.ReleaseProviderAbilities
 import anystream.acquisition.provider.ReleaseProviderConfig
@@ -204,7 +205,7 @@ class PolicyRoutesTest :
                 ): ReleaseProvider = error("No site is asked")
             }
             private val seasonGroups = SeasonGroups(SeasonGroupDao(db), wanted)
-            private val previews = PolicyPreviews(
+            val previews = PolicyPreviews(
                 seenDao = SeenReleaseDao(db),
                 metadataDao = metadata,
                 searchDao = searches,
@@ -217,6 +218,7 @@ class PolicyRoutesTest :
                 seasonGroups = seasonGroups,
                 clock = clock,
             )
+            val effects = PolicyEffects(wanted, items, MediaLinkReleaseDao(db), searches, metadata, seasonGroups, clock)
             private val policies = Policies(
                 profileDao = profiles,
                 providerDao = providers,
@@ -227,7 +229,7 @@ class PolicyRoutesTest :
                 library = coordinator,
                 wantedItems = wantedItems,
                 previews = previews,
-                effects = PolicyEffects(wanted, items, MediaLinkReleaseDao(db), searches, metadata, seasonGroups, clock),
+                effects = effects,
                 scope = CoroutineScope(Dispatchers.Unconfined),
                 clock = clock,
             )
@@ -590,6 +592,42 @@ class PolicyRoutesTest :
                     // Nothing was found for it.
                     preview(MetadataId("gone"), isForShows = false).title.shouldBeNull()
                 }
+            }
+        }
+
+        test("titles that a user can't see don't take the place of others") {
+            with(fixture) {
+                val hidden = (10..29).map { library.addMovie("hidden-$it", minAge = 18) }
+                val visible = library.addMovie("visible", minAge = 6)
+                // The newest searches come first, and then they are sorted by their id.
+                (hidden + visible).forEach { find(it, MediaKind.MOVIE, it, "Movie.2024.720p.WEB-DL.H.264-FOX") }
+                val access = ContentAccess(maxAge = 12)
+                previews.findTitles(PreviewKind.MOVIES, access).map { it.name } shouldBe listOf("visible")
+                previews.findTitles(PreviewKind.MOVIES, ContentAccess.All) shouldHaveSize 20
+
+                val libraryId = library.libraryId(MediaKind.MOVIE)
+                val releases = MediaLinkReleaseDao(db)
+                val name = "Movie.2024.720p.WEB-DL.H.264-FOX"
+                db.execute("UPDATE media_link SET size_bytes = 3000, modified_at = 1000")
+                items.save((hidden + visible).map { createWantedItem(createWantedVersion(it, libraryId)) })
+                releases.findVideos(libraryId, hidden + visible).forEach { file ->
+                    releases.save(
+                        MediaLinkReleaseRow(
+                            mediaLinkId = file.link.id,
+                            versionId = createWantedVersion(file.titleIds.single(), libraryId).id,
+                            releaseTitle = name,
+                            release = json.encodeToString(ReleaseName.serializer(), ReleaseParser(Clock.System).parse(name)!!),
+                            origin = ReleaseOrigin.IMPORTED,
+                            importedAt = ACQUISITION_TIME - 10.days,
+                        ),
+                    )
+                }
+                val profile = profiles.find(TEST_PROFILE).shouldNotBeNull().toProfile()
+                effects.find(profile, inFullHd, access).run {
+                    fileCount shouldBe 21
+                    titles shouldBe listOf("visible")
+                }
+                effects.find(profile, inFullHd, ContentAccess.All).titles shouldHaveSize 10
             }
         }
 

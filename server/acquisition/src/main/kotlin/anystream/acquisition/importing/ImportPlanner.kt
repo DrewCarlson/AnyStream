@@ -294,7 +294,7 @@ class ImportPlanner(
         val path = subtitle.sourcePath
         val names = path.replace('\\', '/').split('/').dropLast(1) + path.fileStem
         videos
-            .filter { video -> names.any { it.startsWith(video.sourcePath.fileStem, ignoreCase = true) } }
+            .filter { video -> names.any { it.isNamedAfter(video.sourcePath.fileStem) } }
             .maxByOrNull { it.sourcePath.fileStem.length }
             ?.let { return it }
         val numbers = title.numbers ?: return videos.singleOrNull()

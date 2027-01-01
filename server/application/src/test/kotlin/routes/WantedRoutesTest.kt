@@ -59,6 +59,7 @@ import anystream.db.bindTestDatabase
 import anystream.db.createAcquisition
 import anystream.db.createWantedTitle
 import anystream.db.createWantedVersion
+import anystream.db.replaceReleaseDates
 import anystream.db.replaceTitleSearch
 import anystream.db.tables.references.METADATA
 import anystream.json
@@ -80,12 +81,14 @@ import anystream.models.Namesake
 import anystream.models.Permission
 import anystream.models.QualityProfileId
 import anystream.models.RefusalReason
+import anystream.models.ReleaseDateType
 import anystream.models.ReleaseNumbering
 import anystream.models.ReleaseOrigin
 import anystream.models.RemoteId
 import anystream.models.StartObstacle
 import anystream.models.SuggestReason
 import anystream.models.TitleAvailability
+import anystream.models.TitleReleaseDateRow
 import anystream.models.TitleSearchInfoRow
 import anystream.models.TvSeason
 import anystream.models.TvShow
@@ -153,6 +156,8 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import org.drewcarlson.ktor.permissions.PermissionAuthorization
 import kotlin.time.Clock
 import kotlin.time.Duration
@@ -401,9 +406,14 @@ class WantedRoutesTest :
                     wanted.setMonitored(listOf(last.id), false, ACQUISITION_TIME)
                     val second = get<WantedListResponse>("/wanted?state=MISSING&cursor=${first.nextCursor}")
                     second.items.map { it.title } shouldBe (200..299).map { "$it" }
+                    // The list also goes on after a title that isn't wanted anymore.
+                    wanted.delete(MetadataId("299")) shouldBe true
                     val third = get<WantedListResponse>("/wanted?state=MISSING&cursor=${second.nextCursor}")
-                    third.items shouldHaveSize 51
+                    third.items.map { it.title } shouldBe (300..350).map { "$it" }
                     third.nextCursor.shouldBeNull()
+                    listOf("x", "x.y%3D", "299").forEach {
+                        send(HttpMethod.Get, "/wanted?cursor=$it").status shouldBe HttpStatusCode.UnprocessableEntity
+                    }
                 }
             }
         }
@@ -497,6 +507,26 @@ class WantedRoutesTest :
             }
         }
 
+        test("movies with files in several libraries get monitored in the chosen one") {
+            with(fixture) {
+                val otherDirectory = library.addDirectory(MediaKind.MOVIE)
+                val otherLibrary = checkNotNull(otherDirectory.libraryId)
+                // Whichever library comes first in the database.
+                listOf("first" to movies(), "second" to otherLibrary).forEach { (name, chosen) ->
+                    val movie = addMovie(name, hasFile = true)
+                    library.addFile(movie, directory = otherDirectory)
+                    val body = UpdateMonitoringBody(listOf(movie), isMonitored = true, libraryId = chosen)
+                    run { send(HttpMethod.Put, "/wanted/monitoring", body).status shouldBe HttpStatusCode.NoContent }
+                    wanted
+                        .find(movie)
+                        .shouldNotBeNull()
+                        .versions
+                        .single()
+                        .libraryId shouldBe chosen
+                }
+            }
+        }
+
         test("a movie that a download by hand has added gets monitored when somebody adds it") {
             with(fixture) {
                 val movie = addMovie("movie")
@@ -525,6 +555,75 @@ class WantedRoutesTest :
                         ?.state shouldBe
                         WantedState.NOT_MONITORED
                     items.find(version.id, movie)?.nextSearchAt.shouldBeNull()
+                }
+            }
+        }
+
+        test("another quality for a monitored movie tells that its file would be replaced") {
+            with(fixture) {
+                val movie = addMovie("movie", hasFile = true)
+                val profiles = QualityProfileDao(db)
+                val present = profiles.findDefault().shouldNotBeNull()
+                val other = present.copy(id = QualityProfileId("other"), name = "Other", isDefault = false)
+                profiles.save(other)
+                profiles.save(present.copy(targetTier = null))
+                val version = want(movie)
+                val name = checkNotNull(ReleaseParser().parse("Movie.2020.720p.WEB-DL.x264-GROUP"))
+                val file = releases.findVideos(movies(), listOf(movie)).single().link
+                releases.save(
+                    MediaLinkReleaseRow(file.id, version.id, origin = ReleaseOrigin.IMPORTED, release = json.encodeToString(name)),
+                )
+                wantedItems.refresh(listOf(movie))
+                items.find(version.id, movie)?.fileState shouldBe WantedFileState.COMPLETE
+                run {
+                    fun body(
+                        profile: QualityProfileId,
+                        label: String? = null,
+                        expected: MonitoringPreview? = null,
+                    ) = UpdateWantedBody(
+                        versions = listOf(
+                            WantedVersion(version.id, version.libraryId, label = label, qualityProfileId = profile, isMonitored = true),
+                        ),
+                        expected = expected,
+                    )
+                    send(HttpMethod.Post, "/wanted/movie/preview", body(present.id, label = "Other name"))
+                        .body<MonitoringPreview>() shouldBe MonitoringPreview()
+                    val preview = send(HttpMethod.Post, "/wanted/movie/preview", body(other.id)).body<MonitoringPreview>()
+                    preview.upgradeCount shouldBe 1
+                    send(HttpMethod.Put, "/wanted/movie", body(other.id, expected = MonitoringPreview())).status shouldBe
+                        HttpStatusCode.Conflict
+                    wanted.findVersion(version.id)?.qualityProfileId shouldBe present.id
+                    send(HttpMethod.Put, "/wanted/movie", body(other.id, expected = preview)).status shouldBe HttpStatusCode.OK
+                    wanted.findVersion(version.id)?.qualityProfileId shouldBe other.id
+                }
+            }
+        }
+
+        test("a movie that is only in the cinemas counts as missing when that is enough") {
+            with(fixture) {
+                val releasedAt = ACQUISITION_TIME - 10.days
+                val movie = addMovie("movie", releasedAt = releasedAt)
+                db.replaceTitleSearch(TitleSearchInfoRow(movie, datesLoadedAt = ACQUISITION_TIME), emptyList())
+                val date = releasedAt.toLocalDateTime(TimeZone.UTC).date
+                db.replaceReleaseDates(movie, listOf(TitleReleaseDateRow(movie, ReleaseDateType.CINEMA, "", date)))
+                val version = want(movie)
+                run {
+                    fun body(availability: TitleAvailability?) =
+                        UpdateWantedBody(
+                            availability = availability,
+                            versions = listOf(
+                                WantedVersion(
+                                    version.id,
+                                    version.libraryId,
+                                    qualityProfileId = version.qualityProfileId,
+                                    isMonitored = true,
+                                ),
+                            ),
+                        )
+                    send(HttpMethod.Post, "/wanted/movie/preview", body(null)).body<MonitoringPreview>().missingCount shouldBe 0
+                    send(HttpMethod.Post, "/wanted/movie/preview", body(TitleAvailability.CINEMA))
+                        .body<MonitoringPreview>()
+                        .missingCount shouldBe 1
                 }
             }
         }

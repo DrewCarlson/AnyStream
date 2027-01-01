@@ -88,7 +88,7 @@ internal fun checkWaitingDownloads(
         .map { libraryNames[it] ?: "a library" }
         .sorted()
         .map { "Downloads for $it are waiting until you choose how its files are named." }
-    val old = others.count { now - (it.completedAt ?: it.createdAt) >= ATTENTION_TIME }
+    val old = others.count { now - (it.gaveUpAt ?: it.completedAt ?: it.createdAt) >= ATTENTION_TIME }
     val attention = when (old) {
         0 -> null
         1 -> "1 download has needed attention for more than a day."

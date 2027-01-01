@@ -250,6 +250,17 @@ class AcquisitionQueueTest :
             }
         }
 
+        test("cancelling a season doesn't change what the server does for episodes that the download doesn't have") {
+            setUp().run {
+                val version = addWantedShow(episodes = 3)
+                val id = add(targetOf("show-s1"))
+                dao.setItemState(id, listOf(MetadataId("show-s1e3")), AcquisitionItemState.NOT_INCLUDED)
+                queue.remove(id, withFiles = true, isBlocked = false, everybody)
+                (1..3).map { itemDao.find(version.id, MetadataId("show-s1e$it")).shouldNotBeNull().suggestsBecause } shouldBe
+                    listOf(SuggestReason.CANCELLED, SuggestReason.CANCELLED, null)
+            }
+        }
+
         test("titles that nothing can be downloaded for") {
             setUp().run {
                 addShow()

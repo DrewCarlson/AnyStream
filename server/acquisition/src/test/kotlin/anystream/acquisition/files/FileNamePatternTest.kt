@@ -335,6 +335,18 @@ class FileNamePatternTest :
             parse("{Original Title}").format(FileNameValues("Movie", year = 2000)) shouldBe "Movie (2000)"
         }
 
+        test("a date only names the episodes that all aired on it") {
+            fun name(vararg dates: LocalDate?): String {
+                val episodes = dates.mapIndexed { index, date -> EpisodeValue(index + 2, "Pilot", date) }
+                val values = show.copy(episodes = EpisodeValues(1, null, episodes))
+                return formatEpisode("{Series Title} - {Air-Date}", values, kind = FileNameKind.DAILY_EPISODE_FILE)
+            }
+            val date = LocalDate(2005, 3, 29)
+            name(date, date) shouldBe "The Office (US) - 2005-03-29"
+            name(date, LocalDate(2005, 3, 30)) shouldStartWith "The Office (US) - S01E02-E03"
+            name(date, null) shouldStartWith "The Office (US) - S01E02-E03"
+        }
+
         test("mistakes are named with their place") {
             problems(" ") shouldBe listOf(FileNamePatternProblem(Kind.EMPTY))
             problems("{Movie Title} {Movie Yaer} {foo}") shouldBe listOf(

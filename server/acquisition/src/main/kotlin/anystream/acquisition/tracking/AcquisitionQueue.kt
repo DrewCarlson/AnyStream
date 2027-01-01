@@ -670,7 +670,8 @@ class AcquisitionQueue(
             }.flatMap { it.items }
             .map { it.metadataId }
             .toSet()
-        items.filter { it.metadataId !in loading }.forEach { item ->
+        // Episodes that turned out not to be in the download weren't cancelled.
+        items.filter { it.metadataId !in loading && it.state != AcquisitionItemState.NOT_INCLUDED }.forEach { item ->
             itemDao.update(versionId, item.metadataId) { it.copy(suggestsBecause = SuggestReason.CANCELLED) }
         }
     }

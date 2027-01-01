@@ -18,8 +18,12 @@
 package anystream.acquisition.importing
 
 import anystream.acquisition.AcquisitionException
+import anystream.acquisition.release.EpisodeNumbers
+import anystream.acquisition.release.NumberedEpisode
+import anystream.acquisition.release.NumberedOrder
 import anystream.db.bindFileSystem
 import anystream.db.bindTestDatabase
+import anystream.db.createAcquisitionFile
 import anystream.models.AcquisitionFileKind
 import anystream.models.AcquisitionId
 import anystream.models.AcquisitionItemState
@@ -27,6 +31,8 @@ import anystream.models.AcquisitionReason
 import anystream.models.AcquisitionState
 import anystream.models.ContentAccess
 import anystream.models.ImportStep
+import anystream.models.MediaKind
+import anystream.models.MetadataId
 import anystream.models.api.AcquisitionProblem
 import anystream.models.api.FileAssignment
 import io.kotest.assertions.throwables.shouldThrow
@@ -126,6 +132,29 @@ class AcquisitionFilesTest :
                 filesIn("/tv") shouldContainExactly listOf(EPISODE_PATH)
                 dao.findItems(id).associate { it.metadataId.value to it.state } shouldBe
                     mapOf("e1" to AcquisitionItemState.IMPORTED, "e2" to AcquisitionItemState.NOT_INCLUDED)
+            }
+        }
+
+        test("a subtitle of episode 10 doesn't belong to episode 1") {
+            with(create()) {
+                val numbers = listOf(1, 10).map { NumberedEpisode(MetadataId("e$it"), 1, it) }
+                val title = ImportTitle(
+                    id = MetadataId("show"),
+                    kind = MediaKind.TV,
+                    title = "Show",
+                    numbers = EpisodeNumbers(listOf(NumberedOrder("default", numbers))),
+                )
+
+                fun file(
+                    path: String,
+                    vararg episodes: String,
+                ) = createAcquisitionFile(AcquisitionId("download"), index = 0, metadataIds = ids(*episodes)).copy(sourcePath = path)
+                val first = file("Show S01E1.mkv", "e1")
+                val tenth = file("Tenth.mkv", "e10")
+                val subtitle = file("Show S01E10.en.srt")
+                planner.findVideo(subtitle, title, listOf(first, tenth)) shouldBe tenth
+                planner.findVideo(subtitle, title, listOf(first)).shouldBeNull()
+                planner.findVideo(file("Show S01E1.en.srt"), title, listOf(first, tenth)) shouldBe first
             }
         }
 

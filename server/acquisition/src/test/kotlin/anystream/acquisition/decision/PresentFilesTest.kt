@@ -353,6 +353,19 @@ class PresentFilesTest :
             }
         }
 
+        test("an upright video has the resolution of the same picture on its side") {
+            val stored = file { it.copy(release = name.copy(quality = Quality(source = ReleaseSource.WEB_DL)).encode()) }
+            val sizes = listOf((1080 to 1920) to Resolution.P1080, (720 to 1280) to Resolution.P720, (480 to 848) to Resolution.P480)
+            for ((size, resolution) in sizes) {
+                val present = ReplaceableFile(stored.link, stored.titleIds, stored.release, listOf(measured(size.first, size.second)))
+                present
+                    .toPresentFile(versionId, profile, "eng")
+                    .release
+                    ?.quality
+                    ?.resolution shouldBe resolution
+            }
+        }
+
         test("a file whose resolution nobody knows stays, except when its source always has the same") {
             fun fileOf(quality: Quality) = file { it.copy(release = name.copy(quality = quality).encode()) }
             for (source in listOf(ReleaseSource.TV, ReleaseSource.WEB_RIP, ReleaseSource.WEB_DL, ReleaseSource.BLURAY)) {

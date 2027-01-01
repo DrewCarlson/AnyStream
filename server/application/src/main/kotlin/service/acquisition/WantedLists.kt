@@ -75,6 +75,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import kotlin.io.encoding.Base64
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -83,12 +84,23 @@ private const val IDS_AT_ONCE = 500
 
 /** Nothing else is downloaded for these. */
 private val HAS_DOWNLOAD = setOf(WantedState.DOWNLOADING, WantedState.NEEDS_ATTENTION)
+private val BASE64 = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
+private val TITLE_ORDER = compareBy<TitlePosition>({ it.sortKey }, { it.id })
 private val EPISODE_ORDER = compareBy<ShownEpisode>({ it.season }, { it.number }, { it.id.value })
 
 /** The file can't be chosen, as it would be taken away from these [episodes]. */
 class ChooseFileConflictException(
     val episodes: List<AcquisitionEpisode>,
 ) : Exception("The file has other episodes")
+
+/** Where a version is in the list, also after it was removed. */
+private class TitlePosition(
+    val sortKey: String,
+    val id: String,
+) {
+    /** Titles can contain anything, and it's part of an address. */
+    val cursor: String get() = "$id.${BASE64.encode(sortKey.encodeToByteArray())}"
+}
 
 private class ShownEpisode(
     val id: MetadataId,
@@ -128,6 +140,7 @@ class WantedLists(
         val counts: Map<WantedState, Int>,
     ) {
         val isMovie: Boolean get() = metadata.mediaType == MediaType.MOVIE
+        val position = TitlePosition((metadata.sortTitle ?: metadata.title).orEmpty().lowercase(), version.id.value)
 
         /** Shows always have episodes that aren't monitored, that only matters when nothing else does. */
         val states: Set<WantedState> = counts.keys
@@ -172,12 +185,10 @@ class WantedLists(
         kind: MediaKind? = null,
         cursor: String? = null,
     ): WantedListResponse {
+        val after = cursor?.let(::parseTitleCursor)
         val entries = findEntries(access, kind)
-        // Of the whole list, as the state of the last title can have changed since.
-        val rest = when (cursor) {
-            null -> entries
-            else -> entries.dropWhile { it.version.id.value != cursor }.drop(1)
-        }
+        // The last title can be gone or have another state since.
+        val rest = entries.filter { after == null || TITLE_ORDER.compare(it.position, after) > 0 }
         val found = rest.filter { state == null || state in it.states }.take(TITLES_PER_PAGE + 1)
         val page = found.take(TITLES_PER_PAGE)
         return WantedListResponse(
@@ -189,11 +200,21 @@ class WantedLists(
                 .toModels(),
             nextCursor = page
                 .lastOrNull()
-                ?.version
-                ?.id
-                ?.value
+                ?.position
+                ?.cursor
                 .takeIf { found.size > page.size },
         )
+    }
+
+    private fun parseTitleCursor(cursor: String): TitlePosition {
+        val end = cursor.lastIndexOf('.')
+        if (end < 0) throw InvalidWantedTitleException("Invalid cursor")
+        val sortKey = try {
+            BASE64.decode(cursor.substring(end + 1)).decodeToString()
+        } catch (_: IllegalArgumentException) {
+            throw InvalidWantedTitleException("Invalid cursor")
+        }
+        return TitlePosition(sortKey, cursor.take(end))
     }
 
     private suspend fun findEntries(
@@ -214,7 +235,7 @@ class WantedLists(
         return (movies + shows)
             .flatMap { it.versions }
             .map { Entry(metadata.getValue(it.metadataId), it, counts[it.id].orEmpty()) }
-            .sortedWith(compareBy({ (it.metadata.sortTitle ?: it.metadata.title).orEmpty().lowercase() }, { it.version.id.value }))
+            .sortedWith(compareBy(TITLE_ORDER) { it.position })
     }
 
     private suspend fun describe(
@@ -578,7 +599,8 @@ class WantedLists(
         ): List<WantedVersionRow> {
             val possible = libraries.filter { it.mediaKind == kind }.map { it.id }
             val withFile = HashMap<MetadataId, LibraryId>()
-            possible.forEach { library ->
+            // The chosen one comes first, as several can have files of a title.
+            possible.sortedByDescending { it == chosen }.forEach { library ->
                 items.keys
                     .chunked(IDS_AT_ONCE)
                     .flatMap { releaseDao.findVideos(library, it) }

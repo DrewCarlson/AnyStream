@@ -25,6 +25,7 @@ import anystream.db.AcquisitionDao
 import anystream.db.WorkTarget
 import anystream.db.WorkTargetDao
 import anystream.di.ServerScope
+import anystream.models.AcquisitionId
 import anystream.models.AcquisitionRow
 import anystream.models.AcquisitionState
 import anystream.models.AcquisitionWaitingReason
@@ -73,6 +74,9 @@ private val MAX_PAUSE = 1.hours
 
 private val LOADING = setOf(AcquisitionState.SENDING, AcquisitionState.CHECKING, AcquisitionState.DOWNLOADING)
 
+/** What a download or an import is in once it has succeeded. */
+private val SUCCEEDED = setOf(AcquisitionState.IMPORTING, AcquisitionState.SEEDING, AcquisitionState.FINISHED)
+
 /** Tells about downloads that are loading or imported. Those that only seed or need attention aren't work of the server. */
 @SingleIn(ServerScope::class)
 @ContributesIntoSet(
@@ -92,13 +96,18 @@ class AcquisitionSource(
     private val logger = LoggerFactory.getLogger(this::class.java)
     private val changeCount = MutableStateFlow(0L)
 
+    @Volatile
+    private var stoppedTasks = emptySet<String>()
+
     override val tasks: Flow<List<ActivityTask>> = flow {
-        var present = emptyList<ActivityTask>()
+        var present = Work()
         while (true) {
             val seen = changeCount.value
-            present = findTasksOrNull() ?: present
-            emit(present)
-            if (present.isEmpty()) {
+            val found = findWorkOrNull(present)
+            present = found ?: present
+            stoppedTasks = present.stopped
+            emit(present.tasks)
+            if (found != null && present.tasks.isEmpty()) {
                 changeCount.first { it != seen }
             } else {
                 withTimeoutOrNull(PROGRESS_INTERVAL) { changeCount.first { it != seen } }
@@ -117,9 +126,9 @@ class AcquisitionSource(
     }
 
     /** Null when the database can't be read, which is tried again. */
-    private suspend fun findTasksOrNull(): List<ActivityTask>? =
+    private suspend fun findWorkOrNull(previous: Work): Work? =
         try {
-            findTasks()
+            findWork(previous)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -137,6 +146,8 @@ class AcquisitionSource(
         }
         return active to imports
     }
+
+    override fun hasStopped(taskId: String): Boolean = taskId in stoppedTasks
 
     override suspend fun findItems(taskId: String): List<ActivityItem>? {
         if (taskId != DOWNLOAD_TASK && taskId != IMPORT_TASK) return null
@@ -167,13 +178,18 @@ class AcquisitionSource(
         }
     }
 
-    private suspend fun findTasks(): List<ActivityTask> {
+    private suspend fun findWork(previous: Work): Work {
         val (active, imports) = findActive()
-        return listOfNotNull(
+        val tasks = listOfNotNull(
             active.toTask(DOWNLOAD_TASK, ActivityKind.DOWNLOAD)?.copy(shownProgress = active.findProgress()),
             imports.toTask(IMPORT_TASK, ActivityKind.IMPORT)?.copy(shownProgress = imports.findCopyProgress()),
         )
+        val ids = mapOf(DOWNLOAD_TASK to active.map { it.id }, IMPORT_TASK to imports.map { it.id })
+        val stopped = ids.filter { (task, left) -> left.isEmpty() && previous.ids[task].orEmpty().any { !hasSucceeded(it) } }.keys
+        return Work(tasks, ids, stopped)
     }
+
+    private suspend fun hasSucceeded(id: AcquisitionId): Boolean = dao.find(id)?.state in SUCCEEDED
 
     private suspend fun List<AcquisitionRow>.toTask(
         id: String,
@@ -221,7 +237,7 @@ class AcquisitionSource(
             else -> return
         }
         val isDone = when (row.state) {
-            AcquisitionState.IMPORTING, AcquisitionState.SEEDING, AcquisitionState.FINISHED -> true
+            in SUCCEEDED -> true
             AcquisitionState.FAILED -> false
             else -> return
         }
@@ -244,6 +260,16 @@ class AcquisitionSource(
             logger.warn("Couldn't add a download to the history", e)
         }
     }
+
+    /**
+     * @property ids the downloads of each task.
+     * @property stopped the tasks that have just ended without success.
+     */
+    private class Work(
+        val tasks: List<ActivityTask> = emptyList(),
+        val ids: Map<String, List<AcquisitionId>> = emptyMap(),
+        val stopped: Set<String> = emptySet(),
+    )
 }
 
 /** Null when there is nothing to say about it. */

@@ -71,9 +71,14 @@ internal class TokenFileNamePattern(
         return roles.any { role ->
             when (role) {
                 TokenRole.EPISODE -> TokenRole.SEASON in roles
-                TokenRole.AIR_DATE -> episodes.first().airDate != null
+
+                // Only one date is written, so it has to be the one of all episodes.
+                TokenRole.AIR_DATE -> episodes.first().airDate.let { date -> date != null && episodes.all { it.airDate == date } }
+
                 TokenRole.ABSOLUTE -> episodes.all { it.absoluteNumber != null }
+
                 TokenRole.ORIGINAL -> values.releaseTitle != null || values.originalFileName != null
+
                 else -> false
             }
         }

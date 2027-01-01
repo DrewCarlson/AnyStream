@@ -381,7 +381,8 @@ internal fun RequestSituation.findStep(staysDeleted: Boolean = true): RequestSte
             RequestStep.Move(RequestState.APPROVED, isNew)
         }
 
-        state == RequestState.OPEN && isCovered -> {
+        // For the same reason.
+        state == RequestState.OPEN && isCovered && upcoming.isEmpty() -> {
             RequestStep.Move(RequestState.APPROVED, isNew)
         }
 

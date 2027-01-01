@@ -34,6 +34,7 @@ import java.io.IOException
 import java.nio.file.FileSystem
 import java.nio.file.Path
 import kotlin.io.path.fileSize
+import kotlin.io.path.isDirectory
 import kotlin.io.path.isRegularFile
 import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.name
@@ -71,19 +72,20 @@ class UnknownFiles(
         return libraryDao
             .fetchLibraryRootDirectories(libraryId)
             .flatMap { root -> folders.mapNotNull { fs.getPath(root.filePath).resolveBelow(it) } }
-            .flatMap { findVideos(it) }
-            .any { isUnknown(it) }
+            .any { folder -> findVideos(folder)?.any { isUnknown(it) } ?: true }
     }
 
-    private suspend fun findVideos(folder: Path): List<Path> =
+    /** Null when the folder can't be read, so anything could be in it. */
+    private suspend fun findVideos(folder: Path): List<Path>? =
         runInterruptible(Dispatchers.IO) {
+            if (!folder.isDirectory()) return@runInterruptible emptyList()
             try {
                 folder.listDirectoryEntries().filter {
                     it.name.fileExtension in VIDEO_EXTENSIONS && !it.name.startsWith('.') &&
                         parseExtraSuffix(it.name.substringBeforeLast('.')) == null && it.isRegularFile()
                 }
             } catch (_: IOException) {
-                emptyList()
+                null
             }
         }
 

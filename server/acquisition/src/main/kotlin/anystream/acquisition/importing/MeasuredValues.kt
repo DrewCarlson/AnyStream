@@ -29,6 +29,9 @@ import anystream.models.VideoResolution
 import anystream.models.languageTag
 
 private val CHANNEL_LAYOUT = Regex("""^\d\.\d""")
+
+/** At the end of `yuv420p10le`, `p010le`, `p210le` and `gray10le`, but not of `yuv410p`. */
+private val BIT_DEPTH = Regex("""(?:p[024]?|gray)(9|10|12|14|16)(?:le|be)?$""")
 private val VIDEO_CODECS = mapOf(
     "h264" to "x264",
     "hevc" to "x265",
@@ -72,7 +75,7 @@ internal val List<StreamEncoding>.resolution: Resolution?
             VideoResolution.UHD -> Resolution.P2160
             VideoResolution.FULL_HD -> Resolution.P1080
             VideoResolution.HD -> Resolution.P720
-            VideoResolution.SD -> if (height > Resolution.P480.height) Resolution.P576 else Resolution.P480
+            VideoResolution.SD -> if (minOf(width, height) > Resolution.P480.height) Resolution.P576 else Resolution.P480
         }
     }
 
@@ -113,13 +116,13 @@ internal fun MeasuredFile.toMediaValues(release: ReleaseName): MediaValues {
     )
 }
 
-/** Of formats like `yuv420p10le`. */
+/** Of formats like `yuv420p10le`. Those with 8 bits don't say it. */
 internal fun findBitDepth(format: String): Int =
-    when {
-        "p10" in format || "p010" in format -> 10
-        "p12" in format -> 12
-        else -> 8
-    }
+    BIT_DEPTH
+        .find(format)
+        ?.groupValues
+        ?.get(1)
+        ?.toInt() ?: 8
 
 internal fun nameSound(sound: StreamEncoding): String {
     val profile = sound.profile.orEmpty()

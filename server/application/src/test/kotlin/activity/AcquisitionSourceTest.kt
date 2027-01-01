@@ -30,6 +30,7 @@ import anystream.models.AcquisitionId
 import anystream.models.AcquisitionRow
 import anystream.models.AcquisitionState
 import anystream.models.AcquisitionWaitingReason
+import anystream.models.ContentAccess
 import anystream.models.CopyStep
 import anystream.models.LibraryId
 import anystream.models.MediaKind
@@ -45,11 +46,15 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
+import io.mockk.coEvery
+import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeout
+import java.io.IOException
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -65,7 +70,8 @@ class AcquisitionSourceTest :
 
         val copies by bindForTest({ CopyActivity() })
 
-        fun createSource() = AcquisitionSource(states, dao, history, copies, WorkTargetDao(db), Clock.System, scope)
+        fun createSource(acquisitions: AcquisitionDao = dao) =
+            AcquisitionSource(states, acquisitions, history, copies, WorkTargetDao(db), Clock.System, scope)
 
         suspend fun add(
             id: String,
@@ -156,6 +162,51 @@ class AcquisitionSourceTest :
                 .first { it.isNotEmpty() }
                 .single()
                 .total shouldBe 1
+        }
+
+        test("a download is found when it couldn't be read at first") {
+            add("first", AcquisitionState.DOWNLOADING)
+            val entries = dao.findEntries(ContentAccess.All)
+            val broken = mockk<AcquisitionDao> {
+                coEvery { findEntries(any(), any()) } throws IOException("Locked") andThen entries
+            }
+            val source = createSource(broken)
+            withTimeout(20.seconds) { source.tasks.first { it.isNotEmpty() } }.single().total shouldBe 1
+        }
+
+        test("downloads and imports that end without success have stopped") {
+            suspend fun hasStopped(
+                id: String,
+                state: AcquisitionState,
+                end: suspend (AcquisitionRow) -> Unit,
+            ): Boolean {
+                val task = if (state == AcquisitionState.IMPORTING) "imports" else "downloads"
+                val row = add(id, state)
+                val source = createSource()
+                withTimeout(20.seconds) {
+                    source.tasks.first { tasks ->
+                        val isPresent = tasks.any { it.id == task }
+                        if (isPresent) end(row)
+                        !isPresent
+                    }
+                }
+                return source.hasStopped(task)
+            }
+
+            suspend fun hasStoppedAfter(
+                from: AcquisitionState,
+                to: AcquisitionState,
+            ) = hasStopped("$from to $to", from) { states.move(it.id, from, to) }
+
+            hasStoppedAfter(AcquisitionState.DOWNLOADING, AcquisitionState.CANCELLED) shouldBe true
+            hasStoppedAfter(AcquisitionState.DOWNLOADING, AcquisitionState.FAILED) shouldBe true
+            hasStoppedAfter(AcquisitionState.DOWNLOADING, AcquisitionState.NEEDS_ATTENTION) shouldBe true
+            hasStopped("paused", AcquisitionState.DOWNLOADING) {
+                states.setWaiting(it, AcquisitionWaitingReason.CLIENT_PAUSED)
+            } shouldBe true
+            hasStoppedAfter(AcquisitionState.IMPORTING, AcquisitionState.NEEDS_ATTENTION) shouldBe true
+            hasStoppedAfter(AcquisitionState.IMPORTING, AcquisitionState.SEEDING) shouldBe false
+            hasStoppedAfter(AcquisitionState.DOWNLOADING, AcquisitionState.IMPORTING) shouldBe false
         }
 
         test("what ends is counted in the history, failures on their own") {

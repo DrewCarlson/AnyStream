@@ -49,6 +49,10 @@ import anystream.models.api.ReleasePolicy
 import anystream.models.api.WantedKey
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.flow.asFlow
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.yield
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -103,10 +107,10 @@ class PolicyEffects(
             titles = found.values
                 .map { it.titleId }
                 .distinct()
-                .asSequence()
+                .asFlow()
+                .mapNotNull { metadataDao.find(it, access)?.title }
                 .take(TITLES_SHOWN)
                 .toList()
-                .mapNotNull { metadataDao.find(it, access)?.title }
                 .sortedBy { it.lowercase() },
         )
     }

@@ -85,12 +85,16 @@ internal fun previewFileNames(
 ): FileNamePreviewResponse {
     val names = ImportNames.read(patterns, kind)
     val fields = FileNamePatternField.entries.filter(names::has)
-    val unreadable = fields.filter { field ->
-        findExamples(field, kind).any { !isReadable(names.name(field, it), field.toKind(kind), it, kind.parser) }
-    }
-    val issues = names.issues + unreadable.map { FileNameIssue(it, FileNameIssueKind.NOT_READABLE) }
+    val unreadable = fields
+        .mapNotNull { field ->
+            findExamples(field, kind)
+                .find { !isReadable(names.name(field, it), field.toKind(kind), it, kind.parser) }
+                ?.let { field to it }
+        }.toMap()
+    val issues = names.issues + unreadable.keys.map { FileNameIssue(it, FileNameIssueKind.NOT_READABLE) }
     val examples = fields.flatMap { field ->
-        findExamples(field, kind).chooseFor(field).map { value ->
+        // The first one of a field is shown next to its problem.
+        (listOfNotNull(unreadable[field]) + findExamples(field, kind).chooseFor(field)).map { value ->
             val name = names.name(field, value)
             FileNameExample(field, names.locate(field, value, name), isReadable(name, field.toKind(kind), value, kind.parser))
         }

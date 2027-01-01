@@ -330,10 +330,21 @@ class WantedTitles(
                 .map { it.id }
                 .toSet()
         }
+
+        /** Of a movie. Another quality or availability also changes what is searched for those that were on before. */
+        val affected: Set<WantedVersionId> = run {
+            val profiles = before.versions.associate { it.id to it.qualityProfileId }
+            val changesAvailability = after.title.availability != before.title.availability
+            after.versions
+                .filter { it.isMonitored == true }
+                .filter { changesAvailability || it.id in turnedOn || it.qualityProfileId != profiles[it.id] }
+                .map { it.id }
+                .toSet()
+        }
     }
 
     private suspend fun TitleChange.expect() =
-        if (kind == MediaKind.TV) previews.expectShows(listOf(show)) else previews.expectMovies(listOf(after)) { it.id in turnedOn }
+        if (kind == MediaKind.TV) previews.expectShows(listOf(show)) else previews.expectMovies(listOf(after)) { it.id in affected }
 
     private suspend fun findChange(
         id: MetadataId,

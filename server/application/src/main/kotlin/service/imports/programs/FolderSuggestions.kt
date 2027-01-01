@@ -99,8 +99,9 @@ internal class FolderSuggestions(
     }
 }
 
-/** Not only the first ones, as a disk can only have some of them. */
-internal fun <T> List<T>.spread(count: Int): List<T> = filterIndexed { index, _ -> index % (size / count + 1) == 0 }
+/** At most [count] of them, not only the first ones, as a disk can only have some of them. */
+internal fun <T> List<T>.spread(count: Int): List<T> =
+    if (size <= count) this else List(count) { index -> this[(index.toLong() * size / count).toInt()] }
 
 private fun List<String>.findParent(path: String): String? =
     filter { findRelativeNames(it, path) != null }.maxByOrNull { splitPath(it).size }

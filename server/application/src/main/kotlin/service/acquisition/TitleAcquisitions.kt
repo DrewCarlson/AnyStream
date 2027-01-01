@@ -257,6 +257,7 @@ private fun SeasonResponse.with(
     orderSources = orderSources,
     acquisitions = acquisitions,
     wanted = wanted,
+    libraryId = libraryId,
 )
 
 private fun EpisodeResponse.with(
@@ -281,4 +282,5 @@ private fun EpisodeResponse.with(
     filePositions = filePositions,
     acquisition = acquisition,
     wanted = wanted,
+    libraryId = libraryId,
 )

@@ -579,6 +579,42 @@ class RequestFollowerTest :
                 }
             }
 
+            test("an open show that somebody downloads elsewhere still needs an answer as long as episodes are to come") {
+                with(fixture) {
+                    val show = addShow("show", seasons = mapOf(1 to 3))
+                    airsAt("show-s1e3", now + 3.days)
+                    val version = want(show, shows())
+                    val id = add(createMediaRequest(LEA, "tmdb:tv:show").copy(mediaKind = MediaKind.TV))
+                    val download = load(stored(id).copy(versionId = version.id), listOf("show-s1e1", "show-s1e2"))
+
+                    suspend fun checkIsOpen() {
+                        follower.look(id)
+                        stored(id).run {
+                            state shouldBe RequestState.OPEN
+                            news.shouldBeNull()
+                        }
+                    }
+                    checkIsOpen()
+                    update(download.copy(state = AcquisitionState.FINISHED, importedAt = now))
+                    listOf("show-s1e1", "show-s1e2").forEach { addFile(it, "show") }
+                    checkIsOpen()
+                }
+            }
+
+            test("an open show whose last episodes somebody downloads elsewhere is approved") {
+                with(fixture) {
+                    val show = addShow("show", seasons = mapOf(1 to 2))
+                    val version = want(show, shows())
+                    val id = add(createMediaRequest(LEA, "tmdb:tv:show").copy(mediaKind = MediaKind.TV))
+                    load(stored(id).copy(versionId = version.id), listOf("show-s1e1", "show-s1e2"))
+                    follower.look(id)
+                    stored(id).run {
+                        state shouldBe RequestState.APPROVED
+                        grantedAt.shouldBeNull()
+                    }
+                }
+            }
+
             test("one episode that is downloaded elsewhere decides nothing about all of them") {
                 with(fixture) {
                     val show = addShow("show")
