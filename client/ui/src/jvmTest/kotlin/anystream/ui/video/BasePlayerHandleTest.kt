@@ -320,6 +320,8 @@ class BasePlayerHandleTest :
             playsWithoutConnection: Boolean = false,
             /** Ends the connection of the first session. */
             drop: CompletableDeferred<Unit> = CompletableDeferred(),
+            /** Holds back the answer to a session. */
+            beforeAnswer: suspend (id: String) -> Unit = {},
             block: suspend TestPlayer.() -> Unit,
         ) = testApplication {
             val requests = Channel<PlaybackRequest>(Channel.UNLIMITED)
@@ -346,6 +348,7 @@ class BasePlayerHandleTest :
                         incoming.receive() // token
                         val request = json.decodeFromString<PlaybackRequest>((incoming.receive() as Frame.Text).readText())
                         requests.send(request)
+                        beforeAnswer(id)
                         val quality = request.quality.takeIf { it in qualities } ?: qualities.firstOrNull().takeIf { limits != null }
                         val subtitle = request.tracks?.subtitleTrack.takeIf { id -> SUBTITLES.any { it.id == id } }
                         val burnedSubtitle = subtitle.takeIf { it == "image" && request.burnsSubtitles }
@@ -763,13 +766,17 @@ class BasePlayerHandleTest :
         }
 
         test("the end of a video isn't reported for the next one") {
-            withPlayer {
+            val answer = CompletableDeferred<Unit>()
+            withPlayer(beforeAnswer = { if (it == "next") answer.await() }) {
                 player.mediaLinkIdFlow.value shouldBe MediaLinkId("link")
                 player.end()
                 player.loadMediaLink(MediaLinkId("next"))
                 player.mediaLinkIdFlow.first { it == MediaLinkId("next") }
                 player.stateFlow.value shouldBe PlayerHandle.State.BUFFERING
                 player.progressFlow.value shouldBe ZERO
+
+                answer.complete(Unit)
+                player.opened.receive() shouldBe (PlaybackMethod.DIRECT to SAVED_POSITION)
             }
         }
 
