@@ -215,9 +215,10 @@ internal fun PagedGrid(
 internal fun LazyGridScope.albumItems(
     albums: List<MusicAlbum>,
     onAlbumClick: (MetadataId) -> Unit,
+    firstRow: Boolean = true,
     subtitle: (MusicAlbum) -> String? = MusicAlbum::artist,
 ) = itemsIndexed(albums, key = { _, album -> album.id.value }, contentType = { _, _ -> "card" }) { index, album ->
-    AlbumCard(album, onAlbumClick, Modifier.cardMotion(), isFirst = index == 0, subtitle = subtitle(album))
+    AlbumCard(album, onAlbumClick, Modifier.cardMotion(), isFirst = firstRow && index == 0, subtitle = subtitle(album))
 }
 
 internal fun LazyGridScope.artistItems(

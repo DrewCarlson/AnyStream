@@ -135,6 +135,7 @@ import anystream.ui.theme.Corners
 import anystream.ui.theme.Motion
 import anystream.ui.theme.Space
 import anystream.ui.theme.colors
+import anystream.ui.util.BackHandler
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.TV_MARGIN
 import anystream.ui.util.fadesAtEnds
@@ -296,6 +297,7 @@ internal fun SideNavigation(
     val focusManager = LocalFocusManager.current
     val isTelevision = keyFocus.isTelevision
     val selected = remember { FocusRequester() }
+    var browsingLibraries by remember { mutableStateOf(false) }
     val pointer = remember { MutableInteractionSource() }
     val isHovered by pointer.collectIsHoveredAsState()
     val isOpen = isHovered || (keyFocus.isNavigationFocused && keyFocus.isShown)
@@ -308,6 +310,13 @@ internal fun SideNavigation(
         },
     )
     val isCurrent by rememberUpdatedState(isActive)
+    val libraryPage = selectedTab == Routes.Libraries || selectedTab is Routes.Library
+    // Dismissing the library menu must not pop the page behind it.
+    if (isActive && isTelevision && isOpen && (libraryPage || browsingLibraries)) {
+        BackHandler {
+            if (keyFocus.screen?.restore() != true) focusManager.clearFocus()
+        }
+    }
     DisposableEffect(keyFocus, selected, isActive) {
         if (isActive) keyFocus.navigation = selected
         onDispose {
@@ -362,7 +371,9 @@ internal fun SideNavigation(
                 if (keyFocus.isShown && !opensList) focusManager.clearFocus()
             },
             modifier = Modifier
-                .then(if (isSelected) Modifier.focusRequester(selected) else Modifier)
+                .onFocusChanged {
+                    if (it.isFocused) browsingLibraries = tab == LIBRARY || tab.route is Routes.Library
+                }.then(if (isSelected) Modifier.focusRequester(selected) else Modifier)
                 .then(if (tab == SETTINGS && settingsFocus != null) Modifier.focusRequester(settingsFocus) else Modifier),
         ) { tint, isFocused ->
             TabIcon(tab, isSelected, badge, user, tint = if (isSelected && !isFocused) selectedColor else tint)

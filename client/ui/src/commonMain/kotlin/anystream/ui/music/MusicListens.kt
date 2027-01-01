@@ -37,6 +37,7 @@ import anystream.models.api.MusicAlbum
 import anystream.models.api.MusicListensResponse
 import anystream.models.api.MusicTrack
 import anystream.ui.components.PosterCard
+import anystream.ui.util.keepsFocusInside
 import anystream.ui.util.windowSize
 
 /** What the user has listened to, above all albums. */
@@ -49,12 +50,23 @@ internal fun ListenShelves(
     if (listens.isEmpty()) return
     val width = windowSize.posterWidth
 
-    fun LazyListScope.albums(albums: List<MusicAlbum>) =
-        itemsIndexed(albums, key = { _, album -> album.id.value }) { _, album -> AlbumCard(album, onAlbumClick, width = width) }
+    // The shelves can fill the viewport before the grid creates its first album.
+    fun LazyListScope.albums(
+        albums: List<MusicAlbum>,
+        firstRow: Boolean,
+    ) = itemsIndexed(albums, key = { _, album -> album.id.value }) { index, album ->
+        AlbumCard(album, onAlbumClick, width = width, isFirst = firstRow && index == 0)
+    }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        if (listens.recentAlbums.isNotEmpty()) Shelf("Recently played") { albums(listens.recentAlbums) }
-        if (listens.topAlbums.isNotEmpty()) Shelf("Most played albums") { albums(listens.topAlbums) }
+        if (listens.recentAlbums.isNotEmpty()) {
+            Shelf("Recently played") { albums(listens.recentAlbums, firstRow = true) }
+        }
+        if (listens.topAlbums.isNotEmpty()) {
+            Shelf("Most played albums") {
+                albums(listens.topAlbums, firstRow = listens.recentAlbums.isEmpty())
+            }
+        }
         if (listens.topTracks.isNotEmpty()) {
             Shelf("Most played tracks") {
                 itemsIndexed(listens.topTracks, key = { _, track -> track.id.value }) { index, track ->
@@ -67,6 +79,7 @@ internal fun ListenShelves(
                         aspectRatio = 1f,
                         width = width,
                         subtitle = track.artist,
+                        isFirst = index == 0 && listens.recentAlbums.isEmpty() && listens.topAlbums.isEmpty(),
                     )
                 }
             }
@@ -83,7 +96,7 @@ private fun Shelf(
     Column {
         ShelfTitle(title)
         LazyRow(
-            modifier = Modifier.focusRestorer(),
+            modifier = Modifier.keepsFocusInside().focusRestorer(),
             horizontalArrangement = Arrangement.spacedBy(windowSize.cardSpacing),
             content = cards,
         )

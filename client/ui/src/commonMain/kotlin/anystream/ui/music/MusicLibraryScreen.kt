@@ -54,6 +54,7 @@ import anystream.ui.media.LinkChip
 import anystream.ui.media.NameOrderButton
 import anystream.ui.media.NoMatches
 import anystream.ui.media.TitleOptionsButton
+import anystream.ui.util.keepsFocus
 import anystream.ui.util.navigationBarHeight
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -133,7 +134,7 @@ private fun MusicLibrary(
                             ListenShelves(listens, onAlbumClick, onPlay)
                         }
                     }
-                    albumItems(model.albums, onAlbumClick)
+                    albumItems(model.albums, onAlbumClick, firstRow = model.listens?.isEmpty() != false)
                     artistItems(model.artists, onArtistClick)
                 }
 
@@ -180,9 +181,12 @@ private fun MusicChips(
     ChipRow {
         if (selection != null) {
             listOf("Albums" to false, "Artists" to true).forEach { (label, showsArtists) ->
-                ChoiceChip(label, isSelected = selection.showsArtists == showsArtists, onClick = {
-                    model.onSelectionChange(selection.copy(showsArtists = showsArtists))
-                })
+                ChoiceChip(
+                    label,
+                    isSelected = selection.showsArtists == showsArtists,
+                    onClick = { model.onSelectionChange(selection.copy(showsArtists = showsArtists)) },
+                    modifier = Modifier.keepsFocus(),
+                )
             }
         }
         links.forEach { LinkChip(it.label, it.icon, it.onClick) }

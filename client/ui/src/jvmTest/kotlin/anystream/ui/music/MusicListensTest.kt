@@ -17,6 +17,7 @@
  */
 package anystream.ui.music
 
+import androidx.compose.ui.input.key.Key
 import anystream.models.Library
 import anystream.models.LibraryId
 import anystream.models.MediaKind
@@ -31,7 +32,9 @@ import anystream.presentation.music.ArtistScreenModel
 import anystream.presentation.music.MusicLibraryScreenModel
 import anystream.presentation.music.MusicMixModel
 import anystream.presentation.music.MusicState
+import anystream.routing.Routes
 import anystream.ui.ScreenFixture
+import anystream.ui.components.SideNavigation
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldNotContain
@@ -65,6 +68,47 @@ class MusicListensTest :
             ScreenFixture(isTelevision = false, hasTabs = false) {
                 MusicLibraryScreen(library(MusicListensResponse()), {}, {}, {}, {})
             }.use { it.names shouldNotContain "All albums" }
+        }
+
+        test("the remote starts in the first populated shelf even when all albums are below the screen") {
+            val recent = listOf(album.copy(title = "Recent"), album.copy(id = MetadataId("next"), title = "Next"))
+            val listens = MusicListensResponse(recentAlbums = recent, topAlbums = listOf(album), topTracks = tracks)
+            val model = library(listens)
+            ScreenFixture(
+                navigation = { select ->
+                    SideNavigation(Routes.Library(model.library.id), select, libraries = listOf(model.library))
+                },
+                screens = mapOf("music" to { MusicLibraryScreen(model, {}, {}, {}, null) }),
+            ).use { screen ->
+                screen.focused shouldBe "Recent, Artist"
+                screen.press(Key.DirectionRight)
+                screen.focused shouldBe "Next, Artist"
+                screen.press(Key.DirectionLeft)
+                screen.press(Key.DirectionDown)
+                screen.focused shouldBe "Album, Artist"
+                screen.press(Key.DirectionLeft)
+                screen.focused shouldBe "Music"
+                screen.press(Key.DirectionUp)
+                screen.goBack()
+                screen.focused shouldBe "Album, Artist"
+                screen.tabs shouldBe emptyList()
+                screen.press(Key.DirectionDown)
+                screen.focused shouldBe "One, Artist"
+            }
+        }
+
+        test("missing shelves give focus to the next shelf or the album grid") {
+            val top = album.copy(title = "Top")
+            val cases = listOf(
+                MusicListensResponse(topAlbums = listOf(top), topTracks = tracks) to "Top, Artist",
+                MusicListensResponse(topTracks = tracks) to "One, Artist",
+                MusicListensResponse() to "Album, Artist",
+            )
+            for ((listens, first) in cases) {
+                ScreenFixture {
+                    MusicLibraryScreen(library(listens), {}, {}, {}, null)
+                }.use { screen -> screen.focused shouldBe first }
+            }
         }
 
         test("an artist plays a mix") {
