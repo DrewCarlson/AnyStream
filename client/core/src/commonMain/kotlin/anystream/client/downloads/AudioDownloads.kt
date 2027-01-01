@@ -121,8 +121,8 @@ data class AudioDownloadItem(
     /** What can be played without the server. */
     val playableTracks: List<MusicTrack>
         get() {
-            val complete = files.filter { it.status == DownloadStatus.Complete }.map { it.mediaLinkId }.toSet()
-            return download.tracks.filter { it.mediaLinkId in complete }
+            val playable = files.filter { it.canPlay }.map { it.mediaLinkId }.toSet()
+            return download.tracks.filter { it.mediaLinkId in playable }
         }
 }
 

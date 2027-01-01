@@ -72,7 +72,7 @@ val AudioDownloadItem.percent: Int get() = (progress * 100).toInt()
 val AudioDownloadItem.detail: String?
     get() = if (key.kind == AudioDownload.Kind.PLAYLIST) "Playlist" else download.artist
 
-val AudioDownloadItem.canPlay: Boolean get() = completeCount > 0
+val AudioDownloadItem.canPlay: Boolean get() = files.any { it.canPlay }
 
 val AudioDownloadItem.canRetry: Boolean get() = status is Failed || isOutdated
 

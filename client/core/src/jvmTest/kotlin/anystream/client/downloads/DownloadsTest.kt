@@ -354,6 +354,14 @@ class DownloadsTest :
                 transfers.set(key(user, version), TransferState(DownloadStatus.Complete, 1f, GIB))
             }
 
+            /** The server gets version 2 of a file that is complete here, and the user saves it again. */
+            suspend fun replace() {
+                version = "2"
+                downloads.sync()
+                awaitItems { it!!.single().run { status == DownloadStatus.Complete && record.isOutdated } }
+                downloads.retry(file)
+            }
+
             /** Asks the server again until everything is stored. */
             suspend fun awaitExtras(revision: String? = null) =
                 eventually(5.seconds) {
@@ -732,8 +740,160 @@ class DownloadsTest :
             transfers.set(key(), TransferState(DownloadStatus.Complete, 1f, GIB))
             awaitItems { it!!.single().run { status == DownloadStatus.Complete && record.isOutdated } }
             downloads.retry(file)
+            transfers.states.value!!.keys shouldBe setOf(key(), key(version = "2"))
+            awaitItems { it!!.single().run { status == DownloadStatus.Running && canPlay && !record.isOutdated } }
+
+            // The old one stays until the new one is there and nobody plays it.
+            downloads.sync()
+            val handle = downloads.playbackSession(scope, file, null).shouldNotBeNull()
+            handle.source.await().url shouldBe "local:adult/link/1"
+            transfers.set(key(version = "2"), TransferState(DownloadStatus.Complete, 1f, GIB))
+            awaitItems { it!!.single().status == DownloadStatus.Complete }
+            delay(100.milliseconds)
+            transfers.states.value!!.keys shouldBe setOf(key(), key(version = "2"))
+            handle.close()
+            eventually(5.seconds) { transfers.states.value!!.keys shouldBe setOf(key(version = "2")) }
+            awaitItems { it!!.single().run { record.info.version == "2" && record.previous == null } }
+            downloads
+                .playbackSession(scope, file, null)
+                .shouldNotBeNull()
+                .source
+                .await()
+                .url shouldBe "local:adult/link/2"
+        }
+
+        downloadsTest("a new version is complete with its subtitles, and those of the old one stay as long as it does") {
+            download()
+            awaitExtras()
+            replace()
+            awaitExtras()
+            files.list("adult/link").toSet() shouldBe setOf("record.json", "subtitles-1.json", "2")
+            isOnline = false
+
+            suspend fun playSubtitles(): String? {
+                val handle = downloads.playbackSession(scope, file, null).shouldNotBeNull()
+                val track = handle.source
+                    .await()
+                    .subtitleTracks
+                    .single()
+                handle.origin
+                    .getSubtitles(track, 0.minutes)
+                    .cues.size shouldBe 1
+                handle.close()
+                return track.url
+            }
+            playSubtitles() shouldBe "adult/link/subtitles-1.json"
+            transfers.set(key(version = "2"), TransferState(DownloadStatus.Complete, 1f, GIB))
+            eventually(5.seconds) { files.list("adult/link").toSet() shouldBe setOf("record.json", "2") }
+            playSubtitles() shouldBe "adult/link/2/subtitles-1.json"
+            downloads.findArtworkUrl("poster", title.mediaId).shouldNotBeNull()
+        }
+
+        downloadsTest("a file that the server can't replace is still played, also after a restart") {
+            download()
+            conversion = DownloadConversion(State.FAILED, problem = "Broken")
+            replace()
+            awaitItems {
+                it!!.single().run { status == DownloadStatus.Failed(DownloadStatus.Failed.Reason.CONVERSION) && canPlay }
+            }
+            awaitExtras()
+            open()
+            awaitItems { it?.singleOrNull()?.canPlay == true }
+            downloads.sync()
+            val handle = downloads.playbackSession(scope, file, null).shouldNotBeNull()
+            handle.source.await().url shouldBe "local:adult/link/1"
+            handle.close()
+
+            downloads.remove(file)
+            awaitItems { it!!.isEmpty() }
+            transfers.states.value!!
+                .keys
+                .shouldBeEmpty()
+            files.list("adult/link").shouldBeEmpty()
+        }
+
+        downloadsTest("a file that was complete during a restart takes the place of the old one") {
+            download()
+            replace()
+            awaitExtras()
+            transfers.states.value = null
+            open()
+            awaitItems { it == null }
+            transfers.states.value = listOf("1", "2").associate { key(version = it) to TransferState(DownloadStatus.Complete, 1f, GIB) }
+            eventually(5.seconds) { transfers.states.value!!.keys shouldBe setOf(key(version = "2")) }
+            awaitItems { it!!.single().run { status == DownloadStatus.Complete && record.previous == null } }
+        }
+
+        downloadsTest("the old file is only deleted first when there isn't space for both") {
+            download()
+            replace()
+            transfers.states.value!!.keys shouldBe setOf(key(), key(version = "2"))
+            // Some systems don't tell how much of it was received.
+            transfers.set(key(version = "2"), TransferState(DownloadStatus.Failed(DownloadStatus.Failed.Reason.OTHER)))
+            transfers.free = GIB * 3 / 5
+            downloads.retry(file)
+            transfers.states.value!!.keys shouldBe setOf(key(), key(version = "2"))
+
+            transfers.set(key(version = "2"), TransferState(DownloadStatus.Failed(DownloadStatus.Failed.Reason.SPACE)))
+            downloads.retry(file)
             transfers.states.value!!.keys shouldBe setOf(key(version = "2"))
-            awaitItems { it!!.single().run { record.info.version == "2" && !record.isOutdated } }
+            awaitItems { it!!.single().run { status == DownloadStatus.Running && !canPlay } }
+
+            transfers.set(key(version = "2"), TransferState(DownloadStatus.Complete, 1f, GIB))
+            version = "3"
+            downloads.sync()
+            downloads.retry(file)
+            transfers.states.value!!.keys shouldBe setOf(key(version = "3"))
+        }
+
+        downloadsTest("a conversion that is ordered again by itself never costs the file that can be played") {
+            download()
+            conversion = DownloadConversion(State.QUEUED)
+            replace()
+            awaitItems { it!!.single().run { status == DownloadStatus.Preparing(isRunning = false) && canPlay } }
+            transfers.free = GIB * 3 / 5
+            orders.clear()
+            conversion = DownloadConversion(State.READY)
+            downloads.sync()
+            eventually(5.seconds) { transfers.started.last() shouldBe key(version = "converted-2") }
+            transfers.states.value!!.keys shouldBe setOf(key(), key(version = "converted-2"))
+            awaitItems { it!!.single().canPlay }
+        }
+
+        downloadsTest("the old file is used again when the server has it again") {
+            download()
+            awaitExtras()
+            replace()
+            version = "1"
+            downloads.sync()
+            awaitItems { it!!.single().run { status == DownloadStatus.Failed(DownloadStatus.Failed.Reason.REPLACED) && canPlay } }
+            downloads.retry(file)
+            transfers.states.value!!.keys shouldBe setOf(key())
+            awaitItems { it!!.single().run { status == DownloadStatus.Complete && record.previous == null && !record.isOutdated } }
+            transfers.started shouldBe listOf(key(), key(version = "2"))
+            files.list("adult/link").toSet() shouldBe setOf("record.json", "subtitles-1.json")
+        }
+
+        downloadsTest("both versions are deleted when the title is no longer allowed") {
+            download()
+            replace()
+            checks = mapOf(file to DownloadCheck(file, isAllowed = false))
+            downloads.sync()
+            awaitItems { it!!.isEmpty() }
+            transfers.states.value!!
+                .keys
+                .shouldBeEmpty()
+        }
+
+        downloadsTest("signing out deletes both versions") {
+            download()
+            replace()
+            awaitExtras()
+            downloads.removeAll()
+            files.content.keys.shouldBeEmpty()
+            transfers.states.value!!
+                .keys
+                .shouldBeEmpty()
         }
 
         downloadsTest("what failed is tried again with the next connection, unless it can't help") {

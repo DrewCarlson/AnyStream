@@ -21,7 +21,6 @@ import anystream.client.AnyStreamClientException
 import anystream.client.api.LibraryApiClient
 import anystream.client.api.PlaylistsApiClient
 import anystream.client.downloads.DownloadItem
-import anystream.client.downloads.DownloadStatus
 import anystream.client.downloads.DownloadTitle
 import anystream.client.downloads.StoredExtras
 import anystream.models.Episode
@@ -125,7 +124,7 @@ private suspend fun LibraryApiClient.findPlayable(episode: Episode?): UpNext? {
 fun List<DownloadItem>.findAdjacentEpisodes(mediaLinkId: MediaLinkId): AdjacentEpisodes {
     val record = find { it.mediaLinkId == mediaLinkId }?.record
     val current = record?.title?.episode ?: return AdjacentEpisodes()
-    val episodes = filter { it.status == DownloadStatus.Complete }.mapNotNull { item ->
+    val episodes = filter { it.canPlay }.mapNotNull { item ->
         item.record.title.episode
             ?.takeIf { it.showId == current.showId }
             ?.let { it to item }

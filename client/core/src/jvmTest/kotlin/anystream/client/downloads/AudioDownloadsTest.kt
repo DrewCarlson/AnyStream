@@ -120,6 +120,9 @@ class AudioDownloadsTest :
             @Volatile
             var lyrics: Lyrics? = null
 
+            @Volatile
+            var version = "1"
+
             /** Files that this device can't play. */
             val refused = ConcurrentHashMap.newKeySet<String>()
             val checks = ConcurrentHashMap<String, DownloadCheck>()
@@ -149,7 +152,7 @@ class AudioDownloadsTest :
 
                     path == "/api/downloads/check" -> {
                         val ids = json.decodeFromString<DownloadChecksRequest>(body).mediaLinkIds
-                        json.encodeToString(ids.map { checks[it.value] ?: DownloadCheck(it, isAllowed = true, version = "1") })
+                        json.encodeToString(ids.map { checks[it.value] ?: DownloadCheck(it, isAllowed = true, version) })
                     }
 
                     path.startsWith("/api/image/") -> {
@@ -166,7 +169,7 @@ class AudioDownloadsTest :
 
                     else -> {
                         val source = PlaybackSource("$path/file", "audio/mpeg", PlaybackMethod.DIRECT)
-                        json.encodeToString(DownloadInfo("1", 1_000_000, 60.minutes, source))
+                        json.encodeToString(DownloadInfo(version, 1_000_000, 60.minutes, source))
                     }
                 }
                 val status = if (answer == null) HttpStatusCode.UnprocessableEntity else HttpStatusCode.OK
@@ -272,6 +275,29 @@ class AudioDownloadsTest :
 
             transfers.free = 0
             shouldThrow<DownloadException> { downloads.startAudio(playlist.toAudioDownload()) }.stopsOthers shouldBe true
+        }
+
+        audioTest("an album is still played while the server sends its new files") {
+            lyrics = Lyrics(listOf(LyricsLine("One", 1.seconds)))
+            downloads.startAudio(album.toAudioDownload())
+            complete()
+            eventually(5.seconds) { downloads.findLyrics(MediaLinkId("a")) shouldBe lyrics }
+            version = "2"
+            downloads.sync() shouldBe true
+            val outdated = awaitAudio { it.single().run { status == DownloadStatus.Complete && isOutdated } }.single()
+            downloads.retryAudio(outdated.key)
+            val item = awaitAudio { it.single().run { status == DownloadStatus.Running && completeCount == 0 } }.single()
+            item.playableTracks.map { it.mediaLinkId.value } shouldBe listOf("a", "b")
+            isOnline = false
+            downloads.findLyrics(MediaLinkId("a")) shouldBe lyrics
+
+            complete()
+            eventually(5.seconds) {
+                transfers.states.value!!
+                    .keys
+                    .map { it.version } shouldBe listOf("2", "2")
+            }
+            awaitAudio { it.single().run { status == DownloadStatus.Complete && !isOutdated } }
         }
 
         audioTest("a playlist follows the one of the server, unless a file is only missing for now") {

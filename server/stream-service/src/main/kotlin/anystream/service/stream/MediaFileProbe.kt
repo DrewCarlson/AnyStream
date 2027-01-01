@@ -99,6 +99,12 @@ private const val CHECKED_KEYFRAMES = 5
 /** Times are rounded to milliseconds, and cuts have to be more accurate than a frame. */
 private const val INDEX_TOLERANCE = 0.002
 
+/** The end of damaged files is missing, and some containers tell a wrong runtime. */
+private const val MIN_CONVERTED_SHARE = 0.9
+
+/** The last pictures are shown for a moment, and the tracks of a file don't end at the same time. */
+private val END_TOLERANCE = 1.seconds
+
 /** Only files without a usable index need longer. A player gets the video in another way then. */
 private val SEARCH_TIMEOUT = 10.seconds
 
@@ -396,6 +402,40 @@ class MediaFileProbe(
         val target = (info.start + keyframe + 10.milliseconds).toDouble(SECONDS)
         val found = readPackets(file, info.video!!.index, "%.3f%%+#1".format(Locale.ROOT, target)).firstOrNull()?.time
         return found != null && (found.toDouble().seconds - info.start - keyframe).absoluteValue <= TIME_TOLERANCE
+    }
+
+    /**
+     * Whether [converted] has everything of the [original] in [path]. ffmpeg takes a place that can't be read for the end of the
+     * file, and doesn't fail. A file that was cut off before has nothing more to convert.
+     */
+    internal suspend fun isWhole(
+        converted: MediaInfo,
+        path: Path,
+        original: MediaInfo,
+    ): Boolean {
+        if (converted.runtime < original.runtime * MIN_CONVERTED_SHARE) return false
+        if (converted.runtime + END_TOLERANCE >= original.runtime) return true
+        val lastKeyframe = findLastKeyframe(path, original) ?: return true
+        return lastKeyframe <= converted.runtime + END_TOLERANCE
+    }
+
+    /** When the last keyframe that can be read is shown, null when that isn't known. Doesn't read the whole file. */
+    private suspend fun findLastKeyframe(
+        path: Path,
+        info: MediaInfo,
+    ): Duration? {
+        // The times of other containers can jump, and ffmpeg closes such gaps.
+        val video = info.video?.takeIf { info.hasIndex } ?: return null
+        return try {
+            val end = (info.start + info.runtime).toDouble(SECONDS)
+            val packet = readPackets(openFile(path), video.index, "%.3f%%+#1".format(Locale.ROOT, end)).firstOrNull()
+            packet?.takeIf { it.isKeyframe }?.time?.let { it.toDouble().seconds - info.start }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.warn("Failed to find the end of {}", path.fileName, e)
+            null
+        }
     }
 
     private suspend fun readPackets(

@@ -101,7 +101,7 @@ internal fun DownloadItem.toSavedItem(
         hasFailed = status is DownloadStatus.Failed,
         progress = if (isComplete) position?.let { (it / record.info.runtime).toFloat().coerceIn(0f, 1f) } else progress,
         imageId = title.episode?.showId ?: title.mediaId,
-        onPlay = onPlay.takeIf { isComplete },
+        onPlay = onPlay.takeIf { canPlay },
         onRetry = onRetry.takeIf { canRetry },
         onRemove = onRemove,
     )
@@ -131,7 +131,12 @@ internal fun usedSpace(
     audio: List<AudioDownloadItem>,
 ): Long =
     (videos + audio.flatMap(AudioDownloadItem::files).distinctBy { it.mediaLinkId }).sumOf { item ->
-        if (item.status == DownloadStatus.Complete) item.size else (item.record.info.size * item.progress.toDouble()).toLong()
+        val latest = if (item.status == DownloadStatus.Complete) item.size else (item.record.info.size * item.progress.toDouble()).toLong()
+        latest + (
+            item.record.previous
+                ?.info
+                ?.size ?: 0L
+        )
     }
 
 /** How many titles there are, a show is one of them. */

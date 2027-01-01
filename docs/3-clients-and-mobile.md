@@ -435,6 +435,8 @@ play and remove what you saved. If the server can't be reached, **Open Saved** o
   you sign out to follow a link to another server.
 - The app checks the saved titles with the server whenever you open it. It deletes those you no longer have access to, and
   tells you if the server has a newer file. Titles that were removed from the server are kept.
+- If you save a newer file, you can play the old one until the new one is complete. If there isn't enough storage for both, the
+  old one is deleted first.
 
 You can't save titles on TVs and in the desktop app. What the *server* downloads is something else, see
 [Importing Downloads](4-importing-downloads.md).

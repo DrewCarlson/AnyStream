@@ -75,9 +75,6 @@ internal const val MIN_FREE_SPACE = 500L * 1024 * 1024
 /** Timestamps and the index of the file. */
 private const val CONTAINER_SHARE = 0.02
 
-/** The end of damaged files is missing, and some containers tell a wrong runtime. */
-internal const val MIN_CONVERTED_SHARE = 0.9
-
 /** The last one is usually about the consequences, and the ones before it tell what went wrong. */
 private const val MAX_ERRORS = 20
 
@@ -218,7 +215,7 @@ class PreparedVersionEncoder(
         }
         val converted = probe.probeInBackground(target, ffmpeg)?.takeIf { it.video != null }
             ?: throw PreparedVersionException("Couldn't read the transcoded file")
-        if (converted.runtime < conversion.info.runtime * MIN_CONVERTED_SHARE) {
+        if (!probe.isWhole(converted, conversion.file, conversion.info)) {
             val (convertedMinutes, minutes) = listOf(converted, conversion.info).map { it.runtime.inWholeMinutes }
             throw PreparedVersionException("Transcoding stopped after $convertedMinutes of $minutes minutes")
         }

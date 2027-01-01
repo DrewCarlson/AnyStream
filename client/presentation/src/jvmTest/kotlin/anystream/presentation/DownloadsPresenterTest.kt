@@ -67,6 +67,8 @@ import anystream.presentation.downloads.shareOf
 import anystream.presentation.downloads.signOutText
 import anystream.presentation.downloads.statusText
 import anystream.presentation.downloads.toMediaItem
+import anystream.presentation.downloads.toSavedItem
+import anystream.presentation.downloads.usedSpace
 import anystream.presentation.home.HomeScreenModel
 import anystream.presentation.home.HomeScreenPresenter
 import anystream.presentation.home.HomeScreenProps
@@ -596,6 +598,17 @@ class DownloadsPresenterTest :
             listOf(finale, premiere).findAdjacentEpisodes(finale.mediaLinkId).next?.mediaLinkId shouldBe premiere.mediaLinkId
             val special = known(item(1, season = 0), next = "1-5")
             listOf(finale, special).findAdjacentEpisodes(finale.mediaLinkId).previous?.mediaLinkId shouldBe special.mediaLinkId
+        }
+
+        test("a title is played while a newer version of it is saved") {
+            val saving = item(3, status = DownloadStatus.Running)
+            saving.toSavedItem(onPlay = {}, onRetry = {}, onRemove = {}).onPlay.shouldBeNull()
+            val replacing = saving.copy(record = saving.record.copy(previous = item(3).record))
+            val saved = replacing.toSavedItem(onPlay = {}, onRetry = {}, onRemove = {})
+            saved.onPlay.shouldNotBeNull()
+            saved.run { listOf(status, onRetry) } shouldBe listOf("0.5 of 1.5 GB", null)
+            listOf(item(2), replacing).findAdjacentEpisodes(MediaLinkId("1-2")).next?.mediaLinkId shouldBe replacing.mediaLinkId
+            formatBytes(usedSpace(listOf(replacing), emptyList())) shouldBe "2.0 GB"
         }
 
         test("the player knows the title and only the episodes that follow without a gap") {

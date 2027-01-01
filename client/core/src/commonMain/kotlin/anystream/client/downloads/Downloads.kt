@@ -258,6 +258,17 @@ class Downloads(
                 }
         }
         scope.launch {
+            combine(content, transfers.states, playing) { content, states, playing ->
+                if (content == null || states == null) return@combine emptyList<DownloadKey>()
+                content.records.values
+                    .filter { it.previous != null && it.mediaLinkId !in playing.values }
+                    .map { it.keyOf(content.userId) }
+                    .filter { states[it]?.status == DownloadStatus.Complete }
+            }.collect { keys ->
+                keys.forEach { key -> attempt("remove a file that was replaced") { runTask { removePrevious(key) } } }
+            }
+        }
+        scope.launch {
             client.user.user.map { it?.id }.distinctUntilChanged().collect { userId ->
                 load(userId)
                 if (userId != null) launch { syncOrRequest() }
@@ -453,25 +464,27 @@ class Downloads(
         mediaLinkId: MediaLinkId,
         choice: TrackChoice?,
     ): PlaybackSessionHandle? {
-        val userId = client.user.authedUser()?.id
-        val content = content.value?.takeIf { it.userId == userId } ?: return null
-        val record = content.records[mediaLinkId] ?: return null
-        val key = record.keyOf(content.userId)
-        if (transfers.states.value
-                ?.get(key)
-                ?.status != DownloadStatus.Complete
-        ) {
+        val userId = client.user.authedUser()?.id ?: return null
+        val closeRequested = CompletableDeferred<Unit>()
+        // Before the file is chosen, as one that was replaced is only deleted while nobody plays it.
+        playing.update { it + (closeRequested to mediaLinkId) }
+        val record = contentOf(userId)
+            ?.records
+            ?.get(mediaLinkId)
+            ?.versions
+            ?.find { isComplete(it.keyOf(userId)) }
+        if (record == null) {
+            playing.update { it - closeRequested }
             return null
         }
+        val key = record.keyOf(userId)
 
         val initialState = CompletableDeferred<PlaybackState>()
         val source = CompletableDeferred<PlaybackSource>()
         val failure = MutableStateFlow<PlaybackSessionException?>(null)
         val latestPosition = MutableStateFlow<Duration?>(null)
-        val closeRequested = CompletableDeferred<Unit>()
         // Outlives the scope so that the last position is stored.
         val job = this.scope.launch {
-            playing.update { it + (closeRequested to mediaLinkId) }
             launch {
                 closeRequested.await()
                 initialState.cancel()
@@ -480,16 +493,16 @@ class Downloads(
             try {
                 // The player for music and books says where to start.
                 if (record.audio == null) {
-                    withTimeoutOrNull(REFRESH_TIMEOUT) { trySending(content.userId) { checkFiles(content.userId) } }
+                    withTimeoutOrNull(REFRESH_TIMEOUT) { trySending(userId) { checkFiles(userId) } }
                 }
-                if (choice != null) saveTracks(content.userId, mediaLinkId, choice)
-                val latest = contentOf(content.userId)?.progress?.findLatest(mediaLinkId)
+                if (choice != null) saveTracks(userId, mediaLinkId, choice)
+                val latest = contentOf(userId)?.progress?.findLatest(mediaLinkId)
                 val position = latest?.position ?: ZERO
-                initialState.complete(record.toPlaybackState(content.userId, position, latest?.updatedAt ?: clock.now()))
+                initialState.complete(record.toPlaybackState(userId, position, latest?.updatedAt ?: clock.now()))
                 source.complete(createSource(key, record, choice))
                 val isMusic = record.audio != null && record.audio != AudioDownload.Kind.AUDIOBOOK
                 // Nobody continues a track.
-                if (isMusic) closeRequested.await() else record(content.userId, record, position, latestPosition, closeRequested)
+                if (isMusic) closeRequested.await() else record(userId, record, position, latestPosition, closeRequested)
                 playing.update { it - closeRequested }
                 if (!isMusic) syncOrRequest()
             } catch (e: CancellationException) {
@@ -578,7 +591,8 @@ class Downloads(
         try {
             change(userId) { content ->
                 val played = content.records[mediaLinkId]
-                if (played == null || played.tracks.with(choice) == played.tracks) return@change content
+                // It can be for the version that is replaced, whose tracks are others.
+                if (played == null || played.previous != null || played.tracks.with(choice) == played.tracks) return@change content
                 val changed = content.records.values.filter { it.title.rootId == played.title.rootId }.map { record ->
                     val isPlayed = record.mediaLinkId == mediaLinkId
                     val tracks = if (isPlayed) choice else choice.findSimilar(played.info.source, record.info.source)
@@ -615,6 +629,7 @@ class Downloads(
         }
     }
 
+    /** @param isAutomatic whether nobody asked for it right now. What can be played is never given up for it then. */
     private suspend fun startDownload(
         userId: UserId,
         mediaLinkId: MediaLinkId,
@@ -622,6 +637,7 @@ class Downloads(
         quality: VideoQuality?,
         keptFor: MetadataId? = null,
         audio: AudioDownload.Kind? = null,
+        isAutomatic: Boolean = false,
     ) {
         require(SAFE_NAME.matches(userId.value) && SAFE_NAME.matches(mediaLinkId.value)) { "Not a file name: $mediaLinkId" }
         val existing = contentOf(userId)?.records?.get(mediaLinkId)
@@ -642,7 +658,7 @@ class Downloads(
         }
         val states = transfers.states.filterNotNull().first()
         val key = DownloadKey(userId, mediaLinkId, info.version)
-        // Others that continue on their own were promised space, too. The old version is only gone once the new one can start.
+        // Others that continue on their own were promised space, too.
         val missing = contentOf(userId)
             ?.records
             ?.values
@@ -652,15 +668,26 @@ class Downloads(
                 val state = record.stateOf(userId, states)
                 if (state.status.continues) record.info.size - state.receivedBytes else 0
             }
-        val replaced = existing?.keyOf(userId)?.takeIf { it != key }
-        val available = transfers.freeSpace() + (replaced?.let { states[it]?.receivedBytes } ?: 0)
-        if (available - missing - RESERVED_BYTES < info.size - (states[key]?.receivedBytes ?: 0)) {
+        val versions = existing?.versions.orEmpty()
+        val replaced = versions.filter { it.keyOf(userId) != key }
+
+        fun List<DownloadRecord>.receivedBytes() = sumOf { states[it.keyOf(userId)]?.receivedBytes ?: 0L }
+        val free = transfers.freeSpace()
+        val needed = info.size - (states[key]?.receivedBytes ?: 0L) + missing + RESERVED_BYTES
+        if (free + replaced.receivedBytes() < needed) {
             throw DownloadException("There isn't enough free space on this device.", stopsOthers = true)
         }
-        if (existing != null && replaced != null) deleteFiles(userId, existing)
-        val kept = existing?.takeIf { replaced == null }
+        // There was space for both when it was started, and not every system tells how much of an interrupted file is there.
+        val hasSpaceForBoth = existing?.keyOf(userId) == key &&
+            states[key]?.run { status != DownloadStatus.Failed(DownloadStatus.Failed.Reason.SPACE) } == true
+        // What can be played stays until the new file is complete, unless there is only space for one of them.
+        val previous = replaced
+            .find { states[it.keyOf(userId)]?.status == DownloadStatus.Complete }
+            ?.takeIf { isAutomatic || hasSpaceForBoth || free + (replaced - it).receivedBytes() >= needed }
+        val dropped = replaced - setOfNotNull(previous)
+        val kept = versions.find { it.keyOf(userId) == key }
         // Tracks mean the same only in the same file.
-        val same = existing?.takeIf { it.info.originalVersion == info.originalVersion }
+        val same = versions.find { it.info.originalVersion == info.originalVersion }
         val record = DownloadRecord(
             mediaLinkId = mediaLinkId,
             title = title,
@@ -672,13 +699,23 @@ class Downloads(
             order = order.takeIf { info.conversion != null },
             keptFor = keptFor,
             audio = audio ?: existing?.audio,
-            extras = kept?.extras?.copy(version = 0) ?: StoredExtras(),
+            extras = when {
+                kept != null -> kept.extras.copy(version = 0)
+
+                existing == null -> StoredExtras()
+
+                // The pictures belong to the title, everything else has the same names for each version.
+                else -> StoredExtras(artwork = previous?.extras?.artwork.orEmpty(), directory = info.version)
+            },
+            previous = previous?.copy(previous = null),
         )
-        val isStored = change(userId, { writeRecord(userId, record) }) {
-            it.copy(records = it.records + (mediaLinkId to record))
+        val isStored = change(userId, { writeRecord(userId, record) }) { content ->
+            deleteExtras(userId, dropped, record)
+            content.copy(records = content.records + (mediaLinkId to record)).also(::removeUnusedArtwork)
         }
         // Another user has signed in.
         if (!isStored) return
+        dropped.forEach { transfers.remove(it.keyOf(userId)) }
         val isReady = info.conversion?.run { state == DownloadConversion.State.READY } ?: true
         if (isReady && states[key]?.status != DownloadStatus.Complete) transfers.start(key)
         loadExtrasLater(userId, mediaLinkId)
@@ -689,19 +726,52 @@ class Downloads(
         mediaLinkId: MediaLinkId,
     ) {
         val record = contentOf(userId)?.records?.get(mediaLinkId) ?: return
-        deleteFiles(userId, record)
+        change(userId, { files.delete(pathOf(userId, mediaLinkId)) }) { content ->
+            content.copy(records = content.records - mediaLinkId).also(::removeUnusedArtwork)
+        }
+        record.versions.forEach { transfers.remove(it.keyOf(userId)) }
         scope.launch { release(record) }
     }
 
-    private suspend fun deleteFiles(
+    /** The new file is complete, so the one that it replaces isn't needed any longer. */
+    private suspend fun removePrevious(key: DownloadKey) {
+        val previous = findRecord(key)?.previous ?: return
+        if (!isComplete(key) || key.mediaLinkId in playing.value.values) return
+        updateRecord(key) { record ->
+            record.copy(previous = null).also { deleteExtras(key.userId, listOf(previous), it) }
+        }
+        // Another user can have signed in.
+        if (findRecord(key)?.let { it.previous == null } == true) transfers.remove(previous.keyOf(key.userId))
+    }
+
+    /** Deletes what is stored besides the media files of [dropped]. What belongs to the versions of [record] stays. */
+    private fun deleteExtras(
+        userId: UserId,
+        dropped: List<DownloadRecord>,
+        record: DownloadRecord,
+    ) {
+        val folder = pathOf(userId, record.mediaLinkId)
+        val kept = record.versions.mapNotNull { it.extras.directory } + RECORD_FILE
+        dropped.forEach { version ->
+            val names = version.extras.directory?.let { listOf(it) } ?: files.list(folder).filter { it !in kept }
+            names.forEach { files.delete("$folder/$it") }
+        }
+    }
+
+    /** What is left of earlier versions, unless one of the present ones is stored in the same place. */
+    private fun deleteUnusedExtras(
         userId: UserId,
         record: DownloadRecord,
     ) {
-        change(userId, { files.delete(pathOf(userId, record.mediaLinkId)) }) { content ->
-            content.copy(records = content.records - record.mediaLinkId).also(::removeUnusedArtwork)
-        }
-        transfers.remove(record.keyOf(userId))
+        val used = record.versions.map { it.extras.directory ?: return } + RECORD_FILE
+        val folder = pathOf(userId, record.mediaLinkId)
+        files.list(folder).filter { it !in used }.forEach { files.delete("$folder/$it") }
     }
+
+    private fun isComplete(key: DownloadKey): Boolean =
+        transfers.states.value
+            ?.get(key)
+            ?.status == DownloadStatus.Complete
 
     private fun removeUnusedArtwork(content: Content) {
         val used = content.records.values
@@ -894,7 +964,7 @@ class Downloads(
             }
 
             OrderStep.ORDER_AGAIN -> {
-                startDownload(userId, record.mediaLinkId, record.title, record.quality, record.keptFor)
+                startDownload(userId, record.mediaLinkId, record.title, record.quality, record.keptFor, isAutomatic = true)
             }
 
             OrderStep.RELEASE -> {
@@ -989,8 +1059,10 @@ class Downloads(
             .orEmpty()
             .keys
             .filter { it.userId == userId }
-            .filter { key -> contentOf(userId)?.run { records[key.mediaLinkId]?.info?.version != key.version } == true }
-            .forEach(transfers::remove)
+            .filter { key ->
+                contentOf(userId)?.run { records[key.mediaLinkId]?.versions.orEmpty().none { it.keyOf(userId) == key } } == true
+            }.forEach(transfers::remove)
+        change(userId) { content -> content.also { it.records.values.forEach { record -> deleteUnusedExtras(userId, record) } } }
     }
 
     private suspend fun applyCheck(
@@ -1177,12 +1249,11 @@ class Downloads(
         name: String,
         load: suspend () -> ByteArray?,
     ) {
-        if (findRecord(key)?.run { name in extras.files } != false) return
-        val path = pathOf(key.userId, key.mediaLinkId, name)
+        val known = findRecord(key)?.takeIf { name !in it.extras.files } ?: return
         // Earlier versions of the app haven't listed what they stored.
-        val bytes = withContext(background) { files.readBytes(path) } ?: load() ?: return
+        val bytes = withContext(background) { files.readBytes("${known.directoryOf(key.userId)}/$name") } ?: load() ?: return
         updateRecord(key) { record ->
-            files.write(path, bytes)
+            files.write("${record.directoryOf(key.userId)}/$name", bytes)
             record.copy(extras = record.extras.copy(files = record.extras.files + (name to bytes.size.toLong())))
         }
     }
@@ -1219,7 +1290,14 @@ class Downloads(
     /** Null when this device doesn't have them. */
     suspend fun findLyrics(mediaLinkId: MediaLinkId): Lyrics? {
         val userId = content.value?.userId?.takeIf { it == client.user.authedUser()?.id } ?: return null
-        return withContext(background) { files.readJson<Lyrics>(pathOf(userId, mediaLinkId, LYRICS_FILE)) }
+        val versions = contentOf(userId)
+            ?.records
+            ?.get(mediaLinkId)
+            ?.versions
+            .orEmpty()
+        return withContext(background) {
+            versions.firstNotNullOfOrNull { files.readJson<Lyrics>("${it.directoryOf(userId)}/$LYRICS_FILE") }
+        }
     }
 
     private suspend fun createSource(
@@ -1227,12 +1305,13 @@ class Downloads(
         record: DownloadRecord,
         choice: TrackChoice?,
     ): PlaybackSource {
-        val stored = withContext(background) { files.list(pathOf(key.userId, key.mediaLinkId)) }
+        val directory = record.directoryOf(key.userId)
+        val stored = withContext(background) { files.list(directory) }
         val source = record.info.source
         val subtitles = source.subtitleTracks
             .withIndex()
             .filter { (index, _) -> subtitleFile(index) in stored }
-            .map { (index, track) -> track.copy(url = pathOf(key.userId, key.mediaLinkId, subtitleFile(index))) }
+            .map { (index, track) -> track.copy(url = "$directory/${subtitleFile(index)}") }
         val audioTrack = choice?.audioTrack ?: record.tracks.audioTrack ?: source.audioTrack
         val subtitleTrack = choice?.subtitleTrack ?: record.tracks.subtitleTrack ?: source.subtitleTrack
         return source.copy(
@@ -1240,14 +1319,16 @@ class Downloads(
             audioTrack = audioTrack,
             subtitleTracks = subtitles,
             subtitleTrack = subtitleTrack.takeIf { id -> subtitles.any { it.id == id } },
-            previewsUrl = pathOf(key.userId, key.mediaLinkId, PREVIEWS_FILE).takeIf { PREVIEWS_FILE in stored },
+            previewsUrl = "$directory/$PREVIEWS_FILE".takeIf { PREVIEWS_FILE in stored },
         )
     }
 
     private inner class Origin : PlaybackOrigin {
         /** The server can convert a file that this device can't play. */
         override suspend fun isReachable(source: PlaybackSource): Boolean {
-            val record = content.value?.run { records.values.find { transfers.urlOf(it.keyOf(userId)) == source.url } } ?: return false
+            val record = content.value?.run {
+                records.values.flatMap { it.versions }.find { transfers.urlOf(it.keyOf(userId)) == source.url }
+            } ?: return false
             return withTimeoutOrNull(REFRESH_TIMEOUT * 2) { client.downloads.isReachable(record.info) } ?: false
         }
 
@@ -1341,7 +1422,7 @@ class Downloads(
     private fun writeRecord(
         userId: UserId,
         record: DownloadRecord,
-    ) = files.write(pathOf(userId, record.mediaLinkId, RECORD_FILE), json.encodeToString(record))
+    ) = files.write("${pathOf(userId, record.mediaLinkId)}/$RECORD_FILE", json.encodeToString(record))
 
     /** Does nothing and returns false when [userId] isn't the current user anymore. */
     private suspend fun change(
@@ -1368,7 +1449,8 @@ class Downloads(
         states: Map<DownloadKey, TransferState>,
     ): DownloadItem {
         val state = stateOf(content.userId, states)
-        return DownloadItem(this, state.status, state.progress, content.progress.positionOf(mediaLinkId))
+        val playable = previous?.takeIf { states[it.keyOf(content.userId)]?.status == DownloadStatus.Complete }
+        return DownloadItem(copy(previous = playable), state.status, state.progress, content.progress.positionOf(mediaLinkId))
     }
 
     private fun DownloadRecord.stateOf(
@@ -1434,16 +1516,13 @@ class Downloads(
     private fun DownloadInfo.withTracksOf(known: DownloadInfo) =
         copy(source = source.copy(subtitleTracks = known.source.subtitleTracks.withNew(source.subtitleTracks)))
 
+    /** Of everything that is stored besides the media file. */
+    private fun DownloadRecord.directoryOf(userId: UserId) = listOfNotNull(pathOf(userId, mediaLinkId), extras.directory).joinToString("/")
+
     private fun subtitleFile(index: Int) = "subtitles-$index.json"
 
     private fun pathOf(
         userId: UserId,
         mediaLinkId: MediaLinkId,
     ) = "$userId/$mediaLinkId"
-
-    private fun pathOf(
-        userId: UserId,
-        mediaLinkId: MediaLinkId,
-        name: String,
-    ) = "${pathOf(userId, mediaLinkId)}/$name"
 }

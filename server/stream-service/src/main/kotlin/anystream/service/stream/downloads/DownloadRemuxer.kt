@@ -23,7 +23,6 @@ import anystream.service.stream.MediaFileProbe
 import anystream.service.stream.MediaInfo
 import anystream.service.stream.ProcessRegistry
 import anystream.service.stream.encoding.chooseAudioOutput
-import anystream.service.stream.prepared.MIN_CONVERTED_SHARE
 import anystream.service.stream.prepared.MIN_FREE_SPACE
 import anystream.service.stream.prepared.PreparedVersionException
 import anystream.service.stream.runInBackground
@@ -109,8 +108,7 @@ class DownloadRemuxer(
         }
         val converted = probe.probeFile(target)?.takeIf { it.video != null }
             ?: throw PreparedVersionException("Couldn't read the transcoded file")
-        // ffmpeg takes a file that can't be read any further for its end.
-        if (converted.runtime < info.runtime * MIN_CONVERTED_SHARE) {
+        if (!probe.isWhole(converted, file, info)) {
             val (convertedSeconds, seconds) = listOf(converted, info).map { it.runtime.inWholeSeconds.seconds }
             throw PreparedVersionException("Transcoding stopped after $convertedSeconds of $seconds")
         }

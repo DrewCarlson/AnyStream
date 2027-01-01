@@ -141,6 +141,8 @@ data class StoredExtras(
     /** The files around an episode, also those of other seasons. They don't have to be on this device. */
     val previousEpisode: MediaLinkId? = null,
     val nextEpisode: MediaLinkId? = null,
+    /** Where [files] are in the folder of the download, null for the folder itself. Two versions never use the same. */
+    val directory: String? = null,
 )
 
 /** Describes a download, and is stored next to its files. */
@@ -165,7 +167,12 @@ data class DownloadRecord(
     /** Null for videos. The file then belongs to every [AudioDownload] that has it. */
     val audio: AudioDownload.Kind? = null,
     val extras: StoredExtras = StoredExtras(),
+    /** The complete file that this one replaces. It is kept and played until this one is complete. */
+    val previous: DownloadRecord? = null,
 ) {
+    /** The latest one is first. */
+    internal val versions: List<DownloadRecord> get() = listOfNotNull(this, previous)
+
     /** @param revision the latest of the server, null when it isn't known. The player for audio only needs what is stored once. */
     internal fun hasExtras(revision: String?): Boolean =
         extras.version == EXTRAS_VERSION && (revision == null || audio != null || revision == info.extras)
@@ -269,6 +276,9 @@ data class DownloadItem(
     val position: Duration?,
 ) {
     val mediaLinkId: MediaLinkId get() = record.mediaLinkId
+
+    /** Without the server, also while a newer version is still on its way. */
+    val canPlay: Boolean get() = status == DownloadStatus.Complete || record.previous != null
 
     /** In bytes, with everything that belongs to it. */
     val size: Long get() = record.run { info.size + extras.files.values.sum() + extras.artwork.values.sum() }

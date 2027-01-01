@@ -103,6 +103,23 @@ class DownloadRemuxerTest :
             shouldThrow<PreparedVersionException> { remuxer.remux(file, dir.resolve("3.mp4")) {} }.message shouldContain "stopped after"
         }
 
+        test("a missing end is only fine when the film doesn't have it either") {
+            val file = dir.resolve("long.mkv")
+            val video = "-f lavfi -i testsrc2=s=320x180:r=24:d=40 -c:v libx264 -g 24 -preset ultrafast -pix_fmt yuv420p"
+            run(*video.split(" ").toTypedArray(), "$file")
+            // Ends early without a failure, like when a part of the disk can't be read.
+            val stopping = DownloadRemuxer(fakeFfmpeg("exec '$ffmpeg' -t 37 \"\$@\""), probe, registry)
+            shouldThrow<PreparedVersionException> { stopping.remux(file, dir.resolve("6.mp4")) {} }.message shouldContain "stopped after"
+
+            val cut = dir.resolve("cut-end.mkv")
+            cut.writeBytes(file.readBytes().run { copyOf(size * 93 / 100) })
+            remuxer.remux(cut, dir.resolve("7.mp4")) {}
+            probe
+                .probeFile(dir.resolve("7.mp4"))
+                .shouldNotBeNull()
+                .runtime.inWholeSeconds shouldBeInRange 36L..38L
+        }
+
         test("problems of the disk are none of the file") {
             val file = createVideo("fine.mkv")
             val failing = DownloadRemuxer(fakeFfmpeg("exit 1"), probe, registry)
