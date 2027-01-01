@@ -173,6 +173,7 @@ internal enum class YourList(
     val selectedIcon: String,
     val address: String,
 ) {
+    LIVE_TV("Live TV", "bi-tv", "bi-tv-fill", "/live-tv"),
     CALENDAR("Calendar", "bi-calendar-event", "bi-calendar-event-fill", CALENDAR_ADDRESS),
     WATCHLIST("Watchlist", "bi-bookmark", "bi-bookmark-fill", WATCHLIST_ADDRESS),
     PLAYLISTS("Playlists", PLAYLIST_ICON, PLAYLIST_ICON, "/playlists"),
@@ -191,6 +192,7 @@ internal fun YourLists(
 ) {
     val client = LocalAnyStreamClient.current
     val unseenCount by client.newEpisodes.unseenCount.collectAsState()
+    val hasLiveTv by client.tvReminders.isSupported.collectAsState()
     val own by client.requests.own.collectAsState()
     val permissions by remember(client) { client.user.permissions }.collectAsState(client.user.userPermissions())
     // Who can download needs no list for it, unless there is something in it.
@@ -204,6 +206,7 @@ internal fun YourLists(
         val isNew = list == YourList.CALENDAR
         // Older servers don't have them.
         if (isNew && unseenCount == null) return@forEach
+        if (list == YourList.LIVE_TV && hasLiveTv != true) return@forEach
         val isRequests = list == YourList.REQUESTS
         if (isRequests && !hasRequests) return@forEach
         val newCount = when {

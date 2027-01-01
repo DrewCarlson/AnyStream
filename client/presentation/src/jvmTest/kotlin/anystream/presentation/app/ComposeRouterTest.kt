@@ -26,6 +26,9 @@ import anystream.models.PlaybackSessionId
 import anystream.models.TagId
 import anystream.models.UserId
 import anystream.models.UserListId
+import anystream.models.api.TvAiring
+import anystream.models.api.TvChannel
+import anystream.models.api.TvPlayback
 import anystream.presentation.settings.things.ThingKind
 import anystream.routing.OverviewPage
 import anystream.routing.PlaceRequest
@@ -64,6 +67,7 @@ private val allRoutes: List<Routes> = listOf(
     Routes.Home,
     Routes.Libraries,
     Routes.Library(library),
+    Routes.LiveTv,
     Routes.Login,
     Routes.MusicPlaylist(UserListId("list")),
     Routes.MusicPlaylists,
@@ -98,8 +102,31 @@ private val allRoutes: List<Routes> = listOf(
 
 private fun router(vararg stack: Routes = arrayOf(Routes.Home)) = ComposeRouter(OpenScreens.of(stack.toList()))
 
+private val tvPlayback = TvPlayback(
+    channel = TvChannel("channel", "Cinema"),
+    airing = TvAiring("airing", "channel", start = 0, end = 60_000, title = "Movie"),
+    now = 0,
+    position = 0,
+    file = MediaLinkId("file"),
+)
+
 class ComposeRouterTest :
     FunSpec({
+        test("another program only replaces the player of a channel that is still open") {
+            val router = router()
+            router.pushRoute(Routes.LiveTv)
+            val first = Routes.Player(MediaLinkId("file"), airing = tvPlayback)
+            val next = Routes.Player(MediaLinkId("next"), airing = tvPlayback)
+            router.replaceAiring(first) shouldBe false
+            router.screens.stack shouldContainExactly listOf(Routes.Home, Routes.LiveTv)
+            router.pushRoute(first)
+            router.replaceAiring(next) shouldBe true
+            router.screens.stack shouldContainExactly listOf(Routes.Home, Routes.LiveTv, next)
+            router.replaceTop(player)
+            router.replaceAiring(first) shouldBe false
+            router.screens.stack.last() shouldBe player
+        }
+
         test("every tab keeps its pages, and is closed by selecting it again") {
             val router = router()
             router.pushRoute(show)

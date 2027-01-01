@@ -20,6 +20,13 @@ package anystream.routing
 interface CommonRouter {
     fun replaceTop(route: Routes)
 
+    /**
+     * Shows another program in the player of a channel.
+     *
+     * @return false when the user has left that player.
+     */
+    fun replaceAiring(route: Routes.Player): Boolean = false
+
     fun pushRoute(route: Routes)
 
     fun replaceStack(routes: List<Routes>)

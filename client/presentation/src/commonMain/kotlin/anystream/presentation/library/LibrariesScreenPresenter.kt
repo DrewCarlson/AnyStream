@@ -95,6 +95,7 @@ class LibrariesScreenPresenter(
     override fun model(props: LibrariesScreenProps): LibrariesScreenModel {
         val libraries by client.library.libraries.collectAsState()
         val newEpisodes by client.newEpisodes.unseenCount.collectAsState()
+        val hasLiveTv by client.tvReminders.isSupported.collectAsState()
         val requests = requestsBadge()
         val saved by remember {
             downloads?.run { combine(items, audio) { videos, audio -> savedSummary(videos.orEmpty(), audio.orEmpty()) } } ?: flowOf(null)
@@ -141,8 +142,8 @@ class LibrariesScreenPresenter(
                     .map { library -> previews[library.id].let { LibraryTileModel(library, it?.count, it?.coverIds.orEmpty()) } }
                     .takeIf { it.isNotEmpty() || content.isLoaded }
             },
-            lists = remember(libraries, newEpisodes, saved, requests) {
-                libraryLists(libraries, newEpisodes, canSave = downloads != null, saved, requests)
+            lists = remember(libraries, newEpisodes, saved, requests, hasLiveTv) {
+                libraryLists(libraries, newEpisodes, canSave = downloads != null, saved, requests, hasLiveTv == true)
             },
             onlyLibrary = if (onlyLibrary == null || libraryModel == null) {
                 null

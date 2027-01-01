@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -82,6 +83,7 @@ internal class LibraryLink(
 
 internal val LibraryList.icon: ImageVector
     get() = when (this) {
+        LibraryList.LIVE_TV -> Icons.Rounded.LiveTv
         LibraryList.NEW_EPISODES -> Icons.Rounded.CalendarMonth
         LibraryList.WATCHLIST -> Icons.Rounded.Bookmark
         LibraryList.REQUESTS -> Icons.Rounded.CloudDownload

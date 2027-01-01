@@ -25,9 +25,12 @@ import anystream.models.MediaMarker
 import anystream.models.SubtitleCue
 import anystream.models.SubtitleTrack
 import anystream.models.VideoQuality
+import anystream.models.api.TvPlayback
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -42,6 +45,7 @@ internal class StubPlayerHandle(
     val seeks = mutableListOf<Duration>()
 
     override val mediaLinkIdFlow = MutableStateFlow<MediaLinkId?>(PLAYED_LINK)
+    override val channelFlow = MutableStateFlow<TvPlayback?>(null)
     override val progressFlow = MutableStateFlow(position)
     override val durationFlow = MutableStateFlow(duration)
     override val bufferProgressFlow = MutableStateFlow(position)
@@ -64,6 +68,7 @@ internal class StubPlayerHandle(
     override val speedFlow = MutableStateFlow(1f)
     override val isInBackground = MutableStateFlow(false)
     override val isInPictureInPicture = MutableStateFlow(false)
+    override var playsWhileHidden = false
 
     override fun selectAudioTrack(index: Int) {
         calls += "audio $index"
@@ -141,6 +146,11 @@ internal class StubPlayerHandle(
         mediaLinkIdFlow.value = mediaLinkId
     }
 
+    override fun loadChannel(playback: TvPlayback) {
+        loadMediaLink(checkNotNull(playback.file), playback.position.milliseconds)
+        channelFlow.value = playback
+    }
+
     override fun retry() {
         calls += "retry"
         errorMessageFlow.value = null
@@ -159,9 +169,12 @@ internal class StubPlayerHandle(
         progressPercentFlow.value = (position / durationFlow.value).toFloat()
     }
 
+    override val userSeeks = MutableSharedFlow<Duration>(extraBufferCapacity = 8)
+
     override fun seekByUser(position: Duration) {
         seeks += position
         seekTo(position)
+        userSeeks.tryEmit(position)
     }
 
     override fun seekToPercent(percent: Float) = seekByUser(durationFlow.value * percent.toDouble())

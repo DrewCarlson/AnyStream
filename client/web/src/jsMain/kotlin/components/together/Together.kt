@@ -33,6 +33,7 @@ import anystream.client.together.parseGroupId
 import anystream.client.together.waitingText
 import anystream.components.Dialog
 import anystream.components.LocalToaster
+import anystream.playTitle
 import anystream.playerMediaLinkId
 import anystream.util.tooltip
 import io.ktor.http.Url
@@ -70,7 +71,7 @@ internal fun ConnectDevices(client: AnyStreamClient) {
     LaunchedEffect(isAuthenticated) { if (isAuthenticated) together.stayConnected() }
     LaunchedEffect(together) {
         together.openRequest.filterNotNull().collect { request ->
-            playerMediaLinkId.value = request.mediaLinkId
+            playTitle(request.mediaLinkId)
             together.finishOpening(request)
         }
     }

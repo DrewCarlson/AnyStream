@@ -41,7 +41,7 @@ import anystream.models.api.SeasonResponse
 import anystream.models.asFriendlyString
 import anystream.models.isDisc
 import anystream.models.label
-import anystream.playerMediaLinkId
+import anystream.playTitle
 import anystream.presentation.media.timeLabel
 import anystream.presentation.policies.EpisodeGroupModel
 import anystream.presentation.policies.SeasonGroupsModel
@@ -217,7 +217,7 @@ private fun MediaEpisode(
                 classes("as-media-episode-image")
                 type(ButtonType.Button)
                 attr("aria-label", "${if (progress == null) "Play" else "Resume"} episode ${episode.number}: ${episode.name}")
-                onClick { playerMediaLinkId.value = link.id }
+                onClick { playTitle(link.id) }
             }) {
                 still()
                 MediaIcon("play-fill")

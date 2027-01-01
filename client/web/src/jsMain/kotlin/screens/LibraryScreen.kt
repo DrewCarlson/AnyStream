@@ -26,7 +26,7 @@ import anystream.models.*
 import anystream.models.api.CollectionBody
 import anystream.models.api.CollectionFilter
 import anystream.models.api.Notification
-import anystream.playerMediaLinkId
+import anystream.playTitle
 import anystream.presentation.core.latest
 import anystream.presentation.library.countLabel
 import anystream.routing.Routes
@@ -222,7 +222,7 @@ private fun TitleGrid(
                 state = states[item.mediaId],
                 onPlay = item.playableMediaLink
                     ?.takeIf { item.mediaType == MediaType.MOVIE }
-                    ?.let { { playerMediaLinkId.value = it.id } },
+                    ?.let { { playTitle(it.id) } },
                 menuItems = states.cardMenu(item.mediaId, item.contentTitle) + selection.menuItem(item.mediaId),
             )
         }

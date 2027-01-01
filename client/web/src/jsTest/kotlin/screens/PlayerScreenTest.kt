@@ -24,6 +24,8 @@ import anystream.FakeRouter
 import anystream.FakeServer
 import anystream.all
 import anystream.client.json
+import anystream.components.LocalToaster
+import anystream.components.Toaster
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.PlaybackMethod
@@ -39,11 +41,16 @@ import anystream.models.api.CinemaVideo
 import anystream.models.api.Playlist
 import anystream.models.api.PlaylistItem
 import anystream.models.api.PlaylistResponse
+import anystream.models.api.TvAiring
+import anystream.models.api.TvChannel
+import anystream.models.api.TvPlayback
 import anystream.playFromPlaylist
+import anystream.playTitle
 import anystream.playerMediaLinkId
 import anystream.playerPlaylist
 import anystream.playerStartOver
 import anystream.settle
+import anystream.tuneChannel
 import anystream.waitUntil
 import io.ktor.websocket.Frame
 import kotlinx.browser.document
@@ -67,6 +74,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
@@ -108,6 +116,7 @@ class PlayerScreenTest {
     @AfterTest
     fun cleanUp() {
         composition?.dispose()
+        js("delete document.fullscreenElement")
         mediaPrototype.play = originalPlay
         root.remove()
         playerStartOver.value = null
@@ -179,6 +188,115 @@ class PlayerScreenTest {
             reachEnd()
             waitUntil { playerMediaLinkId.value == null }
             assertEquals(null, playerMediaLinkId.value)
+        }
+
+    private fun programOf(
+        file: String,
+        age: Duration = ZERO,
+    ) = TvPlayback(
+        channel = TvChannel("channel", "Channel", logo = "CH", watermark = true),
+        airing = TvAiring("channel:0:$file", "channel", start = 0, end = 0, title = file),
+        now = server.client.liveTv.now() - age.inWholeMilliseconds,
+        position = 0,
+        file = MediaLinkId(file),
+    )
+
+    private fun playChannel(
+        file: String,
+        age: Duration = ZERO,
+    ) {
+        // There is no file, which would end the attempt.
+        root.addEventListener("error", { it.stopImmediatePropagation() }, true)
+        tuneChannel(server.client.together, programOf(file, age))
+        composition = renderComposable(root) {
+            FakeApp(server.client, FakeRouter()) { playerMediaLinkId.collectAsState().value?.let { PlayerScreen(it) } }
+        }
+    }
+
+    @Test
+    fun aSmallChannelStaysSmallWhenTheNextProgramStarts() =
+        runTest {
+            connectPlayer()
+            playChannel("first")
+            waitUntil { plays > 0 }
+            assertEquals("CH", root.all(".as-player-logo").single().textContent)
+            root.all("[aria-label='Small player']").first().click()
+            waitUntil { root.all(".as-player-mini").isNotEmpty() }
+            val outside = document.createElement("button") as HTMLElement
+            document.body!!.appendChild(outside)
+            outside.focus()
+            server.results["/api/live-tv/tune"] = json.encodeToString(programOf("second"))
+            reachEnd()
+            waitUntil { playerMediaLinkId.value == MediaLinkId("second") && plays > 1 }
+            val focused = document.activeElement
+            outside.remove()
+            assertEquals(MediaLinkId("second"), playerMediaLinkId.value)
+            assertEquals(1, root.all(".as-player-mini").size)
+            assertEquals<Element?>(outside, focused)
+        }
+
+    @Test
+    fun aProgramStartsOverEveryTime() =
+        runTest {
+            connectPlayer()
+            playChannel("first")
+            waitUntil { plays > 0 }
+            repeat(2) {
+                val before = playerStartOver.value
+                click("Start over")
+                waitUntil { playerStartOver.value !== before }
+                settle()
+                assertEquals(ZERO, playerStartOver.value?.position)
+                assertTrue(playerStartOver.value !== before)
+            }
+        }
+
+    @Test
+    fun aChannelThatStartsTooLateGoesOnWithWhatIsLive() =
+        runTest {
+            connectPlayer()
+            server.results["/api/live-tv/tune"] = json.encodeToString(programOf("live"))
+            playChannel("old", age = 1.hours)
+            waitUntil { playerMediaLinkId.value == MediaLinkId("live") }
+            assertEquals(MediaLinkId("live"), playerMediaLinkId.value)
+        }
+
+    @Test
+    fun theFileOfAChannelCanBePlayedAsATitle() =
+        runTest {
+            connectPlayer()
+            playChannel("first")
+            waitUntil { root.all(".as-player-logo").isNotEmpty() }
+            playTitle(MediaLinkId("first"))
+            waitUntil { root.all(".as-player-logo").isEmpty() }
+            assertTrue(root.all(".as-player-logo").isEmpty())
+            assertEquals(null, playerStartOver.value)
+            assertEquals(1, root.all(".as-player").size)
+        }
+
+    @Test
+    fun messagesAreInsideOfThePlayerInFullscreen() =
+        runTest {
+            lateinit var toaster: Toaster
+            composition = renderComposable(root) {
+                FakeApp(server.client, FakeRouter()) {
+                    toaster = LocalToaster.current
+                    PlayerScreen(MediaLinkId("link"))
+                }
+            }
+            toaster.show("Starts soon")
+            waitUntil { root.all(".as-toast").isNotEmpty() }
+            assertTrue(root.all(".as-player .as-toast").isEmpty())
+            js("Object").defineProperty(document, "fullscreenElement", js("({ value: document.body, configurable: true })"))
+            document.dispatchEvent(Event("fullscreenchange"))
+            waitUntil { root.all(".as-player .as-toast").isNotEmpty() }
+            assertEquals(1, root.all(".as-player .as-toast").size)
+            assertEquals(1, root.all(".as-toast").size)
+            js("delete document.fullscreenElement")
+            document.dispatchEvent(Event("fullscreenchange"))
+            waitUntil { root.all(".as-toast").isNotEmpty() && root.all(".as-player .as-toast").isEmpty() }
+            assertTrue(root.all(".as-player .as-toast").isEmpty())
+            assertEquals(1, root.all(".as-toast").size)
         }
 
     @Test

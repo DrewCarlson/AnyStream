@@ -97,6 +97,12 @@ internal class ComposeRouter(
         setStack((if (stack.size > 1) stack.dropLast(1) else stack).openOnTop(route))
     }
 
+    override fun replaceAiring(route: Routes.Player): Boolean {
+        val isOpen = (screens.stack.last() as? Routes.Player)?.airing != null
+        if (isOpen) replaceTop(route)
+        return isOpen
+    }
+
     /** Returns to [route] when it is already open, so repeated taps and links between titles don't pile up. */
     override fun pushRoute(route: Routes) {
         val settings = Routes.settingsPath(route)

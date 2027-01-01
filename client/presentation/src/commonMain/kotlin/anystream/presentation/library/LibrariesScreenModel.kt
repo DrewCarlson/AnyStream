@@ -59,6 +59,7 @@ enum class LibraryList(
 ) {
     /** Its badge counts the new episodes. */
     NEW_EPISODES("Calendar", Routes.NewEpisodes),
+    LIVE_TV("Live TV", Routes.LiveTv),
     WATCHLIST("Watchlist", Routes.Watchlist),
     REQUESTS("Requests", Routes.Requests),
     PLAYLISTS("Playlists", Routes.Playlists),
@@ -84,6 +85,7 @@ data class LibraryListModel(
  * @param newEpisodes how many weren't seen, null when the server doesn't tell.
  * @param canSave whether something can be saved on this platform.
  * @param saved what is on this device, null when there is nothing.
+ * @param hasLiveTv whether the server isn't too old for it.
  * @param requests how many of the own ones have news, null when the user has none and can't have any.
  */
 internal fun libraryLists(
@@ -92,12 +94,15 @@ internal fun libraryLists(
     canSave: Boolean,
     saved: String? = null,
     requests: Int? = null,
+    hasLiveTv: Boolean = false,
 ): List<LibraryListModel> {
     val kinds = libraries.mapTo(mutableSetOf(), Library::mediaKind)
     val hasShows = kinds.isEmpty() || MediaKind.TV in kinds
     val hasVideos = hasShows || MediaKind.MOVIE in kinds
     return LibraryList.entries.mapNotNull { list ->
         when (list) {
+            LibraryList.LIVE_TV -> LibraryListModel(list).takeIf { hasLiveTv && hasVideos }
+
             LibraryList.NEW_EPISODES -> newEpisodes?.takeIf { hasVideos }?.let { count ->
                 val badge = count.toBadge()
                 LibraryListModel(list, badge, badge?.let { "New episodes: $it" })

@@ -32,7 +32,7 @@ import anystream.components.TextSkeleton
 import anystream.components.activity.BiIcon
 import anystream.components.media.TitleLogo
 import anystream.models.ImageType
-import anystream.playerMediaLinkId
+import anystream.playTitle
 import anystream.presentation.media.MediaCardModel
 import org.jetbrains.compose.web.attributes.ButtonType
 import org.jetbrains.compose.web.attributes.type
@@ -99,7 +99,7 @@ private fun HeroActions(
                 classes("as-btn-primary")
                 type(ButtonType.Button)
                 attr("aria-label", "${play.label} ${card.title}")
-                onClick { playerMediaLinkId.value = play.mediaLinkId }
+                onClick { playTitle(play.mediaLinkId) }
             }) {
                 BiIcon("bi-play-fill")
                 Text(play.label)

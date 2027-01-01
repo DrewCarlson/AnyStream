@@ -34,6 +34,7 @@ import anystream.client.api.HouseholdApiClient
 import anystream.client.api.ImagesApiClient
 import anystream.client.api.ImportApiClient
 import anystream.client.api.LibraryApiClient
+import anystream.client.api.LiveTvApiClient
 import anystream.client.api.MediaEditApiClient
 import anystream.client.api.MetadataRefreshApiClient
 import anystream.client.api.MusicApiClient
@@ -60,6 +61,7 @@ import anystream.client.api.StorageApiClient
 import anystream.client.api.StreamApiClient
 import anystream.client.api.SubtitlesApiClient
 import anystream.client.api.ThemeApiClient
+import anystream.client.api.TvReminders
 import anystream.client.api.TwoStepApiClient
 import anystream.client.api.UserApiClient
 import anystream.client.together.TogetherClient
@@ -136,6 +138,8 @@ class AnyStreamClient(
     val storage = StorageApiClient(core = core)
     val newEpisodes = NewEpisodesApiClient(core = core, notifications = notifications)
     val household = HouseholdApiClient(core = core, notifications = notifications.notifications)
+    val liveTv = LiveTvApiClient(core)
+    val tvReminders = TvReminders(liveTv, sessionManager, dataStore, notifications.notifications)
     val calendar = CalendarApiClient(core = core)
     val calendarPreferences = CalendarPreferences(dataStore = dataStore, sessionManager = sessionManager)
     val requests = RequestsApiClient(core = core, notifications = notifications.notifications)

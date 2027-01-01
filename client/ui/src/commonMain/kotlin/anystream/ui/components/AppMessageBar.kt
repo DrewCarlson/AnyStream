@@ -25,6 +25,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -46,10 +51,44 @@ import anystream.presentation.app.AppMessage
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.theme.colors
+import anystream.ui.util.arrowKeys
+import anystream.ui.util.takesFocus
 import kotlinx.coroutines.delay
 
 private const val MESSAGE_MILLIS = 6_000L
+
+/** Long enough to decide something. */
+private const val QUESTION_MILLIS = 30_000L
 private val HEADER_HEIGHT = 56.dp
+
+/** How long somebody gets, who can ask the system for more time to read or to press something. */
+@Composable
+private fun shownMillis(message: AppMessage): Long {
+    val millis = if (message.onDismiss == null) MESSAGE_MILLIS else QUESTION_MILLIS
+    val accessibility = LocalAccessibilityManager.current ?: return millis
+    return accessibility.calculateRecommendedTimeoutMillis(millis, containsText = true, containsControls = true)
+}
+
+/** Only a dialog gets the focus of a TV, for what can be used just for a short time. It closes by itself. */
+@Composable
+internal fun AppMessageDialog(message: AppMessage?) {
+    val onDismiss = message?.onDismiss ?: return
+    val notice = message.notice
+    val millis = shownMillis(message)
+    val currentOnShown by rememberUpdatedState(message.onShown)
+    LaunchedEffect(notice) {
+        delay(millis)
+        currentOnShown()
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.arrowKeys(),
+        title = { Text(notice.title) },
+        text = notice.text?.let { { Text(it) } },
+        confirmButton = { TextButton(onClick = message.onOpen, modifier = Modifier.takesFocus()) { Text(message.openLabel) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Dismiss") } },
+    )
+}
 
 /** What is new for the user, for some seconds above all screens. A TV only shows it, its button would take the focus. */
 @Composable
@@ -59,12 +98,13 @@ internal fun AppMessageBar(
     modifier: Modifier = Modifier,
 ) {
     val notice = message?.notice ?: return
+    val onDismiss = message.onDismiss
+    // It has its own dialog.
+    if (isTelevision && onDismiss != null) return
+    val millis = shownMillis(message)
     val currentOnShown by rememberUpdatedState(message.onShown)
-    val accessibility = LocalAccessibilityManager.current
     LaunchedEffect(notice) {
-        // Those who need more time to read or to press something can get it from the system.
-        val recommended = accessibility?.calculateRecommendedTimeoutMillis(MESSAGE_MILLIS, containsText = true, containsControls = true)
-        delay(recommended ?: MESSAGE_MILLIS)
+        delay(millis)
         currentOnShown()
     }
     Surface(
@@ -101,7 +141,10 @@ internal fun AppMessageBar(
                     )
                 }
             }
-            if (!isTelevision) TextButton(onClick = message.onOpen) { Text("Open") }
+            if (!isTelevision) TextButton(onClick = message.onOpen) { Text(message.openLabel) }
+            if (onDismiss != null) {
+                IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, contentDescription = "Dismiss") }
+            }
         }
     }
 }

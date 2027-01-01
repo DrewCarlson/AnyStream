@@ -31,7 +31,7 @@ import anystream.components.PosterGridSkeleton
 import anystream.components.ToastLevel
 import anystream.components.media.count
 import anystream.components.rememberContextMenuState
-import anystream.playerMediaLinkId
+import anystream.playTitle
 import anystream.presentation.core.LastLoaded
 import anystream.presentation.library.WatchlistScreenModel
 import anystream.presentation.library.WatchlistScreenPresenter
@@ -101,10 +101,10 @@ private fun Watchlist(model: WatchlistScreenModel.Loaded) {
                         menu = menu,
                         subtitle = card.subtitle ?: "\u00A0",
                         state = card.state,
-                        onPlay = card.mediaLinkId?.let { { playerMediaLinkId.value = it } },
+                        onPlay = card.mediaLinkId?.let { { playTitle(it) } },
                         menuItems = card.actions.toMenu { action ->
                             when (action) {
-                                is MediaCardAction.Play -> playerMediaLinkId.value = action.mediaLinkId
+                                is MediaCardAction.Play -> playTitle(action.mediaLinkId)
                                 is MediaCardAction.Open -> router.navigate("/media/${action.metadataId}")
                                 is MediaCardAction.Change -> model.onChange(action)
                                 is MediaCardAction.EditPlaylist -> Unit

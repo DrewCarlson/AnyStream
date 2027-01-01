@@ -526,7 +526,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-.as-player-pills { display: flex; gap: var(--as-space-8); }
+// Phones have no space for all of them in one line.
+.as-player-pills { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--as-space-8); max-width: calc(100vw - 24px); }
 // Hidden buttons can still get the focus like the controls, which shows both.
 .as-player-skip {
   position: absolute;
@@ -561,7 +562,29 @@
   left: 50%;
   transform: translateX(-50%);
   pointer-events: none;
-  > div { padding: 6px 14px; border-radius: var(--as-radius-small); background: rgba(20, 21, 24, .85); white-space: nowrap; }
+  > div {
+    max-width: calc(100vw - 32px);
+    padding: 6px 14px;
+    overflow: hidden;
+    border-radius: var(--as-radius-small);
+    background: rgba(20, 21, 24, .85);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .as-player-mini > & { top: auto; bottom: calc(100% + 8px); }
+}
+
+// Of a channel, like the logos of TV channels.
+.as-player-logo {
+  position: absolute;
+  top: 6%;
+  right: 4%;
+  z-index: 1;
+  color: white;
+  font-weight: 600;
+  opacity: .67;
+  pointer-events: none;
+  img { height: clamp(24px, 6vh, 64px); max-width: 20vw; object-fit: contain; }
 }
 
 @media (pointer: coarse) {

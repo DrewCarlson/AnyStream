@@ -24,6 +24,7 @@ import anystream.models.MetadataId
 import anystream.models.PlaybackSessionId
 import anystream.models.TagId
 import anystream.models.UserListId
+import anystream.models.api.TvPlayback
 import anystream.presentation.settings.things.ThingKind
 import dev.drewhamilton.poko.Poko
 import kotlinx.serialization.SerialName
@@ -191,6 +192,8 @@ sealed class Routes {
         val playlistId: UserListId? = null,
         /** Where to start instead of the last position. */
         val startAt: Duration? = null,
+        /** What is on when a channel is played. */
+        val airing: TvPlayback? = null,
     ) : Routes() {
         override val path: String = "player/${mediaLinkId.value}"
     }
@@ -247,6 +250,11 @@ sealed class Routes {
     @Serializable
     data object Stats : Routes() {
         override val path: String = "history/stats"
+    }
+
+    @Serializable
+    data object LiveTv : Routes() {
+        override val path = "live-tv"
     }
 
     @Serializable
@@ -397,6 +405,7 @@ sealed class Routes {
                 is Library,
                 is MusicPlaylist,
                 MusicPlaylists,
+                LiveTv,
                 NewEpisodes,
                 is NewTitle,
                 is Overview,

@@ -20,6 +20,7 @@ package anystream.presentation.player
 import anystream.client.downloads.Downloads
 import anystream.models.MediaLinkId
 import anystream.models.UserListId
+import anystream.models.api.TvPlayback
 import anystream.presentation.core.ScreenModel
 import kotlin.time.Duration
 
@@ -31,6 +32,10 @@ data class VideoPlayerModel(
     val downloads: Downloads? = null,
     /** Where to start instead of the last position. */
     val startAt: Duration? = null,
+    /** What is on when a channel is played. */
+    val airing: TvPlayback? = null,
+    /** Has to be called with everything else that is played of a channel. Returns false when the user has left it. */
+    val onTune: (TvPlayback) -> Boolean = { false },
     val onClose: () -> Unit,
     val onPlayEpisode: (mediaLinkId: MediaLinkId) -> Unit,
     /** Plays something that has nothing to do with the playlist. */

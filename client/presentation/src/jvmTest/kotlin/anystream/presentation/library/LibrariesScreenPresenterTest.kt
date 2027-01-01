@@ -83,7 +83,8 @@ class LibrariesScreenPresenterTest :
             present({ presenter.model(props) }) { models ->
                 val stored = models.awaitModel<LibrariesScreenModel> { it.libraries != null }
                 stored.libraries?.map { it.library } shouldBe listOf(shows, anime)
-                stored.lists.map { it.list } shouldBe listOf(LibraryList.WATCHLIST, LibraryList.PLAYLISTS, LibraryList.HISTORY)
+                stored.lists.map { it.list } shouldBe
+                    listOf(LibraryList.WATCHLIST, LibraryList.PLAYLISTS, LibraryList.HISTORY)
             }
         }
 
@@ -145,7 +146,8 @@ class LibrariesScreenPresenterTest :
                 newEpisodes: Int? = 0,
                 canSave: Boolean = false,
                 requests: Int? = null,
-            ) = libraryLists(libraries.toList(), newEpisodes, canSave, requests = requests).map { it.list }
+                hasLiveTv: Boolean = true,
+            ) = libraryLists(libraries.toList(), newEpisodes, canSave, requests = requests, hasLiveTv = hasLiveTv).map { it.list }
 
             lists(music) shouldBe listOf(LibraryList.MUSIC_PLAYLISTS)
             lists(audiobooks, canSave = true) shouldBe listOf(LibraryList.PODCASTS, LibraryList.SAVED)
@@ -153,8 +155,9 @@ class LibrariesScreenPresenterTest :
             // Movies are in the calendar too.
             val movies = Library(LibraryId("movies"), MediaKind.MOVIE, "Movies")
             lists(movies).first() shouldBe LibraryList.NEW_EPISODES
-            // An older server doesn't tell of new episodes.
-            lists(shows, newEpisodes = null) shouldBe listOf(LibraryList.WATCHLIST, LibraryList.PLAYLISTS, LibraryList.HISTORY)
+            // An older server doesn't tell of new episodes and has no live TV.
+            lists(shows, newEpisodes = null, hasLiveTv = false) shouldBe
+                listOf(LibraryList.WATCHLIST, LibraryList.PLAYLISTS, LibraryList.HISTORY)
         }
 
         test("the lists tell how many episodes are new and what is on the device") {

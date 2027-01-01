@@ -510,6 +510,9 @@ To see your history, remove entries, or clear all of it, open **History** in the
 History** in the apps. This doesn't change what's marked as watched or where playback continues. Entries stay when a
 movie or its file is removed from the library.
 
+Programs that you watch on [live TV channels](6-live-tv.md) from your library are added too, from the moment you tune in.
+They don't mark anything as watched or change where playback continues.
+
 **Statistics** on the same page cover everything you've watched since your first entry: how long, which movies, shows,
 and genres, when you watch the most, your longest day and streak, and on which devices. Choose any period and compare it
 with the one before. Select a part of a chart to see what it consists of, down to single entries. An entry counts for

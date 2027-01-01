@@ -46,9 +46,11 @@ import anystream.models.AudioMode
 import anystream.models.MediaItem
 import anystream.models.MediaLinkId
 import anystream.models.UserListId
+import anystream.models.api.TvPlayback
 import anystream.models.api.toPlayedItem
 import anystream.playerMediaLinkId
 import anystream.presentation.player.AdjacentEpisodes
+import anystream.presentation.player.ButtonReveal
 import anystream.presentation.player.PlayNext
 import anystream.presentation.player.SleepTime
 import anystream.presentation.player.SleepTimer
@@ -98,11 +100,14 @@ internal fun CastButton() {
 /**
  * Controls the TV that is connected. The browser still has the session with the server and reports the position.
  *
+ * @param live what is on when a channel is played.
  * @param onRestart starts another session, in the browser when the TV is disconnected.
  */
 @Composable
 internal fun CastPlayer(
     mediaLinkId: MediaLinkId,
+    live: TvPlayback?,
+    onTune: (TvPlayback, isAutomatic: Boolean) -> Unit,
     playlistId: UserListId?,
     resumePosition: Duration?,
     replaces: String?,
@@ -119,6 +124,7 @@ internal fun CastPlayer(
 ) {
     val client = LocalAnyStreamClient.current
     val scope = rememberCoroutineScope()
+    val channel = rememberChannelPlayback(live, resumePosition, onTune)
     var sessionHandle by remember { mutableStateOf<PlaybackSessionHandle?>(null) }
     var media by remember { mutableStateOf<CastMedia?>(null) }
     var playback by remember { mutableStateOf(CastPlayback.LOADING) }
@@ -141,8 +147,10 @@ internal fun CastPlayer(
         val item = response?.toPlayedItem()
         value = item
         loadedItem.complete(item)
-        upNextOffer.isBonusFile = response?.bonusFile != null
-        episodes = if (playlistId == null) {
+        upNextOffer.isBonusFile = live != null || response?.bonusFile != null
+        episodes = if (live != null) {
+            AdjacentEpisodes()
+        } else if (playlistId == null) {
             client.library.findAdjacentEpisodes(response?.metadata)
         } else {
             client.playlists.findAdjacentTitles(playlistId, mediaLinkId, item?.mediaId)
@@ -194,6 +202,8 @@ internal fun CastPlayer(
             streamsSubtitles = true,
             adaptsQuality = client.playbackPreferences.isQualityAutomatic,
             startPosition = resumePosition,
+            channelId = live?.channel?.id,
+            airingStart = live?.airing?.start,
         )
         sessionHandle = session
         launch {
@@ -226,6 +236,7 @@ internal fun CastPlayer(
                 CastPlayback.PLAYING, CastPlayback.PAUSED -> {
                     val isPaused = playback == CastPlayback.PAUSED
                     isPlaying = !isPaused
+                    if (isPaused) channel?.onPaused()
                     position = current.position
                     sessionHandle?.updatePosition(current.position)
                     sessionHandle?.updatePaused(isPaused)
@@ -265,6 +276,7 @@ internal fun CastPlayer(
         if (!isAsleep.value) return@LaunchedEffect
         isPlaying = false
         media?.pause()
+        channel?.onAsleep()
     }
 
     val hasEnded = playback == CastPlayback.ENDED
@@ -273,11 +285,18 @@ internal fun CastPlayer(
         upNextOffer.update(position ?: ZERO, duration, hasEnded)
         if (!hasEnded) return@LaunchedEffect
         sleepTimer.onEnded()
-        if (stillWatching.isUnsure) upNextOffer.ask()
+        if (channel != null) {
+            channel.onEnded(stillWatching.isUnsure, isAsleep.value)
+        } else if (stillWatching.isUnsure) {
+            upNextOffer.ask()
+        }
+    }
+    LaunchedEffect(errorMessage) {
+        if (errorMessage != null) channel?.onFailed(stillWatching.isUnsure, isAsleep.value)
     }
     CloseAtEndEffect(
         offer = upNextOffer,
-        hasEnded = { playback == CastPlayback.ENDED && errorMessage == null },
+        hasEnded = { channel == null && playback == CastPlayback.ENDED && errorMessage == null },
         isNextKnown = { areEpisodesKnown },
         hasNext = { episodes.next != null },
     )
@@ -294,6 +313,7 @@ internal fun CastPlayer(
     }
 
     fun seekTo(target: Duration) {
+        channel?.onSeek(target)
         position = target
         if (playback == CastPlayback.ENDED) {
             // The TV forgets what has ended.
@@ -322,6 +342,30 @@ internal fun CastPlayer(
             onEnterMiniMode = { onMiniModeChange(true) },
             onShowDevices = null,
             onClose = { playerMediaLinkId.value = null },
+        )
+    }
+    val keepWatching = {
+        isAsleep.value = false
+        channel?.goLive()
+        Unit
+    }
+    if (channel != null && live != null) {
+        Div({
+            classes("as-player-hint")
+            attr("role", "status")
+        }) { channel.notice?.let { Div { Text(it) } } }
+        PlayerPills(
+            pills = channel.pills(
+                onKeepWatching = keepWatching,
+                onStartOver = {
+                    if (media == null || errorMessage != null) onTune(live.fromStart(client.liveTv.now()), false) else seekTo(ZERO)
+                },
+            ),
+            reveal = remember { ButtonReveal() },
+            areControlsVisible = !isInMiniMode,
+            isRaised = !isInMiniMode,
+            isPlaying = isPlaying,
+            isInMiniMode = isInMiniMode,
         )
     }
     val message = errorMessage
@@ -358,7 +402,9 @@ internal fun CastPlayer(
             PlayerButton(if (isRunning) "Pause" else "Play", if (isRunning) "bi-pause-fill" else "bi-play-fill") {
                 stillWatching.onInput()
                 isAsleep.value = false
-                if (hasEnded) {
+                if (channel?.isAsking == true) {
+                    keepWatching()
+                } else if (hasEnded) {
                     seekTo(ZERO)
                 } else {
                     isPlaying = !isRunning

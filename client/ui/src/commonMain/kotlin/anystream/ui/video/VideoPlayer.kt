@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -41,6 +42,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
@@ -55,6 +57,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -65,10 +68,12 @@ import anystream.client.together.connectPlayer
 import anystream.models.MediaLinkId
 import anystream.models.MediaMarkerType
 import anystream.models.UserListId
+import anystream.models.api.TvPlayback
 import anystream.models.api.toPlayedItem
 import anystream.presentation.downloads.toMediaItem
 import anystream.presentation.media.MediaCardModel
 import anystream.presentation.player.AdjacentEpisodes
+import anystream.presentation.player.STILL_WATCHING
 import anystream.presentation.player.SleepTime
 import anystream.presentation.player.SleepTimer
 import anystream.presentation.player.StillWatching
@@ -108,12 +113,16 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.ZERO
+import kotlin.time.Duration.Companion.minutes
 
 /** After seeking with a key. */
 private const val POSITION_VISIBILITY = 2 * 1000L
 
 /** Tapping again meanwhile seeks further. It is longer than [KEY_SEEK_DELAY]. */
 private const val TAP_SEEK_VISIBILITY = 800L
+
+/** A channel can be off air for the whole night. */
+private val MAX_AWAKE_WAIT = 15.minutes
 
 private const val ARTWORK_WIDTH = 600
 
@@ -134,9 +143,10 @@ internal fun VideoPlayer(
         ?.status
         ?.collectAsState()
         ?.value ?: CastStatus()
-    val handover = remember(model.playlistId) { PlayerHandover() }
-    // Leaving a playlist for something else needs another view model, and a TV another player.
-    key(model.playlistId, castStatus.isConnected) {
+    val isChannel = model.airing != null
+    val handover = remember(model.playlistId, isChannel) { PlayerHandover() }
+    // Leaving a playlist or a channel for something else needs another view model, and a TV another player.
+    key(model.playlistId, castStatus.isConnected, isChannel) {
         VideoPlayerContent(model, castStatus, handover, modifier)
     }
 }
@@ -187,16 +197,29 @@ private fun VideoPlayerContent(
                     .any { it.mediaLinkId == id }
                 if (isDownloaded || client.together.group.value != null) emptyList() else client.cinema.findVideos(id)
             },
+            channels = client.liveTv.asChannelSource().takeIf { model.airing != null },
         )
     }
     val playerHandle = playerViewModel.playerHandle
+    val channel = playerViewModel.channel
 
     SideEffect {
         playerViewModel.onPlayEpisode = model.onPlayEpisode
         playerViewModel.onClose = model.onClose
+        channel?.onTune = model.onTune
     }
-    LaunchedEffect(model.mediaLinkId) {
-        playerViewModel.load(model.mediaLinkId, model.startAt, handover.take(model.mediaLinkId))
+    LaunchedEffect(model.mediaLinkId, model.airing) {
+        val airing = model.airing
+        val position = handover.take(model.mediaLinkId)
+        if (channel != null && airing != null) {
+            channel.watch(airing, position)
+        } else {
+            playerViewModel.load(model.mediaLinkId, model.startAt, position)
+        }
+    }
+    LifecycleStartEffect(channel) {
+        channel?.onVisible()
+        onStopOrDispose { channel?.onHidden() }
     }
     DisposableEffect(playerHandle) {
         onDispose { handover.leave(playerHandle) }
@@ -218,25 +241,45 @@ private fun VideoPlayerContent(
     val introVideo = intro.current
     // Neither the intro nor its end has anything to do with what follows the movie.
     val introOffer = remember(introVideo) { UpNextOffer() }
-    val playedId = introVideo?.mediaLinkId ?: model.mediaLinkId
+    // The next program starts before the navigation knows it.
+    val airing = channel?.playback ?: model.airing
+    val playedId = introVideo?.mediaLinkId ?: airing?.file ?: model.mediaLinkId
     val media = playerViewModel.media
     var isTogetherOpen by remember { mutableStateOf(false) }
     val isConnected by appGraph.client.together.isConnected
         .collectAsState()
+    // Nothing may open the player again after that.
+    val close = {
+        channel?.stop()
+        model.onClose()
+    }
     PlayerScreen(
+        channel = channel,
         playerHandle = playerHandle,
         mediaLinkId = playedId,
-        title = if (introVideo != null) introVideo.title else media.item?.contentTitle,
-        subtitle = if (introVideo != null) {
-            introVideo.subtitle
-        } else {
-            media.item
-                ?.subtitles
-                ?.joinToString(" · ")
-                ?.ifEmpty { null }
+        title = when {
+            introVideo != null -> introVideo.title
+            airing != null -> airing.channel.name
+            else -> media.item?.contentTitle
+        },
+        subtitle = when {
+            introVideo != null -> {
+                introVideo.subtitle
+            }
+
+            airing != null -> {
+                listOfNotNull(airing.airing.title, airing.airing.episode).joinToString(" · ")
+            }
+
+            else -> {
+                media.item
+                    ?.subtitles
+                    ?.joinToString(" · ")
+                    ?.ifEmpty { null }
+            }
         },
         episodes = if (introVideo != null) AdjacentEpisodes() else media.episodes,
-        onClose = model.onClose,
+        onClose = close,
         onPlayEpisode = playerViewModel::playEpisode,
         onPlayOther = model.onPlayOther,
         onStartNext = playerViewModel::startNextEpisode,
@@ -245,20 +288,27 @@ private fun VideoPlayerContent(
         continueWatching = if (introVideo != null) emptyList() else playerViewModel.continueWatching,
         sleepTimer = playerViewModel.sleepTimer,
         nextOffer = if (introVideo != null) introOffer else playerViewModel.nextOffer,
-        skipMode = remember(playedId) { if (introVideo != null) SkipMode.OFF else appGraph.client.playbackPreferences.skipMode },
+        skipMode = remember(playedId, airing) {
+            if (introVideo != null) {
+                SkipMode.OFF
+            } else {
+                appGraph.client.playbackPreferences.skipMode
+                    .on(airing)
+            }
+        },
         subtitleFinder = { onDone ->
             produceSubtitleFinder(appGraph.client.subtitles, playedId, playerHandle::sessionToken) { track, token ->
                 playerHandle.addSubtitleTrack(track, token)
                 onDone()
             }
         },
-        onShowDevices = if (isConnected && introVideo == null) ({ isTogetherOpen = true }) else null,
+        onShowDevices = if (airing == null && isConnected && introVideo == null) ({ isTogetherOpen = true }) else null,
         onShowCast = if (castTargets.isNotEmpty() || castStatus.isConnected) ({ isCastOpen = true }) else null,
         isCasting = castStatus.isConnected,
         subtitleLook = rememberSubtitleLook(appGraph.client.playbackPreferences.subtitles),
         onReportProblem = {
             playerHandle.pause()
-            problem = ProblemTarget(mediaLinkId = model.mediaLinkId, position = playerHandle.progressFlow.value)
+            problem = ProblemTarget(mediaLinkId = playedId, position = playerHandle.progressFlow.value)
         }.takeIf { introVideo == null },
         intro = intro.takeIf { introVideo != null },
     ) {
@@ -289,6 +339,10 @@ private fun VideoPlayerContent(
     }
 }
 
+/** Whoever is ahead of a channel would only wait for its next program. */
+internal fun SkipMode.on(playback: TvPlayback?): SkipMode =
+    if (this == SkipMode.AUTOMATIC && playback != null && playback.airing.end > playback.now) SkipMode.BUTTON else this
+
 /**
  * @param onStartNext plays the next episode without the user.
  * @param onInput whenever the user does something with the player.
@@ -299,6 +353,7 @@ private fun VideoPlayerContent(
  * @param isCasting whether a TV shows the picture, so this screen can turn off.
  * @param hasCenteredButtons for fingers, otherwise the buttons are below the position.
  * @param intro while something plays before the movie.
+ * @param channel while a channel is played, which decides what follows.
  * @param insets what the controls keep away from, like a camera cutout.
  * @param picture draws what [playerHandle] plays.
  */
@@ -330,6 +385,7 @@ internal fun PlayerScreen(
     isScreenReaderOn: Boolean = isScreenReaderOn(),
     hasCenteredButtons: Boolean = !isTelevision && composePlatform != ComposePlatform.DESKTOP,
     insets: WindowInsets = WindowInsets.safeDrawing,
+    channel: ChannelPlayer? = null,
     picture: @Composable () -> Unit,
 ) {
     var requestedControls by remember { mutableStateOf(Controls.ALL) }
@@ -359,7 +415,17 @@ internal fun PlayerScreen(
     val errorMessage by playerHandle.errorMessageFlow.collectAsState()
     val isInPictureInPicture by playerHandle.isInPictureInPicture.collectAsState()
     val hasEnded = playerState == PlayerHandle.State.ENDED
-    val hasPanel = isChoosingTracks || errorMessage != null
+    val isChannelAsking = channel?.isAsking == true
+    val isWaiting = isPlaying && channel?.isWaiting == true
+    val isWaitingLong by produceState(false, isWaiting) {
+        value = false
+        if (isWaiting) {
+            delay(MAX_AWAKE_WAIT)
+            value = true
+        }
+    }
+    val keepsAwake = keepsScreenOn(isPlaying, isInterrupted, playerState, isCasting, isWaiting = isWaiting && !isWaitingLong)
+    val hasPanel = isChoosingTracks || errorMessage != null || isChannelAsking
     val upNext = remember(episodes.next, continueWatching) { upNextCards(episodes.next, continueWatching) }
     val isUpNext = nextOffer.isVisible && (episodes.next != null || upNext.isNotEmpty()) && !hasPanel && !isInPictureInPicture
     // A space bar that has just paused the video must not press what appears.
@@ -474,6 +540,10 @@ internal fun PlayerScreen(
 
     /** @return false when the player isn't asking whether to play it. */
     fun playNextWhenAsked(): Boolean {
+        if (channel?.isAsking == true) {
+            channel.goLive()
+            return true
+        }
         val next = episodes.next?.takeIf { nextOffer.isAsking } ?: return false
         onPlayEpisode(next.mediaLinkId)
         return true
@@ -517,11 +587,15 @@ internal fun PlayerScreen(
             }
 
             PlayerAction.PREVIOUS_EPISODE -> {
-                episodes.previous?.let { onPlayEpisode(it.mediaLinkId) }
+                if (channel != null) channel.switch(-1) else episodes.previous?.let { onPlayEpisode(it.mediaLinkId) }
             }
 
             PlayerAction.NEXT_EPISODE -> {
-                if (intro != null) intro.skip() else episodes.next?.let { onPlayEpisode(it.mediaLinkId) }
+                when {
+                    intro != null -> intro.skip()
+                    channel != null -> channel.switch(1)
+                    else -> episodes.next?.let { onPlayEpisode(it.mediaLinkId) }
+                }
             }
 
             PlayerAction.SHOW_CONTROLS -> {
@@ -613,7 +687,7 @@ internal fun PlayerScreen(
             }.onKeyEvent(focusManager::moveFocus)
             .focusTarget()
             .then(
-                if (keepsScreenOn(isPlaying, isInterrupted, playerState, isCasting)) Modifier.keepScreenOn() else Modifier,
+                if (keepsAwake) Modifier.keepScreenOn() else Modifier,
             ).pointerInput(Unit) {
                 fun sideOf(tap: Offset) = (tap.x * 3 / size.width).toInt() - 1
                 detectTapGestures(
@@ -694,6 +768,23 @@ internal fun PlayerScreen(
             }
         }
 
+        channel?.takeIf { isChannelAsking && !isChoosingTracks && !isInPictureInPicture }?.let { asking ->
+            val continueFocus = remember { FocusRequester() }
+            PlayerPanel(
+                message = STILL_WATCHING,
+                modifier = Modifier.fadesIn().initialFocus(continueFocus, isWanted = usesKeys),
+                icon = Icons.Rounded.LiveTv,
+            ) {
+                Button(
+                    onClick = asking::goLive,
+                    modifier = Modifier.focusRequester(continueFocus).focusBorder(ButtonDefaults.shape),
+                ) { Text("Continue", color = Color.White) }
+                OutlinedButton(onClick = onClose, modifier = Modifier.focusBorder(ButtonDefaults.shape)) {
+                    Text(CLOSE_PLAYER, color = Color.White)
+                }
+            }
+        }
+
         if (isUpNext) {
             UpNextScreen(
                 next = episodes.next,
@@ -739,6 +830,20 @@ internal fun PlayerScreen(
             }
         }
 
+        val playback = channel?.playback
+        if (channel != null && playback != null && !isInPictureInPicture) {
+            if (playback.channel.watermark && controls != Controls.ALL) {
+                ChannelLogo(playback.channel, Modifier.align(Alignment.TopEnd).windowInsetsPadding(insets).padding(24.dp))
+            }
+            ChannelOverlay(
+                channel = channel,
+                playback = playback,
+                areButtonsVisible = controls == Controls.ALL,
+                onClose = onClose,
+                insets = insets,
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
+        }
         PlayerTopBar(
             title = title,
             subtitle = subtitle,
@@ -895,12 +1000,14 @@ private fun PlayerSubtitles(
 private val PlayerHandle.State.isActive: Boolean
     get() = this == PlayerHandle.State.BUFFERING || this == PlayerHandle.State.READY
 
+/** @param isWaiting for the next program of a channel. Without a screen the system would pause it. */
 internal fun keepsScreenOn(
     playWhenReady: Boolean,
     isInterrupted: Boolean,
     state: PlayerHandle.State,
     isCasting: Boolean,
-): Boolean = playWhenReady && !isInterrupted && state.isActive && !isCasting
+    isWaiting: Boolean = false,
+): Boolean = playWhenReady && !isInterrupted && (state.isActive || isWaiting) && !isCasting
 
 private fun AnyStreamClient.loadPlayedMedia(
     mediaLinkId: MediaLinkId,
@@ -947,6 +1054,7 @@ private suspend fun <T> fetchOrNull(fetch: suspend () -> T): T? {
 private fun PlayerPanel(
     message: String,
     modifier: Modifier = Modifier,
+    icon: ImageVector = Icons.Rounded.ErrorOutline,
     buttons: @Composable () -> Unit,
 ) {
     Column(
@@ -959,7 +1067,7 @@ private fun PlayerPanel(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Space.m),
     ) {
-        Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = SECONDARY_TEXT, modifier = Modifier.size(40.dp))
+        Icon(icon, contentDescription = null, tint = SECONDARY_TEXT, modifier = Modifier.size(40.dp))
         Text(
             text = message,
             color = Color.White,

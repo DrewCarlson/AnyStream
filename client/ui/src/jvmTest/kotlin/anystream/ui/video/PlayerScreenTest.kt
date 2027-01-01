@@ -46,6 +46,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import anystream.client.AutomaticQuality
 import anystream.client.PlayerTracks
 import anystream.client.SkipMode
+import anystream.client.api.ChannelStep
 import anystream.models.AudioTrack
 import anystream.models.MediaLinkId
 import anystream.models.MediaMarker
@@ -64,6 +65,7 @@ import anystream.presentation.player.PlayNext
 import anystream.presentation.player.STILL_WATCHING
 import anystream.presentation.player.SleepTime
 import anystream.presentation.player.SleepTimer
+import anystream.presentation.player.StillWatching
 import anystream.presentation.player.UpNextOffer
 import anystream.presentation.subtitles.SubtitleFinderModel
 import anystream.ui.theme.AppTheme
@@ -115,6 +117,7 @@ internal class PlayerScreenFixture(
     hasCenteredButtons: Boolean = false,
     insets: WindowInsets = WindowInsets(0, 0, 0, 0),
     trailers: List<CinemaVideo> = emptyList(),
+    channels: ChannelSource? = null,
 ) : AutoCloseable {
     var closes = 0
     val playedOthers = mutableListOf<MediaLinkId>()
@@ -128,6 +131,9 @@ internal class PlayerScreenFixture(
     val sleepTimer = SleepTimer(timerScope, onSleep = player::pause)
     val nextOffer = UpNextOffer()
     private val intro = if (trailers.isEmpty()) null else CinemaIntro(timerScope, player, findVideos = { trailers })
+    val channel = channels?.let {
+        ChannelPlayer(timerScope, player, it, StillWatching(), sleep = player::pause, onLoad = {}, onClose = { closes++ })
+    }
     var inputs = 0
     var automaticStarts = 0
     private val lifecycleOwner = object : LifecycleOwner {
@@ -155,6 +161,7 @@ internal class PlayerScreenFixture(
                     nextOffer = nextOffer,
                     skipMode = skipMode,
                     intro = intro.takeIf { trailer != null },
+                    channel = channel,
                     onShowDevices = onShowDevices,
                     onReportProblem = onReportProblem,
                     hasCenteredButtons = hasCenteredButtons,
@@ -172,6 +179,7 @@ internal class PlayerScreenFixture(
 
     init {
         intro?.start(PLAYED_LINK)
+        channel?.watch(tvPlayback(PLAYED_LINK.value.toInt()))
         advance(500.milliseconds)
     }
 
@@ -312,6 +320,9 @@ class PlayerScreenTest :
                 keepsScreenOn(playWhenReady = false, isInterrupted = false, state, isCasting = false) shouldBe false
                 keepsScreenOn(playWhenReady = true, isInterrupted = true, state, isCasting = false) shouldBe false
                 keepsScreenOn(playWhenReady = true, isInterrupted = false, state, isCasting = true) shouldBe false
+                // A break of a channel.
+                keepsScreenOn(playWhenReady = true, isInterrupted = false, state, isCasting = false, isWaiting = true) shouldBe true
+                keepsScreenOn(playWhenReady = false, isInterrupted = false, state, isCasting = false, isWaiting = true) shouldBe false
             }
         }
 
@@ -1329,6 +1340,28 @@ class PlayerScreenTest :
                 bar.config[SemanticsProperties.StateDescription] shouldBe "10 of 40 minutes"
                 bar.config[SemanticsActions.SetProgress].action!!(0.5f) shouldBe true
                 screen.player.seeks shouldBe listOf(20.minutes)
+            }
+        }
+
+        test("a channel tells when its next program starts, and can be changed meanwhile") {
+            val channels = FakeChannels()
+            PlayerScreenFixture(episodes = AdjacentEpisodes(), width = 960, height = 540, channels = channels).use { screen ->
+                listOf("Previous channel", "Next channel", "Start over", "Go live", "Guide").forEach { screen.names shouldContain it }
+                screen.names.none { it.startsWith("Next program") } shouldBe true
+
+                channels.time = tvPlayback(3).now - 90_000
+                screen.player.stateFlow.value = PlayerHandle.State.ENDED
+                screen.channel?.update()
+                channels.steps.trySend(ChannelStep.Wait(90.seconds, tvPlayback(3).airing))
+                screen.advance(200.milliseconds)
+                screen.names.single { it.startsWith("Next program at") }.endsWith("Program 3") shouldBe true
+                screen.closes shouldBe 0
+
+                screen.click(screen.boundsOf("Next channel").center)
+                screen.names shouldContain "CH +1"
+                screen.advance(1.seconds)
+                channels.requests shouldBe listOf("follow Program 2", "$TV_CHANNEL 1")
+                screen.names shouldContain NO_OTHER_CHANNELS
             }
         }
     })

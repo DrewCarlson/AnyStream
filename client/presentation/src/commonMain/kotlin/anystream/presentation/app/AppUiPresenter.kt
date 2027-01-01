@@ -28,6 +28,7 @@ import anystream.models.MetadataId
 import anystream.models.Permission
 import anystream.models.TagId
 import anystream.models.UserId
+import anystream.models.api.TvPlayback
 import anystream.models.api.toServerAddress
 import anystream.presentation.audiobook.AudiobookGroupKey
 import anystream.presentation.audiobook.AudiobookLibraryScreenPresenter
@@ -77,6 +78,9 @@ import anystream.presentation.library.LibrarySession
 import anystream.presentation.library.LibrarySessions
 import anystream.presentation.library.WatchlistScreenPresenter
 import anystream.presentation.library.WatchlistScreenProps
+import anystream.presentation.livetv.LiveTvScreenModel
+import anystream.presentation.livetv.Television
+import anystream.presentation.livetv.reminderMessage
 import anystream.presentation.media.KnownTitle
 import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.media.MediaScreenPresenter
@@ -149,6 +153,7 @@ import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flowOf
+import kotlin.time.Duration.Companion.milliseconds
 
 data class AppUiProps(
     val externalRouter: CommonRouter? = null,
@@ -191,6 +196,8 @@ private class Sessions(
     client: AnyStreamClient,
     userId: UserId?,
     val changes: WatchedChanges,
+    /** The guide and a channel that isn't saved yet. */
+    val television: Television,
 ) {
     val search = SearchSession()
 
@@ -311,12 +318,31 @@ class AppUiPresenter(
         val newEpisodesCount by client.newEpisodes.unseenCount.collectAsState()
         LaunchedEffect(Unit) { client.requests.keepNews() }
         LaunchedEffect(Unit) { client.household.keepRequests() }
+        LaunchedEffect(Unit) { client.tvReminders.keep() }
 
         // These live outside their screens so that they are still there when returning from details.
         val userId = (props.authState as? AuthState.Authed)?.user?.id
         val scope = rememberCoroutineScope()
+
+        fun watchChannel(playback: TvPlayback) {
+            val route = playback.toRoute() ?: return
+            // A reminder can be about another channel than the one that plays.
+            if (currentRoute is Routes.Player) router.replaceTop(route) else router.pushRoute(route)
+        }
+        val currentOnWatchChannel by rememberUpdatedState(::watchChannel)
         val sessions = remember(userId) {
-            Sessions(client, userId, WatchedChanges(client, scope, onPlay = { router.pushRoute(Routes.Player(it)) }))
+            Sessions(
+                client = client,
+                userId = userId,
+                changes = WatchedChanges(client, scope, onPlay = { router.pushRoute(Routes.Player(it)) }),
+                television = Television(
+                    api = client.liveTv,
+                    scope = scope,
+                    onPlay = { currentOnWatchChannel(it) },
+                    onOpenTitle = { router.pushRoute(Routes.Details(it)) },
+                    onPreferenceChanged = client.tvReminders::refresh,
+                ),
+            )
         }
         // A player tells its last position after the screen below it is back.
         LaunchedEffect(sessions) { downloads?.positionsSent?.collect { sessions.changes.reload() } }
@@ -349,6 +375,17 @@ class AppUiPresenter(
         // One after the other, first the one that somebody waits for.
         val householdMessage = householdMessage(client, screenUserId, shownRoute, onOpen = router::pushRoute)
         val requestMessage = requestMessage(client, screenUserId, shownRoute, onOpen = router::pushRoute)
+        val latestRoute by rememberUpdatedState(currentRoute)
+        val reminderMessage = reminderMessage(client, screenUserId, shownRoute) { reminder ->
+            val route = latestRoute
+            sessions.television.watch(
+                channelId = reminder.channel.id,
+                // The next episode can have started, but another page means that the user does something else.
+                isWanted = { latestRoute == route || (latestRoute is Routes.Player && route is Routes.Player) },
+                // Its page tells why it can't be watched.
+                onFailed = { if (latestRoute != Routes.LiveTv) router.pushRoute(Routes.LiveTv) },
+            )
+        }
         val screen = key(screenUserId, pageKey) {
             produceScreenModel(
                 props = if (linkedServer == null) props else props.copy(serverUrl = linkedServer),
@@ -468,7 +505,7 @@ class AppUiPresenter(
             onSignInHintRead = openCodes(props, currentRoute, router),
             newEpisodesCount = newEpisodesCount,
             requestCounts = requestCounts,
-            message = householdMessage ?: requestMessage,
+            message = reminderMessage ?: householdMessage ?: requestMessage,
             settings = settings,
             menu = menu,
             settingsPlace = settingsPlaces.find((currentRoute as? Routes.SettingsPage)?.place),
@@ -684,6 +721,8 @@ class AppUiPresenter(
                     playlistId = route.playlistId,
                     downloads = downloads,
                     startAt = route.startAt,
+                    airing = route.airing,
+                    onTune = { playback -> playback.toRoute()?.let(router::replaceAiring) == true },
                     onClose = router::popCurrentRoute,
                     onPlayEpisode = { router.replaceTop(Routes.Player(it, route.playlistId)) },
                     onPlayOther = { router.replaceTop(Routes.Player(it)) },
@@ -758,6 +797,10 @@ class AppUiPresenter(
 
             Routes.Stats -> {
                 statsModel(isServer = false, router, lastLoaded)
+            }
+
+            Routes.LiveTv -> {
+                LiveTvScreenModel(sessions.television)
             }
 
             Routes.NewEpisodes -> {
@@ -1010,3 +1053,6 @@ class AppUiPresenter(
         }
     }
 }
+
+/** Null for what this app can't play. */
+private fun TvPlayback.toRoute(): Routes.Player? = file?.let { Routes.Player(it, startAt = position.milliseconds, airing = this) }
