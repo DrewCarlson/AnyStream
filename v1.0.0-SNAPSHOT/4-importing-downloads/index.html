@@ -1862,11 +1862,11 @@ the queue lists what didn't work, with the reason and what comes next.</p>
 </tr>
 <tr>
 <td>The video has another quality or language</td>
-<td><strong>Import anyway</strong> adds it as it is. <strong>Remove</strong> takes the download off the list.</td>
+<td><strong>Import anyway</strong> adds it as it is. If something else is wrong too, AnyStream asks again. <strong>Remove</strong> takes the download off the list.</td>
 </tr>
 <tr>
 <td>The video has no sound, or is much shorter than the title</td>
-<td><strong>Import anyway</strong> adds it as it is, for example a silent movie. <strong>Remove</strong> takes the download off the list.</td>
+<td><strong>Import anyway</strong> adds it as it is, for example a silent movie. If something else is wrong too, AnyStream asks again. <strong>Remove</strong> takes the download off the list.</td>
 </tr>
 <tr>
 <td>The file in your library was deleted during the download</td>
@@ -1995,10 +1995,12 @@ SSD, so seeding doesn't read from the disks of your library. If you don't want t
 <a href="../4-connecting-qbittorrent/#dont-seed"><strong>Don't seed</strong></a>, and the torrent leaves the SSD once your library has everything.</p>
 <p>To find out whether files have to be copied, open the client in <strong>Settings &gt; Downloads</strong> and choose <strong>Test connection</strong>.</p>
 <p>Subtitles in the download are added next to the video if AnyStream can tell which video they belong to. Their name has the language
-if AnyStream recognizes it. If there are several in the same language, the others get a number, such as <code>.en-2</code>.</p>
+if AnyStream recognizes it. If there are several in the same language, the others get a number, such as <code>.en-2</code>. So do new ones if your
+library already has different subtitles with that name.</p>
 <p>Samples, extras, pictures, and text files are left out. So are files that AnyStream can't add, such as <code>.rmvb</code> videos, subtitles in
 <code>.idx</code> and <code>.sub</code> files, and subtitles that don't belong to any video. A download with such files counts as
-<a href="#after-the-import">partly added</a>.</p>
+<a href="#after-the-import">partly added</a>. If a movie comes with a second, smaller video that is large enough to be another movie, that one is
+left out too, and the download also counts as partly added.</p>
 <h2 id="replaced-files">Replaced Files</h2>
 <p>A download that you add for a title replaces the files it has in this library. To keep them, select <strong>Keep the current files</strong> when you
 add it. A file with more episodes than the new one stays, unless it has the same name and you choose <strong>Replace file</strong>.</p>

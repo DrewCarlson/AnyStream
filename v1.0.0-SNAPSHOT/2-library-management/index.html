@@ -720,6 +720,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#downloading-files" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Downloading Files
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#episode-order" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2298,6 +2309,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#downloading-files" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Downloading Files
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#episode-order" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2995,7 +3017,9 @@ adds them again, unless an administrator also chooses to delete the files. This 
 <li>Videos are deleted together with subtitles of the same name next to them, and folders that are empty afterward.
   Folders with other content are kept.</li>
 <li>A file with several episodes is deleted with all of them.</li>
-<li>For symbolic links, only the link is deleted, not the file. Hard links only free up space once all of them are deleted.</li>
+<li>If a video is a symbolic link, only the link is deleted, not the file it leads to. If its folder is the link, the video
+  itself is deleted and the link to the folder stays, even if it leads outside the library folder.</li>
+<li>Hard links only free up space once all of them are deleted.</li>
 <li>Files are kept if their disk is disconnected or read-only, if they changed since the last scan or since you opened the
   list, or if a linked folder in any library also leads to them.</li>
 </ul>
@@ -3034,7 +3058,18 @@ on the server yet directly from the metadata provider.</p>
 <p>If a book, audiobook, album, or artist has the details of something else or none at all, select <strong>Fix match</strong> in its menu. Search
 for the right one and choose it. Its details are loaded right away and are used from then on, also if looking up details online is
 turned off. <strong>Find automatically</strong> takes your choice back. What you edited yourself stays as it is.</p>
-<p>For movies and episodes, open <strong>Settings &gt; Overview &gt; Files</strong> in the web client and choose <strong>All files</strong>.</p>
+<p>If a show was mistaken for another one, select <strong>Fix match</strong> in the menu of its page. All of its files are then matched with the
+show you choose, in every folder and library. The names of the files tell their episodes, also for those you matched one by one
+before. Files whose episode the show doesn't have are listed under
+<a href="#files-that-need-attention">Files That Need Attention</a>. What everyone has watched moves with the files. Ratings, playlists,
+collections, and what's monitored stay with the old show. Your files aren't renamed or moved. To match all files by their names
+once more, choose the current match again.</p>
+<p>For movies and single episodes, open <strong>Settings &gt; Overview &gt; Files</strong> in the web client and choose <strong>All files</strong>.</p>
+<h3 id="downloading-files">Downloading Files</h3>
+<p>In the web client, administrators can download the original files. Select <strong>Download file</strong> in the menu of a movie or episode, next to
+its versions, or in the file details of music and books. The lists of files in the settings have it, too. A link works for a day and
+only while you're signed in, so a download that stopped can be continued until then. Discs that are stored as folders can't be
+downloaded.</p>
 <h3 id="episode-order">Episode Order</h3>
 <p>Many shows are available in several orders: by air date, as on the DVDs, by story arc, or with one absolute number per episode.
 AnyStream uses the default order of the metadata provider, and compares it with the names of your files. If they don't fit, it
@@ -3047,6 +3082,7 @@ looks for a better order:</p>
   same applies to files that are all in one season while the show has several.</li>
 <li>All of the show's other files are matched again after a switch, and what you watched moves with them. Files that you matched
   yourself are kept.</li>
+<li>If two folders of a show use different orders, like two editions, each is matched by its own, and the show keeps its order.</li>
 <li>Episodes that an order leaves out are in a season called <em>Other episodes</em> behind its last one. Files are only matched to them
   by their titles.</li>
 </ul>
@@ -3330,8 +3366,9 @@ problem is solved.</p>
 title or file is removed.</p>
 <h2 id="limiting-users">Limiting Users</h2>
 <p>Administrators can choose what a user has access to in <strong>Settings &gt; Users</strong>, or when they create an
-invite: all or some of the libraries, and titles up to a certain age rating. The age is based on the title's rating in
-its country. Titles without a recognized rating are hidden from users with an age limit, unless you turn on <strong>Show
+invite: all or some of the libraries, and titles up to a certain age rating. <strong>All libraries, including new ones</strong> also
+gives access to libraries you add later. Turn it off to choose libraries yourself. The age is based on the title's rating
+in its country. Titles without a recognized rating are hidden from users with an age limit, unless you turn on <strong>Show
 unrated titles</strong>. Music, audiobooks, and books never have a rating, so this applies to all of them.</p>
 <p>Changes apply immediately, and stop anything playing that's no longer allowed. Users who can manage libraries or the
 server always see everything. Older versions of the apps load artwork without identifying the user, so they only show

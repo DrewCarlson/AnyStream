@@ -2674,6 +2674,14 @@
 <td>Choose the title of a file.<br>Send: <code>ItemMatchRequest</code><br>Response: <code>CommandAcceptance</code></td>
 </tr>
 <tr>
+<td><code>POST /api/medialink/{mediaLinkId}/download</code></td>
+<td>Create a link to download a file, which works for a day and as long as the session exists.<br>Response: <code>FileDownloadResponse</code></td>
+</tr>
+<tr>
+<td><code>GET /api/medialink/downloads/{token}</code></td>
+<td>The file of a download link.<br>Response: <code>application/octet-stream</code></td>
+</tr>
+<tr>
 <td><code>POST /api/medialink/{mediaLinkId}/generate-preview</code></td>
 <td>Create preview thumbnails.</td>
 </tr>
@@ -2712,6 +2720,18 @@
 <tr>
 <td><code>PUT /api/media/{metadataId}/music-matches</code></td>
 <td>Choose what an album or artist is, or null to find it automatically.<br>Send: <code>ChooseMusicMatchBody</code></td>
+</tr>
+<tr>
+<td><code>GET /api/media/{metadataId}/show-matches</code></td>
+<td>Search for the show that the files of a show could belong to.<br>Response: <code>ShowMatchesResponse</code><br>Parameters:<br><code>title</code> (string): The title to search for</td>
+</tr>
+<tr>
+<td><code>PUT /api/media/{metadataId}/show-matches</code></td>
+<td>Match all files of a show with another show. Their names tell their episodes.<br>Send: <code>ChooseShowMatchBody</code><br>Response: <code>ProblemGroupResult</code></td>
+</tr>
+<tr>
+<td><code>GET /api/media/{metadataId}/show-matches/progress</code></td>
+<td>Whether files of a show are still being matched.<br>Response: <code>ShowMatchProgress</code></td>
 </tr>
 <tr>
 <td><code>GET /api/media/{metadataId}/episode-order</code></td>

@@ -1773,6 +1773,9 @@ player, so its access is checked for every request, and again while a file is se
 <ul>
 <li>Everything is stored by the id of the user: <code>{user}/{media link}/record.json</code>, its subtitles, and <code>{user}/progress.json</code>.
   A new version of a file has another key, so its bytes are never mixed with those before.</li>
+<li>When a file that the server has replaced is saved again, the complete one stays as <code>previous</code> in the record of the new one.
+  It is played until the new one is complete, and is deleted once no player uses it. If there isn't space for both, it is
+  deleted first. The new version keeps its subtitles and other small files in a folder of its own, <code>extras.directory</code>.</li>
 <li>Neither the address of the server nor a session is stored. <code>MediaTransfers.authorize</code> adds them to each request, and
   refuses it when somebody else is signed in.</li>
 <li>Requests contain the id of the user they are meant for. The server answers <code>409</code> when the session belongs to someone
