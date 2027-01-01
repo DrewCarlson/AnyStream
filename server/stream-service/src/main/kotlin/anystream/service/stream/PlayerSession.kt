@@ -76,8 +76,9 @@ class PlayerSession internal constructor(
     internal val recording: PlaybackRecording,
     /** Only for [PlaybackMethod.DIRECT], also when it was converted in advance. */
     val original: OriginalFile? = null,
-    /** Whether positions, what was played to its end and the history are stored. Not for music and audiobooks. */
-    internal val isRemembered: Boolean = true,
+    /** Channel video counts toward stream limits and retains the ordinary video controls. */
+    internal val channelId: String? = null,
+    internal val isVideo: Boolean = true,
     /** The file that was converted in advance and is played instead of [mediaFile]. */
     internal val preparedFile: Path? = null,
     internal val preparedInfo: MediaInfo? = null,
@@ -163,14 +164,16 @@ class PlayerSession internal constructor(
 
     val mediaPath: Path get() = mediaFile.path
 
-    internal val isMusic: Boolean get() = !isRemembered && !isAudiobook
+    /** Whether positions and what was played to its end are stored. Channels only add to the history. */
+    internal val isRemembered: Boolean get() = isVideo && channelId == null
+    internal val isMusic: Boolean get() = !isVideo && !isAudiobook
 
     /** Whether image subtitles can be chosen, by starting another session. */
     val canBurnSubtitles: Boolean get() = mediaFile.info.canBurnSubtitles && limits.allowsEncoding
 
     /** Whether the user may look for more subtitles at online providers, which only know movies and episodes. */
     val canFindSubtitles: Boolean
-        get() = isRemembered && !mediaFile.isExtra && Permission.check(Permission.ManageCollection, permissions)
+        get() = isVideo && !mediaFile.isExtra && Permission.check(Permission.ManageCollection, permissions)
 
     private val creditsStart: Duration? by lazy { markers.findCreditsStart(mediaFile.info.runtime) }
 

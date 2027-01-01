@@ -105,6 +105,20 @@ fun findAwaitedEpisodeInterval(
     return 1.days.takeIf { isIncomplete }
 }
 
+/** The provider can answer with an old record, and has the rest some time later. */
+private val RETRIES = listOf(6.hours, 12.hours, 1.days, 3.days)
+
+/** Whether the countries or the ids of the networks are missing. */
+internal val ProviderRecord.isOldRecord: Boolean
+    get() = when (this) {
+        is ProviderRecord.Movie -> countries == null
+        is ProviderRecord.TvShow -> countries == null || (networks.isNotEmpty() && networks.none { it.tmdbId != null })
+        else -> false
+    }
+
+/** When a title that [isOldRecord] is refreshed again after so many [attempts], null for its usual time. */
+internal fun findRetry(attempts: Int): Duration? = RETRIES.getOrNull(attempts)
+
 /**
  * Pure helper that picks the next refresh time for a metadata record based on
  * its release / airing signals. Cadence values are pulled from [SettingsLookup]

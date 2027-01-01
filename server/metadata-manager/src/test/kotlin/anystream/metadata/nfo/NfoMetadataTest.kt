@@ -23,6 +23,7 @@ import anystream.db.MetadataDao
 import anystream.db.TagsDao
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
+import anystream.db.tables.references.METADATA_NETWORK
 import anystream.db.tables.references.METADATA_RATING
 import anystream.metadata.core.DatabaseSettingsLookup
 import anystream.metadata.core.MetadataEditor
@@ -200,6 +201,25 @@ class NfoMetadataTest :
                 find("$SHOW-1").title shouldBe "File season"
                 find("$SHOW-1-1").title shouldBe "Episode 1"
                 find("$SHOW-1-2").run { title to runtime } shouldBe ("File episode" to 42.minutes)
+                write(show)
+            }
+        }
+
+        test("the ids of networks stay when a file names them") {
+            val networks = listOf(TvNetwork("HBO", 49, "US"), TvNetwork("Sky Atlantic", 1063, "GB"))
+            val show = ProviderRecord.TvShow(RemoteId.parseOrThrow(SHOW), "Show", networks = networks)
+
+            fun stored() =
+                db
+                    .selectFrom(METADATA_NETWORK)
+                    .orderBy(METADATA_NETWORK.POSITION)
+                    .fetch()
+                    .map { TvNetwork(it.name, it.tmdbId, it.originCountry) }
+            write(show)
+            save(SHOW, NfoTitle(companies = listOf("Own network", "sky  atlantic"))) shouldBe NfoChange.APPLIED
+            repeat(2) {
+                stored() shouldBe listOf(TvNetwork("Own network"), networks[1], networks[0])
+                find(SHOW).network shouldBe "Own network"
                 write(show)
             }
         }

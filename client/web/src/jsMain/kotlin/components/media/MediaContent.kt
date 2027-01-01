@@ -26,7 +26,7 @@ import anystream.components.SectionHeader
 import anystream.models.*
 import anystream.models.api.*
 import anystream.models.isDisc
-import anystream.playerMediaLinkId
+import anystream.playTitle
 import anystream.presentation.media.TrackModel
 import anystream.presentation.media.findVoiceSource
 import anystream.presentation.media.firstTracks
@@ -199,7 +199,7 @@ private fun BonusFileList(files: List<BonusFile>) {
             Li {
                 Button({
                     classes("as-media-extra")
-                    onClick { playerMediaLinkId.value = file.mediaLinkId }
+                    onClick { playTitle(file.mediaLinkId) }
                 }) {
                     MediaIcon("play-circle")
                     Span {
@@ -276,7 +276,7 @@ private fun MediaFiles(
                     if (link.canPlay()) {
                         Button({
                             classes("as-btn-secondary")
-                            onClick { playerMediaLinkId.value = link.id }
+                            onClick { playTitle(link.id) }
                         }) {
                             MediaIcon("play-fill")
                             Text("Play this file")

@@ -85,6 +85,7 @@ class ServerTasks(
     private val releaseFeeds: ReleaseFeeds,
     private val wantedItems: WantedItems,
     private val wantedDownloads: WantedDownloads,
+    private val libraryChannels: anystream.service.livetv.LibraryChannels,
 ) {
     private val start = TimeSource.Monotonic.markNow()
 
@@ -105,6 +106,12 @@ class ServerTasks(
 
     private val tasks = listOf(
         backup,
+        ScheduledTask(
+            id = "library-channels",
+            name = "Extend channel schedules",
+            description = "Keeps the next week of library programs available in the guide.",
+            findWait = { sinceLastStart -> sinceLastStart?.let { 12.hours - it } ?: ZERO },
+        ) { libraryChannels.extend() },
         ScheduledTask(
             id = "libraries",
             name = "Scan libraries",

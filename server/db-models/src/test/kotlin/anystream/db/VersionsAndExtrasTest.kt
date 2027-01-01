@@ -20,6 +20,7 @@ package anystream.db
 import anystream.data.MetadataDbQueries
 import anystream.data.UserMediaStateQueries
 import anystream.data.WatchingQueries
+import anystream.db.tables.references.WATCHED_MEDIA
 import anystream.models.ContentAccess
 import anystream.models.Descriptor
 import anystream.models.ExtraType
@@ -37,13 +38,16 @@ import anystream.models.api.TvShowResponse
 import anystream.util.ObjectId
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.maps.shouldBeEmpty
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.future.await
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
@@ -162,6 +166,37 @@ class VersionsAndExtrasTest :
             choices(user) shouldBe small
             setFile(small, "missing_since", now.toString())
             choices(user) shouldBe wide
+        }
+
+        test("what a channel played neither chooses the file nor moves what is marked as watched") {
+            val user = library.addUser("user")
+            val show = library.addShow("show", mapOf(1 to 2), hasFile = { _, _ -> false })
+            val (first, second) = (1..2).map { MetadataId("show-s1e$it") }
+            val (small, large) = (1..2).map { library.addFile(first, show) }
+            addVideo(small, 1280, 720)
+            addVideo(large, 3840, 2160)
+            val startedAt = now - 2.hours
+            val state = PlaybackState(PlaybackStateId("live"), small, first, user, 100.minutes, 100.minutes, startedAt, startedAt)
+            val history = PlaybackHistoryDao(db)
+            history.insert(state, startedAt, watched = 100.minutes, isComplete = true, isLive = true)
+            mediaLinkDao.findFilesToPlay(listOf(first), ContentAccess.All, user).first().id shouldBe large
+
+            suspend fun marked() =
+                db
+                    .select(WATCHED_MEDIA.METADATA_ID)
+                    .from(WATCHED_MEDIA)
+                    .where(WATCHED_MEDIA.USER_ID.eq(user))
+                    .fetchAsync()
+                    .await()
+                    .map { it.value1() }
+            watchedDao.markWatched(user, first)
+            db.moveWatchedMarks(small, before = listOf(first), now = listOf(second))
+            marked() shouldBe listOf(first)
+
+            history.insert(state, startedAt, watched = 100.minutes, isComplete = true)
+            mediaLinkDao.findFilesToPlay(listOf(first), ContentAccess.All, user).first().id shouldBe small
+            db.moveWatchedMarks(small, before = listOf(first), now = listOf(second))
+            marked() shouldContain second
         }
 
         test("the episodes of a season and what is up next use the same file") {

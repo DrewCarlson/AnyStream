@@ -23,6 +23,7 @@ import anystream.metadata.core.api.ProviderCredit
 import anystream.metadata.core.api.ProviderCreditType
 import anystream.metadata.core.api.ProviderRating
 import anystream.metadata.core.api.ProviderRecord
+import anystream.metadata.core.networkKey
 import anystream.models.TvNetwork
 import anystream.models.api.MediaField
 import anystream.models.isSameLanguage
@@ -170,6 +171,16 @@ internal fun ProviderRecord.Movie.withNfo(nfo: NfoTitle?): ProviderRecord.Movie 
     )
 }
 
+/** An NFO file has no ids and countries of networks, so those that the provider knows stay after the ones of [names]. */
+internal fun List<TvNetwork>.withNamesFirst(names: List<String>): List<TvNetwork> {
+    if (names.isEmpty()) return this
+    val known = filter { it.tmdbId != null }
+    val named = names.distinctBy(::networkKey).flatMap { name ->
+        known.filter { networkKey(it.name) == networkKey(name) }.ifEmpty { listOf(TvNetwork(name)) }
+    }
+    return (named + known).distinct()
+}
+
 internal fun ProviderRecord.TvShow.withNfo(nfo: NfoTitle?): ProviderRecord.TvShow {
     if (nfo == null) return this
     return copy(
@@ -182,7 +193,7 @@ internal fun ProviderRecord.TvShow.withNfo(nfo: NfoTitle?): ProviderRecord.TvSho
         certificationCountry = if (nfo.contentRating != null) nfo.contentRatingCountry else certificationCountry,
         tmdbRating = nfo.tmdbPercent ?: tmdbRating,
         genres = nfo.genres.ifEmpty { genres },
-        networks = nfo.companies.map(::TvNetwork).ifEmpty { networks },
+        networks = networks.withNamesFirst(nfo.companies),
         credits = credits.withNfo(nfo.credits),
         ratings = nfo.ratings + ratings,
         trailerId = nfo.trailerId ?: trailerId,

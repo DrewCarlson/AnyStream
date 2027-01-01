@@ -64,6 +64,7 @@ internal data class PlayedMedia(
  * @param onSleep before the player pauses because the user is probably asleep.
  * @param connect lets other devices control the player, as long as it exists.
  * @param findCinemaVideos what plays before a movie.
+ * @param channels where the next program comes from when a channel is played, null for everything else.
  * @param reloadEpisodes what is around the media now, null when that doesn't change while it is playing.
  */
 internal class PlayerViewModel(
@@ -76,6 +77,7 @@ internal class PlayerViewModel(
     private val onSleep: () -> Unit = {},
     connect: suspend (PlayerViewModel) -> Unit = {},
     findCinemaVideos: (suspend (MediaLinkId) -> List<CinemaVideo>)? = null,
+    channels: ChannelSource? = null,
 ) : ViewModel() {
     val intro = CinemaIntro(viewModelScope, playerHandle, findCinemaVideos)
     val sleepTimer = SleepTimer(viewModelScope, ::sleep)
@@ -109,6 +111,22 @@ internal class PlayerViewModel(
     private var hasPlayedToEnd = false
     private var isClosed = false
 
+    /** Decides what follows instead of the episodes, null when no channel is played. */
+    val channel: ChannelPlayer? = channels?.let { source ->
+        ChannelPlayer(
+            scope = viewModelScope,
+            playerHandle = playerHandle,
+            source = source,
+            stillWatching = stillWatching,
+            sleep = ::sleep,
+            onLoad = { mediaLinkId ->
+                begin(mediaLinkId)
+                loadDetails(mediaLinkId)
+            },
+            onClose = { onClose() },
+        )
+    }
+
     init {
         combine(
             playerHandle.stateFlow,
@@ -117,8 +135,10 @@ internal class PlayerViewModel(
             playerHandle.isInPictureInPicture,
             sleepTimer.state,
         ) { _, _, _, _, _ -> }
-            .onEach { if (hasEnded()) onEnded() else hasPlayedToEnd = false }
-            .launchIn(viewModelScope)
+            .onEach {
+                if (hasEnded()) onEnded() else hasPlayedToEnd = false
+                channel?.update()
+            }.launchIn(viewModelScope)
         playerHandle.playWhenReadyFlow
             .drop(1)
             .onEach(::onPlayingChanged)
@@ -150,11 +170,14 @@ internal class PlayerViewModel(
 
     /** The player reports the end of the previous episode until the next one is loading. */
     private fun hasEnded(): Boolean =
-        playerHandle.stateFlow.value == PlayerHandle.State.ENDED && playerHandle.mediaLinkIdFlow.value == mediaLinkId
+        playerHandle.stateFlow.value == PlayerHandle.State.ENDED &&
+            playerHandle.mediaLinkIdFlow.value == mediaLinkId &&
+            channel?.isLoaded != false
 
     private fun onEnded() {
         if (playerHandle.playWhenReadyFlow.value) hasPlayedToEnd = true
         sleepTimer.onEnded()
+        if (channel != null) return
         if (hasPlayedToEnd && nextOffer.closesAtEnd(hasNext = media.episodes.next != null)) return closeAtEnd()
         if (!playerHandle.playWhenReadyFlow.value || nextOffer.isDismissed) return
         if (stillWatching.isUnsure) nextOffer.ask()
@@ -188,12 +211,14 @@ internal class PlayerViewModel(
 
     private fun sleep() {
         onSleep()
+        channel?.onAsleep()
         playerHandle.pause()
     }
 
     /** By the user, also with the buttons of the system. */
     private fun onPlayingChanged(isPlaying: Boolean) {
         stillWatching.onInput()
+        channel?.update()
         if (isPlaying && nextOffer.isAsking) media.episodes.next?.let { playEpisode(it.mediaLinkId) }
     }
 
@@ -218,6 +243,18 @@ internal class PlayerViewModel(
         handover: HandoverPosition? = null,
     ) {
         if (mediaLinkId == this.mediaLinkId) return
+        begin(mediaLinkId)
+        intro.start(mediaLinkId, startAt = handover?.position ?: startAt)
+        if (handover?.isPlaying == false) {
+            viewModelScope.launch {
+                playerHandle.mediaLinkIdFlow.first { it == mediaLinkId }
+                playerHandle.pause()
+            }
+        }
+        loadDetails(mediaLinkId)
+    }
+
+    private fun begin(mediaLinkId: MediaLinkId) {
         this.mediaLinkId = mediaLinkId
         nextOffer = UpNextOffer()
         reloadJob?.cancel()
@@ -228,13 +265,9 @@ internal class PlayerViewModel(
         hasPlayedToEnd = false
         isClosed = false
         show(PlayedMedia())
-        intro.start(mediaLinkId, startAt = handover?.position ?: startAt)
-        if (handover?.isPlaying == false) {
-            viewModelScope.launch {
-                playerHandle.mediaLinkIdFlow.first { it == mediaLinkId }
-                playerHandle.pause()
-            }
-        }
+    }
+
+    private fun loadDetails(mediaLinkId: MediaLinkId) {
         mediaJob?.cancel()
         mediaJob = viewModelScope.launch {
             loadMedia(mediaLinkId).collect(::show)
@@ -261,16 +294,19 @@ internal class PlayerViewModel(
     }
 
     private fun show(media: PlayedMedia) {
-        this.media = media
-        nextOffer.isBonusFile = media.isBonusFile
+        // What follows on a channel has nothing to do with the episode.
+        val episodes = if (channel == null) media.episodes else AdjacentEpisodes()
+        this.media = media.copy(episodes = episodes)
+        nextOffer.isBonusFile = channel != null || media.isBonusFile
         val nowPlaying = media.item?.let { item ->
             PlayerHandle.NowPlaying(
                 title = item.subtitle2 ?: item.contentTitle,
                 subtitle = item.contentTitle.takeIf { item.subtitle2 != null },
                 artworkUrl = findArtworkUrl(item),
                 album = item.subtitle1,
-                onPrevious = media.episodes.previous?.let { { playEpisode(it.mediaLinkId) } },
-                onNext = media.episodes.next?.let { { playEpisode(it.mediaLinkId) } },
+                onPrevious = episodes.previous?.let { { playEpisode(it.mediaLinkId) } },
+                onNext = episodes.next?.let { { playEpisode(it.mediaLinkId) } },
+                onPlayAtEnd = channel?.let { it::goLive },
             )
         }
         playerHandle.setNowPlaying(nowPlaying)

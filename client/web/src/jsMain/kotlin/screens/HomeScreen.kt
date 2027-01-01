@@ -27,7 +27,7 @@ import anystream.models.api.PinnedRowId
 import anystream.models.api.PinnedRowType
 import anystream.models.api.WatchlistItem
 import anystream.music.LocalMusicPlayer
-import anystream.playerMediaLinkId
+import anystream.playTitle
 import anystream.presentation.home.HomeItem
 import anystream.presentation.home.HomeScreenModel
 import anystream.presentation.home.HomeSection
@@ -233,7 +233,7 @@ private fun ContinueWatching(
             subtitle = card.progressLine,
             progress = card.state?.progress,
             isWide = true,
-            onPlay = card.mediaLinkId?.let { { playerMediaLinkId.value = it } },
+            onPlay = card.mediaLinkId?.let { { playTitle(it) } },
             menuItems = states.watchingMenu(card, router),
         )
     }
@@ -330,7 +330,7 @@ private fun MovieCard(
         menu = menu,
         subtitle = movie.releaseYear,
         state = states[movie.id],
-        onPlay = mediaLinkId?.let { { playerMediaLinkId.value = it } },
+        onPlay = mediaLinkId?.let { { playTitle(it) } },
         menuItems = states.cardMenu(movie.id, movie.title) + menuItems,
     )
 }

@@ -41,7 +41,7 @@ import anystream.components.menuItem
 import anystream.components.rememberContextMenuState
 import anystream.models.CollectionType
 import anystream.models.MetadataId
-import anystream.playerMediaLinkId
+import anystream.playTitle
 import anystream.presentation.collection.CollectionScreenModel
 import anystream.presentation.library.Paging
 import anystream.presentation.media.MediaCardAction
@@ -202,11 +202,11 @@ private fun CollectionTitle(
             menu = menu,
             subtitle = card.subtitle ?: "\u00A0",
             state = card.state,
-            onPlay = card.mediaLinkId?.let { { playerMediaLinkId.value = it } },
+            onPlay = card.mediaLinkId?.let { { playTitle(it) } },
             menuItems = card.actions.toMenu { action ->
                 when (action) {
                     is MediaCardAction.Play -> {
-                        playerMediaLinkId.value = action.mediaLinkId
+                        playTitle(action.mediaLinkId)
                     }
 
                     is MediaCardAction.Open -> {

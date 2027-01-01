@@ -22,11 +22,15 @@ import anystream.LocalAnyStreamClient
 import anystream.client.PlaybackAttempts
 import anystream.client.PlayerTracks
 import anystream.client.SeekPreviews
+import anystream.client.SkipMode
+import anystream.client.api.ChannelStep
 import anystream.client.api.PlaybackSessionException
 import anystream.client.api.PlaybackSessionHandle
 import anystream.client.together.connectPlayer
+import anystream.components.LocalToaster
 import anystream.components.ProblemDialog
 import anystream.components.SubtitleFinder
+import anystream.components.ToastStack
 import anystream.components.activity.BiIcon
 import anystream.components.together.GroupMessages
 import anystream.components.together.PlayOffer
@@ -39,6 +43,7 @@ import anystream.models.MediaMarkerType
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackSource
 import anystream.models.UserListId
+import anystream.models.api.TvPlayback
 import anystream.models.api.toPlayedItem
 import anystream.models.findCreditsStart
 import anystream.models.rewindAfterBreak
@@ -65,6 +70,7 @@ import anystream.presentation.player.upNextCards
 import anystream.presentation.problem.ProblemTarget
 import anystream.presentation.problem.produceProblemForm
 import anystream.presentation.subtitles.produceSubtitleFinder
+import anystream.tuneChannel
 import anystream.util.BrowserMediaSession
 import anystream.util.BrowserTitle
 import anystream.util.GoogleCast
@@ -91,6 +97,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.transformLatest
@@ -121,7 +128,8 @@ private val HINT_TIME = 1.5.seconds
 
 private val POINTER_EVENTS = listOf("pointerdown", "pointermove", "pointerup")
 
-private const val KEEP_WATCHING = "Keep watching"
+/** A page in the background starts the next program only when the user is back. After more than this, what is live is on then. */
+private val MAX_START_DELAY = 30.seconds
 
 internal const val ERROR_DECODE = 3
 
@@ -209,8 +217,11 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
     // Kept for all episodes and attempts, because the browser leaves fullscreen when the element is removed.
     PlayerContainer(isInMiniMode) { container, isFullscreen, setFullscreen ->
         val isInGroup = together.group.collectAsState().value != null
+        val live = startOver?.airing
+        live?.channel?.takeIf { it.watermark && !isInMiniMode }?.let { ChannelLogo(it) }
         val startsLater = startOver != null && startOver.position > ZERO
-        val cinema = rememberCinema(mediaLinkId, startOver, isBlocked = isInMiniMode || isInGroup || startsLater)
+        val blocked = live != null || isInMiniMode || isInGroup || startsLater
+        val cinema = rememberCinema(mediaLinkId, startOver, isBlocked = blocked)
         if (!cinema.isOver) {
             CinemaPlayer(cinema, isAsleep, container, isFullscreen, setFullscreen, onClose = { playerMediaLinkId.value = null })
             return@PlayerContainer
@@ -232,7 +243,8 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
                 lastToken = token ?: lastToken
                 attempt += 1
             }
-            val upNextOffer = remember { UpNextOffer() }
+            // What follows on a channel is up to its schedule.
+            val upNextOffer = remember { UpNextOffer().also { it.isBonusFile = live != null } }
             val skipOffer = remember { SkipOffer() }
             val lastSubtitles = remember { mutableStateOf<String?>(null) }
             val playEpisode = { episode: PlayNext ->
@@ -244,6 +256,21 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
                     playFromPlaylist(episode.mediaLinkId, playlistId)
                 }
             }
+            val tune: (TvPlayback, Boolean) -> Unit = { playback, isAutomatic ->
+                val next = playback.file
+                // The answer can come when something else was opened.
+                val isCurrent = playerMediaLinkId.value == mediaLinkId && playerStartOver.value === startOver
+                if (next != null && isCurrent) {
+                    if (miniMediaLinkId == mediaLinkId) miniMediaLinkId = next
+                    speedMediaLinkId = next
+                    if (isAutomatic) stillWatching.onAutomaticStart()
+                    tuneChannel(together, playback)
+                }
+            }
+            LaunchedEffect(Unit) {
+                if (live == null || client.liveTv.now() - live.now <= MAX_START_DELAY.inWholeMilliseconds) return@LaunchedEffect
+                client.liveTv.live(live.channel.id).collect { if (it is ChannelStep.Play) tune(it.playback, false) }
+            }
             // Every attempt gets a new session and video element.
             key(attempt) {
                 // Connecting and disconnecting start another attempt, once the position is known.
@@ -251,6 +278,8 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
                 if (isCasting) {
                     CastPlayer(
                         mediaLinkId = mediaLinkId,
+                        live = live,
+                        onTune = tune,
                         playlistId = playlistId,
                         resumePosition = resumePosition,
                         replaces = lastToken,
@@ -272,6 +301,8 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
                 } else {
                     Player(
                         mediaLinkId = mediaLinkId,
+                        live = live,
+                        onTune = tune,
                         playlistId = playlistId,
                         resumePosition = resumePosition,
                         replaces = lastToken,
@@ -366,17 +397,33 @@ private fun PlayerContainer(
                 Unit
             }
         }
+        if (isFullscreen) FullscreenToasts()
         content(container, isFullscreen, setFullscreen)
     }
+}
+
+/** Nothing outside of the player can be seen then. */
+@Composable
+private fun FullscreenToasts() {
+    val toaster = LocalToaster.current
+    val id = remember { Any() }
+    DisposableEffect(toaster) {
+        toaster.dialogs += id
+        onDispose { toaster.dialogs -= id }
+    }
+    if (toaster.dialogs.lastOrNull() === id) ToastStack(toaster)
 }
 
 private fun HTMLElement.focusWithoutScrolling() {
     asDynamic().focus(unsafeJso<dynamic> { preventScroll = true })
 }
 
+/** @param live what is on when a channel is played. */
 @Composable
 private fun Player(
     mediaLinkId: MediaLinkId,
+    live: TvPlayback?,
+    onTune: (TvPlayback, isAutomatic: Boolean) -> Unit,
     playlistId: UserListId?,
     resumePosition: Duration?,
     replaces: String?,
@@ -408,6 +455,7 @@ private fun Player(
     onChoiceChange: (PlaybackAttempts, position: Duration?, token: String?, isPlaying: Boolean) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val channel = rememberChannelPlayback(live, resumePosition, onTune)
     val client = LocalAnyStreamClient.current
     var player: VjsPlayer? by remember { mutableStateOf(null) }
     var videoElement by remember { mutableStateOf<HTMLVideoElement?>(null) }
@@ -467,8 +515,10 @@ private fun Player(
         }
         val item = response?.toPlayedItem()
         value = item
-        upNextOffer.isBonusFile = response?.bonusFile != null
-        episodes = if (playlistId == null) {
+        upNextOffer.isBonusFile = live != null || response?.bonusFile != null
+        episodes = if (live != null) {
+            AdjacentEpisodes()
+        } else if (playlistId == null) {
             client.library.findAdjacentEpisodes(response?.metadata)
         } else {
             client.playlists.findAdjacentTitles(playlistId, mediaLinkId, item?.mediaId)
@@ -506,6 +556,7 @@ private fun Player(
             position = { lastPosition ?: ZERO },
             duration = { if (lastPosition == null || errorMessage != null) ZERO else duration },
         ) { position ->
+            channel?.onSeek(position)
             player?.currentTime(position.toDouble(SECONDS))
             // The element tells a moment later, until then the old position would be shown.
             lastPosition = position
@@ -530,16 +581,34 @@ private fun Player(
     val sleep by sleepTimer.state.collectAsState()
     // Nothing is composed in the background, where the sound continues.
     LaunchedEffect(Unit) {
-        launch { snapshotFlow { isAsleep.value }.collect { if (it) player?.pause() } }
+        launch {
+            snapshotFlow { isAsleep.value }.collect {
+                if (!it) return@collect
+                player?.pause()
+                channel?.onAsleep()
+            }
+        }
+        if (channel != null) {
+            // It plays again.
+            launch { snapshotFlow { hasEnded }.drop(1).collect { if (!it) channel.cancel() } }
+            launch {
+                snapshotFlow { errorMessage }.filterNotNull().first()
+                channel.onFailed(stillWatching.isUnsure, isAsleep.value)
+            }
+        }
         combine(snapshotFlow { hasEnded }, sleepTimer.state) { ended, _ -> ended }.collect { ended ->
             if (!ended) return@collect
             sleepTimer.onEnded()
-            if (stillWatching.isUnsure) upNextOffer.ask()
+            if (channel != null) {
+                channel.onEnded(stillWatching.isUnsure, isAsleep.value)
+            } else if (stillWatching.isUnsure) {
+                upNextOffer.ask()
+            }
         }
     }
     CloseAtEndEffect(
         offer = upNextOffer,
-        hasEnded = { hasEnded && errorMessage == null },
+        hasEnded = { live == null && hasEnded && errorMessage == null },
         isNextKnown = { areEpisodesKnown && (playlistId == null || areEpisodesReloaded) },
         hasNext = { episodes.next != null },
     )
@@ -587,6 +656,8 @@ private fun Player(
             adaptsQuality = client.playbackPreferences.isQualityAutomatic,
             bandwidth = findStreamBandwidth(),
             startPosition = resumePosition,
+            channelId = live?.channel?.id,
+            airingStart = live?.airing?.start,
         )
         sessionHandle = session
         launch {
@@ -639,15 +710,22 @@ private fun Player(
                 position = position,
                 duration = knownDuration,
                 hasUpNext = episodes.next != null,
-                mode = client.playbackPreferences.skipMode,
+                // A channel would only wait for the next program then.
+                mode = if (live == null) client.playbackPreferences.skipMode else SkipMode.OFF,
             )
             if (skipped != null) skipTo(skipped.end)
         }
+    }
+    val keepWatching = {
+        isAsleep.value = false
+        channel?.goLive()
+        Unit
     }
     val play = {
         val next = episodes.next?.takeIf { upNextOffer.isAsking }
         when {
             errorMessage != null -> Unit
+            channel?.isAsking == true -> keepWatching()
             next != null -> onPlayEpisode(next)
             else -> player?.play()
         }
@@ -849,6 +927,7 @@ private fun Player(
                     true
                 }
                 element.onpause = {
+                    if (!element.ended && errorMessage == null) channel?.onPaused()
                     playerIsPlaying = false
                     // Not reported when a paused player is moved to the end, nothing should start then.
                     hasEnded = element.ended
@@ -1065,6 +1144,20 @@ private fun Player(
     // The small player always has controls, there the button leaves when it was seen.
     val arePillsControls = areControlsVisible && !isInMiniMode
     val pills: List<PlayerPill> = when {
+        channel != null && live != null -> {
+            channel.pills(
+                onKeepWatching = keepWatching,
+                onStartOver = {
+                    if (errorMessage == null && hasPosition && duration.isPositive()) {
+                        skipTo(ZERO)
+                        player?.play()
+                    } else {
+                        onTune(live.fromStart(client.liveTv.now()), false)
+                    }
+                },
+            )
+        }
+
         errorMessage != null || isUpNext || (episodes.next != null && upNextOffer.isVisible) -> {
             emptyList()
         }
@@ -1167,7 +1260,7 @@ private fun Player(
             onShowDevices = {
                 isTogetherOpen = !isTogetherOpen
                 openMenu = null
-            }.takeIf { isConnected },
+            }.takeIf { isConnected && live == null },
             onClose = { playerMediaLinkId.value = null },
         )
 
@@ -1194,7 +1287,7 @@ private fun Player(
         attr("role", "status")
     }) {
         val notice = skipOffer.skipped?.skippedLabel
-        (hint?.text ?: notice)?.also { Div { Text(it) } }
+        (hint?.text ?: notice ?: channel?.notice)?.also { Div { Text(it) } }
     }
 
     errorMessage?.takeUnless { isMenuOpen }?.also { message ->

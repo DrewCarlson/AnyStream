@@ -192,6 +192,7 @@ class StreamRoutes(
     private val previewStore: PreviewStore,
     private val homeNetwork: HomeNetwork,
     private val podcastPlayback: PodcastPlayback,
+    private val liveTv: anystream.service.livetv.LiveDirectory,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.apply {
@@ -460,6 +461,12 @@ class StreamRoutes(
         try {
             coroutineScope {
                 val start = launch {
+                    request.channelId?.let { channel ->
+                        val airing = liveTv.tune(userSession, anystream.models.api.TvTune(channel, request.airingStart), remember = false)
+                        if (airing?.file != mediaLinkId || airing.airing.start != request.airingStart) {
+                            throw StreamStartException("This program is no longer available", isRefused = true)
+                        }
+                    }
                     startedSession = streamService.startPlayback(
                         mediaLinkId = mediaLinkId,
                         userId = userSession.userId,

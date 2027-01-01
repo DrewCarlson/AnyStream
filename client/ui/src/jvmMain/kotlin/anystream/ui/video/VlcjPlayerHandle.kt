@@ -67,6 +67,8 @@ class VlcjPlayerHandle(
         .mediaPlayers()
         .newEmbeddedMediaPlayer()
 
+    override val playsWhileHidden get() = true
+
     private var tracksJob: Job? = null
 
     @Volatile

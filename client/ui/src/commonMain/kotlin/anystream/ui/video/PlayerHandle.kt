@@ -28,6 +28,7 @@ import anystream.models.PlaybackLimits
 import anystream.models.SubtitleCue
 import anystream.models.SubtitleTrack
 import anystream.models.VideoQuality
+import anystream.models.api.TvPlayback
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -83,6 +84,9 @@ interface PlayerHandle {
 
     /** What the other values belong to. It changes a moment after [loadMediaLink], or when what was prepared starts. */
     val mediaLinkIdFlow: StateFlow<MediaLinkId?>
+
+    /** What is on, and what the other values belong to, while a channel is played. It changes a moment after [loadChannel]. */
+    val channelFlow: StateFlow<TvPlayback?>
     val progressFlow: StateFlow<Duration>
     val durationFlow: StateFlow<Duration>
     val bufferProgressFlow: StateFlow<Duration>
@@ -164,6 +168,9 @@ interface PlayerHandle {
     /** It keeps playing for an app that isn't visible, where the UI may not be updated. */
     val isInBackground: StateFlow<Boolean>
 
+    /** Whether nothing stops it while the app can't be seen, for example in a minimized window. */
+    val playsWhileHidden: Boolean get() = false
+
     fun setNowPlaying(nowPlaying: NowPlaying?)
 
     /** @param startAt where to start instead of the last position. */
@@ -171,6 +178,9 @@ interface PlayerHandle {
         mediaLinkId: MediaLinkId,
         startAt: Duration? = null,
     )
+
+    /** Load what is on a channel, from its position. The same file can follow itself there. */
+    fun loadChannel(playback: TvPlayback)
 
     /** Load the current media again, continuing from the last position. */
     fun retry()

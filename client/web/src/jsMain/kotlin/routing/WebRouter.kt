@@ -17,8 +17,9 @@
  */
 package anystream.routing
 
+import anystream.models.api.TvPlayback
 import anystream.playFromPlaylist
-import anystream.playerMediaLinkId
+import anystream.playTitle
 import app.softwork.routingcompose.Router
 import io.ktor.http.encodeURLPathPart
 import kotlinx.browser.window
@@ -28,6 +29,7 @@ import kotlinx.browser.window
 //  a full BackStack.
 class WebRouter(
     private val router: Router,
+    private val onTune: (TvPlayback) -> Unit = {},
 ) : CommonRouter {
     override fun replaceTop(route: Routes) {
         router.navigate(route.address, replace = true)
@@ -37,7 +39,12 @@ class WebRouter(
         // The player has no address, it is on top of every page.
         if (route is Routes.Player) {
             val playlistId = route.playlistId
-            if (playlistId == null) playerMediaLinkId.value = route.mediaLinkId else playFromPlaylist(route.mediaLinkId, playlistId)
+            val airing = route.airing
+            when {
+                airing != null -> onTune(airing)
+                playlistId != null -> playFromPlaylist(route.mediaLinkId, playlistId)
+                else -> playTitle(route.mediaLinkId)
+            }
             return
         }
         router.navigate(route.address)

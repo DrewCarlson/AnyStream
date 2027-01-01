@@ -25,6 +25,7 @@ import anystream.db.TitleSearchDao
 import anystream.db.findMinimumAge
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.METADATA_FIELD_SOURCE
+import anystream.db.tables.references.METADATA_RETRY
 import anystream.db.tables.references.SHOW_ORDER
 import anystream.db.util.awaitFirstOrNull
 import anystream.di.ServerScope
@@ -205,7 +206,10 @@ class MetadataWriter(
         // What a person writes about the movie doesn't say when it can be found.
         val dates = provided.toDateRows(provisionalId)
         val awaitedDates = dates.takeIf { releaseDateDao.isAwaited(provisionalId) }
-        val nextRefreshAt = nextRefresh(provided, isComplete = provided.images.isNotEmpty(), now, awaitedDates)
+        val attempts = findAttempts(provisionalId)
+        val retry = if (provided.isOldRecord) findRetry(attempts) else null
+        val usualRefreshAt = nextRefresh(provided, isComplete = provided.images.isNotEmpty(), now, awaitedDates)
+        val nextRefreshAt = retry?.let { minOf(usualRefreshAt, (now + it).toEpochMilliseconds()) } ?: usualRefreshAt
         val locked = db.findLockedFields(provisionalId)
         val nfo = db.findNfoTitles(provisionalId)[provisionalId]
         val record = provided.withNfo(nfo)
@@ -232,6 +236,7 @@ class MetadataWriter(
             nextRefreshAt = nextRefreshAt,
             locked = locked,
         )
+        if (retry != null) saveAttempts(metadataId, attempts + 1)
 
         writeFieldSources(
             metadataId = metadataId,
@@ -280,6 +285,29 @@ class MetadataWriter(
         )
     }
 
+    /** How often the title came as an old record. */
+    private suspend fun findAttempts(id: MetadataId): Int =
+        db
+            .select(METADATA_RETRY.ATTEMPTS)
+            .from(METADATA_RETRY)
+            .where(METADATA_RETRY.METADATA_ID.eq(id))
+            .awaitFirstOrNull()
+            ?.value1() ?: 0
+
+    private suspend fun saveAttempts(
+        id: MetadataId,
+        attempts: Int,
+    ) {
+        db
+            .insertInto(METADATA_RETRY)
+            .set(METADATA_RETRY.METADATA_ID, id)
+            .set(METADATA_RETRY.ATTEMPTS, attempts)
+            .onConflict(METADATA_RETRY.METADATA_ID)
+            .doUpdate()
+            .set(METADATA_RETRY.ATTEMPTS, attempts)
+            .awaitFirstOrNull()
+    }
+
     /** Without its seasons. */
     private suspend fun writeShow(
         provided: ProviderRecord.TvShow,
@@ -292,7 +320,10 @@ class MetadataWriter(
         val nextRevision = (existingRevision ?: 0) + 1
         val inserted = existingRevision == null
         val hasEpisodes = provided.seasons.any { it.episodes.isNotEmpty() }
-        val nextRefreshAt = nextRefresh(provided, isComplete = hasEpisodes && provided.images.isNotEmpty(), now)
+        val attempts = findAttempts(provisionalShowId)
+        val retry = if (provided.isOldRecord) findRetry(attempts) else null
+        val usualRefreshAt = nextRefresh(provided, isComplete = hasEpisodes && provided.images.isNotEmpty(), now)
+        val nextRefreshAt = retry?.let { minOf(usualRefreshAt, (now + it).toEpochMilliseconds()) } ?: usualRefreshAt
         val locked = db.findLockedFields(provisionalShowId)
         val nfo = db.findNfoTitles(provisionalShowId)[provisionalShowId]
         val record = provided.withNfo(nfo)
@@ -318,6 +349,7 @@ class MetadataWriter(
             nextRefreshAt = nextRefreshAt,
             locked = locked,
         )
+        if (retry != null) saveAttempts(showId, attempts + 1)
         writeFieldSources(
             metadataId = showId,
             providerId = providerId,

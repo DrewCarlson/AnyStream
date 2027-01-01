@@ -61,6 +61,7 @@ nav:
       - Configure Server: installation/configure-server.md
   - Library Management: 2-library-management.md
   - Streaming and Transcoding: 6-streaming.md
+  - Live TV: 6-live-tv.md
   - Backups and Maintenance: 7-maintenance.md
   - Moving from Plex or Jellyfin: 8-moving-from-plex-and-jellyfin.md
   - Moving from Radarr, Sonarr and Prowlarr: 8-moving-from-radarr.md

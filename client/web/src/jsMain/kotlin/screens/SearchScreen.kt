@@ -60,7 +60,7 @@ import anystream.models.api.SearchResponse
 import anystream.music.LocalMusicPlayer
 import anystream.music.MusicMenuButton
 import anystream.music.queueItems
-import anystream.playerMediaLinkId
+import anystream.playTitle
 import anystream.presentation.core.latest
 import anystream.presentation.manage.ManagedTitle
 import anystream.presentation.manage.produceTitleFiles
@@ -282,7 +282,7 @@ private fun SearchResults(
                 menu = menu,
                 subtitle = entry.details,
                 state = states[entry.id],
-                onPlay = response.mediaLink[entry.id]?.takeIf { entry.isMovie }?.let { { playerMediaLinkId.value = it.id } },
+                onPlay = response.mediaLink[entry.id]?.takeIf { entry.isMovie }?.let { { playTitle(it.id) } },
                 menuItems = states.cardMenu(entry.id, entry.title),
             )
         }
@@ -298,7 +298,7 @@ private fun SearchResults(
             subtitle = "${show.name} · S${episode.seasonNumber} E${episode.number}",
             state = states[episode.id],
             isWide = true,
-            onPlay = response.mediaLink[episode.id]?.let { { playerMediaLinkId.value = it.id } },
+            onPlay = response.mediaLink[episode.id]?.let { { playTitle(it.id) } },
             menuItems = states.cardMenu(episode.id, episode.name) { router.navigate("/media/${show.id}") },
         )
     }

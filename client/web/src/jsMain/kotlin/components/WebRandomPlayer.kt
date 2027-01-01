@@ -19,7 +19,7 @@ package anystream.components
 
 import androidx.compose.runtime.Composable
 import anystream.LocalAnyStreamClient
-import anystream.playerMediaLinkId
+import anystream.playTitle
 import anystream.presentation.home.RandomPlayer
 import anystream.presentation.home.rememberRandomPlayer
 
@@ -28,7 +28,7 @@ internal fun rememberWebRandomPlayer(): RandomPlayer {
     val toaster = LocalToaster.current
     return rememberRandomPlayer(
         library = LocalAnyStreamClient.current.library,
-        onPlay = { playerMediaLinkId.value = it },
+        onPlay = ::playTitle,
         onMessage = { toaster.show(it) },
     )
 }

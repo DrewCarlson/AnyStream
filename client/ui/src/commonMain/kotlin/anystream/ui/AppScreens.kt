@@ -54,6 +54,7 @@ import anystream.presentation.home.HomeScreenModel
 import anystream.presentation.library.LibrariesScreenModel
 import anystream.presentation.library.LibraryScreenModel
 import anystream.presentation.library.WatchlistScreenModel
+import anystream.presentation.livetv.LiveTvScreenModel
 import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.music.AlbumScreenModel
 import anystream.presentation.music.ArtistScreenModel
@@ -255,6 +256,16 @@ internal fun AppScreen(
         is PlayingDetailsModel -> {
             PlayingDetailsScreen(
                 model = screenModel,
+                modifier = Modifier
+                    .padding(topPadding)
+                    .consumeWindowInsets(topPadding),
+            )
+        }
+
+        is LiveTvScreenModel -> {
+            LiveTvScreen(
+                model = screenModel,
+                onBackClick = appUiModel.goBack,
                 modifier = Modifier
                     .padding(topPadding)
                     .consumeWindowInsets(topPadding),

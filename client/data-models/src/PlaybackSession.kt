@@ -50,6 +50,7 @@ data class PlaybackSession(
     val previewsUrl: String? = null,
     /** Whether the player is outside the home network. Null when it isn't known, like everything below. */
     val isRemote: Boolean? = null,
+    val channelId: String? = null,
     val isBuffering: Boolean? = null,
     val startedAt: Instant? = null,
     /** What was sent on average in the last half minute, in bits per second. */

@@ -103,7 +103,10 @@ data class PlaybackDetails(
 class PlaybackHistoryDao(
     private val db: DSLContext,
 ) {
-    /** @return the id of the new entry, null when the title of [state] doesn't exist anymore. */
+    /**
+     * @param isLive whether it was watched on a channel.
+     * @return the id of the new entry, null when the title of [state] doesn't exist anymore.
+     */
     suspend fun insert(
         state: PlaybackState,
         startedAt: Instant,
@@ -111,7 +114,8 @@ class PlaybackHistoryDao(
         isComplete: Boolean = state.isComplete,
         endedAt: Instant? = null,
         details: PlaybackDetails = PlaybackDetails(),
-    ): Int? = db.insertEntry(state, startedAt, watched, isComplete, endedAt, details)
+        isLive: Boolean = false,
+    ): Int? = db.insertEntry(state, startedAt, watched, isComplete, endedAt, details, isLive)
 
     private suspend fun DSLContext.insertEntry(
         state: PlaybackState,
@@ -120,6 +124,7 @@ class PlaybackHistoryDao(
         isComplete: Boolean,
         endedAt: Instant?,
         details: PlaybackDetails,
+        isLive: Boolean = false,
     ): Int? {
         // The file can be matched to another title while it is played.
         val currentId = field(select(MEDIA_LINK.METADATA_ID).from(MEDIA_LINK).where(MEDIA_LINK.ID.eq(state.mediaLinkId)))
@@ -154,6 +159,7 @@ class PlaybackHistoryDao(
                 PLAYBACK_HISTORY.METHOD,
                 PLAYBACK_HISTORY.REASONS,
                 PLAYBACK_HISTORY.HEIGHT,
+                PLAYBACK_HISTORY.IS_LIVE,
             ).select(
                 select(
                     `val`(state.userId, PLAYBACK_HISTORY.USER_ID),
@@ -176,6 +182,7 @@ class PlaybackHistoryDao(
                     `val`(details.method, PLAYBACK_HISTORY.METHOD),
                     `val`(details.reasonNames, PLAYBACK_HISTORY.REASONS),
                     `val`(details.height, PLAYBACK_HISTORY.HEIGHT),
+                    `val`(isLive, PLAYBACK_HISTORY.IS_LIVE),
                 ).from(METADATA)
                     .where(METADATA.ID.eq(coalesce(currentId, `val`(state.metadataId, METADATA.ID)))),
             ).returningResult(PLAYBACK_HISTORY.ID)

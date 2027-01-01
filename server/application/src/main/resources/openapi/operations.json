@@ -753,6 +753,60 @@
         "response": "CinemaProgram"
       }
     },
+    "Live TV": {
+      "GET /api/live-tv/guide": {
+        "summary": "The channels that the user can watch and what is on. Times are in milliseconds since 1970",
+        "query": {
+          "from": "integer: Start of the guide, from one day ago to 7 days ahead, now by default",
+          "until": "integer: End of the guide, 3 hours after the start by default and up to one day",
+          "page": "integer: Page of 50 channels, the first is 0",
+          "id": "string: Limit to this channel. Repeat it for up to 200 channels"
+        },
+        "response": "TvGuide"
+      },
+      "POST /api/live-tv/tune": {
+        "summary": "What to play on a channel now, or from the start of a program",
+        "body": "TvTune",
+        "response": "TvPlayback"
+      },
+      "GET /api/live-tv/reminders": {
+        "summary": "Programs with a reminder that start soon or are on now",
+        "response": "List<TvReminder>"
+      },
+      "PUT /api/live-tv/preferences/{id}": {
+        "summary": "Change a channel for the user: favorite, hidden, position and reminders",
+        "body": "TvPreference",
+        "response": "TvPreference"
+      },
+      "GET /api/live-tv/editor": {
+        "summary": "The channels that you can change, the templates and everything else for editing channels",
+        "response": "ChannelEditor"
+      },
+      "GET /api/live-tv/search": {
+        "summary": "Find titles, episodes, playlists and collections for a channel",
+        "query": {
+          "q": "string: What to search for",
+          "channel": "string: The channel that is edited"
+        },
+        "response": "List<ChannelPick>"
+      },
+      "POST /api/live-tv/preview": {
+        "summary": "Preview a channel without saving it",
+        "body": "ChannelDefinition",
+        "response": "ChannelPreview"
+      },
+      "POST /api/live-tv/channels": {
+        "summary": "Add a channel, or save it at its current revision",
+        "body": "ChannelDefinition",
+        "response": "ChannelDefinition"
+      },
+      "DELETE /api/live-tv/channels/{id}": {
+        "summary": "Delete a channel",
+        "query": {
+          "revision": "integer: Its current revision"
+        }
+      }
+    },
     "Saved on devices": {
       "POST /api/downloads/check": {
         "summary": "Whether files saved on a device are still allowed and up to date",

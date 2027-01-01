@@ -162,6 +162,9 @@ private const val SYSTEM_SKIP_MS = 10_000L
 /** For the next video while the screen is off. */
 private const val MAX_LOADING_MS = 60_000L
 
+/** Between two programs of a channel. */
+private const val MAX_BREAK_MS = 15 * 60_000L
+
 /** Music also waits for the connection, a little shorter than this. */
 private const val MAX_MUSIC_LOADING_MS = 11 * 60_000L
 
@@ -277,8 +280,14 @@ class Media3PlayerHandle(
     init {
         player.addListener(listener)
         isLoadingInBackground
-            .onEach { if (it) loadingLock.acquire(if (isMusic) MAX_MUSIC_LOADING_MS else MAX_LOADING_MS) else loadingLock.release() }
-            .launchIn(scope)
+            .onEach { isLoading ->
+                val longest = when {
+                    isMusic -> MAX_MUSIC_LOADING_MS
+                    channelFlow.value != null -> MAX_BREAK_MS
+                    else -> MAX_LOADING_MS
+                }
+                if (isLoading) loadingLock.acquire(longest) else loadingLock.release()
+            }.launchIn(scope)
         combine(stateFlow, playWhenReadyFlow, mediaLinkIdFlow) { _, _, _ -> sessionPlayer.update() }.launchIn(scope)
         if (isMusic) setVisible(false)
     }

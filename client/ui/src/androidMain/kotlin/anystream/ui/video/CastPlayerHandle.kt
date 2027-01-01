@@ -72,6 +72,9 @@ private val MAX_AWAKE = 12.hours
 /** For the next episode. */
 private val MAX_AWAKE_AT_END = 1.minutes
 
+/** For the next program of a channel. */
+private val MAX_AWAKE_IN_BREAK = 1.hours
+
 /**
  * Plays on the TV that is connected with [cast]. This device still has the session with the server,
  * so it reports the position and has to stay awake.
@@ -123,7 +126,7 @@ class CastPlayerHandle(
         combine(playWhenReadyFlow, stateFlow) { playWhenReady, state ->
             when {
                 !playWhenReady || state == PlayerHandle.State.IDLE || state == PlayerHandle.State.ERROR -> null
-                state == PlayerHandle.State.ENDED -> MAX_AWAKE_AT_END
+                state == PlayerHandle.State.ENDED -> if (channelFlow.value != null) MAX_AWAKE_IN_BREAK else MAX_AWAKE_AT_END
                 else -> MAX_AWAKE
             }
         }.distinctUntilChanged()

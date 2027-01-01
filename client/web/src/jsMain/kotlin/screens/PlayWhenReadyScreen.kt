@@ -30,7 +30,7 @@ import anystream.components.media.Artwork
 import anystream.components.media.MediaArtwork
 import anystream.components.media.MediaIcon
 import anystream.components.media.TitleProgressView
-import anystream.playerMediaLinkId
+import anystream.playTitle
 import anystream.presentation.media.KnownTitle
 import anystream.presentation.requests.PlayWhenReadyModel
 import anystream.presentation.requests.PlayWhenReadyPresenter
@@ -81,7 +81,7 @@ private fun WaitingScreen(waiting: WaitingTitle) {
             isVisible = isVisible,
             onPlay = {
                 waitingTitle.value = null
-                playerMediaLinkId.value = it
+                playTitle(it)
             },
         ),
     )

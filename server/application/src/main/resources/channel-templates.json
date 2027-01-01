@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "templates": [ {
+    "id": "adult-animation",
+    "name": "Adult Animation",
+    "allOf": [ "theme:adult-animation" ],
+    "revision": 2,
+    "minimumRuleVersion": 2
+  }, {
+    "id": "one-show",
+    "name": "One Show",
+    "formats": [ "Shows" ]
+  }, {
+    "id": "morning",
+    "name": "Saturday Morning",
+    "genres": [ "Animation" ],
+    "maxAge": 12,
+    "formats": [ "Shows" ],
+    "continuous": false,
+    "blocks": [ {
+      "startMinute": 420,
+      "days": [ 6 ],
+      "minutes": 240
+    } ]
+  }, {
+    "id": "frights",
+    "name": "Friday Frights",
+    "genres": [ "Horror" ],
+    "formats": [ "Movies" ],
+    "continuous": false,
+    "blocks": [ {
+      "startMinute": 1200,
+      "days": [ 5 ],
+      "minutes": 240
+    } ]
+  }, {
+    "id": "comedy",
+    "name": "Half-Hour Comedy",
+    "genres": [ "Comedy" ],
+    "maxMinutes": 30,
+    "formats": [ "Shows" ]
+  }, {
+    "id": "sitcoms",
+    "name": "90s Comedy",
+    "allOf": [ "decade:1990", "genre:comedy" ],
+    "minimumRuleVersion": 2
+  }, {
+    "id": "action",
+    "name": "80s Action",
+    "allOf": [ "decade:1980", "genre:action" ],
+    "minimumRuleVersion": 2
+  }, {
+    "id": "classic",
+    "name": "Classic Cinema",
+    "formats": [ "Movies" ],
+    "yearTo": 1969,
+    "allOf": [ "kind:movie" ],
+    "revision": 2,
+    "minimumRuleVersion": 2
+  }, {
+    "id": "family",
+    "name": "Family Night",
+    "genres": [ "Family" ],
+    "maxAge": 12
+  }, {
+    "id": "sitcom-90s",
+    "name": "90s Sitcoms",
+    "allOf": [ "decade:1990", "keyword:sitcom" ],
+    "minimumRuleVersion": 2
+  }, {
+    "id": "british-comedy",
+    "name": "British Comedy",
+    "allOf": [ "genre:comedy", "country:GB" ],
+    "minimumRuleVersion": 2
+  }, {
+    "id": "anime-jp",
+    "name": "Japanese Anime",
+    "allOf": [ "theme:anime", "language:ja" ],
+    "minimumRuleVersion": 2
+  }, {
+    "id": "space-exploration",
+    "name": "Space Exploration",
+    "allOf": [ "keyword:space exploration" ],
+    "minimumRuleVersion": 2
+  }, {
+    "id": "true-crime",
+    "name": "True Crime",
+    "allOf": [ "keyword:true crime" ],
+    "minimumRuleVersion": 2
+  } ]
+}

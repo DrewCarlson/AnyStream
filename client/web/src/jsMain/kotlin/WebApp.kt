@@ -21,6 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.getValue
 import anystream.client.AnyStreamClient
 import anystream.client.api.AnyStreamApiCore
+import anystream.client.together.TogetherClient
 import anystream.client.util.attentionText
 import anystream.client.util.filesLabel
 import anystream.client.util.text
@@ -49,6 +50,7 @@ import anystream.models.TagId
 import anystream.models.UserListId
 import anystream.models.api.Notification
 import anystream.models.api.OperationStateView
+import anystream.models.api.TvPlayback
 import anystream.music.LocalMusicPlayer
 import anystream.music.MusicBar
 import anystream.music.MusicPlayer
@@ -64,6 +66,7 @@ import anystream.presentation.calendar.CalendarScreenModel
 import anystream.presentation.collection.CollectionScreenModel
 import anystream.presentation.collection.CollectionsScreenModel
 import anystream.presentation.home.HomeScreenModel
+import anystream.presentation.livetv.LiveTvScreenModel
 import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.music.AlbumScreenModel
 import anystream.presentation.music.ArtistScreenModel
@@ -126,6 +129,7 @@ import org.w3c.dom.HTMLDivElement
 import org.w3c.dom.events.Event
 import kotlin.time.Clock
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
@@ -134,13 +138,37 @@ val playerMediaLinkId = MutableStateFlow<MediaLinkId?>(null)
 /**
  * Asks the player to ignore the stored position and to start at [position]. Every request is a new object, so a playing video
  * starts over too.
+ *
+ * @param airing what is on when a channel is played.
  */
 class StartOver(
     val mediaLinkId: MediaLinkId,
     val position: Duration = Duration.ZERO,
+    val airing: TvPlayback? = null,
 )
 
 val playerStartOver = MutableStateFlow<StartOver?>(null)
+
+fun tuneChannel(
+    together: TogetherClient,
+    playback: TvPlayback,
+) {
+    val id = playback.file ?: return
+    // A group watches a title from its start to its end, and would get the file of every program.
+    together.leaveGroup()
+    playerPlaylist.value = null
+    playerStartOver.value = StartOver(id, playback.position.milliseconds, playback)
+    playerMediaLinkId.value = id
+}
+
+/** The channel that is on can play the same file, and would just go on. */
+private fun leaveChannel() = playerStartOver.update { it?.takeIf { start -> start.airing == null } }
+
+/** From where it was left, also when a channel plays it now. */
+fun playTitle(mediaLinkId: MediaLinkId) {
+    leaveChannel()
+    playerMediaLinkId.value = mediaLinkId
+}
 
 fun startOver(
     mediaLinkId: MediaLinkId,
@@ -163,6 +191,7 @@ fun playFromPlaylist(
     mediaLinkId: MediaLinkId,
     playlistId: UserListId,
 ) {
+    leaveChannel()
     playerPlaylist.value = PlayedPlaylist(mediaLinkId, playlistId)
     playerMediaLinkId.value = mediaLinkId
 }
@@ -282,7 +311,7 @@ private fun RunResultToasts(client: AnyStreamClient) {
     }
 }
 
-/** Tells the user what is new, but not while something is watched. */
+/** Tells the user what is new. While something is watched, only what has to be seen in time. */
 @Composable
 private fun MessageToast(
     message: AppMessage?,
@@ -290,11 +319,11 @@ private fun MessageToast(
 ) {
     val toaster = LocalToaster.current
     val playing by playerMediaLinkId.collectAsState()
-    if (message == null || !isPageVisible || playing != null) return
+    if (message == null || !isPageVisible || (playing != null && message.onDismiss == null)) return
     LaunchedEffect(message.notice) {
         val notice = message.notice
         if (!message.wasTold()) {
-            toaster.show(notice.title, detail = notice.text, action = ToastAction("Open", onClick = message.onOpen))
+            toaster.show(notice.title, detail = notice.text, action = ToastAction(message.openLabel, onClick = message.onOpen))
         }
         message.onShown()
     }
@@ -500,6 +529,10 @@ private fun RouteBuilder.AppContent(appGraph: JsAppGraph) {
             string { id -> currentRoute = Routes.Podcast(MetadataId(id)) }
             noMatch { currentRoute = Routes.Podcasts }
         }
+        route("live-tv") {
+            isWebExclusiveRoute = false
+            noMatch { currentRoute = Routes.LiveTv }
+        }
         route("new-episodes") {
             isWebExclusiveRoute = false
             noMatch { currentRoute = Routes.NewEpisodes }
@@ -538,7 +571,7 @@ private fun RouteBuilder.AppContent(appGraph: JsAppGraph) {
         if (isWebExclusiveRoute && Routes.isOnboardingRoute(currentRoute)) currentRoute = Routes.Home
 
         val launchInviteCode = remember { Url(window.location.href).parameters["inviteCode"] }
-        val webRouter = WebRouter(Router.current)
+        val webRouter = WebRouter(Router.current, onTune = { tuneChannel(client.together, it) })
         val isAuthenticated by client.user.authenticated.collectAsState(client.user.isAuthenticated())
         val isPageVisible = rememberPageVisible()
         val address by Router.current.getPath("/")
@@ -643,6 +676,10 @@ private fun RouteBuilder.AppContent(appGraph: JsAppGraph) {
 
                 is RequestsScreenModel -> {
                     RequestsScreen(screenModel)
+                }
+
+                is LiveTvScreenModel -> {
+                    LiveTvScreen(screenModel)
                 }
 
                 is CalendarScreenModel -> {

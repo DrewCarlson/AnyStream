@@ -309,6 +309,7 @@ class StreamRoutesTest :
                     previewStore,
                     mockk { coEvery { isAtHome(any<ApplicationCall>()) } answers { isAtHome } },
                     mockk(relaxed = true),
+                    mockk(relaxed = true),
                 ).init(this)
             }
         }

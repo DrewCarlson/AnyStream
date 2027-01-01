@@ -1,0 +1,124 @@
+@use "theme" as *;
+
+// The guide of the channels and their editor.
+.as-tv-page { --tv-channel: 168px; }
+
+.as-tv-search { max-width: 480px; margin-bottom: var(--as-space-12); }
+
+// At the end of the page, so that nothing moves for it. It stays in sight above the small player and the music.
+.as-tv-notice {
+  position: sticky;
+  bottom: var(--as-space-24);
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: var(--as-space-8);
+  width: fit-content;
+  max-width: calc(100% - 2 * var(--as-space-16));
+  margin: var(--as-space-16) auto var(--as-space-24);
+  padding: var(--as-space-8) var(--as-space-8) var(--as-space-8) var(--as-space-16);
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-medium);
+  background: var(--as-surface-solid);
+  box-shadow: var(--as-shadow);
+}
+
+.as-tv-guide { overflow-x: auto; padding-bottom: var(--as-space-16); }
+
+.as-tv-row {
+  display: flex;
+  min-width: 860px;
+  margin-bottom: 2px;
+}
+
+.as-tv-channel {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  flex: 0 0 var(--tv-channel);
+  min-width: 0;
+  padding: var(--as-space-8);
+  border: 0;
+  background: var(--as-surface-solid);
+  color: inherit;
+  text-align: start;
+}
+
+.as-tv-programs { display: flex; flex: 1; min-width: 0; }
+
+.as-tv-scale {
+  color: var(--as-color-text-secondary);
+  font-size: var(--as-text-detail);
+  .as-tv-channel { padding-block: var(--as-space-4); }
+  .as-tv-programs span { flex: 1 1 0; padding: var(--as-space-4) var(--as-space-8); }
+}
+
+.as-tv-program {
+  position: relative;
+  container-type: inline-size;
+  min-width: 0;
+  height: 60px;
+  padding: 0;
+  overflow: clip;
+  border: 0;
+  border-left: 2px solid transparent;
+  border-radius: var(--as-radius-small);
+  background: var(--as-surface-hover);
+  background-clip: padding-box;
+  color: inherit;
+  text-align: start;
+  &.is-live { background-color: var(--as-color-accent-quiet); }
+  &.is-gap { background: none; color: var(--as-color-text-secondary); }
+  @media (hover: hover) { &:hover { background-color: var(--as-surface-active); } }
+}
+
+.as-tv-channel, .as-tv-program, .as-tv-card {
+  &:focus-visible { outline: 2px solid var(--as-color-focus); outline-offset: -2px; }
+}
+
+// The title of a long program stays in sight when its start isn't.
+.as-tv-text { position: sticky; left: var(--tv-channel); width: fit-content; max-width: 100%; padding: 0 var(--as-space-8); }
+
+// A title can't be read in less.
+@container (max-width: 59px) { .as-tv-text { visibility: hidden; } }
+
+.as-tv-title { overflow: hidden; font-size: var(--as-text-item); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.as-tv-detail { overflow: hidden; margin: 0; color: var(--as-color-text-secondary); font-size: var(--as-text-detail); text-overflow: ellipsis; }
+.as-tv-program .as-tv-detail { white-space: nowrap; }
+.as-tv-channel .as-tv-detail { display: flex; align-items: center; gap: var(--as-space-4); }
+.as-tv-channel img.as-tv-mark { max-width: 60px; height: 18px; object-fit: contain; }
+.as-tv-progress { position: absolute; bottom: 0; left: 0; height: 3px; background: var(--as-color-accent); }
+
+.as-tv-actions { display: grid; gap: var(--as-space-8); margin-top: var(--as-space-16); > button { display: flex; justify-content: center; gap: var(--as-space-8); } }
+
+.as-tv-editor { display: grid; gap: var(--as-space-16); margin-top: var(--as-space-16); }
+.as-tv-line {
+  display: grid;
+  gap: var(--as-space-8);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  &:not(:has(.as-tv-cards)) { max-width: 720px; }
+  h2 { margin: var(--as-space-8) 0 0; font-size: var(--as-text-section); font-weight: 600; }
+}
+.as-tv-buttons { display: flex; flex-wrap: wrap; gap: var(--as-space-8); }
+.as-tv-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: var(--as-space-12); }
+.as-tv-card {
+  display: grid;
+  gap: var(--as-space-4);
+  padding: var(--as-space-16);
+  border: 0;
+  border-radius: var(--as-radius-medium);
+  color: #fff;
+  text-align: start;
+  .as-tv-mark { font-size: 26px; font-weight: 700; }
+  img.as-tv-mark { max-width: 110px; height: 40px; object-fit: contain; }
+  .as-tv-detail { color: inherit; }
+}
+
+@media (max-width: 767px) {
+  .as-tv-page { --tv-channel: 92px; }
+  .as-tv-row { min-width: 640px; }
+  .as-tv-channel span.as-tv-mark { display: none; }
+  // Safari zooms into smaller fields
+  .as-tv-page .form-control { font-size: 16px; }
+}

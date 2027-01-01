@@ -85,7 +85,8 @@ can add webhooks in **Settings > Integrations**.
 | `releases.suggested`  | Releases were found for wanted movies and wait for someone to choose. Sent once a day at most.                   |
 | `request.created`     | A user requests a title that someone has to approve. The title can be one that isn't in the library yet.         |
 
-Webhooks aren't sent for music or for extras such as trailers.
+Webhooks aren't sent for music or for extras such as trailers. Programs on live TV channels from your library send the same
+events, except `playback.watched`, because they aren't marked as watched.
 
 [Plugins](9-plugins.md) can receive the same events without a web address.
 

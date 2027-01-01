@@ -159,6 +159,8 @@ class StreamApiClient(
         follows: String? = null,
         streamFormat: StreamFormat? = null,
         startPosition: Duration? = null,
+        channelId: String? = null,
+        airingStart: Long? = null,
     ): PlaybackSessionHandle {
         val initialState = CompletableDeferred<PlaybackState>()
         val source = CompletableDeferred<PlaybackSource>()
@@ -183,6 +185,8 @@ class StreamApiClient(
                         follows = follows,
                         streamFormat = streamFormat,
                         startPosition = startPosition,
+                        channelId = channelId,
+                        airingStart = airingStart,
                     )
                 core.http.wss(path = "/api/ws/stream/${mediaLinkId.value}/state") {
                     send(core.sessionManager.fetchToken()!!)

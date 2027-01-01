@@ -16,6 +16,8 @@
 
 // The buttons of a dialog are at its bottom.
 dialog > .as-toast-stack { inset: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) auto auto; }
+// Next to the buttons at the top, the controls are below.
+.as-player > .as-toast-stack { inset: 84px max(20px, env(safe-area-inset-right)) auto auto; }
 
 .as-toast {
   --toast-accent: #8bb9ed;

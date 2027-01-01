@@ -92,6 +92,7 @@ import anystream.presentation.requests.PlayWhenReadyModel
 import anystream.presentation.settings.pages.SettingsModel
 import anystream.routing.Routes
 import anystream.ui.components.AppMessageBar
+import anystream.ui.components.AppMessageDialog
 import anystream.ui.components.BottomNavigation
 import anystream.ui.components.LinkPromptDialog
 import anystream.ui.components.MenuPanes
@@ -131,6 +132,7 @@ import anystream.ui.util.TV_SIDE_MARGIN
 import anystream.ui.util.asImageProvider
 import anystream.ui.util.hasListBeside
 import anystream.ui.util.hasSideTabs
+import anystream.ui.util.isInPictureInPicture
 import anystream.ui.util.isTelevision
 import anystream.ui.util.pausesWithKey
 import anystream.ui.util.prefersReducedMotion
@@ -227,6 +229,9 @@ fun App(
         Unit
     }
 
+    // There it would cover the picture and couldn't be pressed. What has to be seen waits for the large window.
+    val isInSmallWindow = isInPictureInPicture()
+    val message = appUiModel.message.takeUnless { isInSmallWindow }
     val policyPages = remember(appUiModel.userId) { PolicyPageState() }
     CompositionLocalProvider(
         LocalImageProvider provides imageProvider,
@@ -442,12 +447,13 @@ fun App(
                 // They can also appear over the player, which has no rings.
                 FocusRings(isShown = LocalKeyFocus.current.isShown) {
                     InvitationDialog(client.together)
+                    if (isTelevision) AppMessageDialog(message)
                     if (isTogetherOpen) TogetherSheet(client, offer = offer, onDismiss = { isTogetherOpen = false })
                 }
             }
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                AppMessageBar(appUiModel.message, isTelevision)
-                TogetherMessages(client.together)
+                AppMessageBar(message, isTelevision)
+                if (!isInSmallWindow) TogetherMessages(client.together)
             }
         }
     }

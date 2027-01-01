@@ -480,6 +480,41 @@ class BasePlayerHandleTest :
             }
         }
 
+        test("a channel plays its programs from their position in its own sessions, also the same file again") {
+            withPlayer {
+                val first = tvPlayback(1, file = "program", position = 3.minutes)
+                player.loadChannel(first)
+                requests.receive().run {
+                    channelId shouldBe first.channel.id
+                    airingStart shouldBe first.airing.start
+                    startPosition shouldBe 3.minutes
+                }
+                player.opened.receive() shouldBe (PlaybackMethod.DIRECT to 3.minutes)
+                player.channelFlow.first { it == first }
+                player.setSpeed(1.5f)
+                player.end()
+
+                val second = tvPlayback(2, file = "program")
+                player.loadChannel(second)
+                requests.receive().airingStart shouldBe second.airing.start
+                player.opened.receive() shouldBe (PlaybackMethod.DIRECT to ZERO)
+                player.channelFlow.first { it == second }
+                player.stateFlow.value shouldBe PlayerHandle.State.BUFFERING
+                player.speedFlow.value shouldBe 1.5f
+
+                player.loadMediaLink(MediaLinkId("link"))
+                requests.receive().channelId shouldBe null
+                player.channelFlow.first { it == null }
+            }
+        }
+
+        test("a download isn't played on a channel, its session belongs to the channel") {
+            withPlayer(isDownloaded = true) {
+                player.loadChannel(tvPlayback(1, file = "link"))
+                requests.receive().channelId shouldBe TV_CHANNEL
+            }
+        }
+
         test("it goes back a little after a break, but not again for another quality") {
             val startPosition = SAVED_POSITION - 5.seconds
             withPlayer(updatedAt = Clock.System.now() - 1.hours, startPosition = startPosition) {

@@ -29,7 +29,7 @@ data class AppNotice(
     val until: Instant,
 )
 
-/** A message above all screens. It isn't shown before a player is closed. */
+/** A message above all screens. Most aren't shown before a player is closed. */
 data class AppMessage(
     val notice: AppNotice,
     /** Whether something else has told it meanwhile, like another tab of the browser. */
@@ -37,4 +37,8 @@ data class AppMessage(
     /** Each one is only shown once on a device, whether or not somebody looks at it. */
     val onShown: () -> Unit = {},
     val onOpen: () -> Unit = {},
+    /** What [onOpen] does. */
+    val openLabel: String = "Open",
+    /** For what has to be seen in time, which is also shown while something plays. Null for news, which disappear by themselves. */
+    val onDismiss: (() -> Unit)? = null,
 )

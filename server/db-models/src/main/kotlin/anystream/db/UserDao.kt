@@ -27,7 +27,10 @@ import anystream.models.*
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import org.jooq.DSLContext
+import org.jooq.impl.DSL.condition
+import org.jooq.impl.DSL.exists
 import org.jooq.impl.DSL.select
+import org.jooq.impl.DSL.selectOne
 import org.slf4j.LoggerFactory
 import kotlin.time.Clock
 
@@ -427,6 +430,43 @@ class UserDao(
         return user.isNotEmpty() && others.none { it.disabled != true && (isOidcEnabled || it.authSource != AuthSource.OIDC) }
     }
 
+    /** Others watch the shared channels of the user, so another administrator gets them and the playlists they are made of. */
+    private suspend fun DSLContext.passOnChannels(userId: UserId) {
+        val administrator = select(USER.ID)
+            .from(USER)
+            .join(USER_PERMISSION)
+            .on(USER_PERMISSION.USER_ID.eq(USER.ID))
+            .where(USER_PERMISSION.VALUE.eq(Permission.Global), USER.DISABLED.isFalse, USER.ID.ne(userId))
+            .orderBy(USER.ID)
+            .limit(1)
+            .awaitFirstOrNull()
+            ?.value1() ?: return
+        val isShared = condition(
+            "(json_extract({0}, '$.shared') = 1 OR json_array_length({0}, '$.viewers') > 0)",
+            TV_CHANNEL.DEFINITION,
+        )
+        val isUsed = condition("instr({0}, 'playlist:' || {1}) > 0", TV_CHANNEL.DEFINITION, USER_LIST.ID)
+        val playlists = select(USER_LIST.ID)
+            .from(USER_LIST)
+            .where(
+                USER_LIST.USER_ID.eq(userId),
+                USER_LIST.NAME.isNotNull,
+                exists(selectOne().from(TV_CHANNEL).where(TV_CHANNEL.OWNER.eq(userId.value), isShared, isUsed)),
+            ).awaitInto<UserListId>()
+        // Nobody shares a playlist with themselves.
+        deleteFrom(USER_LIST_SHARE)
+            .where(USER_LIST_SHARE.LIST_ID.`in`(playlists), USER_LIST_SHARE.USER_ID.eq(administrator))
+            .awaitFirstOrNull()
+        update(USER_LIST)
+            .set(USER_LIST.USER_ID, administrator)
+            .where(USER_LIST.ID.`in`(playlists))
+            .awaitFirstOrNull()
+        update(TV_CHANNEL)
+            .set(TV_CHANNEL.OWNER, administrator.value)
+            .where(TV_CHANNEL.OWNER.eq(userId.value), isShared)
+            .awaitFirstOrNull()
+    }
+
     /** Refuses to delete the last administrator, see [isLastAdmin]. */
     suspend fun deleteUser(
         userId: UserId,
@@ -453,6 +493,7 @@ class UserDao(
                         .on(USER.ID.eq(MEDIA_REQUEST.USER_ID))
                         .where(USER.ID.eq(userId), USER.HOUSEHOLD_ID.isNotNull),
                 ).awaitFirstOrNull()
+            tx.passOnChannels(userId)
             // Accounts of their household only lose it.
             tx.deleteFrom(SESSION).where(isStartedBy(userId)).awaitFirstOrNull()
             // The profiles they manage, their sessions, permissions and invites reference them.

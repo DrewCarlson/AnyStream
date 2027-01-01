@@ -617,6 +617,31 @@ class StreamServiceTest :
             service.stopAll()
         }
 
+        test("channel viewers start together without replacing on-demand progress") {
+            rows.clear()
+            val service = serviceFor()
+            val ordinary = service.start()
+            service.updatePosition(ordinary, 10.seconds)
+            val request = PlaybackRequest(channelId = "channel", startPosition = 30.seconds)
+            val first = service.start(request)
+            val second = service.start(request)
+            first.state.position shouldBe 30.seconds
+            second.state.position shouldBe first.state.position
+            first.state.id shouldNotBe ordinary.state.id
+            service.findTitleSessions() shouldContainExactlyInAnyOrder listOf(ordinary, first, second)
+            service.findSessions(userId) shouldBe listOf(ordinary)
+            service.updatePosition(first, first.state.runtime)
+            // A problem that is reported now is about the channel.
+            service.findSession(linkId, userId) shouldBe first
+            service.closeSession(first)
+            first.isWatched shouldBe false
+            queries.watched.shouldBeEmpty()
+            service.closeSession(second)
+            rows.shouldBeEmpty()
+            service.start().state.position shouldBe 10.seconds
+            service.stopAll()
+        }
+
         test("players share a position before it is stored") {
             rows.clear()
             val service = serviceFor()

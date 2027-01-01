@@ -38,6 +38,7 @@ import anystream.models.SubtitleCue
 import anystream.models.SubtitleTrack
 import anystream.models.TrackChoice
 import anystream.models.VideoQuality
+import anystream.models.api.TvPlayback
 import anystream.models.rewindAfterBreak
 import anystream.presentation.music.NEXT_TRACK_LEAD
 import anystream.ui.music.visualizer.AudioFeed
@@ -109,7 +110,11 @@ abstract class BasePlayerHandle(
 
     private val tracks = PlayerTracks(client.stream, scope, client.playbackPreferences.subtitles.delays)
 
+    /** What the sessions belong to, [channelFlow] follows once it is loading. */
+    private var channel: TvPlayback? = null
+
     private val _mediaLinkIdFlow = MutableStateFlow<MediaLinkId?>(null)
+    private val _channelFlow = MutableStateFlow<TvPlayback?>(null)
     private val _progressFlow = MutableStateFlow(0.seconds)
     private val _durationFlow = MutableStateFlow(0.seconds)
     private val _bufferProgressFlow = MutableStateFlow(0.seconds)
@@ -130,6 +135,7 @@ abstract class BasePlayerHandle(
     private var speedFactor = 1f
 
     final override val mediaLinkIdFlow: StateFlow<MediaLinkId?> = _mediaLinkIdFlow.asStateFlow()
+    final override val channelFlow: StateFlow<TvPlayback?> = _channelFlow.asStateFlow()
     final override val progressFlow: StateFlow<Duration> = _progressFlow.asStateFlow()
     final override val durationFlow: StateFlow<Duration> = _durationFlow.asStateFlow()
     final override val bufferProgressFlow: StateFlow<Duration> = _bufferProgressFlow.asStateFlow()
@@ -282,17 +288,33 @@ abstract class BasePlayerHandle(
         startAt: Duration?,
     ) {
         scope.launch {
-            if (mediaLinkId == _mediaLinkIdFlow.value) return@launch
-            endSession()
-            next = null
-            forgetMedia()
-            attempts = PlaybackAttempts()
-            requestedStart = startAt
-            emitDuration(ZERO)
-            emitPlayWhenReady(true)
-            startSession(mediaLinkId, resumeAt = startAt)
-            _mediaLinkIdFlow.value = mediaLinkId
+            if (mediaLinkId != _mediaLinkIdFlow.value) load(mediaLinkId, startAt, channel = null)
         }
+    }
+
+    final override fun loadChannel(playback: TvPlayback) {
+        val mediaLinkId = playback.file ?: return
+        scope.launch {
+            if (playback != _channelFlow.value) load(mediaLinkId, playback.position.milliseconds, playback)
+        }
+    }
+
+    private fun load(
+        mediaLinkId: MediaLinkId,
+        startAt: Duration?,
+        channel: TvPlayback?,
+    ) {
+        endSession()
+        next = null
+        forgetMedia()
+        this.channel = channel
+        attempts = PlaybackAttempts()
+        requestedStart = startAt
+        emitDuration(ZERO)
+        emitPlayWhenReady(true)
+        startSession(mediaLinkId, resumeAt = startAt)
+        _mediaLinkIdFlow.value = mediaLinkId
+        _channelFlow.value = channel
     }
 
     private fun forgetMedia() {
@@ -618,7 +640,7 @@ abstract class BasePlayerHandle(
     ): PlaybackSessionHandle {
         // The server can convert a file that couldn't be played.
         val offlineSession = downloads
-            ?.takeIf { attempts.failedMethod == null && !skipsDownload }
+            ?.takeIf { channel == null && attempts.failedMethod == null && !skipsDownload }
             ?.playbackSession(scope, mediaLinkId, choice)
         return offlineSession ?: client.stream.playbackSession(
             scope = scope,
@@ -635,6 +657,8 @@ abstract class BasePlayerHandle(
             bandwidth = findBandwidth(),
             follows = follows,
             startPosition = startPosition,
+            channelId = channel?.channel?.id,
+            airingStart = channel?.airing?.start,
         )
     }
 

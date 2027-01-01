@@ -35,7 +35,7 @@ import anystream.models.api.EpisodeResponse
 import anystream.models.api.MovieResponse
 import anystream.models.api.SeasonResponse
 import anystream.models.isDisc
-import anystream.playerMediaLinkId
+import anystream.playTitle
 import anystream.presentation.manage.ManagedTitle
 import anystream.presentation.media.KnownTitle
 import anystream.presentation.media.MediaScreenModel
@@ -135,7 +135,7 @@ internal fun MediaHero(
                             classes("as-media-play")
                             type(ButtonType.Button)
                             onClick {
-                                if (linked == null) playerMediaLinkId.value = play.mediaLinkId else startOver(play.mediaLinkId, linked)
+                                if (linked == null) playTitle(play.mediaLinkId) else startOver(play.mediaLinkId, linked)
                             }
                         }) {
                             MediaIcon("play-fill")
@@ -316,7 +316,7 @@ private fun MoreMenu(
     val onPlayTogether = play?.let { togetherAction(PlayOffer(it.mediaLinkId)) }
     val playing = listOfNotNull(
         play?.takeIf { hasOtherPlay }?.let {
-            ContextMenuItem.action(it.label, icon = "bi-play") { playerMediaLinkId.value = it.mediaLinkId }
+            ContextMenuItem.action(it.label, icon = "bi-play") { playTitle(it.mediaLinkId) }
         },
         play?.takeIf { it.progress != null }?.let {
             ContextMenuItem.action("Start over", icon = "bi-arrow-counterclockwise") { startOver(it.mediaLinkId) }

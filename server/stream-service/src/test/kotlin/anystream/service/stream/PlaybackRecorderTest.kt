@@ -333,6 +333,61 @@ class PlaybackRecorderTest :
             entries(user).map { it.watched } shouldBe listOf(2.minutes, 2.minutes)
         }
 
+        test("what is watched on a channel has its own entry from where somebody joined") {
+            val user = setUp()
+            start(user).also { it.play(2.minutes) }.let { service.closeSession(it) }
+
+            suspend fun tune(
+                position: Duration,
+                replaces: PlayerSession? = null,
+            ): PlayerSession {
+                val request = PlaybackRequest(replaces = replaces?.token, channelId = "channel", startPosition = position)
+                return service.startPlayback(file, user, emptySet(), request, isAtHome = true)
+            }
+            val late = tune(40.minutes)
+            late.play(50.seconds)
+            entries().single().watched shouldBe 2.minutes
+            // Another quality.
+            val next = tune(late.state.position, replaces = late)
+            next.play(2.minutes)
+            entries().map { it.watched } shouldBe listOf(2.minutes + 50.seconds, 2.minutes)
+            service.closeSession(next)
+
+            start(user).play(1.minutes)
+            entries().map { it.watched } shouldBe listOf(2.minutes + 50.seconds, 3.minutes)
+            db
+                .select(PLAYBACK_HISTORY.IS_LIVE)
+                .from(PLAYBACK_HISTORY)
+                .orderBy(PLAYBACK_HISTORY.ID)
+                .fetchAsync()
+                .await()
+                .map { it.value1() } shouldBe listOf(false, true)
+        }
+
+        test("joining a channel for the end doesn't finish what it plays") {
+            val user = setUp()
+            val request = PlaybackRequest(channelId = "channel", startPosition = 93.minutes)
+            val late = service.startPlayback(file, user, emptySet(), request, isAtHome = true)
+            late.play(5.minutes)
+            entries().single().run { isComplete to watched } shouldBe (false to 5.minutes)
+            service.closeSession(late)
+            clock.time += 1.hours
+
+            val whole = service.startPlayback(file, user, emptySet(), request.copy(startPosition = 2.minutes), isAtHome = true)
+            whole.play(97.minutes)
+            entries().first().run { isComplete to watched } shouldBe (true to 97.minutes)
+            // The same movie again.
+            val again = service.startPlayback(
+                file,
+                user,
+                emptySet(),
+                request.copy(startPosition = Duration.ZERO, replaces = whole.token),
+                isAtHome = true,
+            )
+            again.play(2.minutes)
+            entries().map { it.watched } shouldBe listOf(2.minutes, 97.minutes, 5.minutes)
+        }
+
         test("a deleted entry doesn't come back while it is still playing") {
             val user = setUp()
             val session = start(user)

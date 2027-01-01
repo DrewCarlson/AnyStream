@@ -51,6 +51,8 @@ private val MAX_BREAK = 30.minutes
 internal class PlaybackRecording(
     var state: PlaybackState,
     var updatedAt: Instant,
+    /** Whether it's watched on a channel. */
+    val isLive: Boolean = false,
 ) {
     var startedAt = updatedAt
         private set
@@ -63,7 +65,8 @@ internal class PlaybackRecording(
     /** Stays when the user goes back afterwards. */
     var hasPlayedEnd = false
 
-    val isComplete: Boolean get() = hasPlayedEnd || state.isComplete
+    /** Somebody who joined a channel for the end of a movie hasn't seen it. */
+    val isComplete: Boolean get() = (hasPlayedEnd || state.isComplete) && (!isLive || watched >= state.runtime / 2)
 
     /** Null until it is stored. */
     var entryId: Int? = null
@@ -101,21 +104,25 @@ class PlaybackRecorder(
      * @param state where the player starts.
      * @param replaced of the session that the new one replaces, which plays the same file for the same user.
      * @param inUse of all other sessions.
+     * @param isLive whether a channel plays it, which never continues what was watched on demand or the other way around.
      */
     internal suspend fun start(
         state: PlaybackState,
         replaced: PlaybackRecording?,
         inUse: Collection<PlaybackRecording>,
+        isLive: Boolean = false,
     ): PlaybackRecording {
         val now = clock.now()
         recordings.removeAll { it !== replaced && it !in inUse && now - it.updatedAt > MAX_BREAK }
         val recording = replaced
+            // A channel can play the same file again right after it.
+            ?.takeUnless { isLive && it.isComplete && !state.isComplete }
             ?: (recordings - inUse.toSet())
-                .filter { it.canContinue(state) }
+                .filter { it.isLive == isLive && it.canContinue(state) }
                 .maxByOrNull { it.updatedAt }
                 // What is played after clearing the history is a new entry.
                 ?.takeIf { previous -> previous.entryId?.let { historyDao.exists(it) } ?: true }
-            ?: PlaybackRecording(state, now).also(recordings::add)
+            ?: PlaybackRecording(state, now, isLive).also(recordings::add)
         recording.state = state
         recording.updatedAt = now
         return recording
@@ -205,6 +212,7 @@ class PlaybackRecorder(
                 isComplete = recording.isComplete,
                 endedAt = recording.endedAt,
                 details = recording.details,
+                isLive = recording.isLive,
             )
         } else {
             recording.isDeleted = !historyDao.update(id, recording.watched, recording.isComplete, recording.endedAt, recording.details)

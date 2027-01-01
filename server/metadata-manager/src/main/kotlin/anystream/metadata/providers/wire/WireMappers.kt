@@ -127,6 +127,8 @@ internal object WireMappers {
             },
             recommendations = recommendations.map { movieRemoteId(it.tmdbId) },
             isAnime = isAnime,
+            keywords = keywords,
+            countries = originCountries,
         )
 
     fun WireTvShow.toRecord(): ProviderRecord.TvShow {
@@ -157,6 +159,8 @@ internal object WireMappers {
             trailerId = youtubeTrailerId,
             recommendations = recommendations.map { showRemoteId(it.tmdbId) },
             isAnime = isAnime,
+            keywords = keywords,
+            countries = originCountries,
             seasons = seasons.map { it.toRecord(showId) },
             order = order,
             orderSources = orders.firstOrNull { it.id == order }?.let { applied -> orderSources.toSources(applied.source) }.orEmpty(),
