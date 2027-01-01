@@ -55,7 +55,7 @@ fun getLibvlcForHost(): String? {
 
 tasks {
     val downloadLibvlc = register<Download>("downloadLibvlc") {
-        val outFile = layout.buildDirectory.file("libvlc-${getLibvlcForHost()}.zip")
+        val outFile = layout.buildDirectory.file("libvlc-${libsClient.versions.vlc.get()}-${getLibvlcForHost()}.zip")
         src(
             buildString {
                 append("https://github.com/DrewCarlson/libvlc-bin/releases/download/")
@@ -69,7 +69,8 @@ tasks {
         enabled = !getLibvlcForHost().isNullOrBlank() && !outFile.get().asFile.exists()
     }
 
-    val unpackLibvlc = register<Copy>("unpackLibvlc") {
+    // Removes the files of another version.
+    val unpackLibvlc = register<Sync>("unpackLibvlc") {
         dependsOn(downloadLibvlc)
         from(zipTree(downloadLibvlc.get().dest))
         into("build/compose/tmp/prepareAppResources/libvlc")

@@ -40,6 +40,7 @@ jobs:
             **/client/web/**
             **/client/ui/**
             **/client/core/**
+            **/client/presentation/**
             **/client/data-models/**
             **/server/**
             Dockerfile

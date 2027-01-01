@@ -16,6 +16,7 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 import java.io.File
+import java.util.Properties
 import org.gradle.api.Project
 
 private var sdkFound: Boolean? = null
@@ -26,16 +27,15 @@ val Project.hasAndroidSdk: Boolean
             return sdkFound!!
         }
         val localProps = File(rootDir, "local.properties")
-        if (localProps.exists() && localProps.readText().contains("sdk.dir")) {
-            val sdkDir = localProps.readLines().firstNotNullOfOrNull {
-                it.substringAfter("sdk.dir=", "")
-                    .takeUnless(String::isEmpty)
-            }
-            if (sdkDir != null) {
-                logger.lifecycle("[AnyStream Meta] Found SDK dir in local.properties: $sdkDir")
-                sdkFound = true
-                return true
-            }
+        val sdkDir = localProps
+            .takeIf(File::exists)
+            ?.let { file -> Properties().apply { file.inputStream().use { load(it) } } }
+            ?.getProperty("sdk.dir")
+            ?.takeUnless(String::isBlank)
+        if (sdkDir != null) {
+            logger.lifecycle("[AnyStream Meta] Found SDK dir in local.properties: $sdkDir")
+            sdkFound = true
+            return true
         }
         val trySdkDir = sequenceOf(
             System.getProperty("user.home") + "/Library",
