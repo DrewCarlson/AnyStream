@@ -20,6 +20,7 @@ package anystream.service.backup
 import anystream.config.AnyStreamConfig
 import anystream.db.DATABASE_LOG_SUFFIXES
 import anystream.db.UnusableDatabaseException
+import anystream.db.deleteDatabase
 import anystream.db.runMigrations
 import anystream.db.withSuffix
 import anystream.models.api.BackupReason
@@ -31,6 +32,8 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.mockk.every
+import io.mockk.mockkStatic
 import org.flywaydb.core.Flyway
 import java.io.IOException
 import java.nio.file.Files
@@ -155,6 +158,21 @@ class DatabaseBackupsTest :
                 .lastRestore
                 .shouldBeNull()
             users() shouldBe listOf("early", "new")
+        }
+
+        test("a backup is restored only once, also when its file can't be deleted") {
+            val server = start().apply { startServer() }
+            addUser("early")
+            val backup = server.create(BackupReason.MANUAL)
+            server.prepareRestore(backup.name) shouldBe true
+            mockkStatic("anystream.db.DatabaseFilesKt") {
+                every { deleteDatabase(match { it.name.endsWith(".restore") }) } throws IOException("busy")
+                start().startServer()
+            }
+            root.listDirectoryEntries("*.restore*").shouldBeEmpty()
+            addUser("late")
+            start().startServer()
+            users() shouldBe listOf("early", "late")
         }
 
         test("a backup brings back what users may see, their history and their lists") {

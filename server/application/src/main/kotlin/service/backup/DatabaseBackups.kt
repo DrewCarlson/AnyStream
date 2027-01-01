@@ -171,10 +171,10 @@ class DatabaseBackups(
             copyAndUpdateDatabase(prepared, unfinished)
             // Before it's used, so that nothing starts when the server is stopped in between.
             pauseDownloads(unfinished, Clock.System.now())
+            // This file becomes the database, so it can't be left behind and restored again with the next start.
+            DATABASE_LOG_SUFFIXES.forEach { prepared.withSuffix(it).deleteIfExists() }
+            unfinished.moveTo(prepared, ATOMIC_MOVE, REPLACE_EXISTING)
             replaceDatabase()
-            runCatching { deleteDatabase(prepared) }.onFailure {
-                logger.error("Delete {}, or the backup is restored again with the next start", prepared, it)
-            }
             logger.info("Restored the database from a backup")
             RestoreResult()
         } catch (e: Exception) {
@@ -245,6 +245,7 @@ class DatabaseBackups(
     /** For everything that changes files. */
     private suspend fun <T> locked(block: () -> T): T = mutex.withLock { withContext(Dispatchers.IO) { block() } }
 
+    /** Moves the [prepared] file to the place of the database, which is saved before. */
     private fun replaceDatabase() {
         val isMerged = database.exists() && try {
             val backup = save(BackupReason.BEFORE_RESTORE)
@@ -256,7 +257,7 @@ class DatabaseBackups(
             false
         }
         if (!isMerged) keepUnreadable()
-        unfinished.moveTo(database, ATOMIC_MOVE, REPLACE_EXISTING)
+        prepared.moveTo(database, ATOMIC_MOVE, REPLACE_EXISTING)
     }
 
     /** Files that belong to the old database would damage the new one. */

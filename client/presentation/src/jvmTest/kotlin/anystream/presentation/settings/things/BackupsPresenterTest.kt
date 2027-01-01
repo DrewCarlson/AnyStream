@@ -94,6 +94,17 @@ class BackupsPresenterTest :
             server.count(HttpMethod.Delete, "$BACKUPS/restore") shouldBe 1
         }
 
+        test("before a prepared backup is deleted, the question says that it will still be restored") {
+            showThings(BackupsPresenter(server().client()), openId = NAME) {
+                awaitPage().actions.run("delete")
+                awaitPage { it.question != null }.question?.text shouldBe "This can't be undone."
+            }
+            showThings(BackupsPresenter(server(preparedRestore = NAME).client()), openId = NAME) {
+                awaitPage().actions.run("delete")
+                awaitPage { it.question != null }.question?.text.orEmpty() shouldContain "will still be restored"
+            }
+        }
+
         test("a backup that can't be deleted stays with the reason") {
             val server = server()
             server.bodies["$BACKUPS/$NAME"] = { "" }

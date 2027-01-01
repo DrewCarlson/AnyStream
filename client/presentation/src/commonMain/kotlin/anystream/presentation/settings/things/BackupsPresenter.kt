@@ -29,6 +29,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 
 private const val GONE = "This backup no longer exists."
+private const val STILL_RESTORED = "The backup will still be restored when you restart the server, unless you cancel the restore."
 
 /** Only one can be made or restored at a time. */
 private const val CREATE = "create"
@@ -148,7 +149,8 @@ class BackupsPresenter(
                 }
             },
             ThingAction("delete", "Delete backup", icon = "trash", isDangerous = true) {
-                ask("Delete this backup?", DELETE_TEXT, "Delete") {
+                val isPrepared = content?.response?.preparedRestore == backup.name
+                ask("Delete this backup?", if (isPrepared) "$DELETE_TEXT $STILL_RESTORED" else DELETE_TEXT, "Delete") {
                     client.admin.deleteBackup(backup.name)
                     close("Backup deleted")
                 }
