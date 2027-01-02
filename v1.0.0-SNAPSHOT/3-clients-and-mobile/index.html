@@ -475,6 +475,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../6-live-tv/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Live TV
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../7-maintenance/" class="md-nav__link">
         
   
@@ -1289,10 +1316,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_20" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_21" >
         
           
-          <label class="md-nav__link" for="__nav_20" id="__nav_20_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_21" id="__nav_21_label" tabindex="0">
             
   
   
@@ -1310,8 +1337,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_20_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_20">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_21_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_21">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -2449,9 +2476,9 @@ page, you see what needs your attention, such as failed checks or new problem re
   graphs of the last 10 minutes. You can pause and continue it, show a message on the device, or stop it, but the user
   can start it again. Pausing and messages only work in apps that are connected to the server. If users are watching
   together, everybody is paused.</li>
-<li><strong>Activity</strong> shows what the server is working on, what's waiting and why, and what it finished in the last 30 days.
-  Choose a task to see its current files, cancel it, or try it again right away. You can pause background work from the
-  menu for an hour, until tomorrow, or until you resume it. Scans continue while it's paused. Files that need attention
+<li><strong>Activity</strong> shows what the server is working on, what's waiting and why, and the last 200 tasks it finished in the
+  last 30 days. Choose a task to see its current files, cancel it, or try it again right away. You can pause background work
+  from the menu for an hour, until tomorrow, or until you resume it. Scans continue while it's paused. Files that need attention
   are listed by show or folder: choose or keep a match, or try them again. While the server is working, the menu shows it too.
   Users who only manage libraries see scans, metadata, and these files, but not finished work, and can't pause anything.
   <strong>Scheduled tasks</strong> on the same page run automatically. Choose <strong>Run now</strong> to start one yourself.</li>
@@ -2637,9 +2664,9 @@ play and remove what you saved. If the server can't be reached, <strong>Open Sav
   first</a>, as it does for files your device can't play. This can take as long as the
   video itself. The transfer starts when the file is ready, or the next time you open the app.</li>
 <li><strong>Keep episodes on this device</strong> in a show's <strong>More</strong> menu always keeps the next 1, 3, 5, or 10 episodes on the device.
-  Episodes you've watched are removed and replaced by the next ones. Episodes you save yourself are kept. Android
-  checks for new episodes about every 6 hours. On iPhones and iPads, this happens when you open the app. You can change
-  this in <strong>Settings &gt; Saved on this device</strong>.</li>
+  Episodes you've watched are removed and replaced by the next ones. Episodes you save yourself are kept. Episodes you
+  remove aren't saved again, unless you turn this off and on. Android checks for new episodes about every 6 hours. On iPhones
+  and iPads, this happens when you open the app. You can change this in <strong>Settings &gt; Saved on this device</strong>.</li>
 <li>Save albums, music playlists, and audiobooks as a whole on their page. A file that's part of several of them is only stored
   once. If you change a playlist, the device updates it the next time you open the app. Files your device can't play aren't
   saved, because audio isn't transcoded for this.</li>
@@ -2823,7 +2850,16 @@ Within a few seconds, the server appears as <strong>AnyStream</strong> in the TV
   Docker, this requires the <a href="../installation/docker/#dlna">host network</a>.</li>
 </ul>
 <h2 id="chromecast">Chromecast</h2>
-<p><strong>Coming soon</strong></p>
+<p>You can play videos on TVs with Google Cast or a Chromecast from Chrome, and from the Android app on phones and tablets.
+Choose <strong>Play on a TV</strong> in the player. The button appears as soon as a TV is found.</p>
+<ul>
+<li>In Chrome, turn on <strong>Google Cast</strong> in <strong>Settings &gt; Playback</strong> first. It's off by default because it loads a script from
+  Google when you play something.</li>
+<li>The TV has to reach the server at the address that you use, so it doesn't work with <code>localhost</code>.</li>
+<li>From the Android app, Chromecast Ultra and Google TV Streamer can get HEVC video unchanged, up to 4K and with HDR. All others,
+  and everything from Chrome, get H.264 up to 1080p.</li>
+<li>Audio is always stereo.</li>
+</ul>
 
 
 

@@ -475,6 +475,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../6-live-tv/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Live TV
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../7-maintenance/" class="md-nav__link">
         
   
@@ -919,6 +946,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#renames" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Renames
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#titles" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -989,6 +1027,17 @@
     <span class="md-ellipsis">
       
         Playback
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#live-tv" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Live TV
       
     </span>
   </a>
@@ -1144,10 +1193,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_20" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_21" >
         
           
-          <label class="md-nav__link" for="__nav_20" id="__nav_20_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_21" id="__nav_21_label" tabindex="0">
             
   
   
@@ -1165,8 +1214,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_20_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_20">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_21_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_21">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1747,6 +1796,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#renames" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Renames
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#titles" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1817,6 +1877,17 @@
     <span class="md-ellipsis">
       
         Playback
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#live-tv" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Live TV
       
     </span>
   </a>
@@ -2081,6 +2152,53 @@
 <tr>
 <td><code>PUT /api/library/{libraryId}/nfo</code></td>
 <td>Turn writing NFO files on or off.<br>Send: <code>LibraryNfoOptions</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="renames">Renames</h2>
+<table>
+<thead>
+<tr>
+<th>Request</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>POST /api/library/renames/plans</code></td>
+<td>Preview existing file and folder names.<br>Send: <code>RenameScope</code><br>Response: <code>RenameResponse</code></td>
+</tr>
+<tr>
+<td><code>POST /api/library/renames/page</code></td>
+<td>Browse or edit a rename preview at its current revision.<br>Send: <code>RenameRequest</code><br>Response: <code>RenameResponse</code></td>
+</tr>
+<tr>
+<td><code>POST /api/library/renames/review</code></td>
+<td>Review all paths affected by selected names.<br>Send: <code>RenameRequest</code><br>Response: <code>RenameResponse</code></td>
+</tr>
+<tr>
+<td><code>POST /api/library/renames/changes</code></td>
+<td>Read a page of reviewed paths.<br>Send: <code>RenameToken</code><br>Response: <code>RenameResponse</code></td>
+</tr>
+<tr>
+<td><code>POST /api/library/renames/apply</code></td>
+<td>Apply a confirmed rename or undo review.<br>Send: <code>RenameToken</code><br>Response: <code>RenameResponse</code></td>
+</tr>
+<tr>
+<td><code>POST /api/library/renames/status</code></td>
+<td>Check rename progress.<br>Send: <code>RenameToken</code><br>Response: <code>RenameResponse</code></td>
+</tr>
+<tr>
+<td><code>POST /api/library/renames/stop</code></td>
+<td>Stop after the current title.<br>Send: <code>RenameToken</code><br>Response: <code>RenameResponse</code></td>
+</tr>
+<tr>
+<td><code>POST /api/library/renames/undo</code></td>
+<td>Preview the inverse of a completed rename.<br>Send: <code>RenameToken</code><br>Response: <code>RenameResponse</code></td>
+</tr>
+<tr>
+<td><code>GET /api/library/renames/history</code></td>
+<td>List your recent renames.<br>Response: <code>RenameResponse</code></td>
 </tr>
 </tbody>
 </table>
@@ -2586,6 +2704,53 @@
 <tr>
 <td><code>GET /api/cinema/program/{mediaLinkId}</code></td>
 <td>What is played before a movie.<br>Response: <code>CinemaProgram</code><br>Parameters:<br><code>startsOver</code> (boolean): True when the movie starts over instead of resuming</td>
+</tr>
+</tbody>
+</table>
+<h2 id="live-tv">Live TV</h2>
+<table>
+<thead>
+<tr>
+<th>Request</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET /api/live-tv/guide</code></td>
+<td>The channels that the user can watch and what is on. Times are in milliseconds since 1970.<br>Response: <code>TvGuide</code><br>Parameters:<br><code>from</code> (integer): Start of the guide, from one day ago to 7 days ahead, now by default<br><code>until</code> (integer): End of the guide, 3 hours after the start by default and up to one day<br><code>page</code> (integer): Page of 50 channels, the first is 0<br><code>id</code> (string): Limit to this channel. Repeat it for up to 200 channels</td>
+</tr>
+<tr>
+<td><code>POST /api/live-tv/tune</code></td>
+<td>What to play on a channel now, or from the start of a program.<br>Send: <code>TvTune</code><br>Response: <code>TvPlayback</code></td>
+</tr>
+<tr>
+<td><code>GET /api/live-tv/reminders</code></td>
+<td>Programs with a reminder that start soon or are on now.<br>Response: <code>List&lt;TvReminder&gt;</code></td>
+</tr>
+<tr>
+<td><code>PUT /api/live-tv/preferences/{id}</code></td>
+<td>Change a channel for the user: favorite, hidden, position and reminders.<br>Send: <code>TvPreference</code><br>Response: <code>TvPreference</code></td>
+</tr>
+<tr>
+<td><code>GET /api/live-tv/editor</code></td>
+<td>The channels that you can change, the templates and everything else for editing channels.<br>Response: <code>ChannelEditor</code></td>
+</tr>
+<tr>
+<td><code>GET /api/live-tv/search</code></td>
+<td>Find titles, episodes, playlists and collections for a channel.<br>Response: <code>List&lt;ChannelPick&gt;</code><br>Parameters:<br><code>q</code> (string): What to search for<br><code>channel</code> (string): The channel that is edited</td>
+</tr>
+<tr>
+<td><code>POST /api/live-tv/preview</code></td>
+<td>Preview a channel without saving it.<br>Send: <code>ChannelDefinition</code><br>Response: <code>ChannelPreview</code></td>
+</tr>
+<tr>
+<td><code>POST /api/live-tv/channels</code></td>
+<td>Add a channel, or save it at its current revision.<br>Send: <code>ChannelDefinition</code><br>Response: <code>ChannelDefinition</code></td>
+</tr>
+<tr>
+<td><code>DELETE /api/live-tv/channels/{id}</code></td>
+<td>Delete a channel.<br>Parameters:<br><code>revision</code> (integer): Its current revision</td>
 </tr>
 </tbody>
 </table>

@@ -16,7 +16,7 @@
         <link rel="prev" href="../2-library-management/">
       
       
-        <link rel="next" href="../7-maintenance/">
+        <link rel="next" href="../6-live-tv/">
       
       
         
@@ -910,6 +910,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../6-live-tv/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Live TV
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../7-maintenance/" class="md-nav__link">
         
   
@@ -1323,10 +1350,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_20" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_21" >
         
           
-          <label class="md-nav__link" for="__nav_20" id="__nav_20_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_21" id="__nav_21_label" tabindex="0">
             
   
   
@@ -1344,8 +1371,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_20_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_20">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_21_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_21">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -2470,7 +2497,8 @@ most similar release name. Downloaded subtitles appear immediately in the player
 watch the file. You can remove them from the title's menu.</p>
 <p>To find subtitles for new files automatically, choose the languages in <strong>Download subtitles automatically</strong> on the same
 page. Every hour, the server looks for subtitles for videos added in the last 7 days that don't have any in these
-languages. Without a language, this is off. If you reach the daily limit, the server continues the next day.</p>
+languages. Without a language, this is off. If you reach the daily limit, the server continues the next day. Episodes
+without a known season and episode number only get subtitles that were made for exactly their file.</p>
 <p>OpenSubtitles.com receives the title or its IDs, the season and episode, the language, and a checksum of the file. Nothing is sent
 without a key. <a href="../9-plugins/">Plugins</a> can also find subtitles and receive the same data. Downloaded subtitles are stored in the
 <code>downloaded-subtitles</code> folder of the data path. Your media folders aren't changed.</p>
@@ -2497,15 +2525,16 @@ subtitles in the same language if they have them.</p>
   browsers with surround speakers, and headphones with spatial audio in the Android and iOS apps.</li>
 <li><strong>To stereo</strong> everywhere else. Dialogue is louder than in regular stereo mixes, compared to music and effects.</li>
 </ul>
-<p>With a <a href="#quality">quality</a> below 3 Mbps, audio is always transcoded to stereo. TVs that pass audio to a receiver over
+<p>With a <a href="#quality">quality</a> below 3 Mbps, audio is always transcoded to stereo. <a href="#automatic-quality">Automatic quality</a>
+keeps the same audio while the picture changes, so only its highest quality counts. TVs that pass audio to a receiver over
 ARC usually only accept stereo from apps, unless they support the original audio. The same applies to TVs that only
 accept surround sound as Dolby Digital. The app checks connected devices when playback starts, so restart playback after
 you connect something else.</p>
 <h3 id="night-mode">Night Mode</h3>
 <p>Turn on <strong>Night mode</strong> in the player options to watch at a low volume. Quiet dialogue gets louder, and loud effects get
 quieter. The device remembers it until you turn it off.</p>
-<p>Night mode always transcodes the audio but keeps the video if possible. Formats that can't be repackaged, such as VP9 and AV1, are
-transcoded too.</p>
+<p>Night mode always transcodes the audio but keeps the video if possible. VP9 and AV1 video is only kept with
+<a href="#hls-and-dash">DASH</a>, otherwise it's transcoded too.</p>
 <h2 id="supported-codecs">Supported Codecs</h2>
 <p>Whether something plays without transcoding depends on your device:</p>
 <table>
@@ -2520,17 +2549,17 @@ transcoded too.</p>
 <tr>
 <td><strong>Containers</strong></td>
 <td>MP4, MOV, MKV, WebM, and AVI, if the player supports them</td>
-<td>MP4, MOV, and MKV</td>
+<td>MP4, MOV, and MKV, with DASH also WebM</td>
 </tr>
 <tr>
 <td><strong>Video</strong></td>
 <td>Whatever the player supports, such as H.264, HEVC, VP9, and AV1</td>
-<td>H.264 and HEVC</td>
+<td>H.264 and HEVC, with DASH also VP9 and AV1</td>
 </tr>
 <tr>
 <td><strong>Audio</strong></td>
 <td>Whatever the player supports, such as AAC, MP3, Opus, FLAC, AC-3, and E-AC-3</td>
-<td>AAC, AC-3, and E-AC-3</td>
+<td>AAC, AC-3, and E-AC-3, with DASH also Opus</td>
 </tr>
 </tbody>
 </table>
@@ -2895,6 +2924,8 @@ change the quality or a track, it's added to the same entry. After a longer brea
 <p>To see your history, remove entries, or clear all of it, open <strong>History</strong> in the web client's menu or <strong>Library &gt;
 History</strong> in the apps. This doesn't change what's marked as watched or where playback continues. Entries stay when a
 movie or its file is removed from the library.</p>
+<p>Programs that you watch on <a href="../6-live-tv/">live TV channels</a> from your library are added too, from the moment you tune in.
+They don't mark anything as watched or change where playback continues.</p>
 <p><strong>Statistics</strong> on the same page cover everything you've watched since your first entry: how long, which movies, shows,
 and genres, when you watch the most, your longest day and streak, and on which devices. Choose any period and compare it
 with the one before. Select a part of a chart to see what it consists of, down to single entries. An entry counts for

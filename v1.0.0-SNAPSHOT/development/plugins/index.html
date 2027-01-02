@@ -475,6 +475,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../../6-live-tv/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Live TV
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../7-maintenance/" class="md-nav__link">
         
   
@@ -890,10 +917,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_20" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_21" checked>
         
           
-          <label class="md-nav__link" for="__nav_20" id="__nav_20_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_21" id="__nav_21_label" tabindex="0">
             
   
   
@@ -911,8 +938,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_20_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_20">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_21_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_21">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1801,7 +1828,8 @@ server stops the plugin and starts a new instance.</p>
   or IMDb, the server loads the first five results and only takes one with that id. The address of a picture can be a web address, or anything that <code>loadPicture</code> understands. JPEG, PNG and WebP work.</li>
 <li><strong><code>SubtitleProvider</code></strong> finds subtitles in the SubRip format. Its results are next to those of OpenSubtitles.com, which
   isn't needed then. The <a href="../../6-streaming/#find-subtitles-online">automatic downloads</a> use it as well.</li>
-<li><strong><code>Notifier</code></strong> gets the events of <a href="../../8-api-and-webhooks/#webhooks">webhooks</a>, one after the other.</li>
+<li><strong><code>Notifier</code></strong> gets the events of <a href="../../8-api-and-webhooks/#webhooks">webhooks</a>, one after the other.
+  Up to 100 events wait for a slow plugin. After that, the oldest ones are left out, and the log says how many.</li>
 <li><strong><code>ScheduledTask</code></strong> is regular work. It is listed in <strong>Settings &gt; Overview &gt; Activity</strong>, where it can also be started.</li>
 </ul>
 <h2 id="rules">Rules</h2>

@@ -664,6 +664,56 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#renaming-existing-movies-and-tv-shows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Renaming existing movies and TV shows
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Renaming existing movies and TV shows">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#compare-names" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Compare names
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#choose-and-review" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Choose and review
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#progress-and-undo" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Progress and undo
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#deleted-moved-and-replaced-files" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1068,6 +1118,33 @@
     
   
     Streaming and Transcoding
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../6-live-tv/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Live TV
   
 
     
@@ -1500,10 +1577,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_20" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_21" >
         
           
-          <label class="md-nav__link" for="__nav_20" id="__nav_20_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_21" id="__nav_21_label" tabindex="0">
             
   
   
@@ -1521,8 +1598,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_20_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_20">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_21_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_21">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -2253,6 +2330,56 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#renaming-existing-movies-and-tv-shows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Renaming existing movies and TV shows
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Renaming existing movies and TV shows">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#compare-names" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Compare names
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#choose-and-review" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Choose and review
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#progress-and-undo" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Progress and undo
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#deleted-moved-and-replaced-files" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2974,6 +3101,54 @@ to add the remaining files. Refreshing the metadata of a title doesn't change th
 library.</p>
 <p>Users with the permission to manage libraries can add folders, scan, and fix files that need attention. Only administrators
 of the server can open the details of a scan or cancel the scan of a single folder.</p>
+<h2 id="renaming-existing-movies-and-tv-shows">Renaming existing movies and TV shows</h2>
+<p>With permission to manage the collection, open a movie or TV library in <strong>Libraries</strong> and choose <strong>Rename files</strong>.
+You can also start from a title, season or episode, or choose <strong>Preview existing files</strong> in <strong>File names</strong>.
+Opening a preview, changing a format or scanning a library never schedules a rename.</p>
+<h3 id="compare-names">Compare names</h3>
+<ul>
+<li><strong>Download format</strong> uses the library's saved import rules, linked titles, episode order and available release and
+  stream details. Save changes to the rules first. For <strong>Original Filename</strong>, AnyStream uses a recorded download
+  source for this file when available. Otherwise the first successful rename records the previous filename without
+  its extension. Later previews reuse that name for the same file, even after undo.</li>
+<li><strong>Correct titles</strong> is the starting choice without saved download rules. It preserves the layout. It recognizes
+  plain titles and names with a year or episode marker. For example, <code>Alen.1979.1080p-GRP.mkv</code> becomes
+  <code>Alien.1979.1080p-GRP.mkv</code>. It can also correct a single episode title delimited by <code>-</code>.
+  Check the suggested changes, especially release details, before selecting them.</li>
+<li><strong>Needs review</strong> explains conflicts and names that couldn't be determined safely. <strong>Edit</strong> changes one name.
+  Keep the extension and enter the name only, without a path. An edit selects the change. <strong>Reset</strong> removes the
+  edit and deselects it. A manual edit can affect how other software or a future fresh library recognizes the file.</li>
+<li><strong>Unmatched</strong> offers <strong>Improve match</strong>. Try a suggested search such as <code>Arrival (2016)</code> for
+  <code>[fox] Arrival Arrival (2016).mkv</code>, or enter another title. Only <strong>Search</strong> sends the query.
+  Review the result and, for TV, choose the episodes. <strong>Save match</strong> submits the match and leaves the name alone.
+  Refresh the preview when matching finishes. <strong>Rename only</strong> lets you edit the name without changing the match.</li>
+</ul>
+<h3 id="choose-and-review">Choose and review</h3>
+<p>Nothing starts selected. Search by title or path, narrow the list to a folder, or use <strong>Select page</strong>.
+<strong>Select all matching files</strong> includes ready file names across pages of the current results. Filters keep your
+selection. Check <strong>Selected</strong> for changes outside the current filter. Refreshing or changing rules starts a new
+preview and clears edits and selections. Previews are private to you and expire after a day, a server restart,
+a replacement preview for the same scope, or opening more than eight previews.</p>
+<p>Choose folder changes separately. Renaming a folder moves <strong>everything inside</strong>, including files whose names
+you left unchecked. A file moves with its uniquely named companions, keeping suffixes such as <code>.en.forced.srt</code>,
+<code>.idx</code>, <code>.sub</code>, <code>.nfo</code> and <code>-poster.jpg</code>. Folder artwork keeps its name. Choose <strong>Create folder</strong> explicitly
+for each file to place in a new folder. Select those files together. AnyStream won't merge into an existing
+folder, move between disks or rename a library root. Rename an existing parent before creating folders inside it.</p>
+<p><strong>Review changes</strong> lists the exact paths, including companions. Only <strong>Rename</strong> starts moving files.
+AnyStream keeps the same library records, matches and watch history. External playlists, links and references
+inside files may still use old paths. Check backups before making large changes.</p>
+<h3 id="progress-and-undo">Progress and undo</h3>
+<p>The server works through one title per library root at a time. You can close the window, check <strong>History</strong> or
+stop after the current group. A scan, playback, download, changed file, occupied destination, shared companion
+or unknown folder content can prevent a group from moving. Check the reason, then refresh and select again.
+The server uses exclusive moves on supported Linux and macOS filesystems. Systems without the required move
+operation can preview only. AnyStream won't replace another file or fall back to copying and deleting.</p>
+<p><strong>Preview undo</strong> reviews the reverse moves for successful groups from the last 30 days. Confirm <strong>Undo changes</strong>
+after checking the paths. Files must still be in place and the old names available. Empty folders created by
+a rename are left in place. Undo doesn't change metadata or reverse a manual match.</p>
+<p>After an interruption, the server tries to return an unfinished group to its original paths before scanning.
+If a file has changed or recovery is ambiguous, check the server log and both paths before restarting to retry
+recovery. AnyStream protects that root from normal discovery and missing-file cleanup in the meantime.</p>
 <h2 id="deleted-moved-and-replaced-files">Deleted, Moved, and Replaced Files</h2>
 <p>AnyStream watches your library folders. It also scans them once a day to find changes it couldn't detect, for example on network
 drives. To scan more or less often, change <strong>Scan interval</strong> in <strong>Settings &gt; Libraries</strong>.</p>
